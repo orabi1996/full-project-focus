@@ -1,10 +1,19 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { calculateEmployeePayroll } from "../utils/payroll-calculator";
-import { assertRole, daysInMonth, round2 } from "./guards";
+import { assertRole, round2 as roundMoney } from "./guards";
+import { readPayrollRows, readPayrollEmployeeRows } from "./payroll-data";
 import { allocatePayrollLoans } from "./payroll-loans";
+import { payrollPeriod, employeePeriodSalary } from "./payroll-period";
+import { payrollCountry, isNationalOf, requiresGccRegime, resolveCountryPayrollPolicy, countryPayrollCharges, COUNTRY_PACK_CATALOG } from "./payroll-country";
+import type { PayrollCalculationBasis } from "../../types";
 
 export interface RunPayrollInput {
+  companyId?: string;
+  replaceAll?: boolean;
+  calculationBasis?: PayrollCalculationBasis;
+  schemeOverrides?: Record<string, string>;
+  registeredWages?: Record<string, number>;
   year: number;
   month: number; // 1-12
   payrollGroupId?: string | null;
@@ -25,13 +34,8 @@ export interface RunPayrollInput {
  */
 export const runPayrollServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: RunPayrollInput) => {
-    if (!input || !Number.isInteger(input.year) || input.year < 2000 || input.year > 2100) {
-      throw new Error("سنة غير صالحة");
-    }
-    if (!Number.isInteger(input.month) || input.month < 1 || input.month > 12) {
-      throw new Error("شهر غير صالح");
-    }
+  .validator((input: RunPayrollInput) => {
+    payrollPeriod(input);
     return input;
   })
   .handler(async ({ data, context }) => {
@@ -50,291 +54,236 @@ export const runPayrollServer = createServerFn({ method: "POST" })
  * Shared payroll computation, reused by the manual run and by attendance settlement.
  * Re-running a draft period replaces the previous draft instead of duplicating it.
  */
-export async function computePayrollRun(supabase: any, data: RunPayrollInput) {
+export async function computePayrollRun(supabase: any, data: RunPayrollInput, previewOnly = false) {
+  const period = payrollPeriod(data);
   const { year, month } = data;
-
-  const hasCustomFilters = Boolean(
-    (data.selectedEmployeeIds && data.selectedEmployeeIds.length > 0) ||
-    (data.branchId && data.branchId !== "all") ||
-    (data.departmentId && data.departmentId !== "all") ||
-    (data.jobCategory && data.jobCategory !== "all") ||
-    data.periodEndDate ||
-    (data.customDaysCount && data.customDaysCount > 0)
-  );
-
-  // 1. Attempt authoritative database RPC execution if available AND no custom filters
-  if (!hasCustomFilters) {
-    try {
-      let companyId: string | null = null;
-      if (data.payrollGroupId) {
-        const { data: grp } = await supabase
-          .from("payroll_groups")
-          .select("company_id")
-          .eq("id", data.payrollGroupId)
-          .maybeSingle();
-        companyId = grp?.company_id ?? null;
-      }
-      if (!companyId) {
-        const { data: comp } = await supabase
-          .from("companies")
-          .select("id")
-          .limit(1)
-          .maybeSingle();
-        companyId = comp?.id ?? null;
-      }
-
-      if (companyId) {
-        const { data: runRes, error: createError } = await supabase.rpc("create_payroll_run_atomic", {
-          p_company_id: companyId,
-          p_payroll_group_id: data.payrollGroupId || null,
-          p_period_year: year,
-          p_period_month: month,
-        });
-
-        if (!createError && runRes?.payroll_run_id) {
-          const runId = runRes.payroll_run_id;
-          const { data: calcRes, error: calcError } = await supabase.rpc("calculate_payroll_run_atomic", {
-            p_payroll_run_id: runId,
-          });
-
-          if (!calcError && calcRes) {
-            return {
-              runId,
-              employees: calcRes.total_employees ?? 0,
-              totalNet: calcRes.total_net_salary ?? 0,
-              totalDeductions: 0,
-              totalEmployerGosi: 0,
-              blockingExceptions: calcRes.blocking_exceptions ?? 0,
-              warnings: calcRes.warnings ?? 0,
-            };
-          }
-        }
-      }
-    } catch (_rpcErr) {
-      // Fall back to TypeScript computation if RPC is not present
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  for (const id of [data.companyId, data.payrollGroupId, data.branchId, data.departmentId, ...(data.selectedEmployeeIds ?? [])]) {
+    if (id && id !== "all" && !uuid.test(id)) throw new Error("معرّف نطاق المسير غير صالح");
+  }
+  if (data.selectedEmployeeIds && data.selectedEmployeeIds.length === 0) {
+    throw new Error("يجب اختيار موظف واحد على الأقل");
+  }
+  for (const overrides of [data.schemeOverrides, data.registeredWages]) {
+    if (overrides !== undefined && (!overrides || typeof overrides !== "object" || Array.isArray(overrides) || Object.keys(overrides).length > 10000)) {
+      throw new Error("اختيارات أنظمة الموظفين غير صالحة");
     }
+    for (const id of Object.keys(overrides ?? {})) if (!uuid.test(id)) throw new Error("معرّف الموظف في الاختيارات غير صالح");
+  }
+  for (const value of Object.values(data.registeredWages ?? {})) if (typeof value !== "number" || !Number.isFinite(value) || value < 0) throw new Error("أجر اشتراك غير صالح");
+  for (const value of Object.values(data.schemeOverrides ?? {})) if (typeof value !== "string" || value.length > 50) throw new Error("رمز اشتراك غير صالح");
+  if (data.replaceAll !== undefined && typeof data.replaceAll !== "boolean") throw new Error("طريقة حفظ المسير غير صالحة");
+  const groupId = data.payrollGroupId && data.payrollGroupId !== "all" ? data.payrollGroupId : null;
+  let groupCurrency: string | undefined;
+  let basis: PayrollCalculationBasis = data.calculationBasis ?? "fixed_30_days";
+  if (groupId) {
+    const { data: group, error } = await supabase.from("payroll_groups")
+      .select("calculation_basis,currency").eq("id", groupId).single();
+    if (error || !group) throw new Error(`تعذر قراءة مجموعة الرواتب: ${error?.message ?? "المجموعة غير موجودة"}`);
+    if (data.calculationBasis && data.calculationBasis !== group.calculation_basis) throw new Error("أساس الحساب لا يطابق مجموعة الرواتب");
+    basis = group.calculation_basis;
+    groupCurrency = group.currency;
+  }
+  if (!["fixed_30_days", "calendar_days"].includes(basis)) {
+    throw new Error("احتساب أيام العمل يتطلب جدول دوام معتمد؛ اختر سياسة مدعومة للمجموعة");
   }
 
-  const periodDays = daysInMonth(year, month);
-  const periodStart = `${year}-${String(month).padStart(2, "0")}-01`;
-  let periodEnd = `${year}-${String(month).padStart(2, "0")}-${String(periodDays).padStart(2, "0")}`;
-
-  // Custom period calculation
-  let effectiveWorkingDays = periodDays;
-  if (data.periodCalculationMode === "custom_end_date" && data.periodEndDate) {
-    periodEnd = data.periodEndDate;
-    const dStart = new Date(periodStart);
-    const dEnd = new Date(periodEnd);
-    if (!Number.isNaN(dStart.getTime()) && !Number.isNaN(dEnd.getTime()) && dEnd >= dStart) {
-      effectiveWorkingDays = Math.min(
-        periodDays,
-        Math.max(1, Math.round((dEnd.getTime() - dStart.getTime()) / (1000 * 60 * 60 * 24)) + 1)
-      );
-    }
-  } else if (data.periodCalculationMode === "custom_days" && data.customDaysCount && data.customDaysCount > 0) {
-    effectiveWorkingDays = Math.min(periodDays, Math.max(1, data.customDaysCount));
-  }
-  const unworkedProrationDays = Math.max(0, periodDays - effectiveWorkingDays);
-
-  let employeeQuery = supabase
-    .from("employees")
-    .select("id, basic_salary, total_salary, nationality, hire_date, status, payroll_group_id, work_location_id, location_id, department_id, metadata")
-    .in("status", ["active", "on_leave"]);
-
-  if (data.payrollGroupId) {
-    employeeQuery = employeeQuery.eq("payroll_group_id", data.payrollGroupId);
-  }
+  const buildEmployeeQuery = (ids?: string[]) => {
+  let query = supabase.from("employees")
+    .select("id, employee_no, full_name, company_id, basic_salary, nationality, hire_date, exit_date, status, payroll_group_id, metadata")
+    .in("status", ["active", "on_leave", "terminated"])
+    .lte("hire_date", period.end);
+  if (data.companyId) query = query.eq("company_id", data.companyId);
+  if (groupId) query = query.eq("payroll_group_id", groupId);
   if (data.branchId && data.branchId !== "all") {
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.branchId)) {
-      throw new Error("Invalid branch id");
+    query = query.or(`work_location_id.eq.${data.branchId},location_id.eq.${data.branchId}`);
+  }
+  if (data.departmentId && data.departmentId !== "all") query = query.eq("department_id", data.departmentId);
+  if (ids) query = query.in("id", ids);
+  if (data.jobCategory && data.jobCategory !== "all") query = query.eq("metadata->>jobCategory", data.jobCategory);
+  return query;
+  };
+  if (data.selectedEmployeeIds && new Set(data.selectedEmployeeIds).size !== data.selectedEmployeeIds.length) throw new Error("الموظف مكرر في الاختيارات");
+  const rows = data.selectedEmployeeIds
+    ? await readPayrollEmployeeRows<any>(data.selectedEmployeeIds, buildEmployeeQuery, "تعذر قراءة الموظفين")
+    : await readPayrollRows<any>(() => buildEmployeeQuery(), "تعذر قراءة الموظفين");
+  if ((rows ?? []).some((employee: any) => employee.status === "terminated" && !employee.exit_date)) {
+    throw new Error("يجب تحديد تاريخ انتهاء الخدمة للموظف المنتهية خدمته قبل الاحتساب");
+  }
+  const employees = (rows ?? []).filter((employee: any) => !employee.exit_date || employee.exit_date >= period.start);
+  if (!employees.length) throw new Error("لا يوجد موظفون مؤهلون لهذا المسير ضمن الفترة والنطاق المختارين");
+  const companies = new Set(employees.map((employee: any) => employee.company_id));
+  if (companies.size !== 1 || !employees[0].company_id) throw new Error("يجب أن يتبع موظفو المسير منشأة واحدة محددة");
+  const companyId = employees[0].company_id;
+  const { data: company, error: companyError } = await supabase.from("companies")
+    .select("country,currency").eq("id", companyId).single();
+  if (companyError || !company) throw new Error("تعذر قراءة دولة المنشأة وعملتها");
+  const country = payrollCountry(company.country);
+  const pack = COUNTRY_PACK_CATALOG[country];
+  if (company.currency !== pack.currencyCode) throw new Error("عملة المنشأة لا تطابق عملة حزمة الدولة؛ راجع إعدادات المنشأة");
+  if (groupCurrency && groupCurrency !== pack.currencyCode) throw new Error("عملة مجموعة الرواتب لا تطابق دولة المنشأة؛ حدّث المجموعة أولًا");
+  const policies = await readPayrollRows<any>(() => supabase.from("payroll_country_policies")
+    .select("*").eq("company_id", companyId).eq("country_code", country), "تعذر قراءة سياسة الدولة");
+  const policyRecord = resolveCountryPayrollPolicy(policies ?? [], country, period.start, period.end);
+  const policy = policyRecord?.policy;
+  const round2 = (value: number) => roundMoney(value, pack.decimalPrecision);
+  const replaceAll = data.replaceAll ?? (!data.selectedEmployeeIds && (!data.branchId || data.branchId === "all") &&
+    (!data.departmentId || data.departmentId === "all") && (!data.jobCategory || data.jobCategory === "all"));
+  let existingQuery = supabase.from("payroll_runs")
+    .select("id,status,period_end,calculation_basis,currency,country_policy_id")
+    .eq("company_id", companyId).eq("period_year", year).eq("period_month", month);
+  existingQuery = groupId ? existingQuery.eq("payroll_group_id", groupId) : existingQuery.is("payroll_group_id", null);
+  const { data: existing, error: existingError } = await existingQuery.maybeSingle();
+  if (existingError) throw new Error(`تعذر التحقق من المسير السابق: ${existingError.message}`);
+  if (existing?.id) {
+    if (existing.status !== "draft") throw new Error("المسير مقفل أو معتمد؛ لا يمكن إعادة احتسابه");
+    if (!replaceAll && (existing.period_end !== period.end || existing.calculation_basis !== basis ||
+        (existing.currency && existing.currency !== pack.currencyCode) ||
+        (existing.country_policy_id ?? null) !== (policyRecord?.id ?? null))) {
+      throw new Error("اختر إعادة بناء مسودة المسير عند تغيير الفترة أو سياسة الحساب");
     }
-    employeeQuery = employeeQuery.or(`work_location_id.eq.${data.branchId},location_id.eq.${data.branchId}`);
   }
-  if (data.departmentId && data.departmentId !== "all") {
-    employeeQuery = employeeQuery.eq("department_id", data.departmentId);
-  }
-  if (data.selectedEmployeeIds && data.selectedEmployeeIds.length > 0) {
-    employeeQuery = employeeQuery.in("id", data.selectedEmployeeIds);
-  }
-
-  const { data: employees, error: employeesError } = await employeeQuery;
-  if (employeesError) throw new Error(`تعذر قراءة الموظفين: ${employeesError.message}`);
-  if (!employees?.length) throw new Error("لا يوجد موظفون مؤهلون لهذا المسيّر وفق الفلاتر والاختيارات المحددة");
-
-  const employeeIds = employees.map((e: any) => e.id);
-
-  const [salaryRes, attendanceRes, loanRes] = await Promise.all([
-    supabase
-      .from("salary_profiles")
-      .select("*")
-      .in("employee_id", employeeIds)
-      .lte("effective_from", periodEnd)
-      .order("effective_from", { ascending: false }),
-    supabase
-      .from("attendance_records")
-      .select("employee_id, status, late_minutes, overtime_minutes")
-      .in("employee_id", employeeIds)
-      .gte("work_date", periodStart)
-      .lte("work_date", periodEnd),
-    supabase
-      .from("loans")
-      .select("id, employee_id, monthly_installment, remaining_balance")
-      .in("employee_id", employeeIds)
-      .eq("status", "active"),
+  const employeeIds = employees.map((employee: any) => employee.id);
+  const [salaryRows, attendanceRows, loanRows] = await Promise.all([
+    readPayrollEmployeeRows<any>(employeeIds, ids => supabase.from("salary_profiles").select("*").in("employee_id", ids)
+      .lte("effective_from", period.end), "تعذر قراءة الرواتب"),
+    readPayrollEmployeeRows<any>(employeeIds, ids => supabase.from("attendance_records").select("id,employee_id,work_date,status,late_minutes,overtime_minutes")
+      .in("employee_id", ids).gte("work_date", period.start).lte("work_date", period.end), "تعذر قراءة الحضور"),
+    readPayrollEmployeeRows<any>(employeeIds, ids => supabase.from("loans").select("id,employee_id,monthly_installment,remaining_balance")
+      .in("employee_id", ids).eq("status", "active"), "تعذر قراءة السلف"),
   ]);
-
-  for (const result of [salaryRes, attendanceRes, loanRes]) {
-    if (result.error) throw new Error(`تعذر قراءة مدخلات الرواتب: ${result.error.message}`);
+  const salaryByEmployee = new Map<string, any[]>();
+  const attendanceByEmployee = new Map<string, any[]>();
+  for (const row of salaryRows) {
+    const values = salaryByEmployee.get(row.employee_id) ?? [];
+    values.push(row); salaryByEmployee.set(row.employee_id, values);
   }
-  const allocations = allocatePayrollLoans(loanRes.data ?? []);
-
-  const latestSalary = new Map<string, any>();
-  for (const row of salaryRes.data ?? []) {
-    if (!latestSalary.has(row.employee_id)) latestSalary.set(row.employee_id, row);
+  for (const row of attendanceRows) {
+    const values = attendanceByEmployee.get(row.employee_id) ?? [];
+    values.push(row); attendanceByEmployee.set(row.employee_id, values);
   }
-
-  const attendanceAgg = new Map<
-    string,
-    { absentDays: number; leaveDays: number; lateMinutes: number; overtimeMinutes: number }
-  >();
-  for (const row of attendanceRes.data ?? []) {
-    const agg = attendanceAgg.get(row.employee_id) ?? {
-      absentDays: 0,
-      leaveDays: 0,
-      lateMinutes: 0,
-      overtimeMinutes: 0,
-    };
-    if (row.status === "absent") agg.absentDays += 1;
-    if (row.status === "leave") agg.leaveDays += 1;
-    agg.lateMinutes += row.late_minutes ?? 0;
-    agg.overtimeMinutes += row.overtime_minutes ?? 0;
-    attendanceAgg.set(row.employee_id, agg);
-  }
-
+  const allocations = allocatePayrollLoans(loanRows, pack.decimalPrecision);
   const runId = crypto.randomUUID();
   const details: Record<string, unknown>[] = [];
-  const totals = {
-    basic: 0,
-    allowances: 0,
-    overtime: 0,
-    deductions: 0,
-    net: 0,
-    employerGosi: 0,
-  };
-
   for (const employee of employees) {
-    const profile = latestSalary.get(employee.id);
-    const basicSalary = Number(profile?.basic_salary ?? employee.basic_salary ?? 0);
-    const housing = Number(profile?.housing_allowance ?? 0);
-    const transport = Number(profile?.transport_allowance ?? 0);
-    const other = Array.isArray(profile?.other_allowances)
-      ? profile.other_allowances.reduce(
-          (sum: number, item: { amount?: number }) => sum + Number(item.amount ?? 0),
-          0,
-        )
-      : Number(profile?.other_allowances ?? 0);
-    const agg = attendanceAgg.get(employee.id) ?? {
-      absentDays: 0,
-      leaveDays: 0,
-      lateMinutes: 0,
-      overtimeMinutes: 0,
-    };
-    const loanInstallment = round2(
-      allocations
-        .filter((allocation) => allocation.employee_id === employee.id)
-        .reduce((sum, allocation) => sum + allocation.amount, 0),
-    );
-    const overtimeHours = round2(agg.overtimeMinutes / 60);
-    const isSaudi = (employee.nationality ?? "SA").toUpperCase().startsWith("SA");
-
-    const result = calculateEmployeePayroll({
-      basicSalary,
-      housingAllowance: housing,
-      transportAllowance: transport,
-      otherAllowances: other,
-      calculationBasis: "fixed_30_days",
-      daysInMonth: periodDays,
-      unpaidLeaveDays: unworkedProrationDays,
-      absenceDays: agg.absentDays,
-      lateMinutes: agg.lateMinutes,
-      overtimeHours,
-      loanInstallment,
-      isSaudiNational: isSaudi,
-      payrollDate: periodEnd,
-    });
-
-    if (!Number.isFinite(result.netSalary) || !Number.isFinite(result.totalDeductions)) {
-      throw new Error("قيم راتب غير صالحة؛ راجع ملف راتب الموظف");
+    try {
+      const salary = employeePeriodSalary(period, employee,
+        (salaryByEmployee.get(employee.id) ?? []), basis, pack.decimalPrecision);
+      if (!salary) continue;
+      const [basicSalary, housing, transport, other] = salary.nominal;
+      const nationality = String(employee.nationality ?? "").trim().toUpperCase();
+      if (!nationality) throw new Error("جنسية الموظف مطلوبة لتحديد استقطاع التأمينات");
+      const isSaudi = isNationalOf(nationality, "SA");
+      if (!policy && requiresGccRegime(nationality, country)) throw new Error("يلزم اعتماد سياسة مد الحماية التأمينية للموظف الخليجي قبل الاحتساب");
+      const scheme = data.schemeOverrides?.[employee.id] || employee.metadata?.gosi_scheme || "legacy";
+      if (!policy && !["legacy", "new_1445"].includes(scheme)) throw new Error("نظام التأمينات المسجل للموظف غير صالح");
+      const loanInstallment = round2(allocations.filter(item => item.employee_id === employee.id)
+        .reduce((sum, item) => sum + item.amount, 0));
+      const calculationInput = {
+        basicSalary, housingAllowance: housing, transportAllowance: transport, otherAllowances: other,
+        calculationBasis: basis, daysInMonth: period.days, isSaudiNational: isSaudi,
+        gosiScheme: scheme as "legacy" | "new_1445", payrollDate: period.end,
+      };
+      const statutory = policy ? null : calculateEmployeePayroll(calculationInput);
+      let absenceLate = 0;
+      let overtime = 0;
+      let overtimeHours = 0;
+      let absentDays = 0;
+      const seenDays = new Set<string>();
+      for (const row of (attendanceByEmployee.get(employee.id) ?? [])) {
+        const amounts = salary.daily.get(row.work_date);
+        if (!amounts) continue;
+        if (seenDays.has(row.work_date)) throw new Error("توجد سجلات حضور مكررة للموظف في نفس اليوم");
+        seenDays.add(row.work_date);
+        if (policy) {
+          const dayWage = amounts.reduce((sum, amount) => sum + amount, 0);
+          const hours = Number(row.overtime_minutes ?? 0) / 60;
+          const late = Number(row.late_minutes ?? 0);
+          if (![hours, late].every(value => Number.isFinite(value) && value >= 0)) throw new Error("قيم حضور غير صالحة");
+          absenceLate += round2((row.status === "absent" ? dayWage / (basis === "fixed_30_days" ? 30 : period.days) : 0) +
+            dayWage / policy.monthlyHours / 60 * late);
+          overtime += round2((dayWage / policy.monthlyHours * policy.overtimeWageMultiplier +
+            amounts[0] / policy.monthlyHours * policy.overtimeBasicPremium) * hours);
+        } else {
+        const dayResult = calculateEmployeePayroll({ ...calculationInput,
+          basicSalary: amounts[0], housingAllowance: amounts[1], transportAllowance: amounts[2], otherAllowances: amounts[3],
+          absenceDays: row.status === "absent" ? 1 : 0,
+          lateMinutes: Number(row.late_minutes ?? 0), overtimeHours: Number(row.overtime_minutes ?? 0) / 60,
+        });
+          absenceLate += dayResult.absenceDeduction + dayResult.lateDeduction;
+          overtime += dayResult.overtimeAmount;
+        }
+        overtimeHours += Number(row.overtime_minutes ?? 0) / 60;
+        if (row.status === "absent") absentDays++;
+      }
+      const gross = round2(salary.earned.reduce((sum, amount) => sum + amount, 0) + overtime);
+      const charges = policy ? countryPayrollCharges(policy, country, {
+        nationality, schemeCode: data.schemeOverrides?.[employee.id] || employee.metadata?.payroll_scheme, nominal: salary.nominal,
+        registeredWage: data.registeredWages?.[employee.id] ?? (employee.metadata?.registered_insurance_wage == null ? undefined : Number(employee.metadata.registered_insurance_wage)),
+        taxableGross: Math.max(0, gross - absenceLate),
+      }) : { employee: statutory!.gosiEmployee, employer: statutory!.gosiEmployer, tax: 0, scheme, breakdown: [] };
+      const deductions = round2(absenceLate + charges.employee + charges.tax + loanInstallment);
+      if (!Number.isFinite(gross) || !Number.isFinite(deductions) || deductions > gross) {
+        throw new Error("الاستقطاعات تتجاوز المستحقات أو توجد قيم غير صالحة؛ راجع الموظف قبل الاحتساب");
+      }
+      details.push({
+        payroll_run_id: runId, employee_id: employee.id,
+        basic_salary: salary.earned[0], housing_allowance: salary.earned[1],
+        transport_allowance: salary.earned[2], other_allowances: salary.earned[3],
+        overtime_amount: round2(overtime), overtime_hours: round2(overtimeHours), bonus_amount: 0,
+        gosi_employee_deduction: charges.employee, gosi_employer: charges.employer,
+        loan_deduction: loanInstallment, absence_late_deduction: round2(absenceLate),
+        unpaid_leave_deduction: 0, other_deductions: charges.tax, income_tax: charges.tax, total_deductions: deductions,
+        gross_salary: gross, net_salary: round2(gross - deductions),
+        working_days: salary.eligibleDays - absentDays, absent_days: absentDays,
+        notes: JSON.stringify({ calculationBasis: basis, periodStart: period.start, periodEnd: period.end,
+          eligibleDays: salary.eligibleDays, gosiScheme: charges.scheme, country, currency: pack.currencyCode,
+          policyId: policyRecord?.id ?? "SA-legacy", policy: policy ?? null, statutoryBreakdown: charges.breakdown,
+          salaryVersions: (salaryByEmployee.get(employee.id) ?? []) }),
+      });
+    } catch (cause) {
+      throw new Error(`الموظف ${employee.employee_no || employee.id} — ${cause instanceof Error ? cause.message : "تعذر الاحتساب"}`);
     }
-    if (result.totalDeductions > result.totalEarnings) {
-      throw new Error("الاستقطاعات تتجاوز المستحقات؛ راجع توزيع الخصومات قبل احتساب المسيّر");
-    }
-    totals.basic += basicSalary;
-    totals.allowances += housing + transport + other;
-    totals.overtime += result.overtimeAmount;
-    totals.deductions += result.totalDeductions;
-    totals.net += result.netSalary;
-    totals.employerGosi += result.gosiEmployer;
-
-    details.push({
-      payroll_run_id: runId,
-      employee_id: employee.id,
-      basic_salary: basicSalary,
-      housing_allowance: housing,
-      transport_allowance: transport,
-      other_allowances: other,
-      overtime_amount: result.overtimeAmount,
-      overtime_hours: overtimeHours,
-      bonus_amount: 0,
-      gosi_employee_deduction: result.gosiEmployee,
-      loan_deduction: result.loanDeduction,
-      absence_late_deduction: round2(result.absenceDeduction + result.lateDeduction),
-      unpaid_leave_deduction: result.unpaidLeaveDeduction,
-      other_deductions: 0,
-      total_deductions: result.totalDeductions,
-      gross_salary: result.totalEarnings,
-      net_salary: result.netSalary,
-      working_days: periodDays - agg.absentDays,
-      absent_days: agg.absentDays,
-    });
   }
 
-  const run = {
-    id: runId,
-    payroll_group_id: data.payrollGroupId ?? null,
-    period_year: year,
-    period_month: month,
-    status: "draft",
-    total_employees: details.length,
-    total_basic_salary: round2(totals.basic),
-    total_allowances: round2(totals.allowances),
-    total_overtime_amount: round2(totals.overtime),
-    total_deductions: round2(totals.deductions),
-    total_net_salary: round2(totals.net),
-    total_employer_gosi: round2(totals.employerGosi),
-  };
-  const { data: savedRunId, error: saveError } = await supabase.rpc("save_payroll_run_atomic", {
-    p_run: run,
-    p_details: details,
-    p_allocations: allocations,
-  });
-  if (saveError) throw new Error(`تعذر حفظ المسيّر بالكامل: ${saveError.message}`);
-
-  return {
-    runId: savedRunId as string,
+  const summary = { excludedEmployees: Math.max(0, (data.selectedEmployeeIds?.length ?? rows.length) - details.length), country, currency: pack.currencyCode, policyVersion: policy?.name ?? "السعودية — الإعداد الحالي",
     employees: details.length,
-    totalNet: round2(totals.net),
-    totalDeductions: round2(totals.deductions),
-    totalEmployerGosi: round2(totals.employerGosi),
-  };
+    totalNet: round2(details.reduce((sum, row) => sum + Number(row.net_salary), 0)),
+    totalDeductions: round2(details.reduce((sum, row) => sum + Number(row.total_deductions), 0)),
+    totalEmployerGosi: round2(details.reduce((sum, row) => sum + Number(row.gosi_employer), 0)),
+    totalTax: round2(details.reduce((sum, row) => sum + Number(row.income_tax), 0)) };
+  if (previewOnly) return { runId: "", ...summary };
+  const { data: saved, error } = await supabase.rpc("save_payroll_run_atomic", {
+    p_run: { id: runId, company_id: companyId, payroll_group_id: groupId,
+      period_year: year, period_month: month, period_end: period.end, calculation_basis: basis,
+      replace_all: replaceAll, country_code: country, currency: pack.currencyCode,
+      country_policy_id: policyRecord?.id ?? null, country_policy_snapshot: policy ?? null },
+    p_details: details, p_allocations: allocations,
+  });
+  if (error) throw new Error(`تعذر حفظ المسير بالكامل: ${error.message}`);
+  // Read the complete run totals after an atomic scope merge, including retained employees.
+  const { data: run, error: readError } = await supabase.from("payroll_runs")
+    .select("total_employees,total_net_salary,total_deductions,total_employer_gosi").eq("id", saved).single();
+  if (readError) throw new Error(`تم حفظ المسير؛ تعذر قراءة الإجماليات: ${readError.message}`);
+  return { ...summary, runId: saved as string, employees: run.total_employees,
+    totalNet: Number(run.total_net_salary), totalDeductions: Number(run.total_deductions),
+    totalEmployerGosi: Number(run.total_employer_gosi) };
 }
+
+export const previewPayrollServer = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: RunPayrollInput) => { payrollPeriod(input); return input; })
+  .handler(async ({ data, context }) => {
+    await assertRole(context.supabase as any, context.userId, ["super_admin", "org_admin", "hr_manager", "payroll_officer", "finance_officer"]);
+    return computePayrollRun(context.supabase as any, data, true);
+  });
 
 /**
  * Locks a payroll run. Payment requires a separate external-transfer confirmation.
  */
 export const updatePayrollRunStatusServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: {
       runId: string;
       status: "draft" | "locked" | "paid" | "approved";
@@ -363,29 +312,17 @@ export const updatePayrollRunStatusServer = createServerFn({ method: "POST" })
       throw new Error("سجّل تأكيد التحويل ومرجع البنك من شاشة دفعات الرواتب");
     }
 
-    if (data.status === "approved") {
-      const { error } = await supabase.rpc("approve_payroll_run_atomic", {
-        p_payroll_run_id: data.runId,
-        p_note: data.note || "",
-      });
-      if (!error) return { ok: true };
-    } else if (data.status === "locked") {
-      const { error } = await supabase.rpc("lock_payroll_run_atomic", {
-        p_payroll_run_id: data.runId,
-      });
-      if (!error) return { ok: true };
-    } else if (data.status === "draft") {
-      const { error } = await supabase.rpc("reopen_payroll_run_atomic", {
-        p_payroll_run_id: data.runId,
-        p_reason: data.reason || "طلب إعادة فتح مسيّر الرواتب للتعديل والمراجعة",
-      });
-      if (!error) return { ok: true };
-    }
-
-    const { error } = await supabase.rpc("set_payroll_run_status_atomic", {
-      p_run_id: data.runId,
-      p_status: data.status,
-    });
+    const rpcName = data.status === "draft"
+      ? "reopen_payroll_run_atomic"
+      : data.status === "approved"
+        ? "approve_payroll_run_atomic"
+        : "lock_payroll_run_atomic";
+    const rpcArgs = data.status === "draft"
+      ? { p_payroll_run_id: data.runId, p_reason: data.reason?.trim() || "إعادة فتح مسير الرواتب للمراجعة" }
+      : data.status === "approved"
+        ? { p_payroll_run_id: data.runId, p_note: data.note?.trim() || "اعتماد مسير الرواتب" }
+        : { p_payroll_run_id: data.runId };
+    const { error } = await supabase.rpc(rpcName, rpcArgs);
     if (error) throw new Error(`تعذر تحديث حالة المسيّر: ${error.message}`);
     return { ok: true };
   });

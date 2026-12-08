@@ -3,7 +3,7 @@ import { describe, expect, it, beforeAll } from "vitest";
 import fs from "fs";
 import path from "path";
 
-describe.sequential("Prompt 20: Production Recruitment, ATS, Offers & Hiring Engine", () => {
+describe("Prompt 20: Production Recruitment, ATS, Offers & Hiring Engine", { concurrent: false }, () => {
   // ==========================================================================
   // PART 1: STATIC AST & SOURCE CODE CONTRACT TESTS
   // ==========================================================================

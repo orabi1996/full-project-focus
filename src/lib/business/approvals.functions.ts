@@ -27,7 +27,7 @@ type Decision = "approved" | "rejected" | "returned";
  */
 export const submitRequestServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: {
       type: RequestType;
       startDate?: string | null;
@@ -95,7 +95,7 @@ export const submitRequestServer = createServerFn({ method: "POST" })
  */
 export const actOnRequestServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: {
       requestId: string;
       decision: Decision;
@@ -140,7 +140,7 @@ export const actOnRequestServer = createServerFn({ method: "POST" })
  */
 export const resubmitRequestServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: {
       requestId: string;
       payload: Record<string, unknown>;
@@ -171,7 +171,7 @@ export const resubmitRequestServer = createServerFn({ method: "POST" })
  */
 export const withdrawRequestServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { requestId: string; reason: string }) => {
+  .validator((input: { requestId: string; reason: string }) => {
     if (!input.requestId) throw new Error("معرّف الطلب مطلوب");
     if (!input.reason?.trim()) throw new Error("سبب سحب الطلب مطلوب");
     return input;

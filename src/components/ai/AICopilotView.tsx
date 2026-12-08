@@ -162,7 +162,7 @@ function ChatMessageRenderer({
   };
 
   const renderInlineStyles = (raw: string) => {
-    const parts = raw.split(/(\*\*.*?\*\*|\`.*?\`|\[[^\]]+\]\(\/[a-zA-Z0-9/_-]+\))/g);
+    const parts = raw.split(/(\*\*.*?\*\*|`.*?`|\[[^\]]+\]\(\/[a-zA-Z0-9/_-]+\))/g);
     return parts.map((part, pIdx) => {
       if (part.startsWith("**") && part.endsWith("**")) {
         return (

@@ -3,7 +3,7 @@ import { describe, expect, it, beforeAll } from "vitest";
 import fs from "fs";
 import path from "path";
 
-describe.sequential("Prompt 18: Production Performance Management, OKR, Competency & 360° Review Engine", () => {
+describe("Prompt 18: Production Performance Management, OKR, Competency & 360° Review Engine", { concurrent: false }, () => {
   // ==========================================================================
   // PART 1: STATIC AST & SOURCE CODE CONTRACT TESTS
   // ==========================================================================

@@ -1,6 +1,11 @@
-import React, { useEffect, useState, useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "../../integrations/supabase/client";
+import { previewPayrollServer } from "../../lib/business/payroll.functions";
+import { CountryPayrollPolicyPanel } from "./CountryPayrollPolicyPanel";
+import { COUNTRY_PACK_CATALOG, payrollCountry, isNationalOf, formatPayrollMoney, resolveCountryPayrollPolicy, type CountryPolicyRecord } from "../../lib/business/payroll-country";
+import React, { useEffect, useState, useMemo, useRef } from "react";
 import { useApp } from "../../lib/context/AppContext";
-import { exportToCSV, generateWPSSIFFile } from "../../lib/utils/export-helpers";
+import { generateWPSSIFFile } from "../../lib/utils/export-helpers";
 import type { EmployeePayrollDetail, FinalSettlementRecord } from "../../types";
 import type { SeparationType, SettlementCalculationPreview } from "../../lib/business/settlement.functions";
 import { useAuth } from "../../lib/auth/AuthContext";
@@ -13,15 +18,11 @@ import {
   useCompanyBankAccounts,
 } from "../../lib/data/payroll-repository";
 import { IconSymbol } from "../ui/IconSymbol";
-import { PayrollDistributionPanel } from "./PayrollDistributionPanel";
 import { SalaryFilesPanel } from "./SalaryFilesPanel";
+import { AppLogo } from "../common/AppLogo";
 import { PayrollPaymentsPanel } from "./PayrollPaymentsPanel";
-import { PayrollReconciliationPanel } from "./PayrollReconciliationPanel";
 import { LoansTreasuryPanel } from "./LoansTreasuryPanel";
 import { BankTransferPanel } from "./BankTransferPanel";
-import { SettlementNotificationsPanel } from "./SettlementNotificationsPanel";
-import { MonthlyReportsPanel } from "./MonthlyReportsPanel";
-import { AppLogo } from "../common/AppLogo";
 import {
   Wallet,
   DollarSign,
@@ -29,18 +30,17 @@ import {
   Lock,
   CheckCircle2,
   FileSpreadsheet,
-  FileText,
   AlertCircle,
   Eye,
   Plus,
   ArrowDownRight,
   TrendingUp,
   Receipt,
-  Printer,
-  ShieldCheck,
   Building,
   CreditCard,
   FileCheck,
+  Printer,
+  ShieldCheck,
   Search,
   Filter,
   Info,
@@ -119,10 +119,27 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     workLocations,
     company,
     currentRole,
-    openEmployeeProfile,
     language,
     t,
   } = useApp();
+
+  const companyCountry = useMemo(() => {
+    try { return payrollCountry(company.country); } catch { return null; }
+  }, [company.country]);
+  const countryPack = companyCountry ? COUNTRY_PACK_CATALOG[companyCountry] : null;
+  const [countryPolicyOpen, setCountryPolicyOpen] = useState(false);
+  const [schemeOverrides, setSchemeOverrides] = useState<Record<string, string>>({});
+  const [registeredWages, setRegisteredWages] = useState<Record<string, number>>({});
+  const [runPreview, setRunPreview] = useState<Awaited<ReturnType<typeof previewPayrollServer>> | null>(null);
+  const [previewPending, setPreviewPending] = useState(false);
+  const [previewError, setPreviewError] = useState("");
+  const countryPolicies = useQuery({ queryKey: ["payroll-country-policies", company.id, companyCountry],
+    enabled: Boolean(isLive && company.id && companyCountry), queryFn: async () => {
+      const { data, error } = await (supabase as any).from("payroll_country_policies").select("*")
+        .eq("company_id", company.id).eq("country_code", companyCountry);
+      if (error) throw new Error(error.message);
+      return data as CountryPolicyRecord[];
+    } });
 
   const payrollMutations = usePayrollMutations();
   const {
@@ -130,7 +147,6 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     approvePayrollRun,
     lockAndConfirmPayrollRun,
     reopenPayrollRun,
-    markPayrollAsPaid,
     createLoan,
     calculateSettlement,
     createSettlement,
@@ -140,18 +156,14 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   const [selectedRunId, setSelectedRunId] = useState(
     initialRunId || payrollRuns[0]?.id || "",
   );
-  const [selectedPayslipEmployee, setSelectedPayslipEmployee] =
-    useState<EmployeePayrollDetail | null>(null);
   const [selectedSettlementForClearance, setSelectedSettlementForClearance] =
     useState<FinalSettlementRecord | null>(null);
 
-  // Search & Filter in Payroll Details Table
-  const [detailSearch, setDetailSearch] = useState("");
-  const [detailDeptFilter, setDetailDeptFilter] = useState("all");
-
   const today = new Date();
   const [isRunModalOpen, setIsRunModalOpen] = useState(false);
-  const [runGroupId, setRunGroupId] = useState(payrollGroups[0]?.id || "");
+  const [runWizardStep, setRunWizardStep] = useState<1 | 2 | 3>(1);
+  const [runGroupId, setRunGroupId] = useState(payrollGroups[0]?.id || "all");
+  const [runBasis, setRunBasis] = useState<"fixed_30_days" | "calendar_days">("fixed_30_days");
   const [runYear, setRunYear] = useState(today.getFullYear());
   const [runMonth, setRunMonth] = useState(today.getMonth() + 1);
   const [runBranchId, setRunBranchId] = useState<string>("all");
@@ -162,7 +174,40 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   const [runCategoryFilter, setRunCategoryFilter] = useState<string>("all");
   const [runEmpSearch, setRunEmpSearch] = useState<string>("");
   const [selectedRunEmpIds, setSelectedRunEmpIds] = useState<string[]>([]);
+  const [replaceRunDraft, setReplaceRunDraft] = useState(false);
   const [runNotes, setRunNotes] = useState<string>("");
+
+  const previewKey = JSON.stringify([runGroupId, runBasis, runYear, runMonth, runBranchId, runDeptFilter,
+    runCategoryFilter, runPeriodMode, runCustomEndDate, runCustomDays, selectedRunEmpIds, schemeOverrides, registeredWages, replaceRunDraft,
+    company.id, companyCountry, countryPolicies.data]);
+  const latestPreviewKey = useRef(previewKey);
+  latestPreviewKey.current = previewKey;
+  useEffect(() => { setRunPreview(null); setPreviewError(""); }, [previewKey]);
+  const countryPolicyState = useMemo(() => {
+    if (!companyCountry) {
+      return { policy: null, error: "دولة المنشأة غير محددة أو غير مدعومة ضمن حزم الرواتب." };
+    }
+    const start = `${runYear}-${String(runMonth).padStart(2, "0")}-01`;
+    const end = new Date(Date.UTC(runYear, runMonth, 0)).toISOString().slice(0, 10);
+    try {
+      const policy = resolveCountryPayrollPolicy(countryPolicies.data ?? [], companyCountry, start, end);
+      if (!policy && companyCountry !== "SA") {
+        return { policy: null, error: "لا توجد سياسة رواتب معتمدة تغطي الفترة المختارة لهذه الدولة." };
+      }
+      return { policy, error: null };
+    } catch (cause) {
+      return {
+        policy: null,
+        error: cause instanceof Error ? cause.message : "تعذر التحقق من سياسة رواتب الدولة.",
+      };
+    }
+  }, [companyCountry, countryPolicies.data, runYear, runMonth]);
+  const activeCountryPolicy = countryPolicyState.policy;
+  const countryPolicyReady = Boolean(countryPack) &&
+    !countryPolicies.isLoading &&
+    !countryPolicies.isError &&
+    !countryPolicyState.error &&
+    (companyCountry === "SA" || Boolean(activeCountryPolicy));
 
   // Loan Modal State
   const [isLoanModalOpen, setIsLoanModalOpen] = useState(false);
@@ -203,6 +248,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   const [settlementCalcError, setSettlementCalcError] = useState<string | null>(null);
 
   const selectedRun = payrollRuns.find((r) => r.id === selectedRunId) || payrollRuns[0];
+  const money = (amount: number) => formatPayrollMoney(amount, selectedRun?.currency || company.currency || countryPack?.currencyCode || "SAR");
   const runEmployeesQuery = usePayrollRunEmployees(selectedRun?.id);
   const exceptionsQuery = usePayrollExceptions(selectedRun?.id);
   const exceptions = exceptionsQuery.data || [];
@@ -236,7 +282,8 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
         loanInstallmentDeduction: re.loanDeduction,
         gosiEmployeeDeduction: re.gosiEmployee,
         gosiEmployerContribution: re.gosiEmployer,
-        otherDeductions: re.otherDeductions,
+        otherDeductions: re.otherDeductions - (re.incomeTax || 0),
+        incomeTax: re.incomeTax,
         totalDeductions: re.totalDeductions,
         netSalary: re.netSalary,
         unpaidLeaveDays: re.unpaidLeaveDays,
@@ -283,26 +330,8 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     };
   }, [isSettlementModalOpen, settlementEmpId, terminationDate, separationType, calculateSettlement]);
 
-  const filteredRunDetails = useMemo(() => {
-    return selectedRunDetails.filter((item) => {
-      const matchesSearch =
-        item.employeeName.toLowerCase().includes(detailSearch.toLowerCase()) ||
-        item.employeeNo.toLowerCase().includes(detailSearch.toLowerCase());
-      const matchesDept =
-        detailDeptFilter === "all" || item.departmentName === detailDeptFilter;
-      return matchesSearch && matchesDept;
-    });
-  }, [selectedRunDetails, detailSearch, detailDeptFilter]);
-
-  const uniqueDepartments = useMemo(() => {
-    const depts = new Set<string>();
-    selectedRunDetails.forEach((d) => {
-      if (d.departmentName) depts.add(d.departmentName);
-    });
-    return Array.from(depts);
-  }, [selectedRunDetails]);
-
-  const canManagePayroll = ["super_admin", "hr_manager", "payroll_officer"].includes(currentRole);
+  const canManagePayroll = ["super_admin", "org_admin", "hr_manager", "payroll_officer", "finance_officer"].includes(currentRole);
+  const canApprovePayroll = ["super_admin", "org_admin", "hr_manager", "finance_officer"].includes(currentRole);
   const canManageSettlements = [
     "super_admin",
     "hr_manager",
@@ -323,7 +352,6 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   const [isCreatingLoan, setIsCreatingLoan] = useState(false);
   const [isSavingSettlement, setIsSavingSettlement] = useState(false);
   const [isLockingRun, setIsLockingRun] = useState(false);
-  const [isPayingRun, setIsPayingRun] = useState(false);
   const [isApprovingRun, setIsApprovingRun] = useState(false);
   const [isReopenModalOpen, setIsReopenModalOpen] = useState(false);
   const [reopenReason, setReopenReason] = useState("");
@@ -349,10 +377,10 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     return employees.filter((emp) => {
       // 1. Status: active or on_leave
       const status = emp.status || "active";
-      if (status !== "active" && status !== "on_leave") return false;
+      if (status !== "active" && status !== "on_leave" && status !== "terminated") return false;
 
       // 2. Payroll group (if defined on employee)
-      if (emp.payrollGroupId && runGroupId && emp.payrollGroupId !== runGroupId) {
+      if (emp.payrollGroupId && runGroupId && runGroupId !== "all" && emp.payrollGroupId !== runGroupId) {
         return false;
       }
 
@@ -418,43 +446,43 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
 
   const handleSelectOnlySaudis = () => {
     const saudiIds = eligibleRunEmployees
-      .filter((e) => e.nationality === "SA" || e.nationality === "سعودي")
+      .filter((e) => Boolean(e.nationality && companyCountry && isNationalOf(e.nationality, companyCountry)))
       .map((e) => e.id);
     setSelectedRunEmpIds(saudiIds);
   };
 
   const handleSelectOnlyExpats = () => {
     const expatIds = eligibleRunEmployees
-      .filter((e) => e.nationality !== "SA" && e.nationality !== "سعودي")
+      .filter((e) => !(e.nationality && companyCountry && isNationalOf(e.nationality, companyCountry)))
       .map((e) => e.id);
     setSelectedRunEmpIds(expatIds);
   };
 
-  // Real-time calculation stats for selected employees
+  // Count-only summary keeps employee salary details in the Reports module.
   const selectedRunStats = useMemo(() => {
     const selectedEmps = employees.filter((e) => selectedRunEmpIds.includes(e.id));
-    const totalBasic = selectedEmps.reduce((sum, e) => sum + (e.basicSalary || 0), 0);
-    const totalGross = selectedEmps.reduce((sum, e) => sum + (e.totalSalary || (e.basicSalary || 0)), 0);
-    const saudiCount = selectedEmps.filter((e) => e.nationality === "SA" || e.nationality === "سعودي").length;
-    const expatCount = selectedEmps.length - saudiCount;
+    const saudiCount = selectedEmps.filter((e) => Boolean(e.nationality && companyCountry && isNationalOf(e.nationality, companyCountry))).length;
+    return { count: selectedEmps.length, saudiCount, expatCount: selectedEmps.length - saudiCount };
+  }, [employees, selectedRunEmpIds, companyCountry]);
 
-    return {
-      count: selectedEmps.length,
-      totalBasic,
-      totalGross,
-      saudiCount,
-      expatCount,
-    };
-  }, [employees, selectedRunEmpIds]);
+  const previewNewPayroll = async () => {
+    const requestedKey = latestPreviewKey.current;
+    setPreviewPending(true); setPreviewError(""); setRunPreview(null);
+    try {
+      const result = await previewPayrollServer({ data: { companyId: company.id, payrollGroupId: runGroupId || "all", replaceAll: replaceRunDraft, calculationBasis: runGroupId === "all" ? runBasis : undefined,
+        year: runYear, month: runMonth, branchId: runBranchId !== "all" ? runBranchId : undefined,
+        departmentId: runDeptFilter !== "all" ? runDeptFilter : undefined,
+        jobCategory: runCategoryFilter !== "all" ? runCategoryFilter : undefined,
+        periodCalculationMode: runPeriodMode, periodEndDate: runCustomEndDate, customDaysCount: runCustomDays,
+        selectedEmployeeIds: selectedRunEmpIds, schemeOverrides, registeredWages } });
+      if (requestedKey === latestPreviewKey.current) setRunPreview(result);
+    } catch (cause) { if (requestedKey === latestPreviewKey.current) setPreviewError(cause instanceof Error ? cause.message : "تعذر فحص المسير"); }
+    finally { setPreviewPending(false); }
+  };
 
   const handleRunNewPayroll = async () => {
-    const groupId = payrollGroups.some((group) => group.id === runGroupId)
-      ? runGroupId
-      : payrollGroups[0]?.id;
-    if (!groupId) {
-      toast.error("يجب إنشاء مجموعة رواتب أولاً قبل تشغيل المسير");
-      return;
-    }
+    const groupId = runGroupId === "all" || payrollGroups.length === 0 ? "all" :
+      payrollGroups.some(group => group.id === runGroupId) ? runGroupId : payrollGroups[0].id;
 
     if (selectedRunEmpIds.length === 0) {
       toast.error("يرجى اختيار موظف واحد على الأقل لتشغيل المسير");
@@ -471,10 +499,11 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
       return;
     }
 
-    const targetRunId = `pr-${groupId}-${runYear}-${String(runMonth).padStart(2, "0")}`;
+    if (!runPreview) { toast.error("راجع نتيجة فحص المسير قبل التشغيل"); return; }
     setIsRunningPayroll(true);
     try {
       const ok = await processPayrollRun(groupId, runYear, runMonth, {
+        companyId: company.id, schemeOverrides, registeredWages, replaceAll: replaceRunDraft, calculationBasis: groupId === "all" ? runBasis : undefined,
         branchId: runBranchId !== "all" ? runBranchId : undefined,
         departmentId: runDeptFilter !== "all" ? runDeptFilter : undefined,
         jobCategory: runCategoryFilter !== "all" ? runCategoryFilter : undefined,
@@ -485,7 +514,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
         runNotes: runNotes.trim() || undefined,
       });
       if (ok) {
-        setSelectedRunId(targetRunId);
+        setSelectedRunId("");
         setActiveTab("runs");
         setIsRunModalOpen(false);
       }
@@ -495,6 +524,9 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   };
 
   const handleExportWPS = () => {
+    if ((selectedRun?.countryCode || companyCountry) !== "SA") {
+      toast.error("ملف التحويل لهذه الدولة يحتاج قالب البنك المعتمد من شاشة حزم الدول"); return;
+    }
     if (!selectedRun) {
       toast.error("يرجى اختيار مسير رواتب أولاً");
       return;
@@ -589,28 +621,6 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     toast.success(
       "تم تصدير ملف حماية الأجور (WPS SIF) المعتمد بنجاح. حالة الملف: تم التوليد وبانتظار الإرسال والاعتماد البنكي (awaiting_submission)."
     );
-  };
-
-  const handleExportPayrollCSV = () => {
-    if (!selectedRun || selectedRunDetails.length === 0) return;
-    const data = selectedRunDetails.map((d) => ({
-      "الرقم الوظيفي": d.employeeNo,
-      "اسم الموظف": d.employeeName,
-      "المسمى الوظيفي": d.jobTitle,
-      "القسم / الإدارة": d.departmentName,
-      "الراتب الأساسي": d.basicSalary,
-      "بدل السكن": d.housingAllowance,
-      "بدل النقل": d.transportAllowance,
-      "أجر العمل الإضافي": d.overtimeAmount,
-      "التأمينات الاجتماعية (GOSI)": d.gosiEmployeeDeduction,
-      "استقطاع السلف": d.loanInstallmentDeduction,
-      "خصومات الغياب والتأخير": d.absenceLateDeduction,
-      "إجمالي الاستقطاعات": d.totalDeductions,
-      "صافي الراتب": d.netSalary,
-      "اسم البنك": d.bankName,
-      الآيبان: d.iban,
-    }));
-    exportToCSV(`Payroll_Run_${selectedRun.periodMonth}_${selectedRun.periodYear}`, data);
   };
 
   const handleCreateLoan = async () => {
@@ -718,19 +728,14 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-xl font-black text-foreground">
                   {section === "payroll"
-                    ? "مسيرات الرواتب وملفات حماية الأجور (WPS)"
+                    ? "مسيرات الرواتب"
                     : "إدارة السلف ومكافأة نهاية الخدمة والمخالصات"}
                 </h1>
-                <Badge className="text-[11px] font-bold border-emerald-500/30 text-emerald-600 bg-emerald-500/10 rounded-full px-2.5 py-0.5">
-                  شاشة العمليات والتشغيل المالي الشهري
-                </Badge>
-                <Badge variant="outline" className="text-[11px] font-bold border-primary/30 text-primary bg-primary/5 rounded-full px-2.5 py-0.5">
-                  {section === "payroll" ? "موثق مع حماية الأجور WPS" : "متوافق مع قوى ونظام العمل"}
-                </Badge>
+
               </div>
               <p className="text-xs text-muted-foreground font-medium mt-0.5">
                 {section === "payroll"
-                  ? "محرك احتساب الرواتب الآلي، خصومات التأمينات (GOSI)، حماية الأجور (WPS SIF)، وقسائم الرواتب المعتمدة"
+                  ? "احتساب الرواتب وفق دولة المنشأة وسياسة الاشتراك والضريبة، مع مراجعة النتيجة قبل إنشاء المسير"
                   : "إدارة السلف الشهرية، وجدولة الأقساط، ومخالصات نهاية الخدمة (EOSB) المتوافقة مع قوى ونظام العمل"}
               </p>
             </div>
@@ -738,6 +743,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {section === "payroll" && canManagePayroll && countryPack && <Button variant="outline" size="sm" disabled={!isLive} onClick={() => setCountryPolicyOpen(true)}>سياسة رواتب الدولة</Button>}
           {section === "payroll" && canManagePayroll && (
             <Button
               variant="outline"
@@ -752,7 +758,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
           {section === "payroll" && canManagePayroll && (
             <Button
               onClick={() => {
-                setRunGroupId(payrollGroups[0]?.id || "");
+                setRunGroupId(payrollGroups[0]?.id || "all");
                 setIsRunModalOpen(true);
               }}
               size="sm"
@@ -806,9 +812,6 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               <TabsTrigger value="runs" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-3.5">
                 مسيرات الرواتب الشهرية ({payrollRuns.length})
               </TabsTrigger>
-              <TabsTrigger value="distribution" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-3.5">
-                توزيع الرواتب حسب الإدارة
-              </TabsTrigger>
               <TabsTrigger value="salaryFiles" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-3.5">
                 ملفات الرواتب
               </TabsTrigger>
@@ -817,12 +820,6 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               </TabsTrigger>
               <TabsTrigger value="bank" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-3.5">
                 التحويل البنكي
-              </TabsTrigger>
-              <TabsTrigger value="reports" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-3.5">
-                التقارير الشهرية
-              </TabsTrigger>
-              <TabsTrigger value="reconciliation" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-3.5">
-                تسويات الرواتب
               </TabsTrigger>
             </>
           ) : (
@@ -879,7 +876,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                     </Badge>
                   </div>
                   <p className="text-xs text-muted-foreground font-medium mt-1">
-                    طريقة الاحتساب: ثابت 30 يوم • التغطية: {selectedRun.totalEmployees} موظف مسجل
+                    طريقة الاحتساب: {selectedRun.calculationBasis === "calendar_days" ? "أيام الشهر الفعلية" : selectedRun.calculationBasis === "working_days" ? "أيام العمل" : selectedRun.calculationBasis === "fixed_30_days" ? "ثابت 30 يوم" : "غير محدد"} • التغطية: {selectedRun.totalEmployees} موظف مسجل
                   </p>
                 </div>
 
@@ -899,15 +896,6 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                     </select>
                   )}
                   <Button
-                    onClick={handleExportPayrollCSV}
-                    variant="outline"
-                    size="sm"
-                    className="rounded-full text-xs font-bold gap-1.5 h-9 border-border/80 hover:bg-secondary cursor-pointer"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    تصدير كشف الرواتب
-                  </Button>
-                  <Button
                     onClick={handleExportWPS}
                     variant="outline"
                     size="sm"
@@ -916,7 +904,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                     <Download className="h-3.5 w-3.5" />
                     تحميل ملف حماية الأجور (SIF)
                   </Button>
-                  {canManagePayroll && ["draft", "calculated", "ready_for_review", "under_review"].includes(selectedRun.status) && (
+                  {canApprovePayroll && ["calculated", "under_review"].includes(selectedRun.status) && (
                     <Button
                       onClick={async () => {
                         if (blockingExceptions.length > 0) {
@@ -938,7 +926,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                       {isApprovingRun ? "جاري الاعتماد..." : "اعتماد المسير"}
                     </Button>
                   )}
-                  {canManagePayroll && ["approved", "draft", "ready_for_review"].includes(selectedRun.status) && (
+                  {canApprovePayroll && selectedRun.status === "approved" && (
                     <Button
                       onClick={async () => {
                         if (blockingExceptions.length > 0) {
@@ -960,7 +948,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                       {isLockingRun ? "جاري القفل..." : "قفل المسير وتثبيت السلف"}
                     </Button>
                   )}
-                  {canManagePayroll && ["locked", "confirmed_locked", "approved"].includes(selectedRun.status) && (
+                  {canApprovePayroll && ["locked", "confirmed_locked"].includes(selectedRun.status) && (
                     <Button
                       onClick={() => {
                         setReopenReason("");
@@ -974,22 +962,14 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                       إعادة فتح المسير
                     </Button>
                   )}
-                  {canManagePayroll && ["locked", "confirmed_locked", "approved"].includes(selectedRun.status) && (
+                  {canManagePayroll && ["locked", "confirmed_locked"].includes(selectedRun.status) && (
                     <Button
-                      onClick={async () => {
-                        setIsPayingRun(true);
-                        try {
-                          await markPayrollAsPaid(selectedRun.id);
-                        } finally {
-                          setIsPayingRun(false);
-                        }
-                      }}
-                      disabled={isPayingRun}
+                      onClick={() => setActiveTab("payments")}
                       size="sm"
                       className="rounded-full text-xs font-bold bg-purple-600 hover:bg-purple-700 text-white gap-1.5 h-9 px-4 cursor-pointer"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
-                      {isPayingRun ? "جاري التأكيد..." : "تأكيد الصرف البنكي"}
+                      الانتقال إلى دفع الرواتب
                     </Button>
                   )}
                 </div>
@@ -1021,171 +1001,10 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                 </div>
               )}
 
-              {/* Totals Summary Cards */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
-                <div className="classera-kpi-card p-4">
-                  <span className="text-muted-foreground font-bold text-xs">إجمالي الراتب الأساسي</span>
-                  <p className="text-lg font-black text-foreground mt-1 font-mono font-tabular-nums">
-                    {selectedRun.totalBasicSalary.toLocaleString()} ر.س
-                  </p>
-                </div>
-                <div className="classera-kpi-card p-4">
-                  <span className="text-muted-foreground font-bold text-xs">البدلات والعمل الإضافي</span>
-                  <p className="text-lg font-black text-emerald-600 mt-1 font-mono font-tabular-nums">
-                    +{(selectedRun.totalAllowances + selectedRun.totalOvertimeAmount).toLocaleString()} ر.س
-                  </p>
-                </div>
-                <div className="classera-kpi-card p-4">
-                  <span className="text-muted-foreground font-bold text-xs">الاستقطاعات والتأمينات</span>
-                  <p className="text-lg font-black text-destructive mt-1 font-mono font-tabular-nums">
-                    -{selectedRun.totalDeductions.toLocaleString()} ر.س
-                  </p>
-                </div>
-                <div className="classera-kpi-card p-4">
-                  <span className="text-primary font-bold text-xs">صافي المسير النهائي</span>
-                  <p className="text-xl font-black text-primary mt-1 font-mono font-tabular-nums">
-                    {selectedRun.totalNetSalary.toLocaleString()} ر.س
-                  </p>
-                </div>
-              </div>
-
-              {/* Filter Bar */}
-              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/60">
-                <div className="relative flex-1 min-w-[200px] max-w-sm">
-                  <Search className="absolute right-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                  <input
-                    type="text"
-                    value={detailSearch}
-                    onChange={(e) => setDetailSearch(e.target.value)}
-                    placeholder="بحث باسم الموظف أو الرقم الوظيفي..."
-                    className="w-full h-9 rounded-full border border-border/80 bg-muted/40 pr-9 pl-4 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                  />
-                </div>
-                <select
-                  value={detailDeptFilter}
-                  onChange={(e) => setDetailDeptFilter(e.target.value)}
-                  className="h-9 rounded-full border border-border/80 bg-muted/40 px-3 text-xs font-medium focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                >
-                  <option value="all">جميع الإدارات والأقسام</option>
-                  {uniqueDepartments.map((dept) => (
-                    <option key={dept} value={dept}>
-                      {dept}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Employee Breakdown Table */}
-              <div className="overflow-x-auto rounded-2xl border border-border/60">
-                <table className="w-full text-xs">
-                  <thead className="classera-table-head">
-                    <tr>
-                      <th className="py-3 px-3 text-start">الموظف</th>
-                      <th className="py-3 px-3 text-start">الراتب الأساسي</th>
-                      <th className="py-3 px-3 text-start">بدل السكن والنقل</th>
-                      <th className="py-3 px-3 text-start">عمل إضافي (م107)</th>
-                      <th className="py-3 px-3 text-start">التأمينات (GOSI)</th>
-                      <th className="py-3 px-3 text-start">سلف وخصومات شاملة</th>
-                      <th className="py-3 px-3 text-start font-bold text-foreground">الصافي المحول</th>
-                      <th className="py-3 px-3 text-center">القسيمة</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/60">
-                    {filteredRunDetails.map((item) => {
-                      const nonGosiDeduction = Number(
-                        (item.totalDeductions - item.gosiEmployeeDeduction).toFixed(2),
-                      );
-                      return (
-                        <tr key={item.id} className="classera-table-row group">
-                          <td className="py-3 px-3">
-                            <button
-                              type="button"
-                              onClick={() => openEmployeeProfile(item.employeeId)}
-                              className="text-start font-bold text-foreground block group-hover:text-primary group-hover:underline cursor-pointer"
-                            >
-                              {item.employeeName}
-                            </button>
-                            <span className="block text-[10px] font-normal text-muted-foreground font-mono">
-                              {item.employeeNo} • {item.departmentName}
-                            </span>
-                          </td>
-                          <td className="py-3 px-3 font-mono">
-                            {item.basicSalary.toLocaleString()} ر.س
-                          </td>
-                          <td className="py-3 px-3 font-mono text-emerald-600 font-bold">
-                            +{(item.housingAllowance + item.transportAllowance).toLocaleString()} ر.س
-                          </td>
-                          <td className="py-3 px-3 font-mono font-bold">
-                            {item.overtimeAmount > 0 ? (
-                              <span className="text-primary font-bold">
-                                +{item.overtimeAmount.toLocaleString()} ر.س
-                              </span>
-                            ) : (
-                              <span className="text-muted-foreground">0</span>
-                            )}
-                          </td>
-                          <td className="py-3 px-3 font-mono text-destructive">
-                            -{item.gosiEmployeeDeduction.toLocaleString()} ر.س
-                          </td>
-                          <td className="py-3 px-3 font-mono text-destructive">
-                            {nonGosiDeduction > 0 ? (
-                              <div>
-                                <span className="font-bold">
-                                  -{nonGosiDeduction.toLocaleString()} ر.س
-                                </span>
-                                <div className="text-[9px] text-muted-foreground font-sans font-normal mt-0.5 flex flex-wrap gap-1">
-                                  {item.absenceLateDeduction > 0 && (
-                                    <span className="bg-destructive/10 text-destructive px-1.5 py-0.2 rounded-full">
-                                      بصمة/غياب: -{item.absenceLateDeduction}
-                                    </span>
-                                  )}
-                                  {item.unpaidLeaveDeduction > 0 && (
-                                    <span className="bg-amber-500/10 text-amber-700 px-1.5 py-0.2 rounded-full">
-                                      إجازات: -{item.unpaidLeaveDeduction}
-                                    </span>
-                                  )}
-                                  {item.loanInstallmentDeduction > 0 && (
-                                    <span className="bg-purple-500/10 text-purple-700 px-1.5 py-0.2 rounded-full">
-                                      سلفة: -{item.loanInstallmentDeduction}
-                                    </span>
-                                  )}
-                                  {item.otherDeductions > 0 && (
-                                    <span className="bg-rose-500/10 text-rose-700 px-1.5 py-0.2 rounded-full">
-                                      جزاءات: -{item.otherDeductions}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            ) : (
-                              <span className="text-muted-foreground">0</span>
-                            )}
-                          </td>
-                          <td className="py-3 px-3 font-mono font-black text-foreground">
-                            {item.netSalary.toLocaleString()} ر.س
-                          </td>
-                          <td className="py-3 px-3 text-center">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setSelectedPayslipEmployee(item)}
-                              className="h-7 text-xs text-primary gap-1 font-bold rounded-full hover:bg-secondary px-3 cursor-pointer"
-                            >
-                              <FileText className="h-3.5 w-3.5" />
-                              القسيمة
-                            </Button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {filteredRunDetails.length === 0 && (
-                      <tr>
-                        <td colSpan={8} className="text-center py-8 text-muted-foreground">
-                          لا توجد بيانات موظفين تطابق البحث المحدد
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
+              <div className="rounded-2xl border border-dashed border-primary/30 bg-primary/5 p-4 text-sm">
+                <p className="font-bold text-foreground">اكتمل تجهيز شاشة المسير وإجراءاته.</p>
+                <p className="mt-1 text-xs text-muted-foreground">تفاصيل الموظفين والرواتب والقسائم والتوزيع الإداري متاحة في قسم التقارير.</p>
+                <a href="/reports?tab=payroll" className="mt-3 inline-flex items-center rounded-lg border border-border px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">فتح تقارير الرواتب</a>
               </div>
             </div>
           ) : (
@@ -1198,14 +1017,15 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                   لم يتم تشغيل أي مسير رواتب بعد
                 </h3>
                 <p className="text-xs text-muted-foreground font-medium leading-relaxed">
-                  يمكنك تشغيل أول مسير رواتب للمنشأة الآن؛ سيقوم النظام تلقائياً بتجميع بيانات البصمة والحضور،
-                  واحتساب دقائق التأخير والانصراف المبكر، والإجازات غير المدفوعة والمرضية (م117)، والجزاءات، وأقساط السلف والتأمينات الاجتماعية.
+                  اختر الفترة والموظفين، ثم راجع الاستحقاقات والخصومات وسياسة دولة المنشأة قبل إنشاء المسير.
                 </p>
               </div>
               {canManagePayroll && (
                 <Button
                   onClick={() => {
-                    setRunGroupId(payrollGroups[0]?.id || "");
+                    setRunGroupId(payrollGroups[0]?.id || "all");
+                    setRunWizardStep(1);
+                    setRunPreview(null);
                     setIsRunModalOpen(true);
                   }}
                   className="classera-btn-primary rounded-full font-bold text-xs h-11 px-8 gap-2 shadow-sm cursor-pointer mt-2"
@@ -1218,41 +1038,18 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
           )}
         </TabsContent>
 
-        {/* Tab: Payroll distribution by organizational unit */}
-        <TabsContent value="distribution" className="space-y-4 pt-4">
-          <PayrollDistributionPanel
-            orgUnits={orgUnits}
-            employees={employees}
-            details={selectedRunDetails}
-            periodLabel={
-              selectedRun ? `${selectedRun.periodMonth}-${selectedRun.periodYear}` : "تقديري"
-            }
-            isEstimate={selectedRunDetails.length === 0}
-          />
-        </TabsContent>
-
         {/* Tab: Real salary files per employee */}
         <TabsContent value="salaryFiles" className="space-y-4 pt-4">
           <SalaryFilesPanel />
-        </TabsContent>
-
-        {/* Tab: Monthly reconciliation & per-employee points report */}
-        <TabsContent value="reconciliation" className="space-y-4 pt-4">
-          <PayrollReconciliationPanel />
-          <SettlementNotificationsPanel />
         </TabsContent>
 
         <TabsContent value="bank" className="space-y-4 pt-4">
           <BankTransferPanel />
         </TabsContent>
 
-        <TabsContent value="reports" className="space-y-4 pt-4">
-          <MonthlyReportsPanel />
-        </TabsContent>
-
         {/* Tab: Monthly salary disbursement */}
         <TabsContent value="payments" className="space-y-4 pt-4">
-          <PayrollPaymentsPanel />
+          <PayrollPaymentsPanel initialRunId={selectedRun?.id} />
         </TabsContent>
 
 
@@ -1307,13 +1104,13 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                     <div>
                       مبلغ السلفة الإجمالي:{" "}
                       <span className="font-bold text-foreground font-mono">
-                        {l.principalAmount.toLocaleString()} ر.س
+                        {money(l.principalAmount)}
                       </span>
                     </div>
                     <div>
                       القسط الشهري:{" "}
                       <span className="font-bold text-foreground font-mono">
-                        {l.monthlyInstallment.toLocaleString()} ر.س
+                        {money(l.monthlyInstallment)}
                       </span>
                     </div>
                     <div>
@@ -1325,7 +1122,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                     <div>
                       الرصيد المتبقي:{" "}
                       <span className="font-bold text-destructive font-mono">
-                        {l.remainingBalance.toLocaleString()} ر.س
+                        {money(l.remainingBalance)}
                       </span>
                     </div>
                   </div>
@@ -1531,18 +1328,18 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                   <div className="flex justify-between">
                     <span>مكافأة نهاية الخدمة (EOSB):</span>
                     <span className="font-bold text-emerald-600 font-mono">
-                      {s.eosbAmount.toLocaleString()} ر.س
+                      {money(s.eosbAmount)}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span>تصفية رصيد الإجازات:</span>
                     <span className="font-bold text-foreground font-mono">
-                      {s.leaveBalancePayoutAmount.toLocaleString()} ر.س ({s.leaveBalancePayoutDays} يوم)
+                      {money(s.leaveBalancePayoutAmount)} ({s.leaveBalancePayoutDays} يوم)
                     </span>
                   </div>
                   <div className="flex justify-between font-black text-primary border-t border-border/60 pt-2 text-sm">
                     <span>صافي الشيك النهائي:</span>
-                    <span className="font-mono">{s.netSettlementAmount.toLocaleString()} ر.س</span>
+                    <span className="font-mono">{money(s.netSettlementAmount)}</span>
                   </div>
                 </div>
 
@@ -1564,6 +1361,14 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
       </Tabs>
 
       {/* MODAL 1: Run Payroll Setup */}
+      {companyCountry && <Dialog open={countryPolicyOpen} onOpenChange={setCountryPolicyOpen}>
+        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>سياسة الرواتب — {countryPack?.nameAr}</DialogTitle><DialogDescription>إصدارات مؤرخة لقواعد الاشتراك والضريبة. تبقى نسخة القواعد محفوظة مع كل مسير.</DialogDescription></DialogHeader>
+          <CountryPayrollPolicyPanel key={`${company.id}-${companyCountry}`} companyId={company.id} country={companyCountry} initialEffectiveFrom={`${runYear}-${String(runMonth).padStart(2, "0")}-01`}
+            onSaved={() => { void countryPolicies.refetch(); setRunPreview(null); toast.success("تم حفظ إصدار السياسة"); }} />
+        </DialogContent>
+      </Dialog>}
+
       <Dialog open={isRunModalOpen} onOpenChange={setIsRunModalOpen}>
         <DialogContent className="max-w-4xl rounded-3xl p-6 md:p-8 overflow-y-auto max-h-[92vh] border border-border/80 shadow-2xl space-y-5">
           <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
@@ -1581,10 +1386,23 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               </Badge>
             </div>
             <DialogDescription className="text-xs font-medium text-muted-foreground mt-1">
-              حدد دورة الرواتب، الفرع، فترة الاحتساب، وفلاتر الموظفين مع إمكانية التحديد المتعدد (Multi-select)
+              اختر دورة الرواتب والموظفين المطلوبين، ثم راجع المعاينة قبل الإنشاء. خيارات الفترة والفلاتر المتقدمة اختيارية.
             </DialogDescription>
+            <div className="grid grid-cols-3 gap-2 pt-2" aria-label="خطوات إنشاء المسير">
+              {[
+                { step: 1, label: "دورة الرواتب" },
+                { step: 2, label: "اختيار الموظفين" },
+                { step: 3, label: "المراجعة والإنشاء" },
+              ].map(({ step, label }) => (
+                <div key={step} className={`rounded-xl border px-3 py-2 text-center text-[11px] ${runWizardStep === step ? "border-primary bg-primary/10 text-primary font-bold" : "border-border/60 text-muted-foreground"}`}>
+                  <span className="me-1">{step}.</span>{label}
+                </div>
+              ))}
+            </div>
           </DialogHeader>
 
+          {runWizardStep === 1 && (
+            <div className="space-y-4">
           {/* Section 1: الدورة والفرع */}
           <div className="rounded-2xl border border-border/80 bg-muted/20 p-4 space-y-3">
             <div className="flex items-center gap-2 text-xs font-black text-foreground">
@@ -1592,6 +1410,21 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               <span>1. محددات الدورة ومقر العمل (الفرع)</span>
             </div>
 
+            <div className="rounded-xl border bg-card p-3 text-sm space-y-2">
+              <div className="flex flex-wrap justify-between gap-2"><span>دولة المنشأة — {countryPack?.nameAr || "تحتاج تهيئة"}</span><span>العملة — {countryPack?.currencyCode || company.currency}</span></div>
+              {countryPolicies.isLoading ? (
+                <p className="text-xs text-muted-foreground">جارٍ التحقق من سياسة الدولة للفترة المختارة...</p>
+              ) : countryPolicies.isError ? (
+                <p role="alert" className="text-xs text-destructive">تعذر قراءة سياسة الدولة؛ أعد المحاولة قبل متابعة إنشاء المسير.</p>
+              ) : countryPolicyState.error ? (
+                <p role="alert" className="text-xs text-destructive">{countryPolicyState.error}</p>
+              ) : activeCountryPolicy ? (
+                <p role="status" className="text-xs text-emerald-700">السياسة المعتمدة: {activeCountryPolicy.policy.name} — تغطي الفترة المختارة.</p>
+              ) : (
+                <p role="status" className="text-xs text-muted-foreground">السعودية — سيُستخدم إعداد التأمينات الحالي.</p>
+              )}
+              <Button type="button" variant="outline" size="sm" onClick={() => setCountryPolicyOpen(true)}>إعداد سياسة الدولة</Button>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
               <div className="space-y-1.5">
                 <label className="font-bold text-foreground" htmlFor="payroll-group">
@@ -1603,12 +1436,18 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                   onChange={(event) => setRunGroupId(event.target.value)}
                   className="h-10 w-full rounded-xl border border-border/80 bg-card px-3 font-bold text-xs focus:outline-none focus:ring-2 focus:ring-primary/40 shadow-xs"
                 >
+                  <option value="all">جميع موظفي المنشأة</option>
                   {payrollGroups.map((group) => (
                     <option key={group.id} value={group.id}>
                       {group.nameAr}
                     </option>
                   ))}
                 </select>
+                {runGroupId === "all" && <label className="block space-y-1.5">أساس الحساب
+                  <select aria-label="أساس حساب مسير المنشأة" className="h-10 w-full rounded-xl border bg-card px-3" value={runBasis} onChange={event => setRunBasis(event.target.value as typeof runBasis)}>
+                    <option value="fixed_30_days">ثابت 30 يومًا</option><option value="calendar_days">الأيام الفعلية للشهر</option>
+                  </select>
+                </label>}
               </div>
 
               <div className="space-y-1.5">
@@ -1683,12 +1522,13 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             </div>
           </div>
 
-          {/* Section 2: فترة الاحتساب والتخصيص */}
-          <div className="rounded-2xl border border-border/80 bg-muted/20 p-4 space-y-3">
+          <details className="rounded-2xl border border-border/80 bg-muted/20 p-4">
+            <summary className="cursor-pointer text-xs font-black text-foreground">خيارات متقدمة: تخصيص فترة الاحتساب</summary>
+            <div className="mt-3 space-y-3">
             <div className="flex items-center justify-between text-xs">
               <div className="flex items-center gap-2 font-black text-foreground">
                 <Calendar className="h-4 w-4 text-primary" />
-                <span>2. فترة ونطاق الاحتساب (مرونة التاريخ والأيام)</span>
+                <span>فترة احتساب مخصصة (اختياري)</span>
               </div>
               <span className="text-[11px] text-muted-foreground font-medium">
                 احتساب تناسبي تلقائي وفق نظام العمل
@@ -1712,7 +1552,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                   </div>
                 </div>
                 <p className="text-[11px] text-muted-foreground leading-relaxed">
-                  30 يوماً كاملة (المعيار النظامي الثابت لحساب الأجور الشهرية)
+                  شهر كامل وفق أساس الحساب المحدد في مجموعة الرواتب
                 </p>
               </button>
 
@@ -1801,18 +1641,25 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                   <span className="text-xs font-bold text-foreground">يوماً</span>
                 </div>
                 <p className="text-[11px] text-muted-foreground">
-                  سيتم احتساب الأجر بنسبة ({runCustomDays} / 30) من الراتب الشهري التعاقدي.
+                  سيتم احتساب الفترة من أول الشهر إلى اليوم {runCustomDays} وفق سياسة المجموعة وتواريخ استحقاق كل موظف.
                 </p>
               </div>
             )}
-          </div>
+            </div>
+          </details>
 
-          {/* Section 3: فلاتر تصفية الموظفين */}
-          <div className="rounded-2xl border border-border/80 bg-muted/20 p-4 space-y-3">
+            </div>
+          )}
+
+          {runWizardStep === 2 && (
+            <div className="space-y-4">
+          <details className="rounded-2xl border border-border/80 bg-muted/20 p-4">
+            <summary className="cursor-pointer text-xs font-black text-foreground">خيارات متقدمة: فرز الموظفين حسب الإدارة والفئة والبحث</summary>
+            <div className="mt-3 space-y-3">
             <div className="flex items-center justify-between text-xs">
               <div className="flex items-center gap-2 font-black text-foreground">
                 <SlidersHorizontal className="h-4 w-4 text-primary" />
-                <span>3. فلاتر التصفية والبحث السريع للموظفين</span>
+                <span>فلاتر اختيارية لتحديد الموظفين</span>
               </div>
             </div>
 
@@ -1881,7 +1728,8 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                 </div>
               </div>
             </div>
-          </div>
+            </div>
+          </details>
 
           {/* Section 4: جدول الموظفين المشمولين وتحديد المالت سلكت */}
           <div className="rounded-2xl border border-border/80 bg-card p-4 space-y-3">
@@ -1889,7 +1737,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               <div className="flex items-center gap-2">
                 <Users className="h-4 w-4 text-primary" />
                 <span className="text-xs font-black text-foreground">
-                  4. اختيار الموظفين المشمولين في المسير (Multi-Select)
+                  اختيار الموظفين المشمولين في المسير
                 </span>
                 <Badge variant="secondary" className="text-[11px] font-bold px-2 py-0.5">
                   تم تحديد {selectedRunStats.count} من أصل {eligibleRunEmployees.length}
@@ -1924,7 +1772,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                   onClick={handleSelectOnlySaudis}
                   className="h-7 text-[11px] font-bold rounded-lg px-2 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10 cursor-pointer"
                 >
-                  🇸🇦 سعوديون فقط
+                  مواطنو دولة المنشأة
                 </Button>
                 <Button
                   type="button"
@@ -1957,21 +1805,20 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                     <th className="p-2.5">الموظف</th>
                     <th className="p-2.5">الإدارة / الوظيفة</th>
                     <th className="p-2.5">الفرع / الموقع</th>
-                    <th className="p-2.5 text-left font-mono">الأساسي (ر.س)</th>
-                    <th className="p-2.5 text-left font-mono">الإجمالي (ر.س)</th>
+                    <th className="p-2.5">نظام الاشتراك</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
                   {eligibleRunEmployees.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="text-center py-8 text-muted-foreground text-xs font-medium">
+                      <td colSpan={5} className="text-center py-8 text-muted-foreground text-xs font-medium">
                         لا يوجد موظفون مطابقون للفلاتر المحددة حالياً. جرّب تغيير الفرع أو القسم أو مسح حقل البحث.
                       </td>
                     </tr>
                   ) : (
                     eligibleRunEmployees.map((emp) => {
                       const isSelected = selectedRunEmpIds.includes(emp.id);
-                      const isSaudi = emp.nationality === "SA" || emp.nationality === "سعودي";
+                      const isSaudi = Boolean(emp.nationality && companyCountry && isNationalOf(emp.nationality, companyCountry));
                       const branch = workLocations.find((l) => l.id === emp.workLocationId || l.id === (emp as any).locationId);
                       const dept = orgUnits.find((u) => u.id === emp.departmentId);
 
@@ -1997,7 +1844,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                             <div className="font-bold text-foreground flex items-center gap-1.5">
                               <span>{emp.fullName || `${emp.firstNameAr || ""} ${emp.lastNameAr || ""}`}</span>
                               <Badge variant="outline" className={`text-[10px] px-1 py-0 font-bold ${isSaudi ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20" : "bg-blue-500/10 text-blue-600 border-blue-500/20"}`}>
-                                {isSaudi ? "سعودي" : "مقيم"}
+                                {isSaudi ? "مواطن" : "غير مواطن"}
                               </Badge>
                             </div>
                             <span className="text-[10px] font-mono text-muted-foreground">
@@ -2013,12 +1860,19 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                               {branch ? branch.nameAr : "المقر الرئيسي"}
                             </span>
                           </td>
-                          <td className="p-2.5 text-left font-mono font-bold text-foreground">
-                            {(emp.basicSalary || 0).toLocaleString()}
+                          <td className="p-2.5 space-y-1" onClick={event => event.stopPropagation()}>
+                            <select aria-label={`نظام الاشتراك ${emp.employeeNo}`} className="w-full rounded-lg border bg-card p-2 text-xs"
+                              value={schemeOverrides[emp.id] ?? ""} onChange={event => setSchemeOverrides(current => ({ ...current, [emp.id]: event.target.value }))}>
+                              <option value="">من ملف الموظف أو حسب الفئة</option>
+                              {activeCountryPolicy ? activeCountryPolicy.policy.schemes.map(scheme => <option key={scheme.code} value={scheme.code}>{scheme.name}</option>) :
+                                companyCountry === "SA" && <><option value="legacy">التأمينات — النظام القديم</option><option value="new_1445">التأمينات — نظام 1445هـ</option></>}
+                            </select>
+                            {activeCountryPolicy?.policy.schemes.some(scheme => scheme.contributions.some(component => component.basis === "registered")) &&
+                              <input aria-label={`أجر الاشتراك ${emp.employeeNo}`} type="number" min="0" step="0.001" placeholder="أجر الاشتراك المسجل"
+                                className="w-full rounded-lg border bg-card p-2 text-xs" value={registeredWages[emp.id] ?? ""}
+                                onChange={event => setRegisteredWages(current => { const next = { ...current }; if (event.target.value === "") delete next[emp.id]; else next[emp.id] = Number(event.target.value); return next; })} />}
                           </td>
-                          <td className="p-2.5 text-left font-mono font-bold text-primary">
-                            {(emp.totalSalary || emp.basicSalary || 0).toLocaleString()}
-                          </td>
+
                         </tr>
                       );
                     })
@@ -2028,7 +1882,12 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             </div>
           </div>
 
-          {/* Section 5: ملاحظات المسير وموجز الإحصاءات */}
+            </div>
+          )}
+
+          {runWizardStep === 3 && (
+            <div className="space-y-4">
+          {/* ملاحظات المسير وموجز الإحصاءات */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="md:col-span-2 space-y-1.5">
               <label className="text-xs font-bold text-foreground" htmlFor="run-notes-field">
@@ -2044,191 +1903,54 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               />
             </div>
 
-            {/* Instant mini statistics */}
-            <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 flex flex-col justify-between">
-              <div className="text-[11px] text-muted-foreground font-bold">تقديرات المسير المحدد:</div>
-              <div className="flex items-center justify-between mt-1 text-xs">
-                <span className="font-bold text-foreground">إجمالي الرواتب:</span>
-                <span className="font-mono font-black text-primary">
-                  {selectedRunStats.totalGross.toLocaleString()} ر.س
-                </span>
-              </div>
-              <div className="flex items-center justify-between text-[11px] text-muted-foreground mt-0.5">
-                <span>الموظفون المشمولون:</span>
-                <span className="font-bold text-foreground">
-                  {selectedRunStats.count} موظف ({selectedRunStats.saudiCount}س / {selectedRunStats.expatCount}م)
-                </span>
-              </div>
+            <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 text-xs">
+              <span className="font-bold text-foreground">الموظفون المحددون:</span>{" "}
+              <span className="text-muted-foreground">{selectedRunStats.count} موظف ({selectedRunStats.saudiCount} مواطن / {selectedRunStats.expatCount} غير مواطن)</span>
             </div>
           </div>
 
-          <DialogFooter className="mt-4 flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-border/60">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setIsRunModalOpen(false)}
-              disabled={isRunningPayroll}
-              className="rounded-full text-xs font-bold px-5 h-10 border-border/80 cursor-pointer w-full sm:w-auto"
-            >
-              إلغاء
-            </Button>
+          <div className="rounded-xl border p-4 space-y-3">
+            <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={replaceRunDraft} onChange={event => setReplaceRunDraft(event.target.checked)} />إعادة بناء مسودة المسير بالاختيارات الحالية. يستبدل الموظفون والتفاصيل السابقة في المسودة بنتيجة هذه الاختيارات.</label>
+            <Button type="button" variant="outline" onClick={previewNewPayroll} disabled={!isLive || previewPending || selectedRunStats.count === 0}>{previewPending ? "جارٍ فحص الجاهزية والاحتساب..." : "مراجعة المسير قبل الإنشاء"}</Button>
+            {previewError && <p role="alert" className="text-sm text-destructive">{previewError}</p>}
+            {runPreview && <div role="status" className="text-sm space-y-1">
+              <p>{runPreview.policyVersion} — {runPreview.employees} موظف</p>
+              {runPreview.excludedEmployees > 0 && <p>المستبعدون وفق الأهلية والفترة — {runPreview.excludedEmployees}</p>}
+              <p>صافي المسير {formatPayrollMoney(runPreview.totalNet, runPreview.currency)}</p>
+              <p>الاستقطاعات {formatPayrollMoney(runPreview.totalDeductions, runPreview.currency)}، منها ضريبة الدخل {formatPayrollMoney(runPreview.totalTax, runPreview.currency)}</p>
+              <p>اشتراكات المنشأة {formatPayrollMoney(runPreview.totalEmployerGosi, runPreview.currency)}</p>
+              <p className="text-xs text-muted-foreground">معاينة للفترة والموظفين المختارين. يعاد التحقق والاحتساب عند الحفظ.</p>
+            </div>}
+          </div>
+              </div>
+          )}
 
-            <Button
-              size="sm"
-              onClick={handleRunNewPayroll}
-              disabled={payrollGroups.length === 0 || isRunningPayroll || selectedRunStats.count === 0}
-              className="rounded-full text-xs font-bold bg-primary hover:bg-primary/90 text-primary-foreground px-7 h-10 shadow-md cursor-pointer w-full sm:w-auto"
-            >
-              {isRunningPayroll ? (
-                "جاري المعالجة والاحتساب..."
-              ) : (
-                `بدء تشغيل المسير المالي (${selectedRunStats.count} موظف)`
+          <DialogFooter className="mt-4 flex flex-col-reverse sm:flex-row items-center justify-between gap-2 border-t border-border/60 pt-4">
+            <Button type="button" variant="outline" size="sm" onClick={() => setIsRunModalOpen(false)} disabled={isRunningPayroll}
+              className="h-10 w-full rounded-full text-xs font-bold sm:w-auto">إلغاء</Button>
+            <div className="flex w-full gap-2 sm:w-auto">
+              {runWizardStep > 1 && (
+                <Button type="button" variant="outline" size="sm" onClick={() => setRunWizardStep(runWizardStep === 3 ? 2 : 1)} disabled={isRunningPayroll}
+                  className="h-10 flex-1 rounded-full text-xs font-bold sm:flex-none">السابق</Button>
               )}
-            </Button>
+              {runWizardStep < 3 ? (
+                <Button type="button" size="sm" onClick={() => setRunWizardStep(runWizardStep === 1 ? 2 : 3)}
+                  disabled={(isLive && runWizardStep === 1 && !countryPolicyReady) ||
+                    (runWizardStep === 2 && selectedRunStats.count === 0)}
+                  className="h-10 flex-1 rounded-full bg-primary px-6 text-xs font-bold text-primary-foreground sm:flex-none">
+                  {runWizardStep === 1 ? "التالي: اختيار الموظفين" : "التالي: مراجعة المسير"}
+                </Button>
+              ) : (
+                <Button type="button" size="sm" onClick={handleRunNewPayroll}
+                  disabled={isRunningPayroll || selectedRunStats.count === 0 || !runPreview || previewPending}
+                  className="h-10 flex-1 rounded-full bg-primary px-6 text-xs font-bold text-primary-foreground sm:flex-none">
+                  {isRunningPayroll ? "جارٍ إنشاء المسير..." : `إنشاء المسير — ${selectedRunStats.count} موظف`}
+                </Button>
+              )}
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {/* MODAL 2: Digital Payslip Modal */}
-      {selectedPayslipEmployee && (
-        <Dialog
-          open={!!selectedPayslipEmployee}
-          onOpenChange={() => setSelectedPayslipEmployee(null)}
-        >
-          <DialogContent className="max-w-lg rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
-            <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
-            <div className="border-b border-border/60 pb-4 text-center space-y-2 pt-1">
-              <div className="flex justify-center mb-1">
-                <AppLogo height={38} />
-              </div>
-              <h2 className="text-base font-black text-foreground">
-                قسيمة الراتب الإلكترونية المعتمدة
-              </h2>
-              <p className="text-xs text-muted-foreground font-medium">
-                شهر {selectedRun?.periodMonth ?? "—"} / {selectedRun?.periodYear ?? "—"} •{" "}
-                {company.legalNameAr}
-              </p>
-              <span className="text-[10px] text-muted-foreground font-mono">
-                سجل تجاري: {company.crNumber || "—"} | الرقم الضريبي: {company.taxNumber || "—"}
-              </span>
-            </div>
-
-            <div className="space-y-3 text-xs py-2">
-              <div className="grid grid-cols-2 gap-2 p-3 rounded-2xl bg-muted/30 border border-border/60 font-medium">
-                <div>
-                  <span className="text-muted-foreground block text-[10px]">اسم الموظف:</span>
-                  <span className="font-bold text-foreground">{selectedPayslipEmployee.employeeName}</span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground block text-[10px]">الرقم الوظيفي:</span>
-                  <span className="font-mono font-bold">{selectedPayslipEmployee.employeeNo}</span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground block text-[10px]">الإدارة / القسم:</span>
-                  <span className="font-bold">{selectedPayslipEmployee.departmentName}</span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground block text-[10px]">البنك والآيبان:</span>
-                  <span className="font-mono font-bold text-primary">{selectedPayslipEmployee.bankName}</span>
-                </div>
-              </div>
-
-              {/* Earnings & Deductions Breakdown */}
-              <div className="rounded-2xl border border-border/80 bg-muted/20 p-4 space-y-2 font-mono">
-                <div className="flex justify-between">
-                  <span>الراتب الأساسي:</span>
-                  <span>{selectedPayslipEmployee.basicSalary.toLocaleString()} ر.س</span>
-                </div>
-                <div className="flex justify-between text-emerald-600 font-bold">
-                  <span>بدل السكن:</span>
-                  <span>+{selectedPayslipEmployee.housingAllowance.toLocaleString()} ر.س</span>
-                </div>
-                <div className="flex justify-between text-emerald-600 font-bold">
-                  <span>بدل النقل:</span>
-                  <span>+{selectedPayslipEmployee.transportAllowance.toLocaleString()} ر.س</span>
-                </div>
-
-                {selectedPayslipEmployee.overtimeAmount > 0 && (
-                  <div className="flex justify-between text-primary font-bold">
-                    <span>بدل ساعات عمل إضافي (المادة 107 - نظام العمل):</span>
-                    <span>+{selectedPayslipEmployee.overtimeAmount.toLocaleString()} ر.س</span>
-                  </div>
-                )}
-
-                <div className="flex justify-between text-destructive font-bold">
-                  <span>التأمينات الاجتماعية (GOSI):</span>
-                  <span>-{selectedPayslipEmployee.gosiEmployeeDeduction.toLocaleString()} ر.س</span>
-                </div>
-
-                {selectedPayslipEmployee.loanInstallmentDeduction > 0 && (
-                  <div className="flex justify-between text-destructive font-bold">
-                    <span>استقطاع السلفة الشهرية:</span>
-                    <span>-{selectedPayslipEmployee.loanInstallmentDeduction.toLocaleString()} ر.س</span>
-                  </div>
-                )}
-
-                {selectedPayslipEmployee.absenceLateDeduction > 0 && (
-                  <div className="flex justify-between text-destructive font-bold">
-                    <span>استقطاع التأخير والانصراف المبكر والغياب:</span>
-                    <span>-{selectedPayslipEmployee.absenceLateDeduction.toLocaleString()} ر.س</span>
-                  </div>
-                )}
-
-                {selectedPayslipEmployee.unpaidLeaveDeduction > 0 && (
-                  <div className="flex justify-between text-destructive font-bold">
-                    <span>استقطاع الإجازات غير مدفوعة الأجر والمرضية (م117):</span>
-                    <span>-{selectedPayslipEmployee.unpaidLeaveDeduction.toLocaleString()} ر.س</span>
-                  </div>
-                )}
-
-                {selectedPayslipEmployee.otherDeductions > 0 && (
-                  <div className="flex justify-between text-destructive font-bold">
-                    <span>الجزاءات والمخالفات الإدارية المعتمدة:</span>
-                    <span>-{selectedPayslipEmployee.otherDeductions.toLocaleString()} ر.س</span>
-                  </div>
-                )}
-
-                <div className="border-t border-border/60 pt-2.5 flex justify-between font-black text-sm text-primary">
-                  <span>صافي الراتب المحول للحساب:</span>
-                  <span>{selectedPayslipEmployee.netSalary.toLocaleString()} ر.س</span>
-                </div>
-              </div>
-
-              {/* Security Seal */}
-              <div className="p-2.5 rounded-2xl bg-secondary/50 border border-primary/20 flex items-center justify-between text-[10px]">
-                <div className="flex items-center gap-2 text-foreground">
-                  <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
-                  <span>معتمد ومصادق إلكترونياً • متوافق مع نظام حماية الأجور (WPS)</span>
-                </div>
-                <Badge variant="outline" className="font-mono text-[9px] border-emerald-300 text-emerald-700 bg-emerald-500/10 font-bold">
-                  VERIFIED
-                </Badge>
-              </div>
-            </div>
-
-            <DialogFooter className="flex gap-2 mt-2">
-              <Button
-                size="sm"
-                onClick={() => window.print()}
-                variant="outline"
-                className="flex-1 text-xs font-bold gap-1.5 rounded-full h-10 border-border/80 hover:bg-secondary cursor-pointer"
-              >
-                <Printer className="h-4 w-4" />
-                طباعة القسيمة
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => window.print()}
-                className="flex-1 text-xs font-bold gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-full h-10 shadow-xs cursor-pointer"
-              >
-                <Download className="h-4 w-4" />
-                حفظ كـ PDF
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      )}
 
       {/* MODAL 3: Loan Request Modal */}
       <Dialog open={isLoanModalOpen} onOpenChange={setIsLoanModalOpen}>

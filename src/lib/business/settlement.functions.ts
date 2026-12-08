@@ -47,7 +47,7 @@ export interface SettlementCalculationPreview {
  */
 export const calculateSettlementServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: SettlementInput) => {
+  .validator((input: SettlementInput) => {
     if (!input.employeeId) throw new Error("الموظف مطلوب");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(input.terminationDate)) throw new Error("تاريخ غير صالح");
     return input;
@@ -247,7 +247,7 @@ export const calculateSettlementServer = createServerFn({ method: "POST" })
  */
 export const createSettlementServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: SettlementInput) => {
+  .validator((input: SettlementInput) => {
     if (!input.employeeId) throw new Error("الموظف مطلوب");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(input.terminationDate)) throw new Error("تاريخ غير صالح");
     return input;

@@ -85,7 +85,7 @@ export const listLoansOverviewServer = createServerFn({ method: "GET" })
  */
 export const disburseApprovedLoansServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { bankAccountId: string; loanIds?: string[] }) => {
+  .validator((input: { bankAccountId: string; loanIds?: string[] }) => {
     if (!input?.bankAccountId) throw new Error("اختر حساب المنشأة البنكي");
     return input;
   })
@@ -139,7 +139,7 @@ export const disburseApprovedLoansServer = createServerFn({ method: "POST" })
  */
 export const settleLoanEarlyServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { loanId: string; paymentMethod?: string; receiptRef?: string; notes?: string }) => {
+  .validator((input: { loanId: string; paymentMethod?: string; receiptRef?: string; notes?: string }) => {
     if (!input?.loanId) throw new Error("معرف السلفة مطلوب");
     return input;
   })

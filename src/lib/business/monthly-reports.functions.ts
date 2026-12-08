@@ -13,7 +13,7 @@ const REPORT_ROLES = [
 /** One-shot monthly pack: payroll settlement, loans, attendance and payroll by department. */
 export const getMonthlyReportServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { year: number; month: number }) => {
+  .validator((input: { year: number; month: number }) => {
     if (!input?.year || !input?.month) throw new Error("حدّد الشهر والسنة");
     return input;
   })

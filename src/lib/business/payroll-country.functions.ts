@@ -5,7 +5,7 @@ import { payrollCountry, validateCountryPayrollPolicy, type CountryPayrollPolicy
 
 export const saveCountryPayrollPolicyServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { companyId: string; country: string; activate: boolean; policy: CountryPayrollPolicy }) => {
+  .validator((input: { companyId: string; country: string; activate: boolean; policy: CountryPayrollPolicy }) => {
     if (!input || !/^[0-9a-f-]{36}$/i.test(input.companyId) || typeof input.activate !== "boolean") throw new Error("بيانات سياسة الرواتب غير صالحة");
     validateCountryPayrollPolicy(input.policy, payrollCountry(input.country));
     return input;

@@ -40,14 +40,16 @@
 
 ## 🛠️ التقنيات المستخدمة (Tech Stack)
 
-- **الواجهة الأمامية**: React 19, TypeScript 5, Vite 8, TanStack Router / TanStack Start
-- **التصميم والتنسيق**: Material Design 3, MUI 7, Tailwind CSS 4, shadcn/ui, Cairo/Roboto, Recharts
+- **الواجهة الأمامية**: React 19, TypeScript 6, Vite 8, TanStack Router / TanStack Start
+- **التصميم والتنسيق**: Material Design 3, MUI 9, Tailwind CSS 4, shadcn/ui, Cairo/Roboto, Recharts
 - **قاعدة البيانات والأمان**: Supabase (PostgreSQL + Row Level Security Policies + Database Migrations)
 - **التدويل واللغات**: الدعم الكامل للغتين العربية (RTL) والإنجليزية (LTR) مع الوضع الليلي والنهاري.
 
 ---
 
 ## 🚀 التشغيل والتطوير المحلي (Local Development)
+
+يلزم Node.js 22.12 أو أحدث. مدير الحزم المعتمد هو npm، ويحدد `package-lock.json` الإصدارات المختبرة.
 
 ```bash
 # إعداد متغيرات البيئة ثم تثبيت الحزم
@@ -79,6 +81,8 @@ npm run build
 يعمل Workflow باسم **HRMS automated quality** تلقائيًا على كل Push وPull Request إلى `main`، ويحفظ تقارير Coverage وPlaywright لمدة 14 يومًا. اختبارات المتصفح تستخدم بيانات Demo فقط ولا ترسل كلمات مرور حقيقية ولا تعدّل قاعدة الإنتاج.
 
 ## خطة التطوير
+
+أحدث مراجعة للكود وأولويات التنفيذ موجودة في [مراجعة ديسمبر 2026](docs/SYSTEM_REVIEW_2026-12.md)، ونتائج ترقية المكتبات في [تقرير تحديث المكتبات](docs/DEPENDENCY_REFRESH_2026-12.md).
 
 الخطة التنفيذية للوصول من النسخة الحالية إلى التشغيل الإنتاجي الكامل، بما في ذلك تقييم الوحدات M01-M20 والأولويات ومعايير القبول والاختبارات، موجودة في [docs/DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md).
 

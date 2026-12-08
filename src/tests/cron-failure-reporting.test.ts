@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("@tanstack/react-start", () => ({
-  createServerFn: () => ({ middleware: () => ({ inputValidator: () => ({ handler: (fn: unknown) => fn }) }) }),
+  createServerFn: () => ({ middleware: () => ({ validator: () => ({ handler: (fn: unknown) => fn }) }) }),
 }));
 vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
 vi.mock("@/lib/business/attendance.functions", () => ({ recomputeDay: vi.fn() }));

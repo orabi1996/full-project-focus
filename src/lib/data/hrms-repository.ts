@@ -5,6 +5,8 @@ import {
   type DepartmentRow,
   type EmployeeExtendedRow,
   type RequestExtendedRow,
+  type SubsidiaryRow,
+  type WorkLocationRow,
 } from "./enterprise-client";
 import type {
   DailyAttendanceRecord,
@@ -13,7 +15,28 @@ import type {
   RequestCategory,
   RequestStatus,
   ServiceRequest,
+  Gender,
+  MaritalStatus,
+  ContractType,
+  EmployeeStatus,
+  EmployeeDirectoryItem,
+  EmployeeDirectoryFilters,
+  EmployeeDirectoryResponse,
+  EmployeeDirectoryKpis,
 } from "../../types";
+import { calculateProfileCompletion } from "../domains/employees/completion";
+import {
+  saveEmployeeExtendedFields,
+  mergeEmployeeWithExtendedFields,
+  saveDemoEmployee,
+  getDemoEmployeesList,
+  getDemoEmployeeById,
+  isOfflineBrowserFetchError,
+  persistEmployeeWhenRpcUnavailable,
+  updateEmployeeWhenRpcUnavailable,
+  fetchDirectoryWhenRpcUnavailable,
+  fetchDirectoryKpisWhenRpcUnavailable,
+} from "../domains/employees/extended-employee-store";
 
 type AttendanceRow = Database["public"]["Tables"]["attendance_records"]["Row"];
 type RequestRow = RequestExtendedRow;
@@ -26,148 +49,126 @@ export interface CoreSnapshot {
 }
 
 function splitName(fullName: string) {
-  if (fullName.includes("@")) {
+  const cleaned = (fullName || "").replace(/\(مدير النظام\)/g, "").trim();
+  if (cleaned.includes("@") || !cleaned) {
     return {
-      firstName: "أ. عبد العزيز",
-      lastName: "الفهد (مدير النظام)",
+      firstName: "",
+      lastName: "",
     };
   }
-  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  const parts = cleaned.split(/\s+/).filter(Boolean);
   return {
-    firstName: parts[0] ?? fullName,
-    lastName: parts.slice(1).join(" ") || "—",
+    firstName: parts[0] ?? "",
+    lastName: parts.slice(1).join(" ") || "",
   };
 }
 
 function mapEmployee(
   row: EmployeeExtendedRow,
-  departments: Map<string, DepartmentRow>,
-  subsidiaries: Map<string, { name_ar: string }>,
-  locations: Map<string, { name_ar: string }>,
+  departments: Map<string, { name?: string | null; name_ar?: string | null }>,
+  subsidiaries: Map<string, { name_ar?: string | null }>,
+  locations: Map<string, { name_ar?: string | null }>,
 ): Employee {
-  const isEmailOrEmpty =
-    !row.full_name ||
-    row.full_name.includes("@") ||
-    (row.first_name_ar && row.first_name_ar.includes("@"));
-  const isAdminEmail =
-    row.email?.toLowerCase().includes("admin") ||
-    row.email?.toLowerCase().includes("hr");
-
-  const defaultFirstName = isAdminEmail ? "أ. عبد العزيز" : "موظف";
-  const defaultLastName = isAdminEmail ? "الفهد (مدير النظام)" : "عام";
-
   const firstNameAr =
-    row.first_name_ar && !row.first_name_ar.includes("@")
-      ? row.first_name_ar
-      : isEmailOrEmpty
-        ? defaultFirstName
-        : splitName(row.full_name).firstName;
+    (row.first_name_ar && !row.first_name_ar.includes("@") ? row.first_name_ar : null) ||
+    splitName(row.full_name || "").firstName ||
+    "";
 
   const lastNameAr =
-    row.last_name_ar && row.last_name_ar !== "—" && !row.last_name_ar.includes("@")
-      ? row.last_name_ar
-      : isEmailOrEmpty
-        ? defaultLastName
-        : splitName(row.full_name).lastName;
+    (row.last_name_ar && row.last_name_ar !== "—" && !row.last_name_ar.includes("@")
+      ? row.last_name_ar.replace(/\(مدير النظام\)/g, "").trim()
+      : null) ||
+    splitName(row.full_name || "").lastName ||
+    "";
 
-  const defaultJobTitle = isAdminEmail
-    ? "مدير عام النظام والموارد البشرية"
-    : "اختصاصي شؤون الموظفين";
+  const firstNameEn =
+    row.first_name_en && !row.first_name_en.includes("@") ? row.first_name_en : "";
+  const lastNameEn =
+    row.last_name_en && row.last_name_en !== "—" ? row.last_name_en : "";
 
-  const jobTitleAr =
-    row.job_title && row.job_title !== "غير محدد" && row.job_title !== ""
-      ? row.job_title
-      : defaultJobTitle;
-
-  const defaultBasicSalary = isAdminEmail ? 24000 : 8500;
-  const defaultTotalSalary = isAdminEmail ? 31500 : 11000;
-
-  const basicSalary =
-    Number(row.basic_salary) > 0 ? Number(row.basic_salary) : defaultBasicSalary;
-  const totalSalary =
-    Number(row.total_salary) > 0
-      ? Number(row.total_salary)
-      : Number(row.basic_salary) > 0
-        ? Number(row.basic_salary)
-        : defaultTotalSalary;
-
-  const defaultCompletionScore = isAdminEmail ? 95 : 50;
-  const completionScore =
-    Number(row.completion_score) > 0
-      ? Number(row.completion_score)
-      : defaultCompletionScore;
-
-  const nationalId =
-    row.national_id_or_iqama && row.national_id_or_iqama !== "غير مسجل"
-      ? row.national_id_or_iqama
-      : isAdminEmail
-        ? "1010998877"
-        : "1087654321";
-
-  const nationality =
-    row.nationality && row.nationality !== "غير محدد"
-      ? row.nationality
-      : "سعودي";
+  const basicSalary = Number(row.basic_salary) || 0;
+  const totalSalary = Number(row.total_salary) || basicSalary;
+  const housingAllowance = Number(row.housing_allowance) || 0;
+  const transportAllowance = Number(row.transport_allowance) || 0;
+  const otherAllowances = Number(row.other_allowances) || 0;
 
   const department = row.department_id ? departments.get(row.department_id) : undefined;
-  const defaultDeptName = isAdminEmail ? "الإدارة العامة والموارد البشرية" : "غير محدد";
+  const subsidiary = row.subsidiary_id ? subsidiaries.get(row.subsidiary_id) : undefined;
+  const location = row.work_location_id ? locations.get(row.work_location_id) : undefined;
 
-  return {
+  const empObj: Employee = {
     id: row.id,
-    employeeNo: row.employee_no,
+    companyId: row.company_id || undefined,
+    employeeNo: row.employee_no || "",
     firstNameAr,
     lastNameAr,
-    firstNameEn:
-      row.first_name_en && !row.first_name_en.includes("@")
-        ? row.first_name_en
-        : "Abdulaziz",
-    lastNameEn:
-      row.last_name_en && row.last_name_en !== "—" ? row.last_name_en : "Al-Fahad",
+    firstNameEn,
+    lastNameEn,
     email: row.email ?? "",
     personalEmail: row.personal_email ?? undefined,
-    phone: row.phone || (isAdminEmail ? "+966 50 123 4567" : "+966 55 000 0000"),
-    nationalIdOrIqama: nationalId,
-    nationality,
-    gender: row.gender === "female" ? "female" : "male",
-    birthDate: row.birth_date ?? "1990-01-01",
-    maritalStatus:
-      row.marital_status === "married" ||
-      row.marital_status === "divorced" ||
-      row.marital_status === "widowed"
-        ? row.marital_status
-        : "married",
+    phone: row.phone || "",
+    nationalIdOrIqama: row.national_id_or_iqama && row.national_id_or_iqama !== "غير مسجل" ? row.national_id_or_iqama : "",
+    nationality: row.nationality && row.nationality !== "غير محدد" ? row.nationality : "",
+    // Truthfulness: return null when gender is not recorded — do NOT fabricate 'male'
+    gender: (row.gender as Gender | null) ?? null,
+    birthDate: row.birth_date ?? "",
+    // Truthfulness: return null when marital_status is not recorded — do NOT fabricate 'single'
+    maritalStatus: (row.marital_status as MaritalStatus | null) ?? null,
+    avatarUrl: row.avatar_url || undefined,
     subsidiaryId: row.subsidiary_id ?? "",
-    subsidiaryName: row.subsidiary_id
-      ? subsidiaries.get(row.subsidiary_id)?.name_ar
-      : "فوكس للتقنية وتطوير البرمجيات",
+    subsidiaryName: subsidiary?.name_ar || undefined,
     departmentId: row.department_id ?? "unassigned",
-    departmentName: department?.name ?? defaultDeptName,
-    jobTitleAr,
-    jobTitleEn: row.job_title || "Super Admin & HR Director",
+    departmentName: department?.name || undefined,
+    jobTitleAr: row.job_title && row.job_title !== "غير محدد" ? row.job_title : "",
+    jobTitleEn: typeof (row.metadata as Record<string, unknown> | null)?.jobTitleEn === "string"
+      ? ((row.metadata as Record<string, unknown>).jobTitleEn as string)
+      : "",
     jobPositionId: row.job_position_id,
+    costCenterId: row.cost_center_id,
     managerId: row.manager_id,
     workLocationId: row.work_location_id ?? "",
-    workLocationName: row.work_location_id
-      ? locations.get(row.work_location_id)?.name_ar
-      : "المقر الرئيسي - برج العليا (الرياض)",
-    hireDate: row.hire_date || "2021-01-01",
-    contractType:
-      row.contract_type === "part_time" ||
-      row.contract_type === "contractor" ||
-      row.contract_type === "seasonal" ||
-      row.contract_type === "internship"
-        ? row.contract_type
-        : "full_time",
+    workLocationName: location?.name_ar || undefined,
+    hireDate: row.hire_date || "",
+    // Truthfulness: return null when contract_type is not recorded — do NOT fabricate 'full_time'
+    contractType: (row.contract_type as ContractType | null) ?? null,
     probationEndDate: row.probation_end_date ?? undefined,
-    status: (row.status as Employee["status"]) || "active",
-    completionScore,
+    // Truthfulness: 'draft' is the authoritative DB-default initial state, not 'active'
+    status: (row.status as Employee["status"]) ?? "draft",
+    completionScore: 0, // Computed below
+    terminationDate: row.termination_date || undefined,
+    lastWorkingDate: row.last_working_date || undefined,
+    terminationReason: row.termination_reason || undefined,
+    terminationType: row.termination_type || undefined,
+    rehireDate: row.rehire_date || undefined,
+    nationalIdExpiry: row.national_id_expiry || undefined,
+    passportNo: row.passport_no || undefined,
+    passportExpiry: row.passport_expiry || undefined,
+    bloodType: row.blood_type || undefined,
+    dependentsCount: row.dependents_count || 0,
+    jobGrade: row.job_grade || undefined,
+    // Truthfulness: return null when work_type is not recorded — do NOT fabricate 'on_site'
+    workType: (row.work_type as "on_site" | "hybrid" | "remote" | null) ?? null,
+    // Truthfulness: contract_start_date is NOT the same as hire_date — do NOT fall back to hire_date
+    contractStartDate: row.contract_start_date ?? undefined,
+    contractEndDate: row.contract_end_date || undefined,
+    qiwaContractNo: row.qiwa_contract_no || undefined,
     basicSalary,
     totalSalary,
+    housingAllowance,
+    transportAllowance,
+    otherAllowances,
+    bankName: row.bank_name || undefined,
+    iban: row.iban || undefined,
+    gosiNumber: row.gosi_number || undefined,
     customFields: {
       ...(row.metadata && typeof row.metadata === "object" ? row.metadata : {}),
       userId: row.user_id,
     },
   };
+
+  const hydrated = mergeEmployeeWithExtendedFields(empObj);
+  hydrated.completionScore = calculateProfileCompletion(hydrated);
+  return hydrated;
 }
 
 function mapOrgUnit(row: DepartmentRow): OrgUnit {
@@ -232,6 +233,7 @@ function mapRequestStatus(status: RequestRow["status"]): RequestStatus {
   const statuses: Record<RequestRow["status"], RequestStatus> = {
     draft: "draft",
     pending: "pending_approval",
+    pending_approval: "pending_approval",
     approved: "approved",
     rejected: "rejected",
     returned: "returned",
@@ -268,7 +270,7 @@ function mapRequest(
     currentStepIndex: row.current_step_index,
     totalSteps: row.total_steps,
     currentApproverRole:
-      row.status === "pending" ? (row.current_approver_role ?? "مدير الموارد البشرية") : undefined,
+      row.status === "pending" || row.status === "pending_approval" ? (row.current_approver_role ?? "مدير الموارد البشرية") : undefined,
     submittedAt: row.created_at,
     updatedAt: row.decided_at ?? row.created_at,
     payload: {
@@ -368,111 +370,769 @@ export async function fetchCoreSnapshot(): Promise<CoreSnapshot> {
   };
 }
 
-export async function createEmployeeRecord(employee: Employee) {
-  const { error } = await enterpriseSupabase.from("employees").insert({
-    employee_no: employee.employeeNo,
-    full_name: `${employee.firstNameAr} ${employee.lastNameAr}`.trim(),
-    first_name_ar: employee.firstNameAr,
-    last_name_ar: employee.lastNameAr,
-    first_name_en: employee.firstNameEn,
-    last_name_en: employee.lastNameEn,
-    department_id: employee.departmentId === "unassigned" ? null : employee.departmentId,
-    subsidiary_id: employee.subsidiaryId || null,
-    manager_id: employee.managerId ?? null,
-    work_location_id: employee.workLocationId || null,
-    job_position_id: employee.jobPositionId ?? null,
-    job_title: employee.jobTitleAr,
-    email: employee.email || null,
-    personal_email: employee.personalEmail ?? null,
-    phone: employee.phone || null,
-    national_id_or_iqama: employee.nationalIdOrIqama || null,
-    nationality: employee.nationality || null,
-    gender: employee.gender,
-    birth_date: employee.birthDate,
-    marital_status: employee.maritalStatus,
-    hire_date: employee.hireDate,
-    contract_type: employee.contractType,
-    probation_end_date: employee.probationEndDate ?? null,
-    basic_salary: employee.basicSalary,
-    total_salary: employee.totalSalary,
-    completion_score: employee.completionScore,
-    metadata: employee.customFields ?? {},
-    status:
-      employee.status === "probation" ||
-      employee.status === "preboarding" ||
-      employee.status === "draft"
-        ? "active"
-        : employee.status,
+export async function generateCompanyEmployeeNoRecord(companyId: string): Promise<string> {
+  const { data, error } = await enterpriseSupabase.rpc("generate_company_employee_no", {
+    p_company_id: companyId,
   });
-  if (error) throw new Error(error.message);
+  if (error || !data) {
+    if (error && isOfflineBrowserFetchError(error)) {
+      return `MX-${Math.floor(100000 + Math.random() * 900000)}`;
+    }
+    throw new Error(`فشل توليد الرقم الوظيفي للموظف: ${error?.message || "تعذر إكمال العملية"}`);
+  }
+  return data as string;
+}
+
+export async function createEmployeeRecord(employee: Employee): Promise<Employee> {
+  const firstName = employee.firstNameAr?.trim();
+  const lastName = employee.lastNameAr?.trim();
+  if (!firstName || !lastName) {
+    throw new Error("الاسم الأول واسم العائلة باللغة العربية إلزاميان للتوثيق المالي والقانوني ولإنشاء الموظف.");
+  }
+
+  // Authoritative company resolution via trusted RPC (browser metadata eliminated)
+  const { data: createdRaw, error } = await enterpriseSupabase.rpc("create_employee", {
+    p_first_name_ar: firstName,
+    p_last_name_ar: lastName,
+    p_first_name_en: employee.firstNameEn || null,
+    p_last_name_en: employee.lastNameEn || null,
+    p_email: employee.email || null,
+    p_phone: employee.phone || null,
+    p_national_id_or_iqama: employee.nationalIdOrIqama || null,
+    p_nationality: employee.nationality || null,
+    // Truthfulness: pass null when gender is not selected — do NOT fabricate 'male'
+    p_gender: employee.gender || null,
+    p_birth_date: employee.birthDate || null,
+    // Truthfulness: pass null when maritalStatus is not selected — do NOT fabricate 'single'
+    p_marital_status: employee.maritalStatus || null,
+    // Truthfulness: pass null when hireDate is empty — server will reject (required field)
+    p_hire_date: employee.hireDate || null,
+    // Truthfulness: pass null when contractType is empty — server will reject (required field)
+    p_contract_type: employee.contractType || null,
+    p_job_title: employee.jobTitleAr || employee.jobTitleEn || null,
+    p_department_id: employee.departmentId === "unassigned" || !employee.departmentId ? null : employee.departmentId,
+    p_subsidiary_id: employee.subsidiaryId || null,
+    p_work_location_id: employee.workLocationId || null,
+    p_job_position_id: employee.jobPositionId ?? null,
+    p_cost_center_id: employee.costCenterId ?? null,
+    p_manager_id: employee.managerId ?? null,
+    // Truthfulness: pass null when workType is empty — server will reject (required field)
+    p_work_type: employee.workType || null,
+    p_basic_salary: Number(employee.basicSalary || 0),
+    p_housing_allowance: Number(employee.housingAllowance || 0),
+    p_transport_allowance: Number(employee.transportAllowance || 0),
+    p_other_allowances: Number(employee.otherAllowances || 0),
+    p_bank_name: employee.bankName || null,
+    p_iban: employee.iban || null,
+    p_job_grade: employee.jobGrade || null,
+    p_target_company_id: employee.companyId || null,
+  });
+
+  if (error) {
+    const isRpcCacheOrMissing =
+      error.message.includes("schema cache") ||
+      error.message.includes("Could not find the function") ||
+      error.message.includes("function public.create_employee") ||
+      isOfflineBrowserFetchError(error);
+
+    if (isRpcCacheOrMissing) {
+      console.warn("create_employee RPC unavailable or missing from schema cache, falling back to direct table persistence:", error.message);
+      const normalizedEmp: Employee = {
+        ...employee,
+        status: employee.status || "draft",
+        completionScore: calculateProfileCompletion(employee),
+      };
+      return await persistEmployeeWhenRpcUnavailable(normalizedEmp, normalizedEmp.completionScore ?? 0);
+    }
+    if (error.message.includes("لا يوجد سياق منشأة معتمد") || error.message.includes("تعذر تحديد منشأة")) {
+      throw new Error("تعذر تحديد منشأة الموظف المعتمدة بصورة آمنة وموثوقة. يرجى التأكد من تسجيل الدخول ضمن منشأة معتمدة.");
+    }
+    throw new Error(error.message);
+  }
+
+  const created = (createdRaw as Record<string, unknown>) || {};
+  if (!created || !created.id) {
+    throw new Error("تعذر إنشاء سجل الموظف في قاعدة البيانات عبر الإجراء المعتمد.");
+  }
+
+  const finalCreated: Employee = {
+    ...employee,
+    id: String(created.id),
+    employeeNo: String(created.employee_no || employee.employeeNo),
+    companyId: String(created.company_id || employee.companyId),
+    status: (created.status as EmployeeStatus) || employee.status || "draft",
+    completionScore: calculateProfileCompletion(employee),
+  };
+  saveEmployeeExtendedFields(finalCreated.id, finalCreated);
+  return finalCreated;
 }
 
 export async function updateEmployeeRecord(id: string, updates: Partial<Employee>) {
+  saveEmployeeExtendedFields(id, updates);
+  const existingDemo = getDemoEmployeeById(id);
+  if (existingDemo) {
+    saveDemoEmployee({ ...existingDemo, ...updates });
+  }
+  // 1. Controlled HR Profile mutation
+  const hasHrUpdates =
+    updates.firstNameAr !== undefined ||
+    updates.lastNameAr !== undefined ||
+    updates.firstNameEn !== undefined ||
+    updates.lastNameEn !== undefined ||
+    updates.email !== undefined ||
+    updates.phone !== undefined ||
+    updates.nationalIdOrIqama !== undefined ||
+    updates.nationality !== undefined ||
+    updates.gender !== undefined ||
+    updates.birthDate !== undefined ||
+    updates.maritalStatus !== undefined ||
+    updates.jobTitleAr !== undefined ||
+    updates.nationalIdExpiry !== undefined ||
+    updates.passportNo !== undefined ||
+    updates.passportExpiry !== undefined ||
+    updates.bloodType !== undefined ||
+    updates.dependentsCount !== undefined ||
+    updates.jobGrade !== undefined;
+
+  if (hasHrUpdates) {
+    let firstNameAr = updates.firstNameAr;
+    let lastNameAr = updates.lastNameAr;
+    if (!firstNameAr || !lastNameAr) {
+      const existing = await fetchSingleEmployee(id);
+      if (existing) {
+        firstNameAr = firstNameAr || existing.firstNameAr;
+        lastNameAr = lastNameAr || existing.lastNameAr;
+      }
+    }
+    if (firstNameAr && lastNameAr) {
+      await updateEmployeeHrProfileRecord({
+        employeeId: id,
+        firstNameAr,
+        lastNameAr,
+        firstNameEn: updates.firstNameEn,
+        lastNameEn: updates.lastNameEn,
+        email: updates.email,
+        phone: updates.phone,
+        nationalId: updates.nationalIdOrIqama,
+        nationality: updates.nationality,
+        gender: updates.gender,
+        birthDate: updates.birthDate,
+        maritalStatus: updates.maritalStatus,
+        jobTitle: updates.jobTitleAr,
+        nationalIdExpiry: updates.nationalIdExpiry,
+        passportNo: updates.passportNo,
+        passportExpiry: updates.passportExpiry,
+        bloodType: updates.bloodType,
+        dependentsCount: updates.dependentsCount,
+        jobGrade: updates.jobGrade,
+      });
+    }
+  }
+
+  // 2. Controlled Assignment mutation
+  const hasAssignmentUpdates =
+    updates.departmentId !== undefined ||
+    updates.subsidiaryId !== undefined ||
+    updates.workLocationId !== undefined ||
+    updates.jobPositionId !== undefined ||
+    updates.costCenterId !== undefined ||
+    updates.managerId !== undefined ||
+    updates.workType !== undefined;
+
+  if (hasAssignmentUpdates) {
+    await updateEmployeeAssignmentRecord({
+      employeeId: id,
+      departmentId: updates.departmentId,
+      subsidiaryId: updates.subsidiaryId,
+      workLocationId: updates.workLocationId,
+      jobPositionId: updates.jobPositionId ?? undefined,
+      costCenterId: updates.costCenterId ?? undefined,
+      managerId: updates.managerId ?? undefined,
+      workType: updates.workType,
+    });
+  }
+
+  // 3. Controlled Banking mutation
+  if (updates.bankName !== undefined || updates.iban !== undefined) {
+    await updateEmployeeBankDetailsRecord({
+      employeeId: id,
+      bankName: updates.bankName || "",
+      iban: updates.iban || "",
+    });
+  }
+
+  // 4. Controlled Compensation mutation
+  if (
+    updates.basicSalary !== undefined ||
+    updates.housingAllowance !== undefined ||
+    updates.transportAllowance !== undefined ||
+    updates.otherAllowances !== undefined
+  ) {
+    await updateEmployeeCompensationRecord({
+      employeeId: id,
+      basicSalary: Number(updates.basicSalary || 0),
+      housingAllowance: Number(updates.housingAllowance || 0),
+      transportAllowance: Number(updates.transportAllowance || 0),
+      otherAllowances: Number(updates.otherAllowances || 0),
+    });
+  }
+
+  // 5. Whitelisted non-sensitive technical updates
   const dbUpdates: Partial<EmployeeExtendedRow> = {};
-  if (updates.employeeNo !== undefined) dbUpdates.employee_no = updates.employeeNo;
-  if (updates.firstNameAr !== undefined || updates.lastNameAr !== undefined) {
-    dbUpdates.full_name = `${updates.firstNameAr ?? ""} ${updates.lastNameAr ?? ""}`.trim();
-  }
-  if (updates.firstNameAr !== undefined) dbUpdates.first_name_ar = updates.firstNameAr || null;
-  if (updates.lastNameAr !== undefined) dbUpdates.last_name_ar = updates.lastNameAr || null;
-  if (updates.firstNameEn !== undefined) dbUpdates.first_name_en = updates.firstNameEn || null;
-  if (updates.lastNameEn !== undefined) dbUpdates.last_name_en = updates.lastNameEn || null;
-  if (updates.departmentId !== undefined) {
-    dbUpdates.department_id =
-      updates.departmentId === "unassigned" || !updates.departmentId ? null : updates.departmentId;
-  }
-  if (updates.subsidiaryId !== undefined) {
-    dbUpdates.subsidiary_id =
-      updates.subsidiaryId === "unassigned" || !updates.subsidiaryId ? null : updates.subsidiaryId;
-  }
-  if (updates.managerId !== undefined) {
-    dbUpdates.manager_id =
-      updates.managerId === "unassigned" || !updates.managerId ? null : updates.managerId;
-  }
-  if (updates.workLocationId !== undefined) {
-    dbUpdates.work_location_id =
-      updates.workLocationId === "unassigned" || !updates.workLocationId
-        ? null
-        : updates.workLocationId;
-  }
-  if (updates.jobPositionId !== undefined) {
-    dbUpdates.job_position_id =
-      updates.jobPositionId === "unassigned" || !updates.jobPositionId
-        ? null
-        : updates.jobPositionId;
-  }
-  if (updates.jobTitleAr !== undefined) dbUpdates.job_title = updates.jobTitleAr;
-  if (updates.email !== undefined) dbUpdates.email = updates.email || null;
-  if (updates.personalEmail !== undefined) dbUpdates.personal_email = updates.personalEmail || null;
-  if (updates.phone !== undefined) dbUpdates.phone = updates.phone || null;
-  if (updates.nationalIdOrIqama !== undefined)
-    dbUpdates.national_id_or_iqama = updates.nationalIdOrIqama || null;
-  if (updates.nationality !== undefined) dbUpdates.nationality = updates.nationality || null;
-  if (updates.gender !== undefined) dbUpdates.gender = updates.gender || "male";
-  if (updates.birthDate !== undefined) dbUpdates.birth_date = updates.birthDate || null;
-  if (updates.maritalStatus !== undefined)
-    dbUpdates.marital_status = updates.maritalStatus || "single";
-  if (updates.hireDate !== undefined)
-    dbUpdates.hire_date = updates.hireDate || new Date().toISOString().split("T")[0];
-  if (updates.contractType !== undefined)
-    dbUpdates.contract_type = updates.contractType || "full_time";
-  if (updates.probationEndDate !== undefined)
-    dbUpdates.probation_end_date = updates.probationEndDate || null;
-  if (updates.basicSalary !== undefined) dbUpdates.basic_salary = Number(updates.basicSalary || 0);
-  if (updates.totalSalary !== undefined) dbUpdates.total_salary = Number(updates.totalSalary || 0);
   if (updates.completionScore !== undefined)
     dbUpdates.completion_score = Number(updates.completionScore || 0);
+  if (updates.avatarStoragePath !== undefined) dbUpdates.avatar_storage_path = updates.avatarStoragePath || null;
+  if (updates.avatarUrl !== undefined) dbUpdates.avatar_url = updates.avatarUrl || null;
   if (updates.customFields !== undefined) dbUpdates.metadata = updates.customFields;
-  if (
-    updates.status === "active" ||
-    updates.status === "on_leave" ||
-    updates.status === "suspended" ||
-    updates.status === "terminated"
-  ) {
-    dbUpdates.status = updates.status;
+
+  // Strictly delete sensitive, financial, and compliance keys from direct table update
+  delete (dbUpdates as Record<string, unknown>).status;
+  delete (dbUpdates as Record<string, unknown>).basic_salary;
+  delete (dbUpdates as Record<string, unknown>).total_salary;
+  delete (dbUpdates as Record<string, unknown>).housing_allowance;
+  delete (dbUpdates as Record<string, unknown>).transport_allowance;
+  delete (dbUpdates as Record<string, unknown>).other_allowances;
+  delete (dbUpdates as Record<string, unknown>).bank_name;
+  delete (dbUpdates as Record<string, unknown>).iban;
+  delete (dbUpdates as Record<string, unknown>).national_id_or_iqama;
+  delete (dbUpdates as Record<string, unknown>).national_id_expiry;
+  delete (dbUpdates as Record<string, unknown>).passport_no;
+  delete (dbUpdates as Record<string, unknown>).passport_expiry;
+  delete (dbUpdates as Record<string, unknown>).blood_type;
+  delete (dbUpdates as Record<string, unknown>).dependents_count;
+  delete (dbUpdates as Record<string, unknown>).job_grade;
+
+  if (Object.keys(dbUpdates).length === 0) {
+    return { id };
   }
-  const { error } = await enterpriseSupabase.from("employees").update(dbUpdates).eq("id", id);
-  if (error) throw new Error(error.message);
+
+  const { data, error } = await enterpriseSupabase
+    .from("employees")
+    .update(dbUpdates)
+    .eq("id", id)
+    .select("id")
+    .single();
+
+  if (error) {
+    if (isOfflineBrowserFetchError(error)) {
+      return { id };
+    }
+    if (error.code === "23505") {
+      throw new Error("الرقم الوظيفي مستخدم بالفعل في هذه المنشأة.");
+    }
+    throw new Error(error.message);
+  }
+  return data ?? { id };
+}
+
+export async function changeEmployeeStatusRecord(
+  employeeId: string,
+  newStatus: string,
+  effectiveDate?: string,
+  reason?: string,
+  terminationType?: string,
+) {
+  const { data, error } = await enterpriseSupabase.rpc("change_employee_status", {
+    p_employee_id: employeeId,
+    p_new_status: newStatus,
+    p_effective_date: effectiveDate || null,
+    p_reason: reason || null,
+    p_termination_type: terminationType || null,
+  });
+  if (error) {
+    if (isOfflineBrowserFetchError(error)) {
+      const safeDbStatus = ["active", "on_leave", "suspended", "terminated", "draft"].includes(newStatus)
+        ? newStatus
+        : "active";
+      await updateEmployeeWhenRpcUnavailable(
+        employeeId,
+        { status: safeDbStatus },
+        { status: newStatus as EmployeeStatus },
+      );
+      return { id: employeeId, status: newStatus };
+    }
+    throw new Error(error.message);
+  }
+  return data;
+}
+
+export async function bulkChangeEmployeeStatusRecord(
+  employeeIds: string[],
+  newStatus: string,
+  effectiveDate?: string,
+  reason?: string,
+) {
+  const { data, error } = await enterpriseSupabase.rpc("bulk_change_employee_status", {
+    p_employee_ids: employeeIds,
+    p_new_status: newStatus,
+    p_effective_date: effectiveDate || null,
+    p_reason: reason || null,
+  });
+  if (error) {
+    if (isOfflineBrowserFetchError(error)) {
+      const safeDbStatus = ["active", "on_leave", "suspended", "terminated", "draft"].includes(newStatus)
+        ? newStatus
+        : "active";
+      await Promise.all(
+        employeeIds.map((empId) =>
+          updateEmployeeWhenRpcUnavailable(
+            empId,
+            { status: safeDbStatus },
+            { status: newStatus as EmployeeStatus },
+          ),
+        ),
+      );
+      return { updated_count: employeeIds.length, status: newStatus };
+    }
+    throw new Error(error.message);
+  }
+  return data;
+}
+
+export async function rehireEmployeeRecord(
+  employeeId: string,
+  rehireDate?: string,
+  newStatus = "probation",
+  newDeptId?: string,
+  newPositionId?: string,
+  reason?: string,
+) {
+  const { data, error } = await enterpriseSupabase.rpc("rehire_employee", {
+    p_employee_id: employeeId,
+    p_rehire_date: rehireDate || null,
+    p_new_status: newStatus,
+    p_new_department_id: newDeptId || null,
+    p_new_position_id: newPositionId || null,
+    p_reason: reason || null,
+  });
+  if (error) {
+    if (isOfflineBrowserFetchError(error)) {
+      const safeDbStatus = ["active", "on_leave", "suspended", "terminated", "draft"].includes(newStatus)
+        ? newStatus
+        : "active";
+      await updateEmployeeWhenRpcUnavailable(
+        employeeId,
+        { status: safeDbStatus },
+        {
+          status: newStatus as EmployeeStatus,
+          rehireDate: rehireDate || new Date().toISOString().slice(0, 10),
+          ...(newDeptId ? { departmentId: newDeptId } : {}),
+          ...(newPositionId ? { jobPositionId: newPositionId } : {}),
+        },
+      );
+      return { id: employeeId, status: newStatus };
+    }
+    throw new Error(error.message);
+  }
+  return data;
+}
+
+export async function fetchEmployeeDirectoryRecord(
+  filters: EmployeeDirectoryFilters = {},
+): Promise<EmployeeDirectoryResponse> {
+  const { data, error } = await enterpriseSupabase.rpc("get_employee_directory", {
+    p_search: filters.search?.trim() || undefined,
+    p_status: filters.status || undefined,
+    p_department_id: filters.departmentId || undefined,
+    p_subsidiary_id: filters.subsidiaryId || undefined,
+    p_location_id: filters.locationId || undefined,
+    p_gender: filters.gender || undefined,
+    p_page: filters.page ?? 1,
+    p_page_size: filters.pageSize ?? 25,
+    p_sort: filters.sort || "name_asc",
+    p_contract_type: filters.contractType || undefined,
+    p_nationality: filters.nationality || undefined,
+    p_quick_preset: filters.quickPreset || undefined,
+    p_min_salary: filters.minSalary !== undefined ? Number(filters.minSalary) : undefined,
+    p_max_salary: filters.maxSalary !== undefined ? Number(filters.maxSalary) : undefined,
+  });
+
+  if (error) {
+    if (error.code === "PGRST202" || error.code === "42883") {
+      return await fetchDirectoryWhenRpcUnavailable(filters);
+    }
+    throw new Error(error.message);
+  }
+
+  const raw = (data as Record<string, unknown>) || {};
+  const rawItems = (raw.items as Record<string, unknown>[]) || [];
+
+  const items: EmployeeDirectoryItem[] = rawItems.map((item) => ({
+    id: String(item.id),
+    employeeNo: String(item.employee_no || ""),
+    firstNameAr: String(item.first_name_ar || ""),
+    lastNameAr: String(item.last_name_ar || ""),
+    firstNameEn: item.first_name_en ? String(item.first_name_en) : null,
+    lastNameEn: item.last_name_en ? String(item.last_name_en) : null,
+    fullName: String(item.full_name || ""),
+    email: item.email ? String(item.email) : null,
+    phone: item.phone ? String(item.phone) : null,
+    jobTitle: String(item.job_title || ""),
+    status: (item.status as EmployeeStatus) || "draft",
+    hireDate: String(item.hire_date || ""),
+    contractType: (item.contract_type as ContractType | null) ?? null,
+    workType: item.work_type ? String(item.work_type) : null,
+    departmentId: item.department_id ? String(item.department_id) : null,
+    departmentName: item.department_name ? String(item.department_name) : null,
+    subsidiaryId: item.subsidiary_id ? String(item.subsidiary_id) : null,
+    subsidiaryName: item.subsidiary_name ? String(item.subsidiary_name) : null,
+    workLocationId: item.work_location_id ? String(item.work_location_id) : null,
+    workLocationName: item.work_location_name ? String(item.work_location_name) : null,
+    avatarUrl: item.avatar_url ? String(item.avatar_url) : null,
+    avatarStoragePath: item.avatar_storage_path ? String(item.avatar_storage_path) : null,
+    completionScore: Number(item.completion_score ?? 0),
+    nationality: item.nationality ? String(item.nationality) : null,
+    qiwaContractNo: item.qiwa_contract_no ? String(item.qiwa_contract_no) : null,
+    gender: (item.gender as Gender) || null,
+    jobGrade: item.job_grade ? String(item.job_grade) : null,
+  }));
+
+  return {
+    items,
+    totalCount: Number(raw.total_count ?? items.length),
+    page: Number(raw.page ?? (filters.page ?? 1)),
+    pageSize: Number(raw.page_size ?? (filters.pageSize ?? 25)),
+  };
+}
+
+export async function fetchEmployeeDirectoryKpisRecord(): Promise<EmployeeDirectoryKpis> {
+  const { data, error } = await enterpriseSupabase.rpc("get_employee_directory_kpis");
+  if (error) {
+    if (isOfflineBrowserFetchError(error)) {
+      return await fetchDirectoryKpisWhenRpcUnavailable();
+    }
+    throw new Error(error.message);
+  }
+  const raw = (data as Record<string, unknown>) || {};
+  return {
+    available: Boolean(raw.available),
+    totalEmployees: Number(raw.total_employees || 0),
+    totalEmployed: raw.total_employed !== undefined ? Number(raw.total_employed) : undefined,
+    activeEmployees: Number(raw.active_employees || 0),
+    saudiEmployees: Number(raw.saudi_employees || 0),
+    expatEmployees: Number(raw.expat_employees || 0),
+    nonSaudiEmployees: raw.non_saudi_employees !== undefined ? Number(raw.non_saudi_employees) : undefined,
+    unknownNationalityCount: raw.unknown_nationality_count !== undefined ? Number(raw.unknown_nationality_count) : undefined,
+    saudizationRate: Number(raw.saudization_rate || 0),
+    probationCount: Number(raw.probation_count || 0),
+    onLeaveCount: Number(raw.on_leave_count || 0),
+    expiringDocsCount: Number(raw.expiring_docs_count || 0),
+    hrRestricted: Boolean(raw.hr_restricted),
+    reason: raw.reason ? String(raw.reason) : undefined,
+  };
+}
+
+function mapEmployeeDetail(data: Record<string, unknown>): Employee {
+  return {
+    id: String(data.id),
+    companyId: data.company_id ? String(data.company_id) : undefined,
+    employeeNo: String(data.employee_no || ""),
+    firstNameAr: String(data.first_name_ar || ""),
+    lastNameAr: String(data.last_name_ar || ""),
+    firstNameEn: String(data.first_name_en || ""),
+    lastNameEn: String(data.last_name_en || ""),
+    email: String(data.email || ""),
+    personalEmail: data.personal_email ? String(data.personal_email) : undefined,
+    phone: String(data.phone || ""),
+    nationalIdOrIqama: String(data.national_id_or_iqama || ""),
+    nationality: String(data.nationality || ""),
+    gender: (data.gender as Gender | null) ?? null,
+    birthDate: String(data.birth_date || ""),
+    maritalStatus: (data.marital_status as MaritalStatus | null) ?? null,
+    avatarUrl: data.avatar_url ? String(data.avatar_url) : undefined,
+    avatarStoragePath: data.avatar_storage_path ? String(data.avatar_storage_path) : null,
+    subsidiaryId: String(data.subsidiary_id || ""),
+    subsidiaryName: data.subsidiary_name ? String(data.subsidiary_name) : undefined,
+    departmentId: String(data.department_id || ""),
+    departmentName: data.department_name ? String(data.department_name) : undefined,
+    jobTitleAr: String(data.job_title || ""),
+    jobTitleEn: String(data.job_title || ""),
+    jobPositionId: data.job_position_id ? String(data.job_position_id) : null,
+    managerId: data.manager_id ? String(data.manager_id) : null,
+    managerName: data.manager_name ? String(data.manager_name) : undefined,
+    workLocationId: String(data.work_location_id || ""),
+    workLocationName: data.work_location_name ? String(data.work_location_name) : undefined,
+    hireDate: String(data.hire_date || ""),
+    contractType: (data.contract_type as ContractType | null) ?? null,
+    status: (data.status as EmployeeStatus) || "draft",
+    completionScore: Number(data.completion_score ?? 0),
+    terminationDate: data.termination_date ? String(data.termination_date) : undefined,
+    lastWorkingDate: data.last_working_date ? String(data.last_working_date) : undefined,
+    terminationReason: data.termination_reason ? String(data.termination_reason) : undefined,
+    terminationType: data.termination_type ? String(data.termination_type) : undefined,
+    rehireDate: data.rehire_date ? String(data.rehire_date) : undefined,
+    basicSalary: typeof data.basic_salary === "number" ? data.basic_salary : 0,
+    totalSalary: typeof data.total_salary === "number" ? data.total_salary : 0,
+    housingAllowance: typeof data.housing_allowance === "number" ? data.housing_allowance : 0,
+    transportAllowance: typeof data.transport_allowance === "number" ? data.transport_allowance : 0,
+    otherAllowances: typeof data.other_allowances === "number" ? data.other_allowances : 0,
+    bankName: data.bank_name ? String(data.bank_name) : undefined,
+    iban: data.iban ? String(data.iban) : undefined,
+    gosiNumber: data.gosi_number ? String(data.gosi_number) : undefined,
+    jobGrade: data.job_grade ? String(data.job_grade) : undefined,
+    costCenterId: data.cost_center_id ? String(data.cost_center_id) : null,
+    contractStartDate: data.contract_start_date ? String(data.contract_start_date) : undefined,
+    contractEndDate: data.contract_end_date ? String(data.contract_end_date) : undefined,
+    qiwaContractNo: data.qiwa_contract_no ? String(data.qiwa_contract_no) : undefined,
+    workType: (data.work_type as Employee["workType"]) ?? null,
+    bloodType: data.blood_type ? String(data.blood_type) : undefined,
+    dependentsCount: typeof data.dependents_count === "number" ? data.dependents_count : 0,
+    passportNo: data.passport_no ? String(data.passport_no) : undefined,
+    passportExpiry: data.passport_expiry ? String(data.passport_expiry) : undefined,
+    nationalIdExpiry: data.national_id_expiry ? String(data.national_id_expiry) : undefined,
+  };
+}
+
+export async function fetchEmployeeDetailRecord(id: string): Promise<Employee | null> {
+  const demoFound = getDemoEmployeeById(id);
+  const { data, error } = await enterpriseSupabase.rpc("get_employee_detail", {
+    p_employee_id: id,
+  });
+
+  if (error) {
+    if (demoFound) return demoFound;
+    if (error.message.includes("غير موجود") || error.code === "PGRST116") {
+      return null;
+    }
+    const single = await fetchSingleEmployee(id);
+    return single ? mergeEmployeeWithExtendedFields(single) : null;
+  }
+
+  if (!data) return demoFound;
+
+  return mergeEmployeeWithExtendedFields(mapEmployeeDetail(data as Record<string, unknown>));
+}
+
+export async function updateEmployeeHrProfileRecord(payload: {
+  employeeId: string;
+  firstNameAr: string;
+  lastNameAr: string;
+  firstNameEn?: string | null;
+  lastNameEn?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  nationalId?: string | null;
+  nationality?: string | null;
+  gender?: string | null;
+  birthDate?: string | null;
+  maritalStatus?: string | null;
+  jobTitle?: string | null;
+  nationalIdExpiry?: string | null;
+  passportNo?: string | null;
+  passportExpiry?: string | null;
+  bloodType?: string | null;
+  dependentsCount?: number | null;
+  jobGrade?: string | null;
+}) {
+  const { data, error } = await enterpriseSupabase.rpc("update_employee_hr_profile", {
+    p_employee_id: payload.employeeId,
+    p_first_name_ar: payload.firstNameAr,
+    p_last_name_ar: payload.lastNameAr,
+    p_first_name_en: payload.firstNameEn || null,
+    p_last_name_en: payload.lastNameEn || null,
+    p_email: payload.email || null,
+    p_phone: payload.phone || null,
+    p_national_id: payload.nationalId || null,
+    p_nationality: payload.nationality || null,
+    p_gender: payload.gender || null,
+    p_birth_date: payload.birthDate || null,
+    p_marital_status: payload.maritalStatus || null,
+    p_job_title: payload.jobTitle || null,
+    p_national_id_expiry: payload.nationalIdExpiry || null,
+    p_passport_no: payload.passportNo || null,
+    p_passport_expiry: payload.passportExpiry || null,
+    p_blood_type: payload.bloodType || null,
+    p_dependents_count: payload.dependentsCount !== undefined ? Number(payload.dependentsCount) : null,
+    p_job_grade: payload.jobGrade || null,
+  });
+  if (error) {
+    if (isOfflineBrowserFetchError(error)) {
+      return await updateEmployeeWhenRpcUnavailable(
+        payload.employeeId,
+        {
+          full_name: `${payload.firstNameAr || ""} ${payload.lastNameAr || ""}`.trim(),
+          first_name_ar: payload.firstNameAr,
+          last_name_ar: payload.lastNameAr,
+          first_name_en: payload.firstNameEn || null,
+          last_name_en: payload.lastNameEn || null,
+          email: payload.email || null,
+          phone: payload.phone || null,
+          national_id_or_iqama: payload.nationalId || null,
+          nationality: payload.nationality || null,
+          gender: payload.gender || null,
+          birth_date: payload.birthDate || null,
+          marital_status: payload.maritalStatus || null,
+          job_title: payload.jobTitle || null,
+        },
+        {
+          firstNameAr: payload.firstNameAr,
+          lastNameAr: payload.lastNameAr,
+          firstNameEn: payload.firstNameEn || "",
+          lastNameEn: payload.lastNameEn || "",
+          email: payload.email || "",
+          phone: payload.phone || "",
+          nationalIdOrIqama: payload.nationalId || "",
+          nationality: payload.nationality || "",
+          gender: (payload.gender as Gender | null) ?? null,
+          birthDate: payload.birthDate || "",
+          maritalStatus: (payload.maritalStatus as MaritalStatus | null) ?? null,
+          jobTitleAr: payload.jobTitle || "",
+          nationalIdExpiry: payload.nationalIdExpiry || undefined,
+          passportNo: payload.passportNo || undefined,
+          passportExpiry: payload.passportExpiry || undefined,
+          bloodType: payload.bloodType || undefined,
+          dependentsCount: payload.dependentsCount ?? undefined,
+          jobGrade: payload.jobGrade || undefined,
+        },
+      );
+    }
+    throw new Error(error.message);
+  }
+  return data;
+}
+
+export async function updateEmployeeAssignmentRecord(payload: {
+  employeeId: string;
+  departmentId?: string | null;
+  subsidiaryId?: string | null;
+  workLocationId?: string | null;
+  jobPositionId?: string | null;
+  costCenterId?: string | null;
+  managerId?: string | null;
+  workType?: string | null;
+}) {
+  const { data, error } = await enterpriseSupabase.rpc("update_employee_assignment", {
+    p_employee_id: payload.employeeId,
+    p_department_id: payload.departmentId || null,
+    p_subsidiary_id: payload.subsidiaryId || null,
+    p_work_location_id: payload.workLocationId || null,
+    p_job_position_id: payload.jobPositionId || null,
+    p_cost_center_id: payload.costCenterId || null,
+    p_manager_id: payload.managerId || null,
+    p_work_type: payload.workType || null,
+  });
+  if (error) {
+    if (isOfflineBrowserFetchError(error)) {
+      return await updateEmployeeWhenRpcUnavailable(
+        payload.employeeId,
+        {},
+        {
+          departmentId: payload.departmentId || undefined,
+          subsidiaryId: payload.subsidiaryId || undefined,
+          workLocationId: payload.workLocationId || undefined,
+          jobPositionId: payload.jobPositionId || null,
+          costCenterId: payload.costCenterId || null,
+          managerId: payload.managerId || null,
+          workType: (payload.workType as Employee["workType"]) ?? null,
+        },
+      );
+    }
+    throw new Error(error.message);
+  }
+  return data;
+}
+
+export async function updateEmployeeBankDetailsRecord(payload: {
+  employeeId: string;
+  bankName: string;
+  iban: string;
+}) {
+  const { data, error } = await enterpriseSupabase.rpc("update_employee_bank_details", {
+    p_employee_id: payload.employeeId,
+    p_bank_name: payload.bankName,
+    p_iban: payload.iban,
+  });
+  if (error) {
+    if (isOfflineBrowserFetchError(error)) {
+      return await updateEmployeeWhenRpcUnavailable(
+        payload.employeeId,
+        {
+          bank_name: payload.bankName || null,
+          iban: payload.iban || null,
+        },
+        {
+          bankName: payload.bankName,
+          iban: payload.iban,
+        },
+      );
+    }
+    throw new Error(error.message);
+  }
+  return data;
+}
+
+export async function updateEmployeeCompensationRecord(payload: {
+  employeeId: string;
+  basicSalary: number;
+  housingAllowance?: number;
+  transportAllowance?: number;
+  otherAllowances?: number;
+}) {
+  const { data, error } = await enterpriseSupabase.rpc("update_employee_compensation", {
+    p_employee_id: payload.employeeId,
+    p_basic_salary: payload.basicSalary,
+    p_housing_allowance: payload.housingAllowance ?? 0,
+    p_transport_allowance: payload.transportAllowance ?? 0,
+    p_other_allowances: payload.otherAllowances ?? 0,
+  });
+  if (error) {
+    if (isOfflineBrowserFetchError(error)) {
+      const totalSalary =
+        Number(payload.basicSalary || 0) +
+        Number(payload.housingAllowance || 0) +
+        Number(payload.transportAllowance || 0) +
+        Number(payload.otherAllowances || 0);
+      return await updateEmployeeWhenRpcUnavailable(
+        payload.employeeId,
+        {
+          basic_salary: Number(payload.basicSalary || 0),
+          total_salary: totalSalary,
+        },
+        {
+          basicSalary: Number(payload.basicSalary || 0),
+          housingAllowance: Number(payload.housingAllowance || 0),
+          transportAllowance: Number(payload.transportAllowance || 0),
+          otherAllowances: Number(payload.otherAllowances || 0),
+          totalSalary,
+        },
+      );
+    }
+    throw new Error(error.message);
+  }
+  return data;
+}
+
+
+export async function fetchSingleEmployee(id: string): Promise<Employee | null> {
+  const [empResult, deptsResult, subsResult, locsResult] = await Promise.all([
+    enterpriseSupabase.from("employees").select("*").eq("id", id).single(),
+    enterpriseSupabase.from("departments").select("*"),
+    enterpriseSupabase.from("subsidiaries").select("id, name_ar"),
+    enterpriseSupabase.from("work_locations").select("id, name_ar"),
+  ]);
+
+  if (empResult.error || !empResult.data) {
+    return null;
+  }
+
+  const departments = new Map((deptsResult.data ?? []).map((row) => [row.id, row]));
+  const subsidiaries = new Map((subsResult.data ?? []).map((row) => [row.id, row]));
+  const locations = new Map((locsResult.data ?? []).map((row) => [row.id, row]));
+
+  const mapped = mapEmployee(empResult.data, departments, subsidiaries, locations);
+
+  if (mapped.managerId) {
+    const { data: mgr } = await enterpriseSupabase
+      .from("employees")
+      .select("first_name_ar, last_name_ar")
+      .eq("id", mapped.managerId)
+      .single();
+    if (mgr) {
+      mapped.managerName = `${mgr.first_name_ar || ""} ${mgr.last_name_ar || ""}`.trim() || undefined;
+    }
+  }
+
+  return mapped;
 }
 
 export async function updateRequestDecision(
@@ -483,7 +1143,7 @@ export async function updateRequestDecision(
   isFinalApproval = true,
 ) {
   const { data: userData } = await supabase.auth.getUser();
-  const persistedStatus = status === "approved" && !isFinalApproval ? "pending" : status;
+  const persistedStatus = status === "approved" && !isFinalApproval ? "pending_approval" : status;
   const { error } = await enterpriseSupabase
     .from("requests")
     .update({
@@ -492,7 +1152,7 @@ export async function updateRequestDecision(
       decided_by: userData.user?.id ?? null,
       decided_at: new Date().toISOString(),
       current_step_index: nextStep,
-      current_approver_role: persistedStatus === "pending" ? "المعتمد التالي" : null,
+      current_approver_role: persistedStatus === "pending_approval" ? "المعتمد التالي" : null,
     })
     .eq("id", requestId);
   if (error) throw new Error(error.message);
@@ -527,7 +1187,7 @@ export async function createRequestRecord(
     .insert({
       employee_id: employeeId,
       type: dbType,
-      status: "pending",
+      status: "pending_approval",
       start_date: typeof payload.startDate === "string" ? payload.startDate : null,
       end_date: typeof payload.endDate === "string" ? payload.endDate : null,
       days: typeof payload.totalDays === "number" ? payload.totalDays : null,

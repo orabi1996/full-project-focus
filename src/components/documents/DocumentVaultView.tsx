@@ -20,7 +20,6 @@ import {
   Users,
   FileCheck,
   Calendar,
-  Sparkles,
   QrCode,
   ExternalLink,
   Printer,
@@ -74,6 +73,13 @@ import {
   DialogTitle,
   DialogFooter,
 } from "../ui/dialog";
+import {
+  uploadEmployeeDocumentFile,
+  uploadCompanyDocumentFile,
+  createSignedDownloadUrl,
+  getSignedUrlForFileId,
+} from "../../lib/storage";
+import { useDocuments } from "../../lib/domains/documents";
 
 export interface DocumentVersion {
   version: string;
@@ -109,6 +115,7 @@ export interface StoredDocument {
   issueDate?: string;
   status: "valid" | "expiring_soon" | "expired" | "pending_review" | "rejected";
   confidentiality: "public" | "internal" | "confidential" | "strictly_confidential";
+  fileId?: string;
   fileUrl?: string;
   notes?: string;
   verifiedBy?: string;
@@ -116,6 +123,7 @@ export interface StoredDocument {
   rejectionReason?: string;
   renewalFeeEstimated?: number;
   versions?: DocumentVersion[];
+  isCompanyDoc?: boolean;
 }
 
 export interface DocumentRequest {
@@ -145,16 +153,35 @@ export interface CompanyPolicy {
 type MainTab = "vault" | "letters" | "audit_pipeline" | "compliance_radar" | "company_policies";
 type ViewMode = "grid" | "table";
 
-export function generateDocumentHtml(
-  doc: StoredDocument,
-  company: { legalNameAr?: string },
+function escapeHtmlText(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function escapeStringFields<T extends object>(obj: T): T {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    out[k] = typeof v === "string" ? escapeHtmlText(v) : v;
+  }
+  return out as T;
+}
+
+function generateDocumentHtml(
+  rawDoc: StoredDocument,
+  rawCompany: { legalNameAr?: string; crNumber?: string; taxNumber?: string },
 ): string {
+  const doc = escapeStringFields(rawDoc);
+  const company = escapeStringFields(rawCompany);
   const currentDate = new Date().toLocaleDateString("ar-SA", {
     year: "numeric",
     month: "long",
     day: "numeric",
   });
-  const refNo = doc.docNumber || `DOC-2026-${Math.floor(100000 + Math.random() * 900000)}`;
+  const refNo = doc.docNumber || `DOC-${doc.id.slice(0, 8).toUpperCase()}`;
 
   return `<!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -307,8 +334,8 @@ export function generateDocumentHtml(
   <div class="sheet">
     <div class="header">
       <div>
-        <h1>${company.legalNameAr || "شركة فوكس للحلول والتقنية المحدودة"}</h1>
-        <p>سجل تجاري: 1010789654 • الرقم الضريبي: 300098765400003</p>
+        <h1>${company.legalNameAr || "مدار إكس لحلول رأس المال البشري"}</h1>
+        <p>${company.crNumber ? `سجل تجاري: ${company.crNumber}` : ""}${company.crNumber && company.taxNumber ? " • " : ""}${company.taxNumber ? `الرقم الضريبي: ${company.taxNumber}` : ""}</p>
         <p>المملكة العربية السعودية - الرياض - المقر الرئيسي</p>
       </div>
       <div class="meta">
@@ -343,7 +370,7 @@ export function generateDocumentHtml(
     <div class="footer">
       <div>
         <p style="font-weight: bold; margin: 0; font-size: 12px;">إدارة الموارد البشرية والتدقيق السحابي</p>
-        <p style="font-size: 10px; color: #64748b; margin: 2px 0;">شركة فوكس للحلول والتقنية المحدودة</p>
+        <p style="font-size: 10px; color: #64748b; margin: 2px 0;">مدار إكس لحلول رأس المال البشري</p>
         <div class="stamp">ختم الموارد البشرية المعتمد ✓</div>
       </div>
       <div class="qr-box">
@@ -357,7 +384,26 @@ export function generateDocumentHtml(
 }
 
 export const DocumentVaultView: React.FC = () => {
-  const { employees, company, language, t } = useApp();
+  const {
+    employees,
+    company,
+    language,
+    t,
+    addCompanyDocument,
+    addEmployeeDocument,
+    archiveDocument,
+    verifyEmployeeDocument,
+  } = useApp();
+
+  const {
+    isLive,
+    companyDocs,
+    employeeDocs,
+    isLoading: isDocsLoading,
+    isError: isDocsError,
+    error: docsError,
+    refetch: refetchDocs,
+  } = useDocuments();
 
   // Navigation State
   const [mainTab, setMainTab] = useState<MainTab>("vault");
@@ -387,7 +433,7 @@ export const DocumentVaultView: React.FC = () => {
   const [rejectReasonInput, setRejectReasonInput] = useState("");
 
   // Initial Enterprise Documents
-  const [documents, setDocuments] = useState<StoredDocument[]>([
+  const [localDocuments, setLocalDocuments] = useState<StoredDocument[]>([
     {
       id: "doc-1",
       employeeId: employees[0]?.id || "emp-1",
@@ -499,7 +545,7 @@ export const DocumentVaultView: React.FC = () => {
     {
       id: "doc-6",
       employeeId: "company-hq",
-      employeeName: company.legalNameAr || "شركة فوكس للحلول والتقنية المحدودة",
+      employeeName: company.legalNameAr || "مدار إكس لحلول رأس المال البشري",
       title: "السجل التجاري الرئيسي للمنشأة (CR)",
       category: "company",
       docNumber: "1010098765",
@@ -517,7 +563,7 @@ export const DocumentVaultView: React.FC = () => {
     {
       id: "doc-7",
       employeeId: "company-hq",
-      employeeName: company.legalNameAr || "شركة فوكس للحلول والتقنية المحدودة",
+      employeeName: company.legalNameAr || "مدار إكس لحلول رأس المال البشري",
       title: "شهادة تسجيل ضريبة القيمة المضافة (ZATCA)",
       category: "company",
       docNumber: "300098127300003",
@@ -532,7 +578,7 @@ export const DocumentVaultView: React.FC = () => {
     {
       id: "doc-8",
       employeeId: "company-hq",
-      employeeName: company.legalNameAr || "شركة فوكس للحلول والتقنية المحدودة",
+      employeeName: company.legalNameAr || "مدار إكس لحلول رأس المال البشري",
       title: "شهادة السعودة والامتثال بنطاقات (النطاق البلاتيني)",
       category: "company",
       docNumber: "SAUD-2026-0091",
@@ -581,6 +627,74 @@ export const DocumentVaultView: React.FC = () => {
       notes: "تم رفع العنوان الوطني الجديد من قبل الموظف وبانتظار اعتماد مسؤولي الموارد البشرية",
     },
   ]);
+
+  const mappedLiveDocs = useMemo<StoredDocument[]>(() => {
+    const list: StoredDocument[] = [];
+    if (employeeDocs && employeeDocs.length > 0) {
+      for (const d of employeeDocs) {
+        if (d.status === "archived") continue;
+        const emp = employees.find((e) => e.id === d.employeeId);
+        list.push({
+          id: d.id,
+          employeeId: d.employeeId,
+          employeeName: emp ? `${emp.firstNameAr} ${emp.lastNameAr}` : "موظف",
+          employeeNo: emp?.employeeNo,
+          departmentName: emp?.departmentName,
+          title: d.titleAr,
+          category: (d.type === "iqama" ? "iqama_id" : d.type) as any,
+          docNumber: d.documentNumber,
+          issuingAuthority: d.issuingAuthority || "رسمي",
+          fileName: d.titleAr.replace(/\s+/g, "_") + ".pdf",
+          fileSize: d.fileSize || "1.4 MB",
+          uploadDate: d.issueDate || new Date().toISOString().split("T")[0],
+          expiryDate: d.expiryDate,
+          status: (d.status as any) || "valid",
+          confidentiality: (d.confidentiality as any) || "confidential",
+          verifiedBy: d.verifiedBy,
+          verifiedAt: d.verifiedAt,
+          rejectionReason: d.rejectionReason,
+          notes: d.notes,
+          renewalFeeEstimated: d.type === "iqama" ? 650 : 0,
+          fileId: d.fileId,
+          fileUrl: d.fileUrl,
+          isCompanyDoc: false,
+        });
+      }
+    }
+    if (companyDocs && companyDocs.length > 0) {
+      for (const d of companyDocs) {
+        if (d.status === "archived") continue;
+        list.push({
+          id: d.id,
+          employeeId: "company-hq",
+          employeeName: company.legalNameAr || "المستندات المؤسسية",
+          employeeNo: "CORP",
+          departmentName: d.departmentId || "عام",
+          title: d.titleAr,
+          category: (d.category === "policy" ? "policy" : "company") as any,
+          docNumber: d.version || "v1.0",
+          issuingAuthority: "الإدارة العامة",
+          fileName: d.titleAr.replace(/\s+/g, "_") + ".pdf",
+          fileSize: "1.2 MB",
+          uploadDate: new Date().toISOString().split("T")[0],
+          expiryDate: d.expiryDate,
+          status: "valid",
+          confidentiality: d.visibilityScope === "hr_only" ? "strictly_confidential" : "internal",
+          fileId: d.fileId,
+          fileUrl: d.fileUrl,
+          isCompanyDoc: true,
+        });
+      }
+    }
+    return list;
+  }, [employeeDocs, companyDocs, employees, company]);
+
+  const documents = useMemo<StoredDocument[]>(() => {
+    if (isLive) {
+      return mappedLiveDocs;
+    }
+    return mappedLiveDocs.length > 0 ? mappedLiveDocs : localDocuments;
+  }, [isLive, mappedLiveDocs, localDocuments]);
 
   // Document Requests Pipeline State
   const [documentRequests, setDocumentRequests] = useState<DocumentRequest[]>([
@@ -762,7 +876,7 @@ export const DocumentVaultView: React.FC = () => {
     [documents],
   );
   const pendingReviewCount = useMemo(
-    () => documents.filter((d) => d.status === "pending_review").length,
+    () => documents.filter((d) => d.status === "pending_review" && !d.isCompanyDoc).length,
     [documents],
   );
   const contractsCount = useMemo(
@@ -862,51 +976,115 @@ export const DocumentVaultView: React.FC = () => {
     toast.success(`تم تصدير كشف (${listToExport.length}) وثائق بنجاح!`);
   };
 
-  const handleDeleteSelected = () => {
+  const handleDeleteSelected = async () => {
     if (selectedDocIds.length === 0) return;
-    const count = selectedDocIds.length;
-    setDocuments((prev) => prev.filter((d) => !selectedDocIds.includes(d.id)));
-    setSelectedDocIds([]);
-    toast.success(`تم حذف (${count}) وثائق من المستودع السحابي!`);
+    const successIds: string[] = [];
+    const failedIds: string[] = [];
+
+    for (const id of selectedDocIds) {
+      const doc = documents.find((d) => d.id === id);
+      const docType = doc?.isCompanyDoc ? "company" : "employee";
+      try {
+        const ok = await archiveDocument(id, docType, doc?.fileId);
+        if (ok) {
+          successIds.push(id);
+        } else {
+          failedIds.push(id);
+        }
+      } catch {
+        failedIds.push(id);
+      }
+    }
+
+    if (successIds.length > 0) {
+      setLocalDocuments((prev) => prev.filter((d) => !successIds.includes(d.id)));
+    }
+    setSelectedDocIds(failedIds);
+
+    if (failedIds.length === 0) {
+      toast.success(`تم أرشفة (${successIds.length}) مستندات بنجاح!`);
+    } else if (successIds.length > 0) {
+      toast.warning(`تم أرشفة ${successIds.length} مستندات، وتعذر أرشفة ${failedIds.length} مستند.`);
+    } else {
+      toast.error(`تعذر أرشفة (${failedIds.length}) مستندات.`);
+    }
   };
 
-  const handleDeleteSingle = (id: string) => {
+  const handleDeleteSingle = async (id: string) => {
     const doc = documents.find((d) => d.id === id);
-    setDocuments((prev) => prev.filter((d) => d.id !== id));
-    toast.success(`تم حذف الوثيقة (${doc?.title || ""}) بنجاح`);
-    if (selectedDocForPreview?.id === id) {
-      setSelectedDocForPreview(null);
-    }
-    if (sidePrintDoc?.id === id) {
-      setSidePrintDoc(null);
+    const docType = doc?.isCompanyDoc ? "company" : "employee";
+    const ok = await archiveDocument(id, docType, doc?.fileId);
+    if (ok) {
+      setLocalDocuments((prev) => prev.filter((d) => d.id !== id));
+      setSelectedDocIds((prev) => prev.filter((item) => item !== id));
+      if (selectedDocForPreview?.id === id) {
+        setSelectedDocForPreview(null);
+      }
+      if (sidePrintDoc?.id === id) {
+        setSidePrintDoc(null);
+      }
     }
   };
 
   // Real File Download Handler
-  const handleDownloadDocument = (doc: StoredDocument) => {
-    if (doc.fileUrl) {
+  const handleDownloadDocument = async (doc: StoredDocument) => {
+    try {
+      if (doc.fileId) {
+        toast.info("جاري إنشاء رابط التنزيل الآمن...");
+        const result = await getSignedUrlForFileId(doc.fileId, { download: doc.fileName });
+        const link = document.createElement("a");
+        link.href = result.signedUrl;
+        link.download = doc.fileName;
+        link.target = "_blank";
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        toast.success(`تم بدء تنزيل المستند (${doc.fileName}) بنجاح!`);
+        return;
+      }
+
+      if (doc.fileUrl) {
+        if (!doc.fileUrl.startsWith("http") && !doc.fileUrl.startsWith("blob:")) {
+          toast.info("جاري إنشاء رابط التنزيل الآمن...");
+          const bucket = doc.category === "company" || doc.category === "policy" ? "company-documents" : "employee-documents";
+          const result = await createSignedDownloadUrl(bucket, doc.fileUrl, { download: doc.fileName });
+          const link = document.createElement("a");
+          link.href = result.signedUrl;
+          link.download = doc.fileName;
+          link.target = "_blank";
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          toast.success(`تم بدء تنزيل المستند (${doc.fileName}) بنجاح!`);
+          return;
+        }
+
+        const link = document.createElement("a");
+        link.href = doc.fileUrl;
+        link.download = doc.fileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        toast.success(`تم بدء تنزيل المستند (${doc.fileName}) وحفظه على جهازك بنجاح!`);
+        return;
+      }
+
+      const htmlContent = generateDocumentHtml(doc, company);
+      const blob = new Blob([htmlContent], { type: "text/html;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
-      link.href = doc.fileUrl;
-      link.download = doc.fileName;
+      link.href = url;
+      const baseName = doc.fileName.replace(/\.[^/.]+$/, "");
+      link.download = `${baseName}_وثيقة_رسمية.html`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      toast.success(`تم بدء تنزيل المستند (${doc.fileName}) وحفظه على جهازك بنجاح!`);
-      return;
+      URL.revokeObjectURL(url);
+      toast.success(`تم بدء تنزيل المستند (${doc.title}) وحفظه على جهازك بنجاح!`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "تعذر تنزيل المستند";
+      toast.error(msg);
     }
-
-    const htmlContent = generateDocumentHtml(doc, company);
-    const blob = new Blob([htmlContent], { type: "text/html;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    const baseName = doc.fileName.replace(/\.[^/.]+$/, "");
-    link.download = `${baseName}_وثيقة_رسمية.html`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    toast.success(`تم بدء تنزيل المستند (${doc.title}) وحفظه على جهازك بنجاح!`);
   };
 
   // Isolated Clean Document Print Handler
@@ -939,94 +1117,109 @@ export const DocumentVaultView: React.FC = () => {
   };
 
   // Verification Pipeline Actions
-  const handleApproveDocument = (docId: string) => {
-    setDocuments((prev) =>
-      prev.map((d) =>
-        d.id === docId
-          ? {
-              ...d,
-              status: "valid",
-              verifiedBy: "أ. نورة التميمي (مسؤول الموارد البشرية)",
-              verifiedAt: new Date().toLocaleDateString("ar-SA"),
-            }
-          : d,
-      ),
-    );
-    toast.success("تم اعتماد وتوثيق الوثيقة بنجاح وإشعار الموظف!");
+  const handleApproveDocument = async (docId: string) => {
+    const targetDoc = documents.find((d) => d.id === docId);
+    if (targetDoc?.isCompanyDoc) {
+      toast.error("لا يمكن اعتماد أو تدقيق مستند مؤسسي عبر مسار وثائق الموظفين");
+      return;
+    }
+    const ok = await verifyEmployeeDocument(docId, "valid");
+    if (ok) {
+      setLocalDocuments((prev) =>
+        prev.map((d) =>
+          d.id === docId
+            ? {
+                ...d,
+                status: "valid",
+                verifiedBy: "أ. نورة التميمي (مسؤول الموارد البشرية)",
+                verifiedAt: new Date().toLocaleDateString("ar-SA"),
+              }
+            : d,
+        ),
+      );
+    }
   };
 
   const handleOpenRejectModal = (doc: StoredDocument) => {
+    if (doc.isCompanyDoc) {
+      toast.error("لا يمكن رفض المستندات المؤسسية عبر مسار تدقيق وثائق الموظفين");
+      return;
+    }
     setRejectReasonModalDoc(doc);
     setRejectReasonInput("الصورة غير واضحة / المستند منتهي الصلاحية");
   };
 
-  const handleConfirmReject = () => {
-    if (!rejectReasonModalDoc) return;
-    setDocuments((prev) =>
-      prev.map((d) =>
-        d.id === rejectReasonModalDoc.id
-          ? {
-              ...d,
-              status: "rejected",
-              rejectionReason: rejectReasonInput,
-            }
-          : d,
-      ),
-    );
-    toast.error(`تم رفض الوثيقة وإرسال إشعار للموظف: ${rejectReasonInput}`);
+  const handleConfirmReject = async () => {
+    if (!rejectReasonModalDoc || rejectReasonModalDoc.isCompanyDoc) return;
+    const ok = await verifyEmployeeDocument(rejectReasonModalDoc.id, "rejected", rejectReasonInput);
+    if (ok) {
+      setLocalDocuments((prev) =>
+        prev.map((d) =>
+          d.id === rejectReasonModalDoc.id
+            ? {
+                ...d,
+                status: "rejected",
+                rejectionReason: rejectReasonInput,
+              }
+            : d,
+        ),
+      );
+    }
     setRejectReasonModalDoc(null);
   };
 
   // Upload Submit
-  const handleUploadSubmit = () => {
+  const handleUploadSubmit = async () => {
     if (!newDoc.title.trim()) {
       toast.error("يرجى إدخال عنوان الوثيقة");
       return;
     }
 
-    const emp = employees.find((e) => e.id === newDoc.employeeId);
-    const ownerName =
-      newDoc.employeeId === "company-hq"
-        ? company.legalNameAr || "شركة فوكس للحلول والتقنية المحدودة"
-        : emp
-          ? `${emp.firstNameAr} ${emp.lastNameAr}`
-          : "موظف عام";
+    const isComp = newDoc.category === "company" || newDoc.category === "policy" || newDoc.employeeId === "company-hq";
 
-    const docItem: StoredDocument = {
-      id: `doc-${Date.now()}`,
-      employeeId: newDoc.employeeId,
-      employeeName: ownerName,
-      employeeNo: emp?.employeeNo,
-      departmentName: emp?.departmentName,
-      title: newDoc.title,
-      category: newDoc.category,
-      docNumber: newDoc.docNumber || `DOC-${Math.floor(100000 + Math.random() * 900000)}`,
-      issuingAuthority: newDoc.issuingAuthority || "الجهة المعتمدة",
-      fileName: selectedUploadFile
-        ? selectedUploadFile.name
-        : (newDoc.fileName || `${newDoc.title.toLowerCase().replace(/\s+/g, "_")}.pdf`),
-      fileSize: selectedUploadFileSize || "1.4 MB",
-      uploadDate: new Date().toISOString().split("T")[0],
-      expiryDate: newDoc.expiryDate || undefined,
-      status:
-        newDoc.expiryDate && new Date(newDoc.expiryDate) < new Date()
-          ? "expired"
-          : newDoc.expiryDate &&
-              new Date(newDoc.expiryDate).getTime() - new Date().getTime() <
-                30 * 24 * 60 * 60 * 1000
-            ? "expiring_soon"
-            : "valid",
-      confidentiality: newDoc.confidentiality,
-      notes: newDoc.notes,
-      verifiedBy: "مسؤول الموارد البشرية",
-      verifiedAt: new Date().toLocaleDateString("ar-SA"),
-      renewalFeeEstimated: newDoc.category === "iqama_id" ? 650 : newDoc.category === "contract" ? 120 : 0,
-      fileUrl: selectedUploadFile ? URL.createObjectURL(selectedUploadFile) : undefined,
-      versions: [],
-    };
+    if (isComp) {
+      const ok = await addCompanyDocument(
+        {
+          titleAr: newDoc.title,
+          titleEn: newDoc.title,
+          category: newDoc.category === "policy" ? "policy" : "handbook",
+          version: newDoc.docNumber || "v1.0",
+          expiryDate: newDoc.expiryDate || undefined,
+          fileUrl: "",
+          visibilityScope: newDoc.confidentiality === "strictly_confidential" ? "hr_only" : "all",
+          requiresAcknowledgment: false,
+        },
+        selectedUploadFile || undefined,
+      );
+      if (!ok) return;
+    } else {
+      const ok = await addEmployeeDocument(
+        {
+          employeeId: newDoc.employeeId,
+          type:
+            newDoc.category === "iqama_id"
+              ? "iqama"
+              : newDoc.category === "passport"
+                ? "passport"
+                : newDoc.category === "contract"
+                  ? "contract"
+                  : "other",
+          titleAr: newDoc.title,
+          titleEn: newDoc.title,
+          documentNumber: newDoc.docNumber?.trim() || `DOC-${Date.now()}`,
+          issueDate: new Date().toISOString().split("T")[0],
+          expiryDate: newDoc.expiryDate || undefined,
+          fileUrl: "",
+          status: "valid",
+          confidentiality: (newDoc.confidentiality as any) || "confidential",
+          notes: newDoc.notes,
+          issuingAuthority: newDoc.issuingAuthority,
+        },
+        selectedUploadFile || undefined,
+      );
+      if (!ok) return;
+    }
 
-    setDocuments([docItem, ...documents]);
-    toast.success(`تمت أرشفة وحفظ (${newDoc.title}) في الخزينة السحابية بنجاح!`);
     setIsUploadModalOpen(false);
     setSelectedUploadFile(null);
     setSelectedUploadFileSize("");
@@ -1084,7 +1277,7 @@ export const DocumentVaultView: React.FC = () => {
         : d,
     );
 
-    setDocuments(updated);
+    setLocalDocuments(updated);
     setSelectedDocForPreview({
       ...selectedDocForPreview,
       expiryDate: newRenewalExpiry,
@@ -1142,22 +1335,27 @@ export const DocumentVaultView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Enterprise Header Section */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-border/70 pb-5">
+      {/* Executive Page Header */}
+      <div className="classera-page-header">
         <div>
-          <h1 className="text-xl font-black text-foreground flex items-center gap-2.5">
-            <IconSymbol
-              name="folder_open"
-              source="material"
-              filled
-              size={26}
-              className="text-primary"
-            />
-            خزينة ومستودع الوثائق السحابي المؤسسي (Enterprise Document Vault)
-          </h1>
-          <p className="text-xs text-muted-foreground font-medium mt-1">
-            الأرشفة الرقمية المشفرة، حوكمة عقود قوى، رادار الامتثال وتكاليف التجديد، ومركز إصدار الخطابات المعتمدة
-          </p>
+          <div className="flex items-center gap-2.5">
+            <div className="h-10 w-10 rounded-2xl bg-primary/10 flex items-center justify-center text-primary shadow-xs">
+              <IconSymbol name="folder_open" source="material" filled size={24} className="text-primary" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-xl font-black text-foreground">
+                  خزينة ومستودع الوثائق السحابي
+                </h1>
+                <Badge variant="outline" className="text-[11px] font-bold border-primary/30 text-primary bg-primary/5 rounded-full px-2.5 py-0.5">
+                  أرشفة مشفرة AES-256
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground font-medium mt-0.5">
+                الأرشفة الرقمية المشفرة، حوكمة عقود قوى، رادار الامتثال وتكاليف التجديد، ومركز إصدار الخطابات المعتمدة
+              </p>
+            </div>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -1165,7 +1363,7 @@ export const DocumentVaultView: React.FC = () => {
             onClick={() => setIsRequestDocModalOpen(true)}
             variant="outline"
             size="sm"
-            className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs"
+            className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs cursor-pointer"
           >
             <Send className="h-4 w-4 text-primary" />
             طلب وثيقة من موظف
@@ -1175,7 +1373,7 @@ export const DocumentVaultView: React.FC = () => {
             onClick={() => openOfficialGenerator("salary_certificate")}
             variant="outline"
             size="sm"
-            className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs"
+            className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs cursor-pointer"
           >
             <Stamp className="h-4 w-4 text-primary" />
             إصدار خطاب معتمد
@@ -1184,7 +1382,7 @@ export const DocumentVaultView: React.FC = () => {
           <Button
             onClick={() => setIsUploadModalOpen(true)}
             size="sm"
-            className="rounded-full font-bold text-xs gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs h-10 px-5"
+            className="classera-btn-primary rounded-full font-bold text-xs gap-1.5 shadow-xs h-10 px-5 cursor-pointer"
           >
             <Upload className="h-4 w-4" />
             رفع وأرشفة وثيقة
@@ -1195,10 +1393,10 @@ export const DocumentVaultView: React.FC = () => {
       {/* Top 5 High-Impact KPI Badges */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
         {/* Total Documents */}
-        <div className="rounded-3xl border border-border/80 bg-card p-4 shadow-xs flex items-center justify-between">
+        <div className="classera-kpi-card p-4 shadow-xs flex items-center justify-between">
           <div>
             <span className="text-[11px] font-bold text-muted-foreground">إجمالي الوثائق والأرشفة</span>
-            <p className="text-xl font-black text-foreground mt-0.5">{totalCount} وثيقة</p>
+            <p className="text-xl font-black text-foreground mt-0.5 font-tabular-nums font-mono">{totalCount} وثيقة</p>
             <span className="text-[10px] text-emerald-600 font-bold flex items-center gap-1 mt-0.5">
               <Lock className="h-3 w-3" /> تشفير سحابي AES-256
             </span>
@@ -1209,10 +1407,10 @@ export const DocumentVaultView: React.FC = () => {
         </div>
 
         {/* Qiwa Contracts */}
-        <div className="rounded-3xl border border-border/80 bg-card p-4 shadow-xs flex items-center justify-between">
+        <div className="classera-kpi-card p-4 shadow-xs flex items-center justify-between">
           <div>
             <span className="text-[11px] font-bold text-muted-foreground">عقود قوى الموثقة</span>
-            <p className="text-xl font-black text-foreground mt-0.5">{contractsCount} عقود</p>
+            <p className="text-xl font-black text-foreground mt-0.5 font-tabular-nums font-mono">{contractsCount} عقود</p>
             <span className="text-[10px] text-primary font-bold flex items-center gap-1 mt-0.5">
               <CheckCircle2 className="h-3 w-3" /> امتثال 100% لوزارة العمل
             </span>
@@ -1223,55 +1421,55 @@ export const DocumentVaultView: React.FC = () => {
         </div>
 
         {/* Expiring Soon (<30 Days) */}
-        <div className="rounded-3xl border border-amber-300 bg-amber-500/10 p-4 shadow-xs flex items-center justify-between">
+        <div className="classera-kpi-card p-4 shadow-xs flex items-center justify-between">
           <div>
             <span className="text-[11px] font-bold text-amber-800">تنبيهات التجديد (&lt;30 يوم)</span>
-            <p className="text-xl font-black text-amber-700 mt-0.5">{expiringSoonCount} وثائق</p>
-            <span className="text-[10px] text-amber-700 font-bold flex items-center gap-1 mt-0.5">
+            <p className="text-xl font-black text-amber-700 mt-0.5 font-tabular-nums font-mono">{expiringSoonCount} وثائق</p>
+            <span className="text-[10px] text-amber-700 font-bold flex items-center gap-1 mt-0.5 font-tabular-nums">
               <Clock className="h-3 w-3" /> تكلفة متوقعة: {totalEstimatedFees.toLocaleString()} ر.س
             </span>
           </div>
-          <div className="h-11 w-11 rounded-2xl bg-amber-600/20 flex items-center justify-center text-amber-700">
+          <div className="h-11 w-11 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-600">
             <AlertTriangle className="h-5 w-5" />
           </div>
         </div>
 
         {/* Expired Docs */}
-        <div className="rounded-3xl border border-destructive/30 bg-destructive/10 p-4 shadow-xs flex items-center justify-between">
+        <div className="classera-kpi-card p-4 shadow-xs flex items-center justify-between">
           <div>
             <span className="text-[11px] font-bold text-destructive">وثائق منتهية (مخالفة)</span>
-            <p className="text-xl font-black text-destructive mt-0.5">{expiredCount} وثائق</p>
+            <p className="text-xl font-black text-destructive mt-0.5 font-tabular-nums font-mono">{expiredCount} وثائق</p>
             <span className="text-[10px] text-destructive font-bold flex items-center gap-1 mt-0.5">
               <ShieldAlert className="h-3 w-3" /> خطر غرامات مالية
             </span>
           </div>
-          <div className="h-11 w-11 rounded-2xl bg-destructive/20 flex items-center justify-center text-destructive">
+          <div className="h-11 w-11 rounded-2xl bg-destructive/10 flex items-center justify-center text-destructive">
             <AlertCircle className="h-5 w-5" />
           </div>
         </div>
 
-        {/* Pending HR Review */}
-        <div className="rounded-3xl border border-purple-300 bg-purple-500/10 p-4 shadow-xs flex items-center justify-between">
+        {/* Pending Audit */}
+        <div className="classera-kpi-card p-4 shadow-xs flex items-center justify-between">
           <div>
-            <span className="text-[11px] font-bold text-purple-800">بانتظار تدقيق واعتماد HR</span>
-            <p className="text-xl font-black text-purple-700 mt-0.5">{pendingReviewCount} وثيقة</p>
-            <span className="text-[10px] text-purple-700 font-bold flex items-center gap-1 mt-0.5">
-              <History className="h-3 w-3" /> مرفوعة من الموظفين
+            <span className="text-[11px] font-bold text-primary">بانتظار التدقيق والاعتماد</span>
+            <p className="text-xl font-black text-primary mt-0.5 font-tabular-nums font-mono">{pendingReviewCount} وثيقة</p>
+            <span className="text-[10px] text-muted-foreground font-bold flex items-center gap-1 mt-0.5">
+              <ShieldCheck className="h-3 w-3 text-primary" /> مراجعة المطابقة الرقمية
             </span>
           </div>
-          <div className="h-11 w-11 rounded-2xl bg-purple-600/20 flex items-center justify-center text-purple-700">
+          <div className="h-11 w-11 rounded-2xl bg-primary/10 flex items-center justify-center text-primary">
             <UserCheck className="h-5 w-5" />
           </div>
         </div>
       </div>
 
       {/* Main 5 Navigation Tabs (Enterprise Business Modules) */}
-      <div className="border-b border-border/80">
-        <nav className="flex space-x-2 rtl:space-x-reverse overflow-x-auto text-xs font-bold pb-2">
+      <div className="w-full">
+        <nav className="classera-tabs-strip">
           <button
             type="button"
             onClick={() => setMainTab("vault")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl transition-all whitespace-nowrap ${
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl transition-all whitespace-nowrap text-xs font-bold cursor-pointer ${
               mainTab === "vault"
                 ? "bg-primary text-primary-foreground shadow-xs"
                 : "text-muted-foreground hover:bg-secondary hover:text-foreground"
@@ -1284,7 +1482,7 @@ export const DocumentVaultView: React.FC = () => {
           <button
             type="button"
             onClick={() => setMainTab("letters")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl transition-all whitespace-nowrap ${
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl transition-all whitespace-nowrap text-xs font-bold cursor-pointer ${
               mainTab === "letters"
                 ? "bg-primary text-primary-foreground shadow-xs"
                 : "text-muted-foreground hover:bg-secondary hover:text-foreground"
@@ -1297,7 +1495,7 @@ export const DocumentVaultView: React.FC = () => {
           <button
             type="button"
             onClick={() => setMainTab("audit_pipeline")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl transition-all whitespace-nowrap ${
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl transition-all whitespace-nowrap text-xs font-bold cursor-pointer ${
               mainTab === "audit_pipeline"
                 ? "bg-primary text-primary-foreground shadow-xs"
                 : "text-muted-foreground hover:bg-secondary hover:text-foreground"
@@ -1306,7 +1504,7 @@ export const DocumentVaultView: React.FC = () => {
             <UserCheck className="h-4 w-4" />
             مسار تدقيق واعتماد الوثائق
             {pendingReviewCount > 0 && (
-              <Badge className="bg-purple-600 text-white rounded-full text-[10px] h-5 px-1.5 font-bold">
+              <Badge className="bg-primary text-white rounded-full text-[10px] h-5 px-1.5 font-bold">
                 {pendingReviewCount}
               </Badge>
             )}
@@ -1315,7 +1513,7 @@ export const DocumentVaultView: React.FC = () => {
           <button
             type="button"
             onClick={() => setMainTab("compliance_radar")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl transition-all whitespace-nowrap ${
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl transition-all whitespace-nowrap text-xs font-bold cursor-pointer ${
               mainTab === "compliance_radar"
                 ? "bg-primary text-primary-foreground shadow-xs"
                 : "text-muted-foreground hover:bg-secondary hover:text-foreground"
@@ -1328,7 +1526,7 @@ export const DocumentVaultView: React.FC = () => {
           <button
             type="button"
             onClick={() => setMainTab("company_policies")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl transition-all whitespace-nowrap ${
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl transition-all whitespace-nowrap text-xs font-bold cursor-pointer ${
               mainTab === "company_policies"
                 ? "bg-primary text-primary-foreground shadow-xs"
                 : "text-muted-foreground hover:bg-secondary hover:text-foreground"
@@ -1558,8 +1756,44 @@ export const DocumentVaultView: React.FC = () => {
             </div>
           </div>
 
-          {/* VIEW 1: SMART CARDS GRID */}
-          {viewMode === "grid" && (
+          {isLive && isDocsLoading ? (
+            <div className="py-20 text-center space-y-3">
+              <RefreshCw className="h-8 w-8 animate-spin text-primary mx-auto" />
+              <p className="text-sm font-bold text-muted-foreground">جاري تحميل مستندات المنشأة الموثقة من السحابة...</p>
+            </div>
+          ) : isLive && isDocsError ? (
+            <div className="py-16 text-center space-y-3 rounded-3xl border border-destructive/30 bg-destructive/5 p-6">
+              <AlertTriangle className="h-8 w-8 text-destructive mx-auto" />
+              <p className="text-sm font-bold text-destructive">تعذر تحميل المستندات من الخادم</p>
+              <p className="text-xs text-muted-foreground">{docsError || "حدث خطأ غير متوقع"}</p>
+              <Button size="sm" variant="outline" onClick={() => refetchDocs()} className="mt-2">
+                إعادة المحاولة
+              </Button>
+            </div>
+          ) : filteredDocs.length === 0 ? (
+            <div className="text-center py-16 px-4 rounded-3xl border border-dashed border-border bg-card/50 flex flex-col items-center justify-center space-y-3">
+              <Folder className="h-12 w-12 text-muted-foreground/50" />
+              <h3 className="font-bold text-sm text-foreground">لا توجد مستندات</h3>
+              <p className="text-xs text-muted-foreground max-w-sm">
+                {documents.length === 0
+                  ? "لم يتم رفع أو حفظ أي وثائق في المستودع بعد. يمكنك رفع وثيقة جديدة للبدء."
+                  : "لا توجد وثائق تطابق معايير البحث والفلترة المحددة."}
+              </p>
+              {documents.length === 0 && (
+                <Button
+                  size="sm"
+                  onClick={() => setIsUploadModalOpen(true)}
+                  className="rounded-full text-xs font-bold gap-1 mt-2"
+                >
+                  <Plus className="h-4 w-4" />
+                  رفع أول وثيقة
+                </Button>
+              )}
+            </div>
+          ) : (
+            <>
+              {/* VIEW 1: SMART CARDS GRID */}
+              {viewMode === "grid" && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
               {filteredDocs.map((doc) => {
                 const isSelected = selectedDocIds.includes(doc.id);
@@ -1929,6 +2163,8 @@ export const DocumentVaultView: React.FC = () => {
               </div>
             </div>
           )}
+            </>
+          )}
         </div>
       )}
 
@@ -2084,7 +2320,7 @@ export const DocumentVaultView: React.FC = () => {
 
             <div className="space-y-3">
               {documents
-                .filter((d) => d.status === "pending_review")
+                .filter((d) => d.status === "pending_review" && !d.isCompanyDoc)
                 .map((doc) => (
                   <div
                     key={doc.id}
@@ -2479,13 +2715,13 @@ export const DocumentVaultView: React.FC = () => {
               <div className="rounded-2xl border-2 border-primary/20 bg-card p-6 space-y-4 relative overflow-hidden shadow-inner text-center">
                 {/* Background Watermark */}
                 <div className="absolute inset-0 flex items-center justify-center opacity-[0.03] pointer-events-none select-none">
-                  <span className="text-7xl font-black rotate-[-25deg]">FOCUS HRMS</span>
+                  <span className="text-7xl font-black rotate-[-25deg]">MADARX WORKFORCE</span>
                 </div>
 
                 <div className="flex justify-between items-center border-b border-border/60 pb-3">
                   <div className="text-start">
                     <span className="text-xs font-black text-foreground block">
-                      {company.legalNameAr || "شركة فوكس للحلول والتقنية المحدودة"}
+                      {company.legalNameAr || "مدار إكس لحلول رأس المال البشري"}
                     </span>
                     <span className="text-[10px] text-muted-foreground">
                       مستودع الأرشفة الرقمية والحوكمة السحابية
@@ -2752,7 +2988,7 @@ export const DocumentVaultView: React.FC = () => {
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 font-semibold"
               >
                 <option value="company-hq">
-                  🏢 {company.legalNameAr || "شركة فوكس القابضة"} (وثائق المنشأة)
+                  🏢 {company.legalNameAr || "مجموعة مدار إكس القابضة"} (وثائق المنشأة)
                 </option>
                 {employees.map((emp) => (
                   <option key={emp.id} value={emp.id}>
@@ -2938,6 +3174,9 @@ export const DocumentVaultView: React.FC = () => {
           onClose={() => setIsOfficialDocModalOpen(false)}
           employee={selectedEmployeeObj}
           documentType={officialDocType}
+          companyLegalNameAr={company.legalNameAr}
+          companyRegistrationNo={company.crNumber}
+          companyTaxNo={company.taxNumber}
         />
       )}
 
@@ -3024,12 +3263,17 @@ export const DocumentVaultView: React.FC = () => {
                   <div className="flex items-start justify-between border-b-2 border-slate-900 pb-4">
                     <div className="space-y-1 text-start">
                       <h1 className="text-base font-black text-slate-900">
-                        {company.legalNameAr || "شركة فوكس للحلول والتقنية المحدودة"}
+                        {company.legalNameAr || "مدار إكس لحلول رأس المال البشري"}
                       </h1>
-                      <p className="text-[11px] text-slate-600 font-medium">
-                        سجل تجاري: 1010789654 • الرقم الضريبي: 300098765400003
-                      </p>
-                      <p className="text-[11px] text-slate-600">المملكة العربية السعودية - الرياض</p>
+                      {(company.crNumber || company.taxNumber) ? (
+                        <p className="text-[11px] text-slate-600 font-medium">
+                          {company.crNumber && `سجل تجاري: ${company.crNumber}`}
+                          {company.crNumber && company.taxNumber && " • "}
+                          {company.taxNumber && `الرقم الضريبي: ${company.taxNumber}`}
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-slate-600">المملكة العربية السعودية - الرياض</p>
+                      )}
                     </div>
                     <div className="text-end space-y-1 font-mono text-[11px]">
                       <p className="font-bold text-slate-900">
@@ -3091,7 +3335,7 @@ export const DocumentVaultView: React.FC = () => {
                   {/* Certification Body Text */}
                   <div className="space-y-3 text-justify text-slate-800 text-xs leading-6">
                     <p>
-                      تشهد إدارة الموارد البشرية والشؤون القانونية بشركة فوكس للحلول والتقنية بأن المستند الموضح أعلاه معتمد وموثق رسمياً بالأرشيف السحابي للمنشأة، ومطابق لكافة الأنظمة والتعليمات المنصوص عليها بنظام العمل في المملكة العربية السعودية.
+                      تشهد إدارة الموارد البشرية والشؤون القانونية بمنظومة مدار إكس بأن المستند الموضح أعلاه معتمد وموثق رسمياً بالأرشيف السحابي للمنشأة، ومطابق لكافة الأنظمة والتعليمات المنصوص عليها بنظام العمل في المملكة العربية السعودية.
                     </p>
                     {sidePrintDoc.notes && (
                       <p className="p-2.5 rounded-lg bg-slate-100 border border-slate-200 text-[11px] text-slate-700 font-medium">
@@ -3107,7 +3351,7 @@ export const DocumentVaultView: React.FC = () => {
                   <div className="border-t-2 border-slate-900 pt-5 mt-6 flex justify-between items-end">
                     <div className="space-y-1 text-start">
                       <p className="font-bold text-slate-900">إدارة الموارد البشرية والتدقيق</p>
-                      <p className="text-[11px] text-slate-600">شركة فوكس للحلول والتقنية المحدودة</p>
+                      <p className="text-[11px] text-slate-600">مدار إكس لحلول رأس المال البشري</p>
                       <div className="h-14 w-32 border-2 border-dashed border-emerald-600 rounded-lg flex items-center justify-center text-emerald-700 font-black text-[10px] mt-1 rotate-[-3deg]">
                         ختم الموارد البشرية المعتمد
                       </div>

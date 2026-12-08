@@ -1,8 +1,19 @@
 import React, { useState, useMemo } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { useApp } from "../../lib/context/AppContext";
 import { exportToCSV } from "../../lib/utils/export-helpers";
 import { BiometricTerminalPanel } from "./BiometricTerminalPanel";
 import { BiometricDevicesPanel } from "./BiometricDevicesPanel";
+import { AttendancePoliciesPanel } from "./AttendancePoliciesPanel";
+import { AttendancePeriodsPanel } from "./AttendancePeriodsPanel";
+import { AttendanceExceptionsPanel } from "./AttendanceExceptionsPanel";
+import {
+  useAttendanceRecords,
+  useAttendanceSummary,
+  useAttendanceMutations,
+  useOvertimeRecords,
+  useAttendanceCorrections,
+} from "../../lib/domains/attendance";
 import { IconSymbol } from "../ui/IconSymbol";
 import {
   Clock,
@@ -15,9 +26,7 @@ import {
   Search,
   Plus,
   Compass,
-  Sparkles,
   ShieldCheck,
-  Zap,
   TrendingUp,
   XCircle,
   Calendar,
@@ -26,6 +35,8 @@ import {
   Info,
   DollarSign,
   UserCheck,
+  Lock,
+  Settings,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -42,26 +53,23 @@ import {
 import type { OvertimeRecord } from "../../types";
 
 export const AttendanceView: React.FC = () => {
+  const navigate = useNavigate();
   const {
-    attendanceRecords,
-    overtimeRecords,
-    attendanceCorrections,
     employees,
     currentUser,
     currentRole,
-    punchInOut,
-    submitAttendanceCorrection,
-    approveAttendanceCorrection,
-    rejectAttendanceCorrection,
-    submitOvertimeRequest,
-    approveOvertimeRequest,
-    rejectOvertimeRequest,
-    processAttendance,
     openEmployeeProfile,
     language,
     t,
     isSaving,
   } = useApp();
+
+  const { records: liveAttendanceRecords } = useAttendanceRecords();
+  const { overtimeRecords } = useOvertimeRecords();
+  const { attendanceCorrections } = useAttendanceCorrections();
+  const { summary: attendanceSummary } = useAttendanceSummary();
+  const attendanceMutations = useAttendanceMutations();
+  const effectiveRecords = liveAttendanceRecords;
 
   const canManageAttendance = [
     "super_admin",
@@ -70,9 +78,9 @@ export const AttendanceView: React.FC = () => {
     "operations_manager",
   ].includes(currentRole);
 
-  const [activeTab, setActiveTab] = useState<"timesheet" | "biometric" | "overtime" | "corrections" | "policies">(
-    "timesheet",
-  );
+  const [activeTab, setActiveTab] = useState<
+    "timesheet" | "biometric" | "overtime" | "corrections" | "exceptions" | "periods" | "policies"
+  >("timesheet");
 
   // Filters State
   const [searchTerm, setSearchTerm] = useState("");
@@ -82,38 +90,34 @@ export const AttendanceView: React.FC = () => {
   // Correction Modal State
   const [isCorrectionModalOpen, setIsCorrectionModalOpen] = useState(false);
   const [correctionDate, setCorrectionDate] = useState(new Date().toISOString().slice(0, 10));
-  const [correctInTime, setCorrectInTime] = useState("08:00");
-  const [correctOutTime, setCorrectOutTime] = useState("17:00");
+  const [correctInTime, setCorrectInTime] = useState("");
+  const [correctOutTime, setCorrectOutTime] = useState("");
   const [correctionReason, setCorrectionReason] = useState("");
 
   // Overtime Modal State
   const [isOvertimeModalOpen, setIsOvertimeModalOpen] = useState(false);
-  const [otEmpId, setOtEmpId] = useState(employees[0]?.id || "");
+  const [otEmpId, setOtEmpId] = useState("");
   const [otDate, setOtDate] = useState(new Date().toISOString().slice(0, 10));
   const [otStartTime, setOtStartTime] = useState("17:00");
   const [otEndTime, setOtEndTime] = useState("20:00");
   const [otHours, setOtHours] = useState(3.0);
   const [otRateType, setOtRateType] = useState<"regular_150" | "holiday_200">("regular_150");
   const [otReason, setOtReason] = useState("");
+  const [isProcessingAttendance, setIsProcessingAttendance] = useState(false);
+  const [isSubmittingCorrection, setIsSubmittingCorrection] = useState(false);
+  const [isSubmittingOvertime, setIsSubmittingOvertime] = useState(false);
+  const [activeActionId, setActiveActionId] = useState<string | null>(null);
 
   const selectedOtEmployee = useMemo(
-    () => employees.find((e) => e.id === otEmpId) || employees[0],
+    () => (otEmpId ? employees.find((e) => e.id === otEmpId) || null : null),
     [employees, otEmpId],
   );
 
-  // Hourly rate based on Saudi Labor Law: (Basic Salary / 30 days / 8 hours)
-  const calculatedHourlyRate = useMemo(() => {
-    if (!selectedOtEmployee) return 50;
-    const basic = selectedOtEmployee.basicSalary || 6000;
-    return Number((basic / 240).toFixed(2));
-  }, [selectedOtEmployee]);
-
   const otMultiplier = otRateType === "regular_150" ? 1.5 : 2.0;
-  const calculatedOtTotal = Number((otHours * calculatedHourlyRate * otMultiplier).toFixed(2));
 
   // Filtered Attendance Records
   const filteredRecords = useMemo(() => {
-    return attendanceRecords.filter((rec) => {
+    return effectiveRecords.filter((rec) => {
       const matchesSearch =
         rec.employeeName.toLowerCase().includes(searchTerm.toLowerCase()) ||
         rec.employeeNo.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -123,29 +127,30 @@ export const AttendanceView: React.FC = () => {
         statusFilter === "all" ||
         (statusFilter === "present" && rec.status === "present") ||
         (statusFilter === "late" && rec.status === "late") ||
-        (statusFilter === "absent" && rec.status === "absent");
+        (statusFilter === "absent" && rec.status === "absent") ||
+        (statusFilter === "leave" && rec.status === "leave");
 
       const matchesDept = deptFilter === "all" || rec.departmentName === deptFilter;
 
       return matchesSearch && matchesStatus && matchesDept;
     });
-  }, [attendanceRecords, searchTerm, statusFilter, deptFilter]);
+  }, [effectiveRecords, searchTerm, statusFilter, deptFilter]);
 
   // Unique departments for filter dropdown
   const uniqueDepartments = useMemo(() => {
     const set = new Set<string>();
-    attendanceRecords.forEach((r) => {
+    effectiveRecords.forEach((r) => {
       if (r.departmentName) set.add(r.departmentName);
     });
     return Array.from(set);
-  }, [attendanceRecords]);
+  }, [effectiveRecords]);
 
-  // KPIs
-  const totalEmployeesCount = 120;
-  const presentCount = attendanceRecords.filter((r) => r.status === "present").length + 104;
-  const lateCount = attendanceRecords.filter((r) => r.status === "late").length;
-  const absentCount = attendanceRecords.filter((r) => r.status === "absent").length;
-  const attendanceRate = Number(((presentCount / totalEmployeesCount) * 100).toFixed(1));
+  // Truthful Live KPIs derived from authoritative attendance engine
+  const totalEmployeesCount = attendanceSummary.totalEmployees || employees.length || 1;
+  const presentCount = attendanceSummary.presentCount;
+  const lateCount = attendanceSummary.lateCount;
+  const absentCount = attendanceSummary.absentCount;
+  const attendanceRate = attendanceSummary.attendanceRate;
 
   const totalOvertimeApprovedHours = useMemo(() => {
     return overtimeRecords
@@ -153,22 +158,21 @@ export const AttendanceView: React.FC = () => {
       .reduce((sum, ot) => sum + ot.hours, 0);
   }, [overtimeRecords]);
 
-  const totalOvertimeApprovedAmount = useMemo(() => {
-    return overtimeRecords
-      .filter((ot) => ot.status === "approved")
-      .reduce((sum, ot) => sum + ot.totalAmount, 0);
-  }, [overtimeRecords]);
-
   const pendingCorrectionsCount = attendanceCorrections.filter(
     (c) => c.status === "pending",
   ).length;
 
-  const handleProcessAttendance = () => {
-    const today = new Date();
-    const from = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().slice(0, 10);
-    const to = today.toISOString().slice(0, 10);
-    processAttendance(from, to);
-    toast.success("تمت معالجة واحتساب ساعات الحضور الإجمالية والتأخيرات لشهر سبتمبر 2026 بنجاح");
+  const handleProcessAttendance = async () => {
+    if (isProcessingAttendance) return;
+    setIsProcessingAttendance(true);
+    try {
+      const today = new Date();
+      const from = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().slice(0, 10);
+      const to = today.toISOString().slice(0, 10);
+      await attendanceMutations.processAttendance(from, to);
+    } finally {
+      setIsProcessingAttendance(false);
+    }
   };
 
   const handlePunch = (type: "in" | "out") => {
@@ -176,23 +180,28 @@ export const AttendanceView: React.FC = () => {
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         async (pos) => {
-          const res = await punchInOut(type, {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-          });
+          const res = await attendanceMutations.punchInOut(
+            type,
+            {
+              lat: pos.coords.latitude,
+              lng: pos.coords.longitude,
+            },
+            pos.coords.accuracy,
+          );
           if (res.success) {
             toast.success(
-              `${res.message} • ${res.geofenceValid ? "داخل السياج الجغرافي للمقر" : "خارج النطاق الجغرافي"}`,
+              `${res.message} • ${res.geofenceValid ? "داخل السياج الجغرافي للمقر" : "تنبيه: خارج النطاق الجغرافي"}`,
             );
           }
         },
         async () => {
-          const res = await punchInOut(type);
+          const res = await attendanceMutations.punchInOut(type);
           if (res.success) toast.success(res.message);
         },
+        { enableHighAccuracy: true, timeout: 8000 },
       );
     } else {
-      void punchInOut(type).then((res) => {
+      void attendanceMutations.punchInOut(type).then((res) => {
         if (res.success) toast.success(res.message);
       });
     }
@@ -216,22 +225,35 @@ export const AttendanceView: React.FC = () => {
     exportToCSV(`Attendance_Report_${new Date().toISOString().split("T")[0]}`, data);
   };
 
-  const handleSubmitCorrection = () => {
+  const handleSubmitCorrection = async () => {
     if (!correctionReason) {
       toast.error("يرجى كتابة سبب تصحيح البصمة");
       return;
     }
-    submitAttendanceCorrection({
-      workDate: correctionDate,
-      correctIn: correctInTime,
-      correctOut: correctOutTime,
-      reason: correctionReason,
-    });
-    setIsCorrectionModalOpen(false);
-    setCorrectionReason("");
+    if (isSubmittingCorrection) return;
+    setIsSubmittingCorrection(true);
+    try {
+      const ok = await attendanceMutations.submitAttendanceCorrection({
+        workDate: correctionDate,
+        correctIn: correctInTime,
+        correctOut: correctOutTime,
+        reason: correctionReason,
+        employeeId: currentUser?.id || employees[0]?.id,
+      });
+      if (ok) {
+        setIsCorrectionModalOpen(false);
+        setCorrectionReason("");
+      }
+    } finally {
+      setIsSubmittingCorrection(false);
+    }
   };
 
-  const handleCreateOvertime = () => {
+  const handleCreateOvertime = async () => {
+    if (!selectedOtEmployee) {
+      toast.error("يرجى اختيار الموظف المكلف بالعمل الإضافي أولاً");
+      return;
+    }
     if (!otReason.trim()) {
       toast.error("يرجى كتابة مبرر ومهمة العمل الإضافي");
       return;
@@ -240,52 +262,126 @@ export const AttendanceView: React.FC = () => {
       toast.error("عدد ساعات العمل الإضافي يجب أن يكون أكبر من صفر");
       return;
     }
+    if (isSubmittingOvertime) return;
+    setIsSubmittingOvertime(true);
+    try {
+      const ok = await attendanceMutations.submitOvertimeRequest({
+        employeeId: selectedOtEmployee.id,
+        employeeNo: selectedOtEmployee.employeeNo,
+        employeeName: `${selectedOtEmployee.firstNameAr} ${selectedOtEmployee.lastNameAr}`,
+        departmentName: selectedOtEmployee.departmentName || "قطاع العمليات",
+        workDate: otDate,
+        startTime: otStartTime,
+        endTime: otEndTime,
+        hours: otHours,
+        rateMultiplier: otMultiplier,
+        rateType: otRateType,
+        reason: otReason,
+        hourlyRate: 0,
+        totalAmount: 0,
+      });
+      if (ok) {
+        setIsOvertimeModalOpen(false);
+        setOtReason("");
+      }
+    } finally {
+      setIsSubmittingOvertime(false);
+    }
+  };
 
-    submitOvertimeRequest({
-      employeeId: selectedOtEmployee.id,
-      employeeNo: selectedOtEmployee.employeeNo,
-      employeeName: `${selectedOtEmployee.firstNameAr} ${selectedOtEmployee.lastNameAr}`,
-      departmentName: selectedOtEmployee.departmentName || "قطاع العمليات",
-      workDate: otDate,
-      startTime: otStartTime,
-      endTime: otEndTime,
-      hours: otHours,
-      rateMultiplier: otMultiplier,
-      rateType: otRateType,
-      reason: otReason,
-      hourlyRate: calculatedHourlyRate,
-      totalAmount: calculatedOtTotal,
-    });
+  const handleApproveCorrection = async (id: string) => {
+    if (activeActionId) return;
+    setActiveActionId(id);
+    try {
+      await attendanceMutations.approveAttendanceCorrection(id);
+    } finally {
+      setActiveActionId(null);
+    }
+  };
 
-    setIsOvertimeModalOpen(false);
-    setOtReason("");
+  const handleRejectCorrection = async (id: string) => {
+    if (activeActionId) return;
+    setActiveActionId(id);
+    try {
+      await attendanceMutations.rejectAttendanceCorrection(id);
+    } finally {
+      setActiveActionId(null);
+    }
+  };
+
+  const handleApproveOvertime = async (id: string) => {
+    if (activeActionId) return;
+    setActiveActionId(id);
+    try {
+      await attendanceMutations.approveOvertimeRequest(id);
+    } finally {
+      setActiveActionId(null);
+    }
+  };
+
+  const handleRejectOvertime = async (id: string) => {
+    if (activeActionId) return;
+    setActiveActionId(id);
+    try {
+      await attendanceMutations.rejectOvertimeRequest(id);
+    } finally {
+      setActiveActionId(null);
+    }
   };
 
   return (
     <div className="space-y-6">
+      {/* Attendance Policy Warning Banner if not configured */}
+      {!attendanceSummary.isPolicyConfigured && (
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 rounded-2xl border border-amber-300 bg-amber-500/10 text-amber-900 dark:text-amber-200">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600" />
+            <div className="text-xs">
+              <span className="font-bold">تنبيه ضبط النظام: </span>
+              لم يتم إعداد سياسة الحضور والانصراف للمنشأة بعد. يرجى ضبط قواعد وسياسات الدوام من شاشة تهيئة النظام لتفعيل احتساب التأخير وساعات العمل تلقائياً.
+            </div>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => navigate({ to: "/setup?tab=attendance_policy" as any })}
+            className="rounded-full text-xs font-bold shrink-0 border-amber-400 text-amber-800 dark:text-amber-200 hover:bg-amber-500/20"
+          >
+            الانتقال لتهيئة سياسة الدوام
+          </Button>
+        </div>
+      )}
+
       {/* Header & Quick Punch Actions */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-border/70 pb-5">
+      <div className="classera-page-header">
         <div>
-          <h1 className="text-xl font-black text-foreground flex items-center gap-2.5">
-            <IconSymbol
-              name="schedule"
-              source="material"
-              filled
-              size={26}
-              className="text-primary"
-            />
-            نظام إدارة الحضور والورديات والعمل الإضافي (M07)
-          </h1>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-xl font-black text-foreground flex items-center gap-2.5">
+              <IconSymbol
+                name="schedule"
+                source="material"
+                filled
+                size={26}
+                className="text-primary"
+              />
+              نظام إدارة الحضور والانصراف والعمل الإضافي اليومي
+            </h1>
+            <Badge variant="outline" className="text-[11px] font-bold border-primary/30 text-primary bg-primary/5 rounded-full px-2.5 py-0.5">
+              شاشة العمليات والبصمة اليومية
+            </Badge>
+            <Badge variant="secondary" className="classera-badge-pulse font-bold text-[11px] rounded-full px-3 py-0.5">
+              الامتثال للائحة والسياسات المعتمدة
+            </Badge>
+          </div>
           <p className="text-xs text-muted-foreground font-medium mt-1">
-            البصمة الذكية GPS، السياج الجغرافي، واحتساب الساعات الإضافية وفق المادة 107 من نظام
-            العمل السعودي
+            تسجيل البصمة والموقع الجغرافي GPS، متابعة التايم شيت اليومي، وإدارة ساعات العمل الإضافي وتصحيحات البصمة
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <Button
             onClick={() => handlePunch("in")}
-            className="rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs gap-1.5 shadow-xs h-10 px-4"
+            className="rounded-full classera-btn-primary text-white font-bold text-xs gap-1.5 shadow-md shadow-blue-500/20 h-10 px-5 cursor-pointer"
           >
             <Clock className="h-4 w-4" />
             تسجيل حضور GPS
@@ -293,7 +389,7 @@ export const AttendanceView: React.FC = () => {
           <Button
             onClick={() => handlePunch("out")}
             variant="outline"
-            className="rounded-full font-bold text-xs gap-1.5 text-foreground hover:bg-secondary border-border/80 h-10 px-4 shadow-xs"
+            className="rounded-full font-bold text-xs gap-1.5 text-foreground hover:bg-secondary border-border/80 h-10 px-4 shadow-xs cursor-pointer"
           >
             <Clock className="h-4 w-4 text-amber-600" />
             تسجيل انصراف
@@ -302,32 +398,43 @@ export const AttendanceView: React.FC = () => {
             onClick={() => setIsCorrectionModalOpen(true)}
             variant="secondary"
             size="sm"
-            className="rounded-full text-xs font-bold gap-1.5 bg-secondary text-secondary-foreground hover:bg-secondary/80 h-10 px-4 shadow-xs"
+            className="rounded-full text-xs font-bold gap-1.5 bg-secondary text-secondary-foreground hover:bg-secondary/80 h-10 px-4 shadow-xs cursor-pointer"
           >
             <Compass className="h-4 w-4 text-primary" />
             تصحيح بصمة
           </Button>
           {canManageAttendance && (
-            <Button
-              onClick={() => setIsOvertimeModalOpen(true)}
-              size="sm"
-              className="rounded-full text-xs font-bold gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground h-10 px-4 shadow-xs"
-            >
-              <Zap className="h-4 w-4 text-amber-300" />
-              طلب عمل إضافي
-            </Button>
+            <>
+              <Button
+                onClick={() => setIsOvertimeModalOpen(true)}
+                size="sm"
+                className="rounded-full text-xs font-bold gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground h-10 px-4 shadow-xs cursor-pointer"
+              >
+                <Clock className="h-4 w-4 text-primary-foreground" />
+                طلب عمل إضافي
+              </Button>
+              <Button
+                onClick={() => navigate({ to: "/setup?tab=attendance_policy" as any })}
+                size="sm"
+                variant="outline"
+                className="rounded-full font-bold text-xs gap-1.5 border-primary/40 bg-primary/5 text-primary hover:bg-primary/10 h-10 px-4 shadow-xs cursor-pointer"
+              >
+                <ShieldCheck className="h-4 w-4" />
+                تهيئة سياسات الدوام والسياج
+              </Button>
+            </>
           )}
         </div>
       </div>
 
       {/* Attendance & Overtime KPI Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-3xl border border-border/80 bg-card p-5 shadow-xs flex items-center justify-between">
+        <div className="classera-kpi-card p-5 shadow-xs flex items-center justify-between">
           <div>
             <span className="text-[11px] font-bold text-muted-foreground">
               نسبة الانضباط والالتزام
             </span>
-            <p className="text-2xl font-black text-emerald-600 mt-0.5">{attendanceRate}%</p>
+            <p className="text-2xl font-black text-emerald-600 mt-0.5 font-tabular-nums font-mono">{attendanceRate}%</p>
             <span className="text-[10px] text-muted-foreground font-bold">
               {presentCount} حاضر من {totalEmployeesCount}
             </span>
@@ -337,30 +444,30 @@ export const AttendanceView: React.FC = () => {
           </div>
         </div>
 
-        <div className="rounded-3xl border border-border/80 bg-card p-5 shadow-xs flex items-center justify-between">
+        <div className="classera-kpi-card p-5 shadow-xs flex items-center justify-between">
           <div>
             <span className="text-[11px] font-bold text-muted-foreground">
               العمل الإضافي المعتمد
             </span>
-            <p className="text-2xl font-black text-foreground mt-0.5">
+            <p className="text-2xl font-black text-foreground mt-0.5 font-tabular-nums font-mono">
               {totalOvertimeApprovedHours}{" "}
-              <span className="text-xs font-normal text-muted-foreground">ساعة</span>
+              <span className="text-xs font-normal text-muted-foreground font-sans">ساعة</span>
             </p>
             <span className="text-[10px] text-primary font-bold">
-              {totalOvertimeApprovedAmount.toLocaleString()} ر.س مخصص شهري
+              معتمد للترحيل إلى مسير الرواتب
             </span>
           </div>
           <div className="h-11 w-11 rounded-2xl bg-primary/10 flex items-center justify-center text-primary">
-            <Zap className="h-6 w-6" />
+            <Clock className="h-6 w-6" />
           </div>
         </div>
 
-        <div className="rounded-3xl border border-border/80 bg-card p-5 shadow-xs flex items-center justify-between">
+        <div className="classera-kpi-card p-5 shadow-xs flex items-center justify-between">
           <div>
             <span className="text-[11px] font-bold text-muted-foreground">
               حالات التأخير والانصراف المبكر
             </span>
-            <p className="text-2xl font-black text-amber-600 mt-0.5">{lateCount}</p>
+            <p className="text-2xl font-black text-amber-600 mt-0.5 font-tabular-nums font-mono">{lateCount}</p>
             <span className="text-[10px] text-amber-600 font-bold">ضمن فترة السماح القانونية</span>
           </div>
           <div className="h-11 w-11 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-600">
@@ -368,15 +475,15 @@ export const AttendanceView: React.FC = () => {
           </div>
         </div>
 
-        <div className="rounded-3xl border border-border/80 bg-card p-5 shadow-xs flex items-center justify-between">
+        <div className="classera-kpi-card p-5 shadow-xs flex items-center justify-between">
           <div>
             <span className="text-[11px] font-bold text-muted-foreground">طلبات تصحيح البصمة</span>
-            <p className="text-2xl font-black text-indigo-600 mt-0.5">{pendingCorrectionsCount}</p>
+            <p className="text-2xl font-black text-primary mt-0.5 font-tabular-nums font-mono">{pendingCorrectionsCount}</p>
             <span className="text-[10px] text-muted-foreground font-bold">
               بانتظار اعتماد المشرفين
             </span>
           </div>
-          <div className="h-11 w-11 rounded-2xl bg-indigo-500/10 flex items-center justify-center text-indigo-600">
+          <div className="h-11 w-11 rounded-2xl bg-primary/10 flex items-center justify-center text-primary">
             <FileCheck className="h-6 w-6" />
           </div>
         </div>
@@ -384,36 +491,49 @@ export const AttendanceView: React.FC = () => {
 
       {/* Main Tabs Hub */}
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="space-y-4">
-        <TabsList className="bg-muted/40 p-1 rounded-2xl border border-border/60">
-          <TabsTrigger value="timesheet" className="rounded-xl text-xs font-bold gap-1.5">
+        <TabsList className="classera-tabs-strip flex-wrap h-auto gap-1">
+          <TabsTrigger value="timesheet" className="rounded-xl text-xs font-bold gap-1.5 py-2">
             <Clock className="h-3.5 w-3.5" />
-            سجل الدوام والتايم شيت اليومي
+            سجل الدوام والتايم شيت
           </TabsTrigger>
-          <TabsTrigger value="biometric" className="rounded-xl text-xs font-bold gap-1.5">
+          <TabsTrigger value="biometric" className="rounded-xl text-xs font-bold gap-1.5 py-2">
             <ShieldCheck className="h-3.5 w-3.5 text-primary" />
             أجهزة البصمة والاعتماد
           </TabsTrigger>
-          <TabsTrigger value="overtime" className="rounded-xl text-xs font-bold gap-1.5">
-            <Zap className="h-3.5 w-3.5 text-amber-500" />
-            الساعات والعمل الإضافي (م107)
+          <TabsTrigger value="overtime" className="rounded-xl text-xs font-bold gap-1.5 py-2">
+            <Clock className="h-3.5 w-3.5 text-amber-500" />
+            الساعات والإضافي (م107)
             {overtimeRecords.filter((o) => o.status === "pending").length > 0 && (
               <Badge className="mr-1 bg-amber-500 text-white rounded-full text-[10px] h-4 px-1.5">
                 {overtimeRecords.filter((o) => o.status === "pending").length}
               </Badge>
             )}
           </TabsTrigger>
-          <TabsTrigger value="corrections" className="rounded-xl text-xs font-bold gap-1.5">
-            <FileCheck className="h-3.5 w-3.5 text-indigo-500" />
+          <TabsTrigger value="corrections" className="rounded-xl text-xs font-bold gap-1.5 py-2">
+            <FileCheck className="h-3.5 w-3.5 text-primary" />
             طلبات تصحيح البصمة
             {pendingCorrectionsCount > 0 && (
-              <Badge className="mr-1 bg-indigo-600 text-white rounded-full text-[10px] h-4 px-1.5">
+              <Badge className="mr-1 bg-primary text-white rounded-full text-[10px] h-4 px-1.5">
                 {pendingCorrectionsCount}
               </Badge>
             )}
           </TabsTrigger>
-          <TabsTrigger value="policies" className="rounded-xl text-xs font-bold gap-1.5">
+          <TabsTrigger value="exceptions" className="rounded-xl text-xs font-bold gap-1.5 py-2">
+            <AlertTriangle className="h-3.5 w-3.5 text-rose-500" />
+            الاستثناءات والمخالفات
+            {attendanceSummary.openExceptionsCount > 0 && (
+              <Badge className="mr-1 bg-rose-500 text-white rounded-full text-[10px] h-4 px-1.5">
+                {attendanceSummary.openExceptionsCount}
+              </Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="periods" className="rounded-xl text-xs font-bold gap-1.5 py-2">
+            <Lock className="h-3.5 w-3.5 text-indigo-500" />
+            الإغلاق الشهري والرواتب
+          </TabsTrigger>
+          <TabsTrigger value="policies" className="rounded-xl text-xs font-bold gap-1.5 py-2">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-            ضوابط نظام العمل والسياج الجغرافي
+            سياسات الدوام والسياج
           </TabsTrigger>
         </TabsList>
 
@@ -500,12 +620,13 @@ export const AttendanceView: React.FC = () => {
               <div className="flex items-center gap-2">
                 <Button
                   onClick={handleProcessAttendance}
+                  disabled={isProcessingAttendance}
                   variant="secondary"
                   size="sm"
                   className="rounded-full h-9 text-xs font-bold gap-1.5 bg-secondary text-secondary-foreground hover:bg-secondary/80 px-4"
                 >
-                  <Compass className="h-3.5 w-3.5 text-primary" />
-                  معالجة البصمات الشهرية
+                  <Compass className={`h-3.5 w-3.5 text-primary ${isProcessingAttendance ? "animate-spin" : ""}`} />
+                  {isProcessingAttendance ? "جاري المعالجة..." : "معالجة البصمات الشهرية"}
                 </Button>
                 <Button
                   onClick={handleExportAttendance}
@@ -640,9 +761,33 @@ export const AttendanceView: React.FC = () => {
                     <tr>
                       <td
                         colSpan={9}
-                        className="text-center py-10 text-muted-foreground font-medium"
+                        className="text-center py-12 text-muted-foreground font-medium"
                       >
-                        لا توجد سجلات حضور تطابق معايير الفلترة المحددة
+                        {effectiveRecords.length === 0 ? (
+                          <div className="flex flex-col items-center justify-center gap-3 py-4">
+                            <div className="h-12 w-12 rounded-2xl bg-muted/60 flex items-center justify-center text-muted-foreground">
+                              <Clock className="h-6 w-6" />
+                            </div>
+                            <p className="font-bold text-foreground text-sm">
+                              لا توجد سجلات حضور وانصراف مسجلة لهذه الفترة
+                            </p>
+                            <p className="text-xs text-muted-foreground max-w-md">
+                              يتم تسجيل الحركات تلقائياً فور قيام الموظفين بالحضور عبر التطبيق الذكي بموقع العمل أو عبر أجهزة البصمة المربوطة.
+                            </p>
+                            <div className="flex items-center gap-2 mt-2">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => navigate({ to: "/setup" })}
+                                className="rounded-full text-xs font-bold gap-2 cursor-pointer border-amber-300 text-amber-700 bg-amber-500/10 hover:bg-amber-500/20"
+                              >
+                                انتقل إلى شاشة تهيئة النظام لضبط المواقع والورديات
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          "لا توجد سجلات حضور تطابق معايير الفلترة المحددة"
+                        )}
                       </td>
                     </tr>
                   )}
@@ -652,18 +797,17 @@ export const AttendanceView: React.FC = () => {
           </div>
         </TabsContent>
 
-        {/* TAB 2: Overtime Management (المادة 107 من نظام العمل) */}
+        {/* TAB 2: Overtime Management */}
         <TabsContent value="overtime" className="space-y-4">
           <div className="rounded-3xl border border-border/80 bg-card p-5 shadow-xs space-y-4">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-border/60 pb-4">
               <div>
                 <h2 className="text-base font-black text-foreground flex items-center gap-2">
-                  <Zap className="h-5 w-5 text-amber-500" />
-                  محرك احتساب وإدارة العمل الإضافي (Overtime Engine)
+                  <Clock className="h-5 w-5 text-primary" />
+                  محرك إدارة واعتماد العمل الإضافي (Overtime Engine)
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  وفقاً لنظام العمل السعودي: يُحسب أجر الساعة الإضافية بمعدل 150% (ساعة ونصف) وساعات
-                  العطل والأعياد بمعدل 200%.
+                  توثيق واعتماد ساعات العمل الإضافي بحسب نوع اليوم (أيام عمل عادية أو عطلات) وترحيلها لمسير الرواتب.
                 </p>
               </div>
 
@@ -688,9 +832,8 @@ export const AttendanceView: React.FC = () => {
                     <th className="py-3 px-4 text-start">تاريخ العمل الإضافي</th>
                     <th className="py-3 px-4 text-center">الفترة</th>
                     <th className="py-3 px-4 text-center">عدد الساعات</th>
-                    <th className="py-3 px-4 text-center">المعدل النظامي</th>
-                    <th className="py-3 px-4 text-center">أجر الساعة الأساسي</th>
-                    <th className="py-3 px-4 text-center">المستحق المالي الإجمالي</th>
+                    <th className="py-3 px-4 text-center">فئة المعامل النظامي</th>
+                    <th className="py-3 px-4 text-center">حالة الاحتساب المالي</th>
                     <th className="py-3 px-4 text-start">المبرر ومهمة العمل</th>
                     <th className="py-3 px-4 text-center">الحالة</th>
                     <th className="py-3 px-4 text-center">الإجراءات</th>
@@ -723,11 +866,8 @@ export const AttendanceView: React.FC = () => {
                           {ot.rateMultiplier === 1.5 ? "150% (دوام عادي)" : "200% (عطلة/عيد)"}
                         </Badge>
                       </td>
-                      <td className="py-3 px-4 text-center font-mono font-medium">
-                        {ot.hourlyRate} ر.س/س
-                      </td>
-                      <td className="py-3 px-4 text-center font-mono font-black text-emerald-600">
-                        {ot.totalAmount.toLocaleString()} ر.س
+                      <td className="py-3 px-4 text-center font-mono text-[11px] text-muted-foreground">
+                        {ot.totalAmount > 0 ? `${ot.totalAmount.toLocaleString()} ر.س` : "يُحتسب بمسير الرواتب"}
                       </td>
                       <td
                         className="py-3 px-4 max-w-xs truncate text-muted-foreground font-medium"
@@ -757,15 +897,17 @@ export const AttendanceView: React.FC = () => {
                           <div className="flex items-center justify-center gap-1.5">
                             <Button
                               size="sm"
-                              onClick={() => approveOvertimeRequest(ot.id)}
+                              disabled={activeActionId === ot.id}
+                              onClick={() => handleApproveOvertime(ot.id)}
                               className="h-7 text-[11px] rounded-full px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
                             >
-                              اعتماد
+                              {activeActionId === ot.id ? "..." : "اعتماد"}
                             </Button>
                             <Button
                               size="sm"
+                              disabled={activeActionId === ot.id}
                               variant="outline"
-                              onClick={() => rejectOvertimeRequest(ot.id)}
+                              onClick={() => handleRejectOvertime(ot.id)}
                               className="h-7 text-[11px] rounded-full px-2.5 border-destructive/30 text-destructive hover:bg-destructive/10 font-bold"
                             >
                               رفض
@@ -879,15 +1021,17 @@ export const AttendanceView: React.FC = () => {
                           <div className="flex items-center justify-center gap-1.5">
                             <Button
                               size="sm"
-                              onClick={() => approveAttendanceCorrection(cor.id)}
+                              disabled={activeActionId === cor.id}
+                              onClick={() => handleApproveCorrection(cor.id)}
                               className="h-7 text-[11px] rounded-full px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
                             >
-                              اعتماد وتصحيح
+                              {activeActionId === cor.id ? "..." : "اعتماد وتصحيح"}
                             </Button>
                             <Button
                               size="sm"
+                              disabled={activeActionId === cor.id}
                               variant="outline"
-                              onClick={() => rejectAttendanceCorrection(cor.id)}
+                              onClick={() => handleRejectCorrection(cor.id)}
                               className="h-7 text-[11px] rounded-full px-2.5 border-destructive/30 text-destructive hover:bg-destructive/10 font-bold"
                             >
                               رفض
@@ -917,104 +1061,41 @@ export const AttendanceView: React.FC = () => {
           </div>
         </TabsContent>
 
-        {/* TAB 4: Policies, Geofence & Saudi Labor Law Compliance */}
+        {/* TAB: Exceptions & Violations */}
+        <TabsContent value="exceptions" className="space-y-4">
+          <AttendanceExceptionsPanel canManage={canManageAttendance} />
+        </TabsContent>
+
+        {/* TAB: Monthly Periods & Payroll Snapshots */}
+        <TabsContent value="periods" className="space-y-4">
+          <AttendancePeriodsPanel canManage={canManageAttendance} />
+        </TabsContent>
+
+        {/* TAB: Policies & Labor Law Compliance */}
         <TabsContent value="policies" className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
-              <div className="flex items-center gap-2 text-primary font-black text-sm">
-                <ShieldCheck className="h-5 w-5 text-emerald-600" />
-                نظام العمل السعودي - ساعات الدوام والعمل الإضافي
+          <div className="bg-amber-500/5 border border-amber-500/20 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="h-9 w-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
+                <Settings className="h-4.5 w-4.5 text-amber-600" />
               </div>
-
-              <div className="space-y-3 text-xs leading-relaxed text-muted-foreground">
-                <div className="p-3.5 rounded-2xl bg-muted/40 border border-border/60">
-                  <span className="font-bold text-foreground block mb-1">
-                    المادة 98 (ساعات العمل الفعلية):
-                  </span>
-                  لا يجوز تشغيل العامل تشغيلاً فعلياً أكثر من 8 ساعات في اليوم الواحد إذا اعتمد صاحب
-                  العمل المعيار اليومي، أو أكثر من 48 ساعة في الأسبوع إذا اعتمد المعيار الأسبوعي.
-                  وتخفض ساعات العمل خلال شهر رمضان للمسلمين بحيث لا تزيد على 6 ساعات يومياً أو 36
-                  ساعة أسبوعياً.
-                </div>
-
-                <div className="p-3.5 rounded-2xl bg-muted/40 border border-border/60">
-                  <span className="font-bold text-foreground block mb-1">
-                    المادة 107 (أجر الساعات الإضافية):
-                  </span>
-                  يجب على صاحب العمل أن يدفع للعامل عن ساعات العمل الإضافية أجراً يوازي أجر الساعة
-                  مضافاً إليه 50% من أجره الأساسي. وإذا كان التشغيل في أيام الأعياد أو العطلات
-                  الأسبوعية، تكون جميع الساعات إضافية بأجر مضاعف.
-                </div>
-
-                <div className="p-3.5 rounded-2xl bg-muted/40 border border-border/60">
-                  <span className="font-bold text-foreground block mb-1">
-                    المادة 101 (فترات الراحة والصلاة):
-                  </span>
-                  لا يعمل العامل أكثر من 5 ساعات متتالية دون فترة للراحة والصلاة وتناول الطعام لا
-                  تقل عن نصف ساعة في المرة الواحدة.
-                </div>
+              <div>
+                <h4 className="text-xs font-black text-foreground">إدارة وتهيئة سياسات الدوام المركزية والسياج الجغرافي</h4>
+                <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
+                  لضبط قوالب الأنظمة الإقليمية المعتمدة، فترات السماح، حدود العمل الإضافي، والسياج الجغرافي للمواقع من مركز التهيئة الموحد للمنشأة:
+                </p>
               </div>
             </div>
-
-            <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
-              <div className="flex items-center gap-2 text-primary font-black text-sm">
-                <MapPin className="h-5 w-5 text-indigo-600" />
-                إعدادات السياج الجغرافي GPS وأجهزة الدوام
-              </div>
-
-              <div className="space-y-3 text-xs">
-                <div className="p-4 rounded-2xl border border-border/60 bg-muted/40 flex items-center justify-between">
-                  <div>
-                    <span className="font-bold text-foreground block">
-                      مقر الرياض - الإدارة العامة
-                    </span>
-                    <span className="text-[11px] text-muted-foreground font-mono">
-                      خط العرض: 24.7136 | خط الطول: 46.6753
-                    </span>
-                  </div>
-                  <Badge className="bg-emerald-500/10 text-emerald-700 border-emerald-300 rounded-full text-[10px]">
-                    نطاق 150 متر
-                  </Badge>
-                </div>
-
-                <div className="p-4 rounded-2xl border border-border/60 bg-muted/40 flex items-center justify-between">
-                  <div>
-                    <span className="font-bold text-foreground block">
-                      فرع جدة والمنطقة الغربية
-                    </span>
-                    <span className="text-[11px] text-muted-foreground font-mono">
-                      خط العرض: 21.5433 | خط الطول: 39.1728
-                    </span>
-                  </div>
-                  <Badge className="bg-emerald-500/10 text-emerald-700 border-emerald-300 rounded-full text-[10px]">
-                    نطاق 200 متر
-                  </Badge>
-                </div>
-
-                <div className="p-4 rounded-2xl border border-border/60 bg-muted/40 flex items-center justify-between">
-                  <div>
-                    <span className="font-bold text-foreground block">
-                      فرع الخبر والمنطقة الشرقية
-                    </span>
-                    <span className="text-[11px] text-muted-foreground font-mono">
-                      خط العرض: 26.2172 | خط الطول: 50.1971
-                    </span>
-                  </div>
-                  <Badge className="bg-emerald-500/10 text-emerald-700 border-emerald-300 rounded-full text-[10px]">
-                    نطاق 150 متر
-                  </Badge>
-                </div>
-
-                <div className="p-3.5 rounded-2xl bg-secondary/50 border border-primary/20 flex items-start gap-2 text-foreground">
-                  <Info className="h-4 w-4 text-primary shrink-0 mt-0.5" />
-                  <p className="text-[11px] leading-relaxed">
-                    يتم التحقق من موقع الموظف آلياً عند استخدام تطبيق الجوال؛ في حال كانت البصمة
-                    خارج النطاق، يُسجل الحضور مع إشعار بالخروج عن السياج للمشرف.
-                  </p>
-                </div>
-              </div>
-            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => navigate({ to: "/setup?tab=attendance_policy" as any })}
+              className="h-8 text-[11px] font-bold rounded-xl gap-1.5 border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 shrink-0"
+            >
+              <Settings className="h-3.5 w-3.5" />
+              فتح شاشة تهيئة سياسة الحضور
+            </Button>
           </div>
+          <AttendancePoliciesPanel canManage={canManageAttendance} />
         </TabsContent>
 
         {/* TAB: Biometric devices, punches & settlement */}
@@ -1084,10 +1165,11 @@ export const AttendanceView: React.FC = () => {
           <DialogFooter className="mt-3">
             <Button
               size="sm"
+              disabled={isSubmittingCorrection}
               onClick={handleSubmitCorrection}
               className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-5 h-9"
             >
-              إرسال طلب التصحيح
+              {isSubmittingCorrection ? "جاري الإرسال..." : "إرسال طلب التصحيح"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1098,11 +1180,11 @@ export const AttendanceView: React.FC = () => {
         <DialogContent className="max-w-lg rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
-              <Zap className="h-5 w-5 text-amber-500" />
-              تسجيل تكليف بساعات عمل إضافي (م107)
+              <Clock className="h-5 w-5 text-primary" />
+              تسجيل تكليف بساعات عمل إضافي
             </DialogTitle>
             <DialogDescription className="text-xs font-medium">
-              احتساب مالي فوري وفق الأجر الأساسي ونسبة العمل الإضافي المعتمدة نظاماً
+              توثيق ساعات التكليف الإضافي وفئة المعامل النظامي لترحيلها لمسير الرواتب
             </DialogDescription>
           </DialogHeader>
 
@@ -1114,6 +1196,7 @@ export const AttendanceView: React.FC = () => {
                 onChange={(e) => setOtEmpId(e.target.value)}
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
               >
+                <option value="">-- اختر الموظف المكلف بالعمل الإضافي --</option>
                 {employees.map((emp) => (
                   <option key={emp.id} value={emp.id}>
                     {emp.firstNameAr} {emp.lastNameAr} ({emp.employeeNo}) — {emp.jobTitleAr}
@@ -1178,20 +1261,21 @@ export const AttendanceView: React.FC = () => {
               </div>
             </div>
 
-            {/* Live Calculation Preview Card */}
+            {/* Overtime Policy Summary Card */}
             <div className="p-3.5 rounded-2xl bg-secondary/60 border border-primary/20 space-y-1.5">
               <div className="flex justify-between items-center text-xs">
-                <span className="text-muted-foreground">أجر الساعة الأساسي:</span>
-                <span className="font-mono font-bold">{calculatedHourlyRate} ر.س</span>
+                <span className="text-muted-foreground">عدد الساعات الإضافية:</span>
+                <span className="font-mono font-bold">{otHours} س</span>
               </div>
               <div className="flex justify-between items-center text-xs">
-                <span className="text-muted-foreground">معامل الاحتساب النظامي:</span>
-                <span className="font-bold text-amber-600">{otMultiplier}x</span>
+                <span className="text-muted-foreground">فئة المعامل النظامي:</span>
+                <span className="font-bold text-amber-600">
+                  {otMultiplier}x ({otRateType === "regular_150" ? "يوم عمل عادي" : "عطلة / عيد"})
+                </span>
               </div>
               <div className="flex justify-between items-center text-xs pt-1.5 border-t border-border/60">
-                <span className="font-bold text-foreground">إجمالي المستحق المالي للطلب:</span>
-                <span className="text-sm font-mono font-black text-emerald-600">
-                  {calculatedOtTotal.toLocaleString()} ر.س
+                <span className="text-muted-foreground text-[11px]">
+                  * يتم احتساب وتأكيد المقابل المالي النهائي آلياً ضمن محرك مسير الرواتب بناءً على بنود عقد الموظف وسجل الأجور.
                 </span>
               </div>
             </div>
@@ -1211,10 +1295,11 @@ export const AttendanceView: React.FC = () => {
           <DialogFooter className="mt-3">
             <Button
               size="sm"
+              disabled={isSubmittingOvertime}
               onClick={handleCreateOvertime}
               className="rounded-full text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-6 h-9"
             >
-              حفظ واعتماد التكليف
+              {isSubmittingOvertime ? "جاري الحفظ..." : "حفظ واعتماد التكليف"}
             </Button>
           </DialogFooter>
         </DialogContent>

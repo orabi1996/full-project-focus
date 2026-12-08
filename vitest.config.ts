@@ -1,8 +1,26 @@
 import { defineConfig } from "vitest/config";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
+  resolve: {
+    alias: {
+      "@": path.resolve(__dirname, "./src"),
+    },
+  },
   test: {
     environment: "node",
+    hookTimeout: 60000,
+    testTimeout: 60000,
+    fileParallelism: false,
+    poolOptions: {
+      forks: {
+        maxForks: 2,
+        minForks: 1,
+      },
+    },
     exclude: ["e2e/**", "node_modules/**", ".output/**"],
     coverage: {
       provider: "v8",

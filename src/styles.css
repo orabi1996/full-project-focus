@@ -1,8 +1,6 @@
-@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=swap');
-@import url('https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css');
 @import "tailwindcss" source(none);
-@source "../src";
 @import "tw-animate-css";
+@source "../src";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -11,7 +9,7 @@
  */
 
 @theme inline {
-  --font-sans: 'Cairo', 'Plus Jakarta Sans', 'Roboto', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Alexandria', 'Cairo', 'Plus Jakarta Sans', 'Roboto', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
   
   --radius-xs: 0.25rem;
@@ -69,40 +67,40 @@
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.18 0.03 260);
   
-  /* Google Signature Material Blue */
-  --primary: oklch(0.48 0.22 260);             /* M3 Primary (#0B57D0 / #1A73E8) */
-  --primary-foreground: oklch(0.99 0.005 260); /* M3 On-Primary */
+  /* MadarX Official Enterprise Brand Palette */
+  --primary: oklch(0.55 0.24 258);             /* MadarX Tech Blue (#0066FF) */
+  --primary-foreground: oklch(0.99 0.005 260); /* White */
   
-  --secondary: oklch(0.92 0.04 255);           /* M3 Primary Container (#D3E3FD) */
-  --secondary-foreground: oklch(0.22 0.12 260);/* M3 On-Primary Container (#041E49) */
+  --secondary: oklch(0.96 0.03 240);           /* MadarX Cyan Tint (#EBF5FF) */
+  --secondary-foreground: oklch(0.20 0.14 260);/* Deep Royal Navy (#002878) */
   
-  --muted: oklch(0.945 0.012 250);             /* M3 Surface Container (#F0F4F9) */
+  --muted: oklch(0.95 0.012 250);              /* Surface Container (#F0F4F9) */
   --muted-foreground: oklch(0.45 0.04 255);    /* M3 On-Surface Variant (#444746) */
   
-  --accent: oklch(0.93 0.03 250);              /* M3 Tonal Surface Hover */
-  --accent-foreground: oklch(0.22 0.12 260);
+  --accent: oklch(0.94 0.04 235);              /* MadarX Cyan Tint Hover */
+  --accent-foreground: oklch(0.20 0.14 260);
   
   --destructive: oklch(0.55 0.22 25);          /* M3 Error Red (#BA1A1A) */
   --destructive-foreground: oklch(0.99 0.005 25);
   
   --border: oklch(0.89 0.015 250);             /* M3 Outline Variant (#E0E2EC) */
   --input: oklch(0.89 0.015 250);
-  --ring: oklch(0.48 0.22 260);
+  --ring: oklch(0.55 0.24 258);                /* MadarX Tech Blue Focus Ring */
   
-  --chart-1: oklch(0.48 0.22 260);
-  --chart-2: oklch(0.65 0.18 155);
-  --chart-3: oklch(0.70 0.19 75);
-  --chart-4: oklch(0.60 0.22 300);
+  --chart-1: oklch(0.55 0.24 258);             /* MadarX Tech Blue (#0066FF) */
+  --chart-2: oklch(0.70 0.19 230);             /* Electric Cyan (#00A3FF) */
+  --chart-3: oklch(0.65 0.18 155);
+  --chart-4: oklch(0.70 0.19 75);
   --chart-5: oklch(0.62 0.21 25);
   
   --sidebar: oklch(0.985 0.005 250);           /* M3 Navigation Rail Surface */
   --sidebar-foreground: oklch(0.18 0.03 260);
-  --sidebar-primary: oklch(0.48 0.22 260);
+  --sidebar-primary: oklch(0.55 0.24 258);      /* MadarX Tech Blue */
   --sidebar-primary-foreground: oklch(0.99 0.005 260);
-  --sidebar-accent: oklch(0.92 0.04 255);      /* M3 Pill Active Container */
-  --sidebar-accent-foreground: oklch(0.22 0.12 260);
+  --sidebar-accent: oklch(0.95 0.04 235);       /* MadarX Cyan Active Pill */
+  --sidebar-accent-foreground: oklch(0.20 0.14 260);
   --sidebar-border: oklch(0.90 0.01 250);
-  --sidebar-ring: oklch(0.48 0.22 260);
+  --sidebar-ring: oklch(0.55 0.24 258);
 }
 
 .dark {
@@ -114,16 +112,17 @@
   --popover: oklch(0.18 0.02 260);
   --popover-foreground: oklch(0.93 0.01 250);
   
-  --primary: oklch(0.75 0.14 255);             /* M3 Dark Primary (#A8C7FA) */
-  --primary-foreground: oklch(0.18 0.12 260);  /* M3 Dark On-Primary (#062E6F) */
+  /* MadarX Dark Theme Palette */
+  --primary: oklch(0.70 0.19 230);             /* Electric Cyan (#00A3FF / #38BDF8) */
+  --primary-foreground: oklch(0.12 0.08 260);  /* Deep Navy */
   
-  --secondary: oklch(0.28 0.06 260);           /* M3 Dark Primary Container (#0842A0) */
-  --secondary-foreground: oklch(0.92 0.04 255);
+  --secondary: oklch(0.26 0.10 262);           /* Royal Navy Container (#0A2E70) */
+  --secondary-foreground: oklch(0.92 0.05 225);
   
   --muted: oklch(0.22 0.02 260);               /* M3 Dark Surface Container High */
   --muted-foreground: oklch(0.72 0.03 255);    /* M3 Dark On-Surface Variant */
   
-  --accent: oklch(0.24 0.03 260);
+  --accent: oklch(0.26 0.04 240);
   --accent-foreground: oklch(0.93 0.01 250);
   
   --destructive: oklch(0.72 0.18 25);
@@ -131,22 +130,22 @@
   
   --border: oklch(0.28 0.02 260);              /* M3 Dark Outline Variant */
   --input: oklch(0.28 0.02 260);
-  --ring: oklch(0.75 0.14 255);
+  --ring: oklch(0.70 0.19 230);                /* MadarX Cyan Ring */
   
-  --chart-1: oklch(0.75 0.14 255);
-  --chart-2: oklch(0.72 0.16 155);
-  --chart-3: oklch(0.78 0.17 75);
-  --chart-4: oklch(0.72 0.18 300);
+  --chart-1: oklch(0.70 0.19 230);
+  --chart-2: oklch(0.65 0.20 260);
+  --chart-3: oklch(0.72 0.16 155);
+  --chart-4: oklch(0.78 0.17 75);
   --chart-5: oklch(0.75 0.18 25);
   
   --sidebar: oklch(0.16 0.018 260);
   --sidebar-foreground: oklch(0.93 0.01 250);
-  --sidebar-primary: oklch(0.75 0.14 255);
-  --sidebar-primary-foreground: oklch(0.18 0.12 260);
-  --sidebar-accent: oklch(0.28 0.06 260);
-  --sidebar-accent-foreground: oklch(0.92 0.04 255);
+  --sidebar-primary: oklch(0.70 0.19 230);      /* Electric Cyan */
+  --sidebar-primary-foreground: oklch(0.12 0.08 260);
+  --sidebar-accent: oklch(0.26 0.10 262);       /* Royal Navy Active Pill */
+  --sidebar-accent-foreground: oklch(0.92 0.05 225);
   --sidebar-border: oklch(0.24 0.02 260);
-  --sidebar-ring: oklch(0.75 0.14 255);
+  --sidebar-ring: oklch(0.70 0.19 230);
 }
 
 @layer base {
@@ -231,11 +230,101 @@
   transition: all 0.15s ease-in-out;
 }
 
-/* Premium 3D & Flat Badges (Flaticon & Icons8 Styling) */
-.flaticon-badge-blue {
-  background: linear-gradient(135deg, #0B57D0 0%, #1A73E8 100%);
+/* MadarX Design System Tokens & Utilities */
+.madarx-gradient-primary,
+.classera-gradient-primary {
+  background: linear-gradient(135deg, #0066FF 0%, #0088FF 50%, #00A3FF 100%);
+}
+
+.madarx-gradient-hero,
+.classera-gradient-hero {
+  background: linear-gradient(135deg, #0052CC 0%, #0066FF 40%, #0088FF 75%, #00A3FF 100%);
+}
+
+.madarx-gradient-subtle,
+.classera-gradient-subtle {
+  background: linear-gradient(135deg, rgba(0, 102, 255, 0.06) 0%, rgba(0, 163, 255, 0.1) 100%);
+}
+
+.madarx-btn-primary,
+.classera-btn-primary {
+  background: linear-gradient(135deg, #0066FF 0%, #0088FF 100%);
   color: #FFFFFF;
-  box-shadow: 0 6px 16px rgba(11, 87, 208, 0.25);
+  box-shadow: 0 4px 14px rgba(0, 102, 255, 0.28);
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.madarx-btn-primary:hover,
+.classera-btn-primary:hover {
+  background: linear-gradient(135deg, #0052CC 0%, #0077EE 100%);
+  box-shadow: 0 6px 20px rgba(0, 102, 255, 0.38);
+  transform: translateY(-1px);
+}
+
+.madarx-btn-primary:active,
+.classera-btn-primary:active {
+  transform: translateY(0);
+}
+
+.madarx-badge-pulse,
+.classera-badge-pulse {
+  background: rgba(0, 163, 255, 0.12);
+  color: #0066FF;
+  border: 1px solid rgba(0, 163, 255, 0.3);
+}
+
+.dark .madarx-badge-pulse,
+.dark .classera-badge-pulse {
+  background: rgba(0, 163, 255, 0.18);
+  color: #38BDF8;
+  border-color: rgba(0, 163, 255, 0.4);
+}
+
+.madarx-glow,
+.classera-glow {
+  box-shadow: 0 0 24px -4px rgba(0, 163, 255, 0.35);
+}
+
+.madarx-kpi-card,
+.classera-kpi-card {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: 1.5rem;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.madarx-kpi-card::before,
+.classera-kpi-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #0066FF 0%, #00A3FF 100%);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.madarx-kpi-card:hover::before,
+.classera-kpi-card:hover::before {
+  opacity: 1;
+}
+
+.madarx-kpi-card:hover,
+.classera-kpi-card:hover {
+  border-color: rgba(0, 163, 255, 0.4);
+  box-shadow: 0 8px 24px -4px rgba(0, 102, 255, 0.12);
+  transform: translateY(-2px);
+}
+
+/* Premium 3D & Flat Badges */
+.flaticon-badge-blue {
+  background: linear-gradient(135deg, #0066FF 0%, #0088FF 100%);
+  color: #FFFFFF;
+  box-shadow: 0 6px 16px rgba(0, 102, 255, 0.25);
 }
 
 .flaticon-badge-emerald {
@@ -254,4 +343,147 @@
   background: linear-gradient(135deg, #7C3AED 0%, #8B5CF6 100%);
   color: #FFFFFF;
   box-shadow: 0 6px 16px rgba(124, 58, 237, 0.25);
+}
+
+/* =========================================================
+   MadarX Master Tokens (Phase 1)
+   ========================================================= */
+
+/* Tabular Numbers for Financials, Dates, Percentages */
+.font-tabular-nums {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+/* Smooth Horizontal Scrollable Tabs Strip */
+.classera-tabs-strip {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.375rem;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 0.375rem;
+  background-color: color-mix(in oklab, var(--color-muted) 80%, transparent);
+  border: 1px solid var(--color-border);
+  border-radius: 1.25rem;
+  -webkit-overflow-scrolling: touch;
+}
+
+.classera-tabs-strip > [role="tab"] {
+  flex: 0 0 auto;
+}
+
+.classera-tabs-strip::-webkit-scrollbar {
+  height: 4px;
+}
+
+.classera-tabs-strip::-webkit-scrollbar-thumb {
+  background: rgba(0, 75, 206, 0.25);
+  border-radius: 9999px;
+}
+
+/* Executive Page Header */
+.classera-page-header {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  border-bottom: 1px solid var(--color-border);
+  padding-bottom: 1.25rem;
+}
+
+@media (min-width: 640px) {
+  .classera-page-header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+/* Unified Table Enhancements */
+.classera-table-head {
+  background-color: color-mix(in oklab, var(--color-muted) 70%, transparent);
+  color: var(--color-muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 700;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.classera-table-row {
+  transition: background-color 0.15s ease;
+}
+
+.classera-table-row:hover {
+  background-color: color-mix(in oklab, var(--color-secondary) 35%, transparent);
+}
+
+/* =========================================================
+   Google Material 3 Auth & Login Animations and Utilities
+   ========================================================= */
+
+@keyframes m3-shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+
+@keyframes m3-float-slow {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-12px) rotate(3deg); }
+}
+
+@keyframes m3-pulse-gentle {
+  0%, 100% { opacity: 0.4; transform: scale(1); }
+  50% { opacity: 0.7; transform: scale(1.05); }
+}
+
+.animate-m3-shake {
+  animation: m3-shake 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.animate-m3-float {
+  animation: m3-float-slow 8s ease-in-out infinite;
+}
+
+.animate-m3-pulse {
+  animation: m3-pulse-gentle 6s ease-in-out infinite;
+}
+
+/* Material 3 Dynamic Blueprint Grid */
+.m3-login-grid {
+  background-size: 32px 32px;
+  background-image: 
+    linear-gradient(to right, rgba(0, 75, 206, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 75, 206, 0.04) 1px, transparent 1px);
+}
+
+.dark .m3-login-grid {
+  background-image: 
+    linear-gradient(to right, rgba(0, 181, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 181, 255, 0.04) 1px, transparent 1px);
+}
+
+/* Material 3 Outlined Input Focus States */
+.m3-input-field {
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.m3-input-field:focus-within {
+  box-shadow: 0 0 0 3px rgba(0, 75, 206, 0.15);
+  border-color: #004BCE;
+}
+
+.dark .m3-input-field:focus-within {
+  box-shadow: 0 0 0 3px rgba(0, 181, 255, 0.2);
+  border-color: #00B5FF;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

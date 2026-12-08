@@ -14,8 +14,9 @@ import {
   Plus,
   Shield,
   Upload,
-  Sparkles,
+  Settings,
 } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
@@ -29,6 +30,7 @@ import {
 } from "../ui/dialog";
 
 export const AssetsView: React.FC = () => {
+  const navigate = useNavigate();
   const {
     assets,
     companyDocs,
@@ -51,101 +53,165 @@ export const AssetsView: React.FC = () => {
   // Asset Form State
   const [assetName, setAssetName] = useState("");
   const [assetCategory, setAssetCategory] = useState<HardwareAsset["category"]>("laptop");
-  const [assetSerial, setAssetSerial] = useState(
-    `SN-${Math.floor(100000 + Math.random() * 900000)}`,
-  );
-  const [assignedEmpId, setAssignedEmpId] = useState(employees[0]?.id || "");
+  const [assetSerial, setAssetSerial] = useState("");
+  const [assetTag, setAssetTag] = useState("");
+  const [assignedEmpId, setAssignedEmpId] = useState("");
 
   // Doc Form State
   const [docTitle, setDocTitle] = useState("");
   const [docCategory, setDocCategory] = useState<CompanyDocument["category"]>("policy");
   const [docFileUrl, setDocFileUrl] = useState("");
 
-  const handleCreateAsset = () => {
-    if (!assetName) {
+  const [isSubmittingAsset, setIsSubmittingAsset] = useState(false);
+  const [isSubmittingDoc, setIsSubmittingDoc] = useState(false);
+  const [acknowledgingDocId, setAcknowledgingDocId] = useState<string | null>(null);
+
+  const handleCreateAsset = async () => {
+    if (!assetName.trim()) {
       toast.error("يرجى كتابة اسم العهدة / الجهاز");
       return;
     }
-    const emp = employees.find((e) => e.id === assignedEmpId);
-    addAsset({
-      assetTag: `TAG-${Math.floor(1000 + Math.random() * 9000)}`,
-      nameAr: assetName,
-      nameEn: assetName,
-      category: assetCategory,
-      serialNumber: assetSerial,
-      assignedToEmployeeId: emp?.id,
-      assignedToEmployeeName: emp ? `${emp.firstNameAr} ${emp.lastNameAr}` : undefined,
-      status: emp ? "assigned" : "available",
-      assignedDate: emp ? new Date().toISOString().split("T")[0] : undefined,
-    });
-    toast.success(`تم تسجيل العهدة (${assetName}) بنجاح!`);
-    setIsAddAssetOpen(false);
-    setAssetName("");
-  };
-
-  const handleCreateDoc = () => {
-    if (!docTitle || !docFileUrl) {
-      toast.error("يرجى كتابة عنوان الوثيقة وإضافة رابط الملف");
+    if (!assetTag.trim()) {
+      toast.error("يرجى إدخال رمز الأصل (Asset Tag) — مثال: TAG-2026-001");
       return;
     }
-    addCompanyDocument({
-      titleAr: docTitle,
-      titleEn: docTitle,
-      category: docCategory,
-      version: "v1.0 (2026)",
-      fileUrl: docFileUrl,
-      requiresAcknowledgment: true,
-      visibilityScope: "all",
-    });
-    toast.success(`تم نشر الوثيقة (${docTitle}) وإتاحتها لجميع الموظفين لتأكيد القراءة!`);
-    setIsAddDocOpen(false);
-    setDocTitle("");
-    setDocFileUrl("");
+    if (!assetSerial.trim()) {
+      toast.error("يرجى إدخال الرقم التسلسلي للجهاز");
+      return;
+    }
+    if (isSubmittingAsset) return;
+    setIsSubmittingAsset(true);
+
+    try {
+      const emp = employees.find((e) => e.id === assignedEmpId);
+      const ok = await addAsset({
+        assetTag: assetTag.trim(),
+        nameAr: assetName.trim(),
+        nameEn: assetName.trim(),
+        category: assetCategory,
+        serialNumber: assetSerial.trim(),
+        assignedToEmployeeId: emp?.id,
+        assignedToEmployeeName: emp ? `${emp.firstNameAr} ${emp.lastNameAr}` : undefined,
+        status: emp ? "assigned" : "available",
+        assignedDate: emp ? new Date().toISOString().split("T")[0] : undefined,
+      });
+      if (ok) {
+        toast.success(`تم تسجيل العهدة (${assetName}) بنجاح!`);
+        setIsAddAssetOpen(false);
+        setAssetName("");
+        setAssetTag("");
+        setAssetSerial("");
+        setAssignedEmpId("");
+      }
+    } finally {
+      setIsSubmittingAsset(false);
+    }
+  };
+
+  const handleCreateDoc = async () => {
+    if (!docTitle.trim()) {
+      toast.error("يرجى كتابة عنوان الوثيقة");
+      return;
+    }
+    if (isSubmittingDoc) return;
+    setIsSubmittingDoc(true);
+
+    try {
+      const ok = await addCompanyDocument({
+        titleAr: docTitle.trim(),
+        titleEn: docTitle.trim(),
+        category: docCategory,
+        version: "v1.0",
+        fileUrl: docFileUrl.trim(),
+        requiresAcknowledgment: true,
+        visibilityScope: "all",
+      });
+      if (ok) {
+        toast.success(`تم نشر الوثيقة (${docTitle}) وإتاحتها لجميع الموظفين لتأكيد القراءة!`);
+        setIsAddDocOpen(false);
+        setDocTitle("");
+        setDocFileUrl("");
+      }
+    } finally {
+      setIsSubmittingDoc(false);
+    }
+  };
+
+  const handleAcknowledgeDoc = async (docId: string) => {
+    if (acknowledgingDocId) return;
+    setAcknowledgingDocId(docId);
+    try {
+      const ok = await acknowledgeDocument(docId);
+      if (ok) {
+        toast.success("تم تسجيل إقرارك بالاطلاع على اللائحة بنجاح");
+      }
+    } finally {
+      setAcknowledgingDocId(null);
+    }
   };
 
   return (
     <div className="space-y-6">
-      {/* Header (Google M3 Style) */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-border/70 pb-5">
+      {/* Header */}
+      <div className="classera-page-header">
         <div>
-          <h1 className="text-xl font-black text-foreground flex items-center gap-2.5">
-            <IconSymbol name="devices" source="material" filled size={24} className="text-primary" />
-            {t.assets.catalog} ومستندات المنشأة (M11)
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary border border-primary/20">
+              <IconSymbol name="devices" source="material" filled size={16} />
+              إدارة الأصول واللوائح
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-700 border border-emerald-500/20">
+              شاشة العمليات وسجل العهد المسلمة
+            </span>
+          </div>
+          <h1 className="text-2xl font-black text-foreground mt-2">
+            {t.assets.catalog} ومستندات المنشأة
           </h1>
           <p className="text-xs text-muted-foreground font-medium mt-1">
             إدارة عهد الموظفين والأجهزة، تتبع إخلاء الطرف، واللوائح الداخلية وإقرارات الموظفين
           </p>
         </div>
-        {canManage && (
-          <div className="flex flex-wrap gap-2.5">
-            <Button
-              onClick={() => setIsAddAssetOpen(true)}
-              size="sm"
-              className="rounded-full font-bold text-xs gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs h-10 px-4"
-            >
-              <Plus className="h-4 w-4" />
-              تسجيل عهدة جديدة
-            </Button>
-            <Button
-              onClick={() => setIsAddDocOpen(true)}
-              variant="outline"
-              size="sm"
-              className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs"
-            >
-              <Plus className="h-4 w-4 text-primary" />
-              نشر لائحة / وثيقة جديدة
-            </Button>
-          </div>
-        )}
+        <div className="flex flex-wrap gap-2.5">
+          <Button
+            onClick={() => navigate({ to: "/setup?tab=assets_docs_setup" as any })}
+            variant="outline"
+            size="sm"
+            className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs"
+          >
+            <Settings className="h-4 w-4 text-primary" />
+            تهيئة اللوائح وتصنيفات العهد
+          </Button>
+          {canManage && (
+            <>
+              <Button
+                onClick={() => setIsAddAssetOpen(true)}
+                size="sm"
+                className="classera-btn-primary h-10 px-5 text-xs gap-1.5"
+              >
+                <Plus className="h-4 w-4" />
+                تسجيل عهدة جديدة
+              </Button>
+              <Button
+                onClick={() => setIsAddDocOpen(true)}
+                variant="outline"
+                size="sm"
+                className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs"
+              >
+                <Plus className="h-4 w-4 text-primary" />
+                نشر لائحة / وثيقة جديدة
+              </Button>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-        <TabsList className="grid grid-cols-2 max-w-xs bg-muted/60 p-1 rounded-full border border-border/60">
-          <TabsTrigger value="assets" className="rounded-full text-xs font-bold py-2 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-xs">
+        <TabsList className="classera-tabs-strip w-auto max-w-md">
+          <TabsTrigger value="assets" className="rounded-full text-xs font-bold py-2.5 px-4 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-sm">
             {t.assets.catalog} ({assets.length})
           </TabsTrigger>
-          <TabsTrigger value="docs" className="rounded-full text-xs font-bold py-2 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-xs">
+          <TabsTrigger value="docs" className="rounded-full text-xs font-bold py-2.5 px-4 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-sm">
             {t.assets.companyDocs} ({companyDocs.length})
           </TabsTrigger>
         </TabsList>
@@ -204,6 +270,22 @@ export const AssetsView: React.FC = () => {
 
         {/* Tab 2: Company Documents */}
         <TabsContent value="docs" className="space-y-4 pt-4">
+          <div className="p-4 rounded-2xl bg-primary/5 border border-primary/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-foreground">حوكمة اللوائح الداخلية ومكتبة الوثائق</h3>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                لنشر لائحة جديدة أو ضبط سياسات الإقرار الإلزامي بالاطلاع وتصنيفات العهد، انتقل إلى شاشة التهيئة.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              onClick={() => navigate({ to: "/setup?tab=assets_docs_setup" as any })}
+              className="rounded-full text-xs font-bold gap-1.5 shrink-0"
+            >
+              <Settings className="h-3.5 w-3.5" />
+              فتح شاشة تهيئة اللوائح والعهد
+            </Button>
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {companyDocs.map((doc) => (
               <div key={doc.id} className="rounded-3xl border border-border/80 bg-card p-5 shadow-xs space-y-3 hover:border-primary/40 transition-all">
@@ -231,13 +313,11 @@ export const AssetsView: React.FC = () => {
                   </Button>
                   <Button
                     size="sm"
-                    onClick={() => {
-                      acknowledgeDocument(doc.id);
-                      toast.success("تم تسجيل إقرارك بالاطلاع على اللائحة بنجاح");
-                    }}
+                    disabled={acknowledgingDocId === doc.id}
+                    onClick={() => handleAcknowledgeDoc(doc.id)}
                     className="h-8 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-full px-3 shadow-xs"
                   >
-                    تأكيد القراءة
+                    {acknowledgingDocId === doc.id ? "جاري التأكيد..." : "تأكيد القراءة"}
                   </Button>
                 </div>
               </div>
@@ -286,11 +366,22 @@ export const AssetsView: React.FC = () => {
               </select>
             </div>
             <div className="space-y-1.5">
+              <label className="font-bold">رمز الأصل (Asset Tag) * — مثال: TAG-2026-001</label>
+              <input
+                type="text"
+                value={assetTag}
+                onChange={(e) => setAssetTag(e.target.value)}
+                placeholder="TAG-2026-001"
+                className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+            </div>
+            <div className="space-y-1.5">
               <label className="font-bold">الرقم التسلسلي (Serial Number) *</label>
               <input
                 type="text"
                 value={assetSerial}
                 onChange={(e) => setAssetSerial(e.target.value)}
+                placeholder="مثال: SN-ABC-123456"
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
               />
             </div>
@@ -312,8 +403,13 @@ export const AssetsView: React.FC = () => {
           </div>
 
           <DialogFooter className="mt-3">
-            <Button size="sm" onClick={handleCreateAsset} className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-5 h-9">
-              تأكيد وتسجيل العهدة
+            <Button
+              size="sm"
+              disabled={isSubmittingAsset}
+              onClick={handleCreateAsset}
+              className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-5 h-9"
+            >
+              {isSubmittingAsset ? "جاري التسجيل..." : "تأكيد وتسجيل العهدة"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -334,23 +430,23 @@ export const AssetsView: React.FC = () => {
 
           <div className="space-y-3.5 text-xs py-2">
             <div className="space-y-1.5">
-              <label className="font-bold">عنوان الوثيقة / اللائحة *</label>
+              <label className="font-bold">عنوان الوثيقة أو اللائحة (عربي)</label>
               <input
                 type="text"
                 value={docTitle}
                 onChange={(e) => setDocTitle(e.target.value)}
-                placeholder="مثال: سياسة العمل عن بعد وتنظيم أوقات الدوام 2026"
+                placeholder="مثال: لائحة تنظيم العمل الداخلية 2026"
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
               />
             </div>
             <div className="space-y-1.5">
-              <label className="font-bold">رابط ملف الوثيقة *</label>
+              <label className="font-bold">رابط الملف / المستند (URL أو PDF)</label>
               <input
-                type="url"
+                type="text"
                 value={docFileUrl}
                 onChange={(e) => setDocFileUrl(e.target.value)}
-                placeholder="https://example.com/policy.pdf"
-                className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                placeholder="https://..."
+                className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
               />
             </div>
             <div className="space-y-1.5">
@@ -370,8 +466,13 @@ export const AssetsView: React.FC = () => {
           </div>
 
           <DialogFooter className="mt-3">
-            <Button size="sm" onClick={handleCreateDoc} className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-5 h-9">
-              نشر الوثيقة للموظفين
+            <Button
+              size="sm"
+              disabled={isSubmittingDoc}
+              onClick={handleCreateDoc}
+              className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-5 h-9"
+            >
+              {isSubmittingDoc ? "جاري النشر..." : "نشر الوثيقة للموظفين"}
             </Button>
           </DialogFooter>
         </DialogContent>

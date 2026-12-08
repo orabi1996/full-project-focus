@@ -1,6 +1,29 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useApp } from "../../lib/context/AppContext";
+import {
+  canAccessModule,
+  canEditHrProfile,
+  canEditAssignment,
+  canEditPayroll,
+  canEditBank,
+  canChangeLifecycle,
+  canManageDocuments,
+} from "../../lib/auth/permissions";
+import {
+  isStorageInDemoMode,
+  uploadSecureFile,
+  createSignedDownloadUrl,
+  deleteStorageFile,
+  rollbackUploadedFile,
+} from "../../lib/storage/storage-service";
+import { useEmployee, useEmployeeAvatar } from "../../lib/domains/employees";
+import { transliterateArabicName } from "../../lib/utils/arabic-transliteration";
 import type { Employee, ContractType, Gender, MaritalStatus } from "../../types";
+import {
+  fetchMovementsList,
+  fetchEmployeeAssignmentHistoryList,
+} from "../../lib/data/movements-repository";
+import type { EmployeeMovement, EmployeeAssignmentHistory } from "../../lib/domains/movements";
 import { IconSymbol } from "../ui/IconSymbol";
 import { OfficialDocumentModal, type DocType } from "../documents/OfficialDocumentModal";
 import {
@@ -27,7 +50,6 @@ import {
   Share2,
   Clock,
   MapPin,
-  Sparkles,
   Award,
   GraduationCap,
   Laptop,
@@ -38,12 +60,14 @@ import {
   AlertTriangle,
   Layers,
   ArrowRight,
+  UserX,
   Camera,
   Upload,
   Image as ImageIcon,
   Check,
   Plus,
   Trash2,
+  GitCommit,
   ChevronLeft,
 } from "lucide-react";
 import { Button } from "../ui/button";
@@ -88,7 +112,8 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
     t,
   } = useApp();
 
-  const employee = employees.find((e) => e.id === employeeId) || employees[0] || null;
+  // Authoritative 360 query (never fall back to employees.find((e) => e.id === employeeId) || null)
+  const { employee, isLoading: isEmployeeLoading } = useEmployee(employeeId);
 
   // Edit Mode state
   const [isEditing, setIsEditing] = useState(false);
@@ -102,121 +127,316 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
   // Document Modal state
   const [docModalType, setDocModalType] = useState<DocType | null>(null);
 
+  // Employee Career Movements & Lifecycle History
+  const [empMovements, setEmpMovements] = useState<EmployeeMovement[]>([]);
+  const [empAssignments, setEmpAssignments] = useState<EmployeeAssignmentHistory[]>([]);
+
+  useEffect(() => {
+    if (employee?.companyId && employee?.id) {
+      Promise.all([
+        fetchMovementsList(employee.companyId, { employeeId: employee.id }),
+        fetchEmployeeAssignmentHistoryList(employee.companyId, employee.id),
+      ])
+        .then(([movs, assigns]) => {
+          setEmpMovements(movs);
+          setEmpAssignments(assigns);
+        })
+        .catch(() => {});
+    }
+  }, [employee?.companyId, employee?.id]);
+
+  const resolvedAvatarUrl = useEmployeeAvatar(
+    formData.avatarStoragePath || employee?.avatarStoragePath,
+    formData.avatarUrl || employee?.avatarUrl,
+  );
+
   // Sync formData when employee changes
   useEffect(() => {
     if (employee) {
-      const hireYear = employee.hireDate ? employee.hireDate.split("-")[0] : "2024";
+      const dynamicYears = employee.hireDate
+        ? Math.max(
+            0,
+            Math.floor(
+              (Date.now() - new Date(employee.hireDate).getTime()) / (1000 * 60 * 60 * 24 * 365.25),
+            ),
+          )
+        : (employee.yearsOfService ?? 0);
+
       setFormData({
+        employeeNo: employee.employeeNo || "",
+        biometricId: employee.biometricId || "",
+        identityType: employee.identityType || "national_id",
+        religion: employee.religion || "مسلم",
+        birthPlace: employee.birthPlace || "",
         avatarUrl: employee.avatarUrl,
+        avatarStoragePath: employee.avatarStoragePath,
         firstNameAr: employee.firstNameAr,
         lastNameAr: employee.lastNameAr,
-        firstNameEn: employee.firstNameEn,
-        lastNameEn: employee.lastNameEn,
+        firstNameEn: employee.firstNameEn || "",
+        lastNameEn: employee.lastNameEn || "",
         nationalIdOrIqama: employee.nationalIdOrIqama,
-        nationalIdExpiry: employee.nationalIdExpiry || "2030-05-15",
+        nationalIdExpiry: employee.nationalIdExpiry || "",
         passportNo: employee.passportNo || "",
         passportExpiry: employee.passportExpiry || "",
         nationality: employee.nationality,
         birthDate: employee.birthDate,
         gender: employee.gender,
         maritalStatus: employee.maritalStatus,
-        bloodType: employee.bloodType || "O+",
+        bloodType: employee.bloodType || "",
         dependentsCount: employee.dependentsCount || 0,
         email: employee.email,
         personalEmail: employee.personalEmail || "",
-        phone: employee.phone,
+        phone: employee.phone || "",
+        secondaryPhone: employee.secondaryPhone || "",
+        workPhone: employee.workPhone || "",
+        currentResidenceAddress: employee.currentResidenceAddress || "",
+        shortNationalAddress: employee.shortNationalAddress || "",
+        homeCountryAddress: employee.homeCountryAddress,
+        region: employee.region || "",
+        mainDepartment: employee.mainDepartment || "",
+        careerTrack: employee.careerTrack || "",
+        sector: employee.sector || "",
+        currentRoleName: employee.currentRoleName || "",
+        specialization: employee.specialization || "",
+        joiningDate: employee.joiningDate || employee.hireDate || "",
+        annualLeaveCalculation: employee.annualLeaveCalculation || "من تاريخ المباشرة",
+        experienceYears: employee.experienceYears ?? 0,
+        probationDays: employee.probationDays ?? 90,
+        kingdomEntryDate: employee.kingdomEntryDate || "",
+        highestQualification: employee.highestQualification || employee.educationDegree || "",
+        shiftId: employee.shiftId || "",
         departmentId: employee.departmentId,
         departmentName: employee.departmentName,
         subsidiaryId: employee.subsidiaryId,
         subsidiaryName: employee.subsidiaryName,
         jobTitleAr: employee.jobTitleAr,
-        jobTitleEn: employee.jobTitleEn,
-        jobGrade: employee.jobGrade || "L4 - اختصاصي أول",
-        costCenter: employee.costCenter || "CC-101 - تقنية المعلومات",
-        workType: employee.workType || "hybrid",
+        jobTitleEn: employee.jobTitleEn || "",
+        jobGrade: employee.jobGrade || "",
+        costCenter: employee.costCenter || "",
+        workType: employee.workType || "on_site",
         workLocationId: employee.workLocationId,
         workLocationName: employee.workLocationName,
         hireDate: employee.hireDate,
         contractStartDate: employee.contractStartDate || employee.hireDate,
-        contractEndDate: employee.contractEndDate || "2027-03-01",
-        qiwaContractNo: employee.qiwaContractNo || `QIWA-${hireYear}-9981`,
-        yearsOfService: employee.yearsOfService || 3,
+        contractEndDate: employee.contractEndDate || "",
+        qiwaContractNo: employee.qiwaContractNo || "",
+        contractDurationType: employee.contractDurationType || "fixed_term",
+        contractAnnualLeaveDays: employee.contractAnnualLeaveDays ?? 21,
+        annualLeavePolicy: employee.annualLeavePolicy || "لائحة العمل القياسية (21 يوماً)",
+        contractWorkPattern: employee.contractWorkPattern || "full_time",
+        workJurisdiction: employee.workJurisdiction || "inside_kingdom",
+        weeklyWorkDays: employee.weeklyWorkDays ?? 5,
+        weeklyRestDays: employee.weeklyRestDays ?? 2,
+        workHoursStandard: employee.workHoursStandard || "daily",
+        standardWorkHoursCount: employee.standardWorkHoursCount ?? 8,
+        qiwaContractClauses: employee.qiwaContractClauses || "",
+        contractAttachmentName: employee.contractAttachmentName || "",
+        contractNotes: employee.contractNotes || "",
+        contractAutoRenew: employee.contractAutoRenew ?? true,
+        yearsOfService: dynamicYears,
         contractType: employee.contractType,
         status: employee.status,
         basicSalary: employee.basicSalary,
-        housingAllowance: employee.housingAllowance || Math.round(employee.basicSalary * 0.25),
-        transportAllowance: employee.transportAllowance || Math.round(employee.basicSalary * 0.08),
-        otherAllowances: employee.otherAllowances || 0,
+        housingAllowance: employee.housingAllowance ?? 0,
+        transportAllowance: employee.transportAllowance ?? 0,
+        otherAllowances: employee.otherAllowances ?? 0,
         totalSalary: employee.totalSalary,
-        bankName: employee.bankName || "مصرف الراجحي (Al Rajhi Bank)",
-        iban: employee.iban || "SA44 8000 0201 6080 1000 1234",
-        gosiNumber: employee.gosiNumber || "7788990011",
+        jobCategory: employee.jobCategory || "",
+        sponsorName: employee.sponsorName || "",
+        paymentMethod: employee.paymentMethod || "bank",
+        bankName: employee.bankName || "",
+        bankCommissionStatus: employee.bankCommissionStatus || "not_deducted",
+        bankAccountNumber: employee.bankAccountNumber || "",
+        iban: employee.iban || "",
+        lockBankData: Boolean(employee.lockBankData),
+        customAllowances: employee.customAllowances || [],
+        customDeductions: employee.customDeductions || [],
+        gosiNumber: employee.gosiNumber || "",
         managerId: employee.managerId,
         managerName: employee.managerName,
-        educationDegree: employee.educationDegree || "بكالوريوس علوم حاسب ونظم معلومات",
-        university: employee.university || "جامعة الملك سعود",
-        graduationYear: employee.graduationYear || 2015,
-        certifications: employee.certifications || [
-          "PMP Certified",
-          "AWS Solutions Architect",
-          "Scrum Master",
-        ],
-        languages: employee.languages || ["العربية (اللغة الأم)", "الإنجليزية (طلاقة احترافية)"],
-        nationalAddress: employee.nationalAddress || {
-          buildingNo: "7214",
-          street: "شارع التخصصي",
-          district: "حي النخيل",
-          city: "الرياض",
-          postalCode: "12383",
-          additionalNo: "3310",
-        },
-        emergencyContact: employee.emergencyContact || {
-          name: "سعود المهيري",
-          relation: "شقيق",
-          phone: "+966 50 111 2233",
-        },
+        educationDegree: employee.educationDegree || employee.highestQualification || "",
+        university: employee.university || "",
+        graduationYear: employee.graduationYear,
+        certifications: employee.certifications || [],
+        languages: employee.languages || [],
+        nationalAddress: employee.nationalAddress,
+        emergencyContact: employee.emergencyContact,
       });
       setIsEditing(false);
     }
   }, [employee]);
 
-  if (!employee) return null;
+  if (isEmployeeLoading && !employee) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[50vh] p-6 text-center space-y-4">
+        <div className="h-10 w-10 border-4 border-primary border-t-transparent rounded-full animate-spin" />
+        <p className="text-sm text-muted-foreground font-semibold">
+          جاري استرجاع السجل الموحد للموظف...
+        </p>
+      </div>
+    );
+  }
 
-  const canEdit = ["super_admin", "hr_manager", "payroll_officer"].includes(currentRole);
+  if (!employee) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[50vh] p-6 text-center space-y-4">
+        <div className="h-16 w-16 rounded-full bg-muted text-muted-foreground flex items-center justify-center">
+          <UserX className="h-8 w-8" />
+        </div>
+        <div>
+          <h2 className="text-xl font-black text-foreground">الموظف المطلوب غير موجود</h2>
+          <p className="text-sm text-muted-foreground mt-1 max-w-md">
+            لم يتم العثور على سجل للموظف بالمعرّف المحدد ضمن نطاق صلاحيات المنشأة الحالية.
+          </p>
+        </div>
+        <Button
+          onClick={onBack}
+          variant="outline"
+          className="rounded-full text-xs font-bold gap-2 cursor-pointer mt-2"
+        >
+          <ArrowRight className="h-4 w-4" />
+          العودة لدليل الموظفين
+        </Button>
+      </div>
+    );
+  }
 
-  const empLeaveBalance = (employee && leaveBalances.find((b) => b.employeeId === employee.id)) || {
-    availableBalance: 21,
-    allocatedAnnualDays: 21,
-    usedDays: 5,
-    reservedDays: 0,
+  const canEditHr = canEditHrProfile(currentRole);
+  const canEditAssign = canEditAssignment(currentRole);
+  const canEditPay = canEditPayroll(currentRole);
+  const canEditBnk = canEditBank(currentRole);
+  const canEditLifecycle = canChangeLifecycle(currentRole);
+  const canEdit = canEditHr || canEditAssign || canEditPay || canEditBnk;
+  const canViewPayroll = canAccessModule(currentRole, "payroll");
+  const maskIban = (iban?: string) => {
+    if (!iban) return "غير مسجل";
+    const clean = iban.replace(/\s+/g, "");
+    if (clean.length < 8) return "••••••••";
+    return `${clean.slice(0, 4)} •••• •••• ${clean.slice(-4)}`;
   };
+
+  const empLeaveBalance = employee ? leaveBalances.find((b) => b.employeeId === employee.id) || null : null;
 
   const empRequests = employee ? requests.filter((r) => r.requesterId === employee.id) : [];
 
   // File Upload for Avatar
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 5 * 1024 * 1024) {
-        toast.error("حجم الصورة يجب أن لا يتجاوز 5 ميغابايت");
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = async () => {
-        const result = reader.result as string;
-        if (isSaving) return;
-        const saved = await updateEmployee(employee.id, { avatarUrl: result });
-        if (!saved) return;
-        setFormData((prev) => ({ ...prev, avatarUrl: result }));
+    if (!file || !employee) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("حجم الصورة يجب أن لا يتجاوز 5 ميغابايت");
+      return;
+    }
+    const validMimes = ["image/png", "image/jpeg", "image/webp"];
+    if (!validMimes.includes(file.type)) {
+      toast.error("صيغة الملف غير مدعومة. يرجى اختيار صورة بصيغة PNG أو JPG أو WebP");
+      return;
+    }
+
+    try {
+      let finalAvatarUrl: string;
+      let newStoragePath: string | null = null;
+
+      if (isStorageInDemoMode()) {
+        finalAvatarUrl = URL.createObjectURL(file);
+        const saved = await updateEmployee(employee.id, {
+          avatarUrl: finalAvatarUrl,
+          avatarStoragePath: newStoragePath,
+        });
+        if (saved) {
+          setFormData((prev) => ({
+            ...prev,
+            avatarUrl: finalAvatarUrl,
+            avatarStoragePath: newStoragePath,
+          }));
+          setIsAvatarModalOpen(false);
+          toast.success("تم تحديث صورة البروفايل بنجاح!");
+        }
+      } else {
+        const fileExt = file.name.split(".").pop() || "png";
+        const objectPath = `${employee.companyId || "org"}/${employee.id}/avatar-${Date.now()}.${fileExt}`;
+
+        // 1. Upload new file and register metadata in file_objects
+        const uploadedFile = await uploadSecureFile({
+          bucket: "employee-avatars",
+          objectPath,
+          file,
+          originalFilename: file.name,
+          contentType: file.type,
+          entityType: "employee_avatar",
+          entityId: employee.id,
+          employeeId: employee.id,
+          companyId: employee.companyId,
+        });
+        newStoragePath = objectPath;
+
+        // 2. Persist avatar_storage_path to employee record (do not persist temporary signed URL)
+        const oldStoragePath = employee.avatarStoragePath;
+        let saved = false;
+        try {
+          saved = await updateEmployee(employee.id, {
+            avatarStoragePath: newStoragePath,
+          });
+        } catch (updateErr) {
+          await rollbackUploadedFile({
+            fileId: uploadedFile?.id,
+            bucket: "employee-avatars",
+            objectPath: newStoragePath,
+            reason: "avatar_update_failed",
+          });
+          throw updateErr;
+        }
+
+        if (!saved) {
+          await rollbackUploadedFile({
+            fileId: uploadedFile?.id,
+            bucket: "employee-avatars",
+            objectPath: newStoragePath,
+            reason: "avatar_update_failed",
+          });
+          throw new Error("فشل حفظ مسار الصورة الرمزية في قاعدة البيانات");
+        }
+
+        // 3. Confirm commit before deleting old file
+        if (employee.avatarStoragePath && employee.avatarStoragePath !== newStoragePath) {
+          try {
+            await deleteStorageFile("employee-avatars", employee.avatarStoragePath);
+          } catch (delErr) {
+            console.warn("Failed to delete previous avatar file:", delErr);
+            await rollbackUploadedFile({
+              bucket: "employee-avatars",
+              objectPath: employee.avatarStoragePath,
+              reason: "old_avatar_replaced",
+            });
+          }
+        }
+
+        // Generate short-lived signed URL for immediate local preview
+        try {
+          const signed = await createSignedDownloadUrl("employee-avatars", newStoragePath, {
+            expiresInSeconds: 3600,
+          });
+          finalAvatarUrl = signed.signedUrl;
+        } catch {
+          finalAvatarUrl = "";
+        }
+
+        setFormData((prev) => ({
+          ...prev,
+          avatarUrl: finalAvatarUrl || prev.avatarUrl,
+          avatarStoragePath: newStoragePath,
+        }));
         setIsAvatarModalOpen(false);
         toast.success("تم تحديث صورة البروفايل بنجاح!");
-      };
-      reader.readAsDataURL(file);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "فشل رفع الصورة";
+      toast.error(msg);
     }
   };
 
   const handleSelectPresetAvatar = async (url: string) => {
-    if (isSaving) return;
+    if (isSaving || !employee) return;
     const saved = await updateEmployee(employee.id, { avatarUrl: url });
     if (!saved) return;
     setFormData((prev) => ({ ...prev, avatarUrl: url }));
@@ -225,7 +445,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
   };
 
   const handleSaveCustomAvatarUrl = async () => {
-    if (!customAvatarUrl.trim() || isSaving) return;
+    if (!customAvatarUrl.trim() || isSaving || !employee) return;
     const saved = await updateEmployee(employee.id, { avatarUrl: customAvatarUrl });
     if (!saved) return;
     setFormData((prev) => ({ ...prev, avatarUrl: customAvatarUrl }));
@@ -235,7 +455,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
   };
 
   const handleSaveChanges = async () => {
-    if (isSaving) return;
+    if (isSaving || !employee) return;
     if (!formData.firstNameAr || !formData.lastNameAr || !formData.email) {
       toast.error("يرجى التأكد من استكمال الحقول الأساسية");
       return;
@@ -375,15 +595,20 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
               className="relative group cursor-pointer"
               onClick={() => setIsAvatarModalOpen(true)}
             >
-              <img
-                src={
-                  formData.avatarUrl ||
-                  employee.avatarUrl ||
-                  "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200"
-                }
-                alt={employee.firstNameAr}
-                className="h-24 w-24 rounded-full border-4 border-card object-cover shadow-md ring-4 ring-primary/20 group-hover:opacity-80 transition-all"
-              />
+              {resolvedAvatarUrl || formData.avatarUrl || employee.avatarUrl ? (
+                <img
+                  src={resolvedAvatarUrl || formData.avatarUrl || employee.avatarUrl}
+                  alt={employee.firstNameAr}
+                  className="h-24 w-24 rounded-full border-4 border-card object-cover shadow-md ring-4 ring-primary/20 group-hover:opacity-80 transition-all"
+                />
+              ) : (
+                <div
+                  className="h-24 w-24 rounded-full border-4 border-card bg-primary/10 text-primary font-black text-2xl flex items-center justify-center shadow-md ring-4 ring-primary/20 group-hover:opacity-80 transition-all select-none"
+                  aria-label={employee.firstNameAr}
+                >
+                  {(employee.firstNameAr || "م").slice(0, 2)}
+                </div>
+              )}
               <div className="absolute inset-0 rounded-full bg-black/40 flex flex-col items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity">
                 <Camera className="h-6 w-6" />
                 <span className="text-[9px] font-bold mt-1">تغيير الصورة</span>
@@ -419,14 +644,14 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                   {employee.status === "active"
                     ? "نشط على رأس العمل"
                     : employee.status === "probation"
-                      ? "فترة التجربة (90 يوم)"
+                      ? "فترة التجربة"
                       : "في إجازة رسمية"}
                 </Badge>
                 <Badge
                   variant="secondary"
                   className="text-[11px] rounded-full px-3 py-0.5 font-bold"
                 >
-                  {formData.jobGrade || employee.jobGrade || "L4 - اختصاصي أول"}
+                  {formData.jobGrade || employee.jobGrade || "غير محدد"}
                 </Badge>
                 <Badge
                   variant="outline"
@@ -445,7 +670,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                 {formData.departmentName || employee.departmentName} •{" "}
                 <span className="font-mono font-bold text-foreground">{employee.employeeNo}</span> •{" "}
                 <span className="text-primary font-bold">
-                  {formData.costCenter || employee.costCenter || "CC-101"}
+                  {formData.costCenter || employee.costCenter || "غير محدد"}
                 </span>
               </p>
 
@@ -499,13 +724,13 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
           <div className="rounded-2xl border border-border/60 bg-muted/20 p-3.5 text-xs">
             <span className="text-muted-foreground font-bold">رصيد الإجازات المتاح</span>
             <p className="text-base font-black text-emerald-600 mt-0.5 font-mono">
-              {empLeaveBalance.availableBalance} يوم
+              {empLeaveBalance ? `${empLeaveBalance.availableBalance} يوم` : "غير مسجل"}
             </p>
           </div>
           <div className="rounded-2xl border border-border/60 bg-muted/20 p-3.5 text-xs">
             <span className="text-muted-foreground font-bold">سنوات الخدمة في الشركة</span>
             <p className="text-base font-bold text-foreground mt-0.5 font-mono">
-              {employee.yearsOfService || 3} سنوات
+              {employee.hireDate ? Math.max(0, Math.floor((Date.now() - new Date(employee.hireDate).getTime()) / (1000 * 60 * 60 * 24 * 365.25))) : (employee.yearsOfService ?? 0)} سنة
             </p>
           </div>
           <div className="rounded-2xl border border-border/60 bg-muted/20 p-3.5 text-xs col-span-2 sm:col-span-1">
@@ -575,21 +800,68 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
         {/* Tab 1: Identity, Civil & Saudi National Address */}
         <TabsContent value="identity" className="space-y-4 pt-4">
           <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
-            <div className="flex items-center gap-2 border-b border-border/60 pb-3">
-              <User className="h-5 w-5 text-primary" />
-              <h3 className="font-black text-sm text-foreground">
-                بيانات الهوية الشخصية، الأحوال المدنية، وجواز السفر
-              </h3>
+            <div className="flex items-center justify-between border-b border-border/60 pb-3">
+              <div className="flex items-center gap-2">
+                <User className="h-5 w-5 text-primary" />
+                <h3 className="font-black text-sm text-foreground">
+                  بيانات الهوية الشخصية، الرقم الوظيفي، البصمة، والأحوال المدنية
+                </h3>
+              </div>
+              {isEditing && (
+                <Badge variant="secondary" className="text-[10px] font-bold">
+                  ترجمة تلقائية فورية للاسم الإنجليزي
+                </Badge>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+              <div className="space-y-1.5">
+                <label className="font-bold text-muted-foreground">الرقم الوظيفي</label>
+                {isEditing ? (
+                  <input
+                    type="text"
+                    value={formData.employeeNo || ""}
+                    onChange={(e) => setFormData({ ...formData, employeeNo: e.target.value })}
+                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-mono font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                ) : (
+                  <p className="font-mono font-bold text-primary bg-primary/10 p-2.5 rounded-2xl">
+                    {employee.employeeNo || "—"}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-muted-foreground">رقم البصمة (جهاز الحضور)</label>
+                {isEditing ? (
+                  <input
+                    type="text"
+                    value={formData.biometricId || ""}
+                    onChange={(e) => setFormData({ ...formData, biometricId: e.target.value })}
+                    placeholder="BIO-XXXX"
+                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-mono font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                ) : (
+                  <p className="font-mono font-bold text-emerald-700 bg-emerald-500/10 p-2.5 rounded-2xl">
+                    {employee.biometricId || "غير مربوط"}
+                  </p>
+                )}
+              </div>
+
               <div className="space-y-1.5">
                 <label className="font-bold text-muted-foreground">الاسم الأول (بالعربي) *</label>
                 {isEditing ? (
                   <input
                     type="text"
                     value={formData.firstNameAr || ""}
-                    onChange={(e) => setFormData({ ...formData, firstNameAr: e.target.value })}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFormData({
+                        ...formData,
+                        firstNameAr: val,
+                        firstNameEn: transliterateArabicName(val) || formData.firstNameEn,
+                      });
+                    }}
                     className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                   />
                 ) : (
@@ -605,7 +877,14 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                   <input
                     type="text"
                     value={formData.lastNameAr || ""}
-                    onChange={(e) => setFormData({ ...formData, lastNameAr: e.target.value })}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFormData({
+                        ...formData,
+                        lastNameAr: val,
+                        lastNameEn: transliterateArabicName(val) || formData.lastNameEn,
+                      });
+                    }}
                     className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                   />
                 ) : (
@@ -616,24 +895,71 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
               </div>
 
               <div className="space-y-1.5">
-                <label className="font-bold text-muted-foreground">الاسم بالإنجليزية</label>
+                <label className="font-bold text-muted-foreground">الاسم الأول (بالإنجليزية)</label>
                 {isEditing ? (
                   <input
                     type="text"
                     value={formData.firstNameEn || ""}
                     onChange={(e) => setFormData({ ...formData, firstNameEn: e.target.value })}
-                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                   />
                 ) : (
+                  <p className="font-mono font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
+                    {employee.firstNameEn || "—"}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-muted-foreground">اسم العائلة (بالإنجليزية)</label>
+                {isEditing ? (
+                  <input
+                    type="text"
+                    value={formData.lastNameEn || ""}
+                    onChange={(e) => setFormData({ ...formData, lastNameEn: e.target.value })}
+                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                ) : (
+                  <p className="font-mono font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
+                    {employee.lastNameEn || "—"}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-muted-foreground">نوع الهوية</label>
+                {isEditing ? (
+                  <select
+                    value={formData.identityType || "national_id"}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        identityType: e.target.value as Employee["identityType"],
+                      })
+                    }
+                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  >
+                    <option value="national_id">هوية وطنية</option>
+                    <option value="iqama">إقامة نظامية</option>
+                    <option value="passport">جواز سفر</option>
+                    <option value="border_number">رقم حدود</option>
+                  </select>
+                ) : (
                   <p className="font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
-                    {employee.firstNameEn} {employee.lastNameEn}
+                    {employee.identityType === "iqama"
+                      ? "إقامة نظامية"
+                      : employee.identityType === "passport"
+                        ? "جواز سفر"
+                        : employee.identityType === "border_number"
+                          ? "رقم حدود"
+                          : "هوية وطنية"}
                   </p>
                 )}
               </div>
 
               <div className="space-y-1.5">
                 <label className="font-bold text-muted-foreground">
-                  رقم الهوية الوطنية / الإقامة *
+                  رقم الهوية / الإقامة / الوثيقة *
                 </label>
                 {isEditing ? (
                   <input
@@ -658,13 +984,13 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                 {isEditing ? (
                   <input
                     type="date"
-                    value={formData.nationalIdExpiry || "2030-05-15"}
+                    value={formData.nationalIdExpiry || ""}
                     onChange={(e) => setFormData({ ...formData, nationalIdExpiry: e.target.value })}
                     className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-mono font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                   />
                 ) : (
                   <p className="font-mono font-bold text-emerald-600 bg-muted/20 p-2.5 rounded-2xl">
-                    {employee.nationalIdExpiry || "2030-05-15"}
+                    {employee.nationalIdExpiry || "غير مسجل"}
                   </p>
                 )}
               </div>
@@ -686,41 +1012,97 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
               </div>
 
               <div className="space-y-1.5">
-                <label className="font-bold text-muted-foreground">رقم جواز السفر</label>
+                <label className="font-bold text-muted-foreground">الديانة</label>
                 {isEditing ? (
-                  <input
-                    type="text"
-                    value={formData.passportNo || ""}
-                    onChange={(e) => setFormData({ ...formData, passportNo: e.target.value })}
-                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-mono font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                  />
+                  <select
+                    value={formData.religion || "مسلم"}
+                    onChange={(e) => setFormData({ ...formData, religion: e.target.value })}
+                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  >
+                    <option value="مسلم">مسلم</option>
+                    <option value="غير مسلم">غير مسلم</option>
+                    <option value="أخرى">أخرى</option>
+                  </select>
                 ) : (
-                  <p className="font-mono font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
-                    {employee.passportNo || "KSA-99881122"}
+                  <p className="font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
+                    {employee.religion || "مسلم"}
                   </p>
                 )}
               </div>
 
               <div className="space-y-1.5">
-                <label className="font-bold text-muted-foreground">فصيلة الدم</label>
-                <p className="font-bold text-primary bg-primary/10 p-2.5 rounded-2xl font-mono">
-                  {employee.bloodType || "O+"}
-                </p>
+                <label className="font-bold text-muted-foreground">مكان وتاريخ الميلاد</label>
+                {isEditing ? (
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="مكان الميلاد"
+                      value={formData.birthPlace || ""}
+                      onChange={(e) => setFormData({ ...formData, birthPlace: e.target.value })}
+                      className="w-1/2 h-10 rounded-2xl border border-border/80 bg-muted/40 px-2.5 font-semibold"
+                    />
+                    <input
+                      type="date"
+                      value={formData.birthDate || ""}
+                      onChange={(e) => setFormData({ ...formData, birthDate: e.target.value })}
+                      className="w-1/2 h-10 rounded-2xl border border-border/80 bg-muted/40 px-2.5 font-mono"
+                    />
+                  </div>
+                ) : (
+                  <p className="font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
+                    {employee.birthPlace || "—"} • {employee.birthDate || "—"}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1.5">
                 <label className="font-bold text-muted-foreground">
-                  الحالة الاجتماعية والمعالين
+                  الحالة الاجتماعية وعدد أفراد الأسرة
                 </label>
-                <p className="font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
-                  {employee.maritalStatus === "married" ? "متزوج" : "أعزب"} •{" "}
-                  {employee.dependentsCount || 0} أفراد معالين
-                </p>
+                {isEditing ? (
+                  <div className="flex gap-2">
+                    <select
+                      value={formData.maritalStatus || "single"}
+                      onChange={(e) =>
+                        setFormData({ ...formData, maritalStatus: e.target.value as MaritalStatus })
+                      }
+                      className="w-1/2 h-10 rounded-2xl border border-border/80 bg-muted/40 px-2.5 font-bold"
+                    >
+                      <option value="single">أعزب</option>
+                      <option value="married">متزوج</option>
+                      <option value="divorced">مطلق</option>
+                      <option value="widowed">أرمل</option>
+                    </select>
+                    <input
+                      type="number"
+                      min={0}
+                      value={formData.dependentsCount ?? 0}
+                      onChange={(e) =>
+                        setFormData({ ...formData, dependentsCount: Number(e.target.value) })
+                      }
+                      className="w-1/2 h-10 rounded-2xl border border-border/80 bg-muted/40 px-2.5 font-mono font-bold"
+                    />
+                  </div>
+                ) : (
+                  <p className="font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
+                    {employee.maritalStatus === "married"
+                      ? "متزوج"
+                      : employee.maritalStatus === "divorced"
+                        ? "مطلق"
+                        : employee.maritalStatus === "widowed"
+                          ? "أرمل"
+                          : "أعزب"}{" "}
+                    •{" "}
+                    {employee.dependentsCount !== undefined && employee.dependentsCount !== null
+                      ? `${employee.dependentsCount} أفراد أسرة`
+                      : "0"}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1.5">
                 <label className="font-bold text-muted-foreground">
-                  البريد الإلكتروني الرسمي للعمل
+                  البريد الإلكتروني الرسمي (النظام)
                 </label>
                 {isEditing ? (
                   <input
@@ -737,40 +1119,82 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
               </div>
 
               <div className="space-y-1.5">
-                <label className="font-bold text-muted-foreground">رقم الجوال الشخصي</label>
+                <label className="font-bold text-muted-foreground">البريد الإلكتروني الشخصي</label>
                 {isEditing ? (
                   <input
-                    type="text"
-                    value={formData.phone || ""}
-                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                    type="email"
+                    value={formData.personalEmail || ""}
+                    onChange={(e) => setFormData({ ...formData, personalEmail: e.target.value })}
                     className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                   />
                 ) : (
                   <p className="font-mono font-medium text-foreground bg-muted/20 p-2.5 rounded-2xl">
-                    {employee.phone}
+                    {employee.personalEmail || "غير مسجل"}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-muted-foreground">
+                  أرقام التواصل (الأساسي / الإضافي / العمل)
+                </label>
+                {isEditing ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      placeholder="الجوال الأساسي"
+                      value={formData.phone || ""}
+                      onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                      className="h-10 rounded-2xl border border-border/80 bg-muted/40 px-2.5 font-mono"
+                    />
+                    <input
+                      type="text"
+                      placeholder="جوال إضافي"
+                      value={formData.secondaryPhone || ""}
+                      onChange={(e) => setFormData({ ...formData, secondaryPhone: e.target.value })}
+                      className="h-10 rounded-2xl border border-border/80 bg-muted/40 px-2.5 font-mono"
+                    />
+                  </div>
+                ) : (
+                  <p className="font-mono font-medium text-foreground bg-muted/20 p-2.5 rounded-2xl">
+                    {employee.phone || "—"}{" "}
+                    {employee.secondaryPhone ? `• ${employee.secondaryPhone}` : ""}{" "}
+                    {employee.workPhone ? `• تحويلة: ${employee.workPhone}` : ""}
                   </p>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Saudi National Address & Emergency Contacts */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Saudi National Address, Home Country Address & Emergency Contacts */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
               <div className="flex items-center gap-2 border-b border-border/60 pb-3">
                 <Home className="h-5 w-5 text-emerald-600" />
                 <h4 className="font-black text-xs text-foreground">
-                  العنوان الوطني الموحد (Saudi Post SPL)
+                  العنوان الوطني والمعلومات البريدية (SPL)
                 </h4>
               </div>
               <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="bg-muted/20 p-3 rounded-2xl col-span-2">
+                  <span className="text-[10px] text-muted-foreground font-bold block">
+                    العنوان الوطني المختصر وعنوان الإقامة الحالي
+                  </span>
+                  <span className="font-mono font-black text-primary">
+                    {employee.shortNationalAddress || "—"}
+                  </span>{" "}
+                  <span className="font-bold text-foreground">
+                    {employee.currentResidenceAddress ? `• ${employee.currentResidenceAddress}` : ""}
+                  </span>
+                </div>
                 <div className="bg-muted/20 p-3 rounded-2xl">
                   <span className="text-[10px] text-muted-foreground font-bold block">
                     المدينة والحي
                   </span>
                   <span className="font-bold text-foreground">
-                    {employee.nationalAddress?.city || "الرياض"} -{" "}
-                    {employee.nationalAddress?.district || "حي النخيل"}
+                    {employee.nationalAddress
+                      ? `${employee.nationalAddress.city || ""} - ${employee.nationalAddress.district || ""}`
+                      : "غير مسجل"}
                   </span>
                 </div>
                 <div className="bg-muted/20 p-3 rounded-2xl">
@@ -778,7 +1202,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                     اسم الشارع
                   </span>
                   <span className="font-bold text-foreground">
-                    {employee.nationalAddress?.street || "شارع التخصصي"}
+                    {employee.nationalAddress?.street || "غير مسجل"}
                   </span>
                 </div>
                 <div className="bg-muted/20 p-3 rounded-2xl">
@@ -786,7 +1210,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                     رقم المبنى
                   </span>
                   <span className="font-mono font-black text-primary">
-                    {employee.nationalAddress?.buildingNo || "7214"}
+                    {employee.nationalAddress?.buildingNo || "—"}
                   </span>
                 </div>
                 <div className="bg-muted/20 p-3 rounded-2xl">
@@ -794,8 +1218,38 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                     الرمز البريدي والإضافي
                   </span>
                   <span className="font-mono font-bold text-foreground">
-                    {employee.nationalAddress?.postalCode || "12383"} -{" "}
-                    {employee.nationalAddress?.additionalNo || "3310"}
+                    {employee.nationalAddress?.postalCode || "—"} -{" "}
+                    {employee.nationalAddress?.additionalNo || "—"}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
+              <div className="flex items-center gap-2 border-b border-border/60 pb-3">
+                <Globe className="h-5 w-5 text-blue-600" />
+                <h4 className="font-black text-xs text-foreground">
+                  عنوان الإقامة في البلد الأم
+                </h4>
+              </div>
+              <div className="space-y-2.5 text-xs">
+                <div className="flex justify-between bg-muted/20 p-3 rounded-2xl">
+                  <span className="text-muted-foreground font-bold">الدولة والمدينة:</span>
+                  <span className="font-bold text-foreground">
+                    {employee.homeCountryAddress?.country || "غير مسجل"}{" "}
+                    {employee.homeCountryAddress?.city ? `- ${employee.homeCountryAddress.city}` : ""}
+                  </span>
+                </div>
+                <div className="flex justify-between bg-muted/20 p-3 rounded-2xl">
+                  <span className="text-muted-foreground font-bold">العنوان التفصيلي:</span>
+                  <span className="font-bold text-foreground truncate max-w-[180px]">
+                    {employee.homeCountryAddress?.detailedAddress || "—"}
+                  </span>
+                </div>
+                <div className="flex justify-between bg-muted/20 p-3 rounded-2xl">
+                  <span className="text-muted-foreground font-bold">هاتف البلد الأم:</span>
+                  <span className="font-mono font-bold text-primary">
+                    {employee.homeCountryAddress?.phone || "—"}
                   </span>
                 </div>
               </div>
@@ -812,19 +1266,19 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                 <div className="flex justify-between bg-muted/20 p-3 rounded-2xl">
                   <span className="text-muted-foreground font-bold">اسم جهة الاتصال:</span>
                   <span className="font-bold text-foreground">
-                    {employee.emergencyContact?.name || "سعود المهيري"}
+                    {employee.emergencyContact?.name || "غير مسجل"}
                   </span>
                 </div>
                 <div className="flex justify-between bg-muted/20 p-3 rounded-2xl">
                   <span className="text-muted-foreground font-bold">صلة القرابة:</span>
                   <span className="font-bold text-foreground">
-                    {employee.emergencyContact?.relation || "شقيق"}
+                    {employee.emergencyContact?.relation || "—"}
                   </span>
                 </div>
                 <div className="flex justify-between bg-muted/20 p-3 rounded-2xl">
                   <span className="text-muted-foreground font-bold">رقم الهاتف المباشر:</span>
                   <span className="font-mono font-bold text-primary">
-                    {employee.emergencyContact?.phone || "+966 50 111 2233"}
+                    {employee.emergencyContact?.phone || "—"}
                   </span>
                 </div>
               </div>
@@ -838,52 +1292,63 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
             <div className="flex items-center gap-2 border-b border-border/60 pb-3">
               <Briefcase className="h-5 w-5 text-primary" />
               <h3 className="font-black text-sm text-foreground">
-                الهيكل الوظيفي، عقد قوى الرقمي، ومسار الترقية
+                بيانات العمل، الهيكل التنظيمي، التواريخ الوظيفية، والخبرة
               </h3>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
               <div className="space-y-1.5">
-                <label className="font-bold text-muted-foreground">المسمى الوظيفي</label>
+                <label className="font-bold text-muted-foreground">المنطقة الإدارية</label>
                 {isEditing ? (
                   <input
                     type="text"
-                    value={formData.jobTitleAr || ""}
-                    onChange={(e) => setFormData({ ...formData, jobTitleAr: e.target.value })}
-                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    value={formData.region || ""}
+                    onChange={(e) => setFormData({ ...formData, region: e.target.value })}
+                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-semibold"
                   />
                 ) : (
                   <p className="font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
-                    {employee.jobTitleAr}
+                    {employee.region || "منطقة الرياض"}
                   </p>
                 )}
               </div>
 
               <div className="space-y-1.5">
-                <label className="font-bold text-muted-foreground">
-                  الدرجة الوظيفية (Job Grade)
-                </label>
+                <label className="font-bold text-muted-foreground">الفرع / موقع العمل</label>
+                {isEditing ? (
+                  <select
+                    value={formData.workLocationId}
+                    onChange={(e) => setFormData({ ...formData, workLocationId: e.target.value })}
+                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  >
+                    {workLocations.map((loc) => (
+                      <option key={loc.id} value={loc.id}>
+                        {loc.nameAr}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <p className="font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
+                    {employee.workLocationName || "المركز الرئيسي"}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-muted-foreground">القسم الرئيسي والمسار</label>
                 {isEditing ? (
                   <input
                     type="text"
-                    value={formData.jobGrade || ""}
-                    onChange={(e) => setFormData({ ...formData, jobGrade: e.target.value })}
-                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    value={formData.mainDepartment || ""}
+                    onChange={(e) => setFormData({ ...formData, mainDepartment: e.target.value })}
+                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-semibold"
                   />
                 ) : (
-                  <p className="font-bold text-primary bg-primary/10 p-2.5 rounded-2xl">
-                    {employee.jobGrade || "L5 - مدير تنفيذي أول"}
+                  <p className="font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
+                    {employee.mainDepartment || employee.departmentName || "—"} •{" "}
+                    {employee.careerTrack || "—"}
                   </p>
                 )}
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="font-bold text-muted-foreground">
-                  مركز التكلفة (Cost Center)
-                </label>
-                <p className="font-mono font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
-                  {employee.costCenter || "CC-101 - تقنية المعلومات"}
-                </p>
               </div>
 
               <div className="space-y-1.5">
@@ -908,43 +1373,52 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
               </div>
 
               <div className="space-y-1.5">
-                <label className="font-bold text-muted-foreground">الشركة / الكيان التابع</label>
+                <label className="font-bold text-muted-foreground">المسمى الوظيفي والوظيفة الحالية</label>
                 {isEditing ? (
-                  <select
-                    value={formData.subsidiaryId}
-                    onChange={(e) => setFormData({ ...formData, subsidiaryId: e.target.value })}
-                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                  >
-                    {subsidiaries.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.nameAr}
-                      </option>
-                    ))}
-                  </select>
+                  <input
+                    type="text"
+                    value={formData.jobTitleAr || ""}
+                    onChange={(e) => setFormData({ ...formData, jobTitleAr: e.target.value })}
+                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
                 ) : (
                   <p className="font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
-                    {employee.subsidiaryName || "فوكس للتقنية"}
+                    {employee.jobTitleAr}{" "}
+                    {employee.currentRoleName ? `(${employee.currentRoleName})` : ""}
                   </p>
                 )}
               </div>
 
               <div className="space-y-1.5">
-                <label className="font-bold text-muted-foreground">موقع وفرع العمل</label>
+                <label className="font-bold text-muted-foreground">التخصص والقطاع</label>
                 {isEditing ? (
-                  <select
-                    value={formData.workLocationId}
-                    onChange={(e) => setFormData({ ...formData, workLocationId: e.target.value })}
-                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                  >
-                    {workLocations.map((loc) => (
-                      <option key={loc.id} value={loc.id}>
-                        {loc.nameAr}
-                      </option>
-                    ))}
-                  </select>
+                  <input
+                    type="text"
+                    value={formData.specialization || ""}
+                    onChange={(e) => setFormData({ ...formData, specialization: e.target.value })}
+                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-semibold"
+                  />
                 ) : (
                   <p className="font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
-                    {employee.workLocationName}
+                    {employee.specialization || "—"} • {employee.sector || "القطاع الخاص"}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-muted-foreground">
+                  الدرجة الوظيفية (Job Grade)
+                </label>
+                {isEditing ? (
+                  <input
+                    type="text"
+                    value={formData.jobGrade || ""}
+                    onChange={(e) => setFormData({ ...formData, jobGrade: e.target.value })}
+                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                ) : (
+                  <p className="font-bold text-primary bg-primary/10 p-2.5 rounded-2xl">
+                    {employee.jobGrade || "غير مسجل"}
                   </p>
                 )}
               </div>
@@ -975,10 +1449,65 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
 
               <div className="space-y-1.5">
                 <label className="font-bold text-muted-foreground">
+                  تاريخ التعيين وتاريخ المباشرة
+                </label>
+                <p className="font-mono font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
+                  تعيين: {employee.hireDate || "—"} • مباشرة:{" "}
+                  {employee.joiningDate || employee.hireDate || "—"}
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-muted-foreground">
+                  الخبرة، فترة التجربة، ودخول المملكة
+                </label>
+                <p className="font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
+                  خبرة {employee.experienceYears ?? 0} سنة • تجربة {employee.probationDays ?? 90} يوم
+                  {employee.kingdomEntryDate ? ` • دخول: ${employee.kingdomEntryDate}` : ""}
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-muted-foreground">آخر مؤهل دراسي</label>
+                <p className="font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
+                  {employee.highestQualification || employee.educationDegree || "غير مسجل"}
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-muted-foreground">احتساب الإجازة السنوية</label>
+                <p className="font-bold text-emerald-700 bg-emerald-500/10 p-2.5 rounded-2xl">
+                  {employee.annualLeaveCalculation || "من تاريخ المباشرة"}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Contract & Working Hours Regulation Details Card */}
+          <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
+              <div className="flex items-center gap-2">
+                <FileText className="h-5 w-5 text-emerald-600" />
+                <h3 className="font-black text-sm text-foreground">
+                  تفاصيل العقد، تنظيم أوقات العمل، الراحة الأسبوعية، وبنود منصة قوى
+                </h3>
+              </div>
+              <Badge variant="outline" className="text-[11px] font-bold border-primary/30 text-primary">
+                {employee.contractDurationType === "ajeer"
+                  ? "عقد أجير (بدون إجازة سنوية)"
+                  : employee.contractDurationType === "indefinite"
+                    ? "عقد غير محدد المدة"
+                    : "عقد محدد المدة"}
+              </Badge>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+              <div className="space-y-1.5">
+                <label className="font-bold text-muted-foreground">
                   رقم العقد الموحد في قوى (QIWA ID)
                 </label>
                 <p className="font-mono font-bold text-emerald-600 bg-muted/20 p-2.5 rounded-2xl">
-                  {employee.qiwaContractNo || "QIWA-2021-99812"}
+                  {employee.qiwaContractNo || "غير مسجل"}
                 </p>
               </div>
 
@@ -986,9 +1515,152 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                 <label className="font-bold text-muted-foreground">تاريخ بداية العقد ونهايته</label>
                 <p className="font-mono font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
                   {employee.contractStartDate || employee.hireDate} ➔{" "}
-                  {employee.contractEndDate || "2027-03-01"}
+                  {employee.contractDurationType === "indefinite"
+                    ? "عقد غير محدد المدة"
+                    : employee.contractEndDate || "غير محدد"}
                 </p>
               </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-muted-foreground">استحقاق الإجازة السنوية بالعقد</label>
+                <p className="font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
+                  {employee.contractDurationType === "ajeer"
+                    ? "0 يوم (نظام أجير لا يمنح إجازة سنوية)"
+                    : `${employee.contractAnnualLeaveDays ?? 21} يوماً (${employee.annualLeavePolicy || "لائحة العمل"})`}
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-muted-foreground">تنظيم أوقات العمل والراحة</label>
+                <p className="font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
+                  {employee.weeklyWorkDays ?? 5} أيام عمل /{" "}
+                  <span className="text-emerald-700">
+                    {employee.weeklyRestDays ?? Math.max(0, 7 - (employee.weeklyWorkDays ?? 5))} أيام راحة
+                  </span>{" "}
+                  • {employee.standardWorkHoursCount ?? 8} ساعات (
+                  {employee.workHoursStandard === "weekly" ? "أسبوعياً" : "يومياً"})
+                </p>
+              </div>
+            </div>
+
+            {(employee.qiwaContractClauses ||
+              employee.contractNotes ||
+              employee.contractAttachmentName) && (
+              <div className="rounded-2xl bg-muted/20 border border-border/60 p-4 space-y-2 text-xs">
+                {employee.qiwaContractClauses && (
+                  <div>
+                    <span className="font-black text-foreground block mb-1">
+                      بنود العقد المدرجة (منصة قوى):
+                    </span>
+                    <p className="whitespace-pre-line text-muted-foreground leading-relaxed">
+                      {employee.qiwaContractClauses}
+                    </p>
+                  </div>
+                )}
+                {employee.contractNotes && (
+                  <div className="pt-1">
+                    <span className="font-bold text-foreground">ملاحظات العقد: </span>
+                    <span className="text-muted-foreground">{employee.contractNotes}</span>
+                  </div>
+                )}
+                {employee.contractAttachmentName && (
+                  <div className="pt-1 flex items-center gap-2 text-primary font-bold">
+                    <FileText className="h-4 w-4" />
+                    <span>مرفق العقد المرفوع: {employee.contractAttachmentName}</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Career Movements & Effective-Dated Assignment History */}
+          <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
+            <div className="flex items-center justify-between border-b border-border/60 pb-3">
+              <div className="flex items-center gap-2">
+                <GitCommit className="h-5 w-5 text-purple-600" />
+                <h3 className="font-black text-sm text-foreground">
+                  سجل التنقلات والتاريخ الوظيفي المؤرخ (Career Movements & History)
+                </h3>
+              </div>
+              <Badge variant="outline" className="text-[11px] font-mono">
+                {empAssignments.length} تعيينات مسجلة
+              </Badge>
+            </div>
+
+            {/* Future Scheduled Movements Warning Card */}
+            {empMovements.filter((m) => m.status === "scheduled").length > 0 && (
+              <div className="p-3.5 rounded-2xl bg-purple-50/60 dark:bg-purple-950/20 border border-purple-200 dark:border-purple-800 space-y-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-purple-700 dark:text-purple-400">
+                  <Calendar className="h-4 w-4" />
+                  حركات وظيفية معتمدة مجدولة مستقبلاً (تنتظر تاريخ السريان):
+                </div>
+                <div className="space-y-1.5">
+                  {empMovements
+                    .filter((m) => m.status === "scheduled")
+                    .map((m) => (
+                      <div key={m.id} className="flex items-center justify-between text-xs bg-background/80 p-2 rounded-xl border border-purple-200/50">
+                        <div>
+                          <span className="font-bold font-mono text-purple-600 mr-1.5">{m.movementNumber}</span>
+                          <span className="font-bold">{m.reason}</span>
+                          <span className="text-muted-foreground mr-2">({m.movementType})</span>
+                        </div>
+                        <Badge variant="secondary" className="bg-purple-100 text-purple-800 text-[10px] font-mono">
+                          سريان: {m.effectiveDate}
+                        </Badge>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            {/* Chronological Assignment History Timeline */}
+            <div className="space-y-3 pt-1">
+              <h4 className="text-xs font-black text-foreground">التسلسل الزمني للتعيينات والترقيات:</h4>
+              {empAssignments.length === 0 ? (
+                <div className="p-4 rounded-2xl bg-muted/20 text-xs text-muted-foreground text-center">
+                  التعيين الحالي: {employee.departmentName || "—"} / {employee.jobTitleAr || "—"} (تاريخ المباشرة: {employee.hireDate})
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {empAssignments.map((assign, idx) => (
+                    <div
+                      key={assign.id || idx}
+                      className={`p-3.5 rounded-2xl border text-xs transition-colors ${
+                        assign.isCurrent
+                          ? "bg-emerald-50/30 dark:bg-emerald-950/10 border-emerald-200 dark:border-emerald-800"
+                          : "bg-muted/30 border-border/60 text-muted-foreground"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1.5">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-foreground">
+                            {assign.positionTitle || employee.jobTitleAr}
+                          </span>
+                          <span className="text-muted-foreground">•</span>
+                          <span className="font-semibold text-foreground">
+                            {assign.departmentName || employee.departmentName}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {assign.isCurrent && (
+                            <Badge className="bg-emerald-600 text-white text-[10px]">
+                              التعيين الحالي
+                            </Badge>
+                          )}
+                          <span className="font-mono text-[11px]">
+                            {assign.effectiveFrom} ➔ {assign.effectiveTo || "مستمر"}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
+                        {assign.managerName && <span>المدير: {assign.managerName}</span>}
+                        {assign.locationName && <span>الموقع: {assign.locationName}</span>}
+                        {assign.changeReason && <span className="text-foreground/80 font-medium">السبب: {assign.changeReason}</span>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </TabsContent>
@@ -996,11 +1668,21 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
         {/* Tab 3: Compensation, GOSI & Banking */}
         <TabsContent value="compensation" className="space-y-4 pt-4">
           <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
-            <div className="flex items-center gap-2 border-b border-border/60 pb-3">
-              <CreditCard className="h-5 w-5 text-primary" />
-              <h3 className="font-black text-sm text-foreground">
-                تفاصيل هيكل الأجور، البدلات، والتأمينات الاجتماعية (WPS & GOSI)
-              </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
+              <div className="flex items-center gap-2">
+                <CreditCard className="h-5 w-5 text-primary" />
+                <h3 className="font-black text-sm text-foreground">
+                  تفاصيل البيانات المالية، البدلات، الاستقطاعات، والبيانات البنكية (WPS & GOSI)
+                </h3>
+              </div>
+              {employee.lockBankData && (
+                <Badge
+                  variant="outline"
+                  className="text-[10px] font-bold bg-amber-500/10 text-amber-700 border-amber-400"
+                >
+                  🔒 تعديل البيانات البنكية محظور
+                </Badge>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
@@ -1062,23 +1744,98 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                 </p>
               </div>
 
-              <div className="space-y-1.5 sm:col-span-2">
-                <label className="font-bold text-muted-foreground">
-                  البنك المعتمد لتحويل الراتب
-                </label>
+              <div className="space-y-1.5">
+                <label className="font-bold text-muted-foreground">الفئة الوظيفية والكفيل</label>
                 <p className="font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
-                  {employee.bankName || "مصرف الراجحي (Al Rajhi Bank)"}
+                  {employee.jobCategory || "غير محدد"}{" "}
+                  {employee.sponsorName ? `• الكفيل: ${employee.sponsorName}` : ""}
                 </p>
               </div>
 
-              <div className="space-y-1.5 sm:col-span-2">
+              <div className="space-y-1.5">
+                <label className="font-bold text-muted-foreground">طريقة القبض وعمولة البنك</label>
+                <p className="font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
+                  {employee.paymentMethod === "cash"
+                    ? "نقدي (Cash)"
+                    : employee.paymentMethod === "exchange"
+                      ? "صرافة"
+                      : "تحويل بنكي (WPS)"}{" "}
+                  •{" "}
+                  {employee.bankCommissionStatus === "deducted"
+                    ? "تخصم العمولة"
+                    : "لا تخصم العمولة"}
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-muted-foreground">
+                  البنك المعتمد ورقم الحساب
+                </label>
+                {isEditing && !formData.lockBankData ? (
+                  <input
+                    type="text"
+                    value={formData.bankName || ""}
+                    onChange={(e) => setFormData({ ...formData, bankName: e.target.value })}
+                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-bold"
+                  />
+                ) : (
+                  <p className="font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
+                    {employee.bankName || "غير مسجل"}{" "}
+                    {employee.bankAccountNumber ? `(${employee.bankAccountNumber})` : ""}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
                 <label className="font-bold text-muted-foreground">
                   رقم الآيبان الدولي (IBAN - نظام حماية الأجور)
                 </label>
-                <p className="font-mono font-black text-foreground bg-muted/20 p-2.5 rounded-2xl text-xs">
-                  {employee.iban || "SA44 8000 0201 6080 1000 1234"}
-                </p>
+                {isEditing && !formData.lockBankData ? (
+                  <input
+                    type="text"
+                    value={formData.iban || ""}
+                    onChange={(e) => setFormData({ ...formData, iban: e.target.value })}
+                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-mono font-bold"
+                  />
+                ) : (
+                  <p className="font-mono font-black text-foreground bg-muted/20 p-2.5 rounded-2xl text-xs">
+                    {canViewPayroll ? (employee.iban || "غير مسجل") : maskIban(employee.iban)}
+                  </p>
+                )}
               </div>
+
+              {/* Custom Allowances & Deductions Breakdown */}
+              {((employee.customAllowances && employee.customAllowances.length > 0) ||
+                (employee.customDeductions && employee.customDeductions.length > 0)) && (
+                <div className="sm:col-span-4 grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                  <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-3.5 space-y-2">
+                    <span className="font-black text-emerald-700 text-xs block">
+                      الاستحقاقات والبدلات الإضافية المسجلة:
+                    </span>
+                    {(employee.customAllowances || []).map((alw) => (
+                      <div key={alw.id} className="flex justify-between text-xs">
+                        <span className="font-semibold">{alw.name}</span>
+                        <span className="font-mono font-bold text-emerald-700">
+                          +{Number(alw.amount).toLocaleString()} ر.س
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="rounded-2xl border border-rose-500/30 bg-rose-500/5 p-3.5 space-y-2">
+                    <span className="font-black text-rose-700 text-xs block">
+                      الاستقطاعات والحسميات الثابتة المسجلة:
+                    </span>
+                    {(employee.customDeductions || []).map((ded) => (
+                      <div key={ded.id} className="flex justify-between text-xs">
+                        <span className="font-semibold">{ded.name}</span>
+                        <span className="font-mono font-bold text-rose-700">
+                          -{Number(ded.amount).toLocaleString()} ر.س
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* GOSI Breakdown Box */}
               <div className="sm:col-span-4 rounded-2xl border border-emerald-300 bg-emerald-500/10 p-5 space-y-3">
@@ -1086,7 +1843,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                   <span className="font-bold text-emerald-800 flex items-center gap-1.5 text-xs">
                     <Shield className="h-4 w-4 text-emerald-600" />
                     اشتراك المؤسسة العامة للتأمينات الاجتماعية (GOSI) - مسجل برقم:{" "}
-                    {employee.gosiNumber || "7788990011"}
+                    {employee.gosiNumber || "غير مسجل"}
                   </span>
                   <Badge className="bg-emerald-600 text-white text-[10px] rounded-full">
                     ساري ومطابق لنظام العمل
@@ -1147,13 +1904,13 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
               </div>
               <div className="bg-muted/20 p-4 rounded-2xl space-y-1.5 text-xs">
                 <span className="font-black text-foreground block text-base">
-                  {employee.educationDegree || "ماجستير هندسة البرمجيات"}
+                  {employee.educationDegree || "غير مسجل"}
                 </span>
                 <p className="text-muted-foreground font-semibold">
-                  {employee.university || "جامعة الملك فهد للبترول والمعادن"}
+                  {employee.university || "غير مسجل"}
                 </p>
                 <span className="text-[10px] text-primary font-mono font-bold block">
-                  سنة التخرج: {employee.graduationYear || 2013}
+                  سنة التخرج: {employee.graduationYear || "غير مسجل"}
                 </span>
               </div>
             </div>
@@ -1170,41 +1927,41 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                   <span className="text-[10px] text-muted-foreground font-bold block mb-2">
                     الشهادات المعتمدة:
                   </span>
-                  <div className="flex flex-wrap gap-2">
-                    {(
-                      employee.certifications || [
-                        "PMP Certified",
-                        "AWS Solutions Architect",
-                        "Scrum Master",
-                      ]
-                    ).map((cert, idx) => (
-                      <Badge
-                        key={idx}
-                        variant="secondary"
-                        className="text-[11px] rounded-full px-3 py-1 font-bold"
-                      >
-                        ✓ {cert}
-                      </Badge>
-                    ))}
-                  </div>
+                  {employee.certifications && employee.certifications.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {employee.certifications.map((cert, idx) => (
+                        <Badge
+                          key={idx}
+                          variant="secondary"
+                          className="text-[11px] rounded-full px-3 py-1 font-bold"
+                        >
+                          ✓ {cert}
+                        </Badge>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-muted-foreground text-xs font-medium">لا توجد شهادات مهنية مسجلة</p>
+                  )}
                 </div>
                 <div>
                   <span className="text-[10px] text-muted-foreground font-bold block mb-2">
                     اللغات:
                   </span>
-                  <div className="flex flex-wrap gap-2">
-                    {(
-                      employee.languages || ["العربية (اللغة الأم)", "الإنجليزية (طلاقة احترافية)"]
-                    ).map((lang, idx) => (
-                      <Badge
-                        key={idx}
-                        variant="outline"
-                        className="text-[11px] rounded-full px-3 py-1 font-bold border-primary/30 text-primary"
-                      >
-                        🌐 {lang}
-                      </Badge>
-                    ))}
-                  </div>
+                  {employee.languages && employee.languages.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {employee.languages.map((lang, idx) => (
+                        <Badge
+                          key={idx}
+                          variant="outline"
+                          className="text-[11px] rounded-full px-3 py-1 font-bold border-primary/30 text-primary"
+                        >
+                          🌐 {lang}
+                        </Badge>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-muted-foreground text-xs font-medium">لا توجد لغات إضافية مسجلة</p>
+                  )}
                 </div>
               </div>
             </div>
@@ -1218,50 +1975,41 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
               <div className="flex items-center gap-2">
                 <Laptop className="h-5 w-5 text-primary" />
                 <h3 className="font-black text-sm text-foreground">
-                  العهد والأجهزة المستلمة ({employee.assignedAssets?.length || 2})
+                  العهد والأجهزة المستلمة ({employee.assignedAssets?.length || 0})
                 </h3>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
-              {(
-                employee.assignedAssets || [
-                  {
-                    name: "MacBook Pro M3 Max 16-inch",
-                    type: "كمبيوتر محمول",
-                    serialNo: "APL-M3-99882",
-                    assignedDate: "2023-11-10",
-                  },
-                  {
-                    name: "شاشة Dell UltraSharp 4K 27-inch",
-                    type: "شاشة مكتبية",
-                    serialNo: "DEL-4K-55410",
-                    assignedDate: "2023-11-10",
-                  },
-                ]
-              ).map((ast, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-2xl border border-border/60 bg-muted/20 p-4 flex justify-between items-center"
-                >
-                  <div className="space-y-1">
-                    <span className="font-bold text-foreground block text-sm">{ast.name}</span>
-                    <span className="text-[10px] text-muted-foreground font-mono block">
-                      الرقم التسلسلي: {ast.serialNo}
-                    </span>
-                    <span className="text-[10px] text-primary font-mono block">
-                      تاريخ التسليم: {ast.assignedDate}
-                    </span>
-                  </div>
-                  <Badge
-                    variant="outline"
-                    className="text-[10px] rounded-full bg-emerald-500/10 text-emerald-700 border-emerald-200"
+            {employee.assignedAssets && employee.assignedAssets.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
+                {employee.assignedAssets.map((ast, idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-2xl border border-border/60 bg-muted/20 p-4 flex justify-between items-center"
                   >
-                    مسندة وفي العهدة
-                  </Badge>
-                </div>
-              ))}
-            </div>
+                    <div className="space-y-1">
+                      <span className="font-bold text-foreground block text-sm">{ast.name}</span>
+                      <span className="text-[10px] text-muted-foreground font-mono block">
+                        الرقم التسلسلي: {ast.serialNo}
+                      </span>
+                      <span className="text-[10px] text-primary font-mono block">
+                        تاريخ التسليم: {ast.assignedDate}
+                      </span>
+                    </div>
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] rounded-full bg-emerald-500/10 text-emerald-700 border-emerald-200"
+                    >
+                      مسندة وفي العهدة
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-center py-8 text-muted-foreground text-xs font-medium">
+                لا توجد عهد أو أجهزة مستلمة مسجلة للموظف
+              </p>
+            )}
           </div>
         </TabsContent>
 
@@ -1272,63 +2020,52 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
               <div className="flex items-center gap-2">
                 <FileText className="h-5 w-5 text-emerald-600" />
                 <h3 className="font-black text-sm text-foreground">
-                  الخزينة الرقمية والمستندات المعتمدة
+                  الخزينة الرقمية والمستندات المعتمدة ({employee.documentsList?.length || 0})
                 </h3>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
-              {(
-                employee.documentsList || [
-                  {
-                    type: "national_id",
-                    title: "الهوية الوطنية / الإقامة",
-                    docNo: employee.nationalIdOrIqama,
-                    expiryDate: "2030-05-15",
-                    status: "valid",
-                  },
-                  {
-                    type: "contract",
-                    title: "عقد العمل الموحد (قوى)",
-                    docNo: employee.qiwaContractNo || "QIWA-2021-99812",
-                    expiryDate: "2027-03-01",
-                    status: "valid",
-                  },
-                ]
-              ).map((doc, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-2xl border border-border/60 bg-muted/20 p-4 flex justify-between items-center"
-                >
-                  <div className="space-y-1">
-                    <span className="font-bold text-foreground block text-sm">{doc.title}</span>
-                    <span className="text-[10px] text-muted-foreground font-mono block">
-                      رقم المستند: {doc.docNo}
-                    </span>
-                    <span className="text-[10px] text-muted-foreground font-mono block">
-                      تاريخ الانتهاء: {doc.expiryDate}
-                    </span>
+            {employee.documentsList && employee.documentsList.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
+                {employee.documentsList.map((doc, idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-2xl border border-border/60 bg-muted/20 p-4 flex justify-between items-center"
+                  >
+                    <div className="space-y-1">
+                      <span className="font-bold text-foreground block text-sm">{doc.title}</span>
+                      <span className="text-[10px] text-muted-foreground font-mono block">
+                        رقم المستند: {doc.docNo}
+                      </span>
+                      <span className="text-[10px] text-muted-foreground font-mono block">
+                        تاريخ الانتهاء: {doc.expiryDate}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge
+                        variant="outline"
+                        className={`text-[10px] rounded-full ${doc.status === "valid" ? "bg-emerald-500/10 text-emerald-700 border-emerald-200" : "bg-amber-500/10 text-amber-700 border-amber-200"}`}
+                      >
+                        {doc.status === "valid" ? "ساري الصلاحية" : "ينتهي قريباً"}
+                      </Badge>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setDocModalType("salary_certificate")}
+                        className="h-8 rounded-full text-xs font-bold gap-1 px-3"
+                      >
+                        <Eye className="h-3.5 w-3.5 text-primary" />
+                        معاينة
+                      </Button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Badge
-                      variant="outline"
-                      className={`text-[10px] rounded-full ${doc.status === "valid" ? "bg-emerald-500/10 text-emerald-700 border-emerald-200" : "bg-amber-500/10 text-amber-700 border-amber-200"}`}
-                    >
-                      {doc.status === "valid" ? "ساري الصلاحية" : "ينتهي قريباً"}
-                    </Badge>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setDocModalType("salary_certificate")}
-                      className="h-8 rounded-full text-xs font-bold gap-1 px-3"
-                    >
-                      <Eye className="h-3.5 w-3.5 text-primary" />
-                      معاينة
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-center py-8 text-muted-foreground text-xs font-medium">
+                لا توجد مستندات أو وثائق معتمدة مسجلة في الخزينة
+              </p>
+            )}
           </div>
         </TabsContent>
 
@@ -1423,51 +2160,55 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
               </Button>
             </div>
 
-            {/* Presets Gallery */}
-            <div className="space-y-2 pt-2 border-t border-border/60">
-              <span className="text-xs font-bold text-foreground block">
-                2. أو اختر صورة رمزية احترافية جاهزة:
-              </span>
-              <div className="grid grid-cols-5 gap-2.5">
-                {PRESET_AVATARS.map((url, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => handleSelectPresetAvatar(url)}
-                    className="relative rounded-full overflow-hidden border-2 border-border hover:border-primary hover:scale-105 transition-all aspect-square"
-                  >
-                    <img
-                      src={url}
-                      alt={`Avatar ${idx + 1}`}
-                      className="h-full w-full object-cover"
-                    />
-                  </button>
-                ))}
+            {/* Presets Gallery (Demo Mode only) */}
+            {isStorageInDemoMode() && (
+              <div className="space-y-2 pt-2 border-t border-border/60">
+                <span className="text-xs font-bold text-foreground block">
+                  2. أو اختر صورة رمزية احترافية جاهزة (وضع العرض التجريبي فقط):
+                </span>
+                <div className="grid grid-cols-5 gap-2.5">
+                  {PRESET_AVATARS.map((url, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => handleSelectPresetAvatar(url)}
+                      className="relative rounded-full overflow-hidden border-2 border-border hover:border-primary hover:scale-105 transition-all aspect-square"
+                    >
+                      <img
+                        src={url}
+                        alt={`Avatar ${idx + 1}`}
+                        className="h-full w-full object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* Direct Image URL */}
-            <div className="space-y-2 pt-2 border-t border-border/60">
-              <span className="text-xs font-bold text-foreground block">
-                3. أو أدخل رابط صورة خارجي مباشر:
-              </span>
-              <div className="flex gap-2">
-                <input
-                  type="url"
-                  placeholder="https://example.com/photo.jpg"
-                  value={customAvatarUrl}
-                  onChange={(e) => setCustomAvatarUrl(e.target.value)}
-                  className="flex-1 h-9 rounded-2xl border border-border/80 bg-muted/30 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                />
-                <Button
-                  size="sm"
-                  onClick={handleSaveCustomAvatarUrl}
-                  className="rounded-2xl h-9 text-xs font-bold px-3"
-                >
-                  تعيين
-                </Button>
+            {/* Direct Image URL (Demo Mode only) */}
+            {isStorageInDemoMode() && (
+              <div className="space-y-2 pt-2 border-t border-border/60">
+                <span className="text-xs font-bold text-foreground block">
+                  3. أو أدخل رابط صورة خارجي مباشر (وضع العرض التجريبي فقط):
+                </span>
+                <div className="flex gap-2">
+                  <input
+                    type="url"
+                    placeholder="https://example.com/photo.jpg"
+                    value={customAvatarUrl}
+                    onChange={(e) => setCustomAvatarUrl(e.target.value)}
+                    className="flex-1 h-9 rounded-2xl border border-border/80 bg-muted/30 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                  <Button
+                    size="sm"
+                    onClick={handleSaveCustomAvatarUrl}
+                    className="rounded-2xl h-9 text-xs font-bold px-3"
+                  >
+                    تعيين
+                  </Button>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </DialogContent>
       </Dialog>

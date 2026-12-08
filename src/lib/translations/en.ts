@@ -1,7 +1,7 @@
 export const en = {
   // Global & Navigation
-  appName: "HRMS Enterprise Solution",
-  appTagline: "Cloud Human Resources & Payroll Management",
+  appName: "MadarX Enterprise",
+  appTagline: "Enterprise Workforce Platform (منظومة العمل المتكاملة)",
   searchPlaceholder: "Search employees, requests, policies, departments...",
   notifications: "Notifications",
   role: "Current Role",
@@ -38,6 +38,7 @@ export const en = {
   // Navigation Links
   nav: {
     dashboard: "Dashboard",
+    setup: "System Setup",
     organization: "Org Structure",
     employees: "Employee Directory",
     documents: "Document Vault",
@@ -57,6 +58,15 @@ export const en = {
     integrations: "Integrations & Accounting",
     audit: "Audit Log",
     ess: "Employee Self-Service",
+    onboarding: "Onboarding & Probation",
+    movements: "Employee Movements & Lifecycle",
+    learning: "Learning, Skills & Certifications",
+    talent: "Talent, Succession & Mobility",
+    engagement: "Employee Engagement & Recognition",
+    employee_relations: "Employee Relations & Disciplinary",
+    compensation: "Compensation, Benefits & Total Rewards",
+    country_packs: "Country Packs & Statutory Compliance",
+    ai_copilot: "MadarX AI Copilot & Operations",
   },
 
   // Roles

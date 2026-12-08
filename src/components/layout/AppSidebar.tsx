@@ -1,13 +1,18 @@
 import React from "react";
 import { useApp } from "../../lib/context/AppContext";
 import { IconSymbol, type IconSource } from "../ui/IconSymbol";
-import { ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { Badge } from "../ui/badge";
 import { canAccessModule } from "../../lib/auth/permissions";
+import { AppLogo } from "../common/AppLogo";
+
+import { MODULE_ROUTE_MAP } from "../../lib/router/legacy-hash";
 
 interface AppSidebarProps {
-  currentTab: string;
-  onSelectTab: (tabId: string) => void;
+  currentTab?: string;
+  currentPath?: string;
+  onSelectTab?: (tabId: string) => void;
+  onNavigate?: (path: string) => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
   mobileOpen?: boolean;
@@ -19,19 +24,23 @@ interface NavItemConfig {
   label: string;
   iconName: string;
   iconSource: IconSource;
+  accentColor?: string;
   badge?: string | number;
   badgeVariant?: "default" | "secondary" | "destructive" | "outline";
 }
 
 export const AppSidebar: React.FC<AppSidebarProps> = ({
   currentTab,
+  currentPath,
   onSelectTab,
+  onNavigate,
   collapsed,
   onToggleCollapse,
   mobileOpen = false,
   onMobileClose,
 }) => {
   const { language, direction, t, requests, attendanceRecords, currentRole } = useApp();
+  const activePath = currentPath || (currentTab ? MODULE_ROUTE_MAP[currentTab] : "/dashboard");
 
   const pendingRequestsCount = requests.filter((r) => r.status === "pending_approval").length;
   const lateAttendanceCount = attendanceRecords.filter((a) => a.status === "late").length;
@@ -45,46 +54,38 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           label: t.nav.dashboard,
           iconName: "dashboard",
           iconSource: "material",
+          accentColor: "#0066FF",
         },
       ],
     },
     {
-      groupTitle: language === "ar" ? "شؤون الموظفين والهيكل" : "Workforce & Org",
+      groupTitle: language === "ar" ? "شؤون الموظفين والملفات" : "Workforce & Files",
       items: [
-        {
-          id: "organization",
-          label: t.nav.organization,
-          iconName: "corporate_fare",
-          iconSource: "material",
-        },
         {
           id: "employees",
           label: t.nav.employees,
           iconName: "badge",
           iconSource: "material",
+          accentColor: "#0066FF",
         },
         {
           id: "documents",
           label: t.nav.documents,
           iconName: "folder_shared",
           iconSource: "material",
-        },
-        {
-          id: "rbac",
-          label: t.nav.rbac,
-          iconName: "admin_panel_settings",
-          iconSource: "material",
+          accentColor: "#2563EB",
         },
       ],
     },
     {
-      groupTitle: language === "ar" ? "الوقت والعمليات اليومية" : "Time & Operations",
+      groupTitle: language === "ar" ? "الوقت والعمليات التشغيلية" : "Time & Operations",
       items: [
         {
           id: "workflow",
           label: t.nav.workflow,
           iconName: "approval_delegation",
           iconSource: "material",
+          accentColor: "#6366F1",
           badge: pendingRequestsCount > 0 ? pendingRequestsCount : undefined,
           badgeVariant: "destructive",
         },
@@ -93,12 +94,14 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           label: t.nav.leaves,
           iconName: "event_available",
           iconSource: "material",
+          accentColor: "#0D9488",
         },
         {
           id: "attendance",
           label: t.nav.attendance,
           iconName: "schedule",
           iconSource: "material",
+          accentColor: "#0284C7",
           badge: lateAttendanceCount > 0 ? lateAttendanceCount : undefined,
           badgeVariant: "secondary",
         },
@@ -107,6 +110,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           label: t.nav.shifts,
           iconName: "calendar_month",
           iconSource: "material",
+          accentColor: "#0284C7",
         },
       ],
     },
@@ -118,18 +122,28 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           label: t.nav.payroll,
           iconName: "account_balance_wallet",
           iconSource: "material",
+          accentColor: "#059669",
+        },
+        {
+          id: "compensation",
+          label: (t.nav as any).compensation || (language === "ar" ? "التعويضات والمزايا" : "Compensation & Benefits"),
+          iconName: "payments",
+          iconSource: "material",
+          accentColor: "#059669",
         },
         {
           id: "loans",
           label: t.nav.loans,
           iconName: "credit_card",
           iconSource: "material",
+          accentColor: "#059669",
         },
         {
           id: "expenses",
           label: t.nav.expenses,
           iconName: "receipt_long",
           iconSource: "material",
+          accentColor: "#10B981",
         },
       ],
     },
@@ -141,47 +155,115 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           label: t.nav.ats,
           iconName: "person_search",
           iconSource: "material",
+          accentColor: "#7C3AED",
+        },
+        {
+          id: "onboarding",
+          label: (t.nav as any).onboarding || (language === "ar" ? "التهيئة والتجربة" : "Onboarding"),
+          iconName: "how_to_reg",
+          iconSource: "material",
+          accentColor: "#10B981",
+        },
+        {
+          id: "movements",
+          label: (t.nav as any).movements || (language === "ar" ? "تنقلات الموظفين" : "Movements"),
+          iconName: "swap_horiz",
+          iconSource: "material",
+          accentColor: "#8B5CF6",
         },
         {
           id: "performance",
           label: t.nav.performance,
-          iconName: "stars",
+          iconName: "trending_up",
           iconSource: "material",
+          accentColor: "#06B6D4",
         },
         {
           id: "workforce",
           label: t.nav.workforce,
           iconName: "monitoring",
           iconSource: "material",
+          accentColor: "#0066FF",
+        },
+        {
+          id: "learning",
+          label: (t.nav as any).learning || (language === "ar" ? "التدريب والمهارات" : "Learning & Skills"),
+          iconName: "school",
+          iconSource: "material",
+          accentColor: "#8B5CF6",
+        },
+        {
+          id: "talent",
+          label: (t.nav as any).talent || (language === "ar" ? "المواهب والتعاقب" : "Talent & Succession"),
+          iconName: "workspace_premium",
+          iconSource: "material",
+          accentColor: "#F59E0B",
+        },
+        {
+          id: "engagement",
+          label: (t.nav as any).engagement || (language === "ar" ? "الارتباط والتقدير" : "Engagement & Pulse"),
+          iconName: "sentiment_satisfied",
+          iconSource: "material",
+          accentColor: "#EC4899",
         },
       ],
     },
     {
-      groupTitle: language === "ar" ? "البيئة المؤسسية والتكامل" : "Ecosystem & Governance",
+      groupTitle: language === "ar" ? "البيئة المؤسسية والحوكمة" : "Ecosystem & Governance",
       items: [
         {
           id: "assets",
           label: t.nav.assets,
           iconName: "devices",
           iconSource: "material",
+          accentColor: "#D97706",
         },
         {
           id: "reports",
           label: t.nav.reports,
           iconName: "analytics",
           iconSource: "material",
-        },
-        {
-          id: "integrations",
-          label: t.nav.integrations,
-          iconName: "hub",
-          iconSource: "material",
+          accentColor: "#1D4ED8",
         },
         {
           id: "audit",
           label: t.nav.audit,
           iconName: "verified_user",
           iconSource: "material",
+          accentColor: "#475569",
+        },
+        {
+          id: "employee-relations",
+          label: (t.nav as any).employee_relations || (language === "ar" ? "علاقات الموظفين والتحقيقات" : "Employee Relations"),
+          iconName: "gavel",
+          iconSource: "material",
+          accentColor: "#DC2626",
+        },
+        {
+          id: "country-packs",
+          label: (t.nav as any).country_packs || (language === "ar" ? "حزم الدول والامتثال" : "Country Packs & Compliance"),
+          iconName: "public",
+          iconSource: "material",
+          accentColor: "#0284C7",
+        },
+        {
+          id: "ai-copilot",
+          label: (t.nav as any).ai_copilot || (language === "ar" ? "مساعد MadarX الذكي" : "MadarX AI Copilot"),
+          iconName: "smart_toy",
+          iconSource: "material",
+          accentColor: "#8B5CF6",
+        },
+      ],
+    },
+    {
+      groupTitle: language === "ar" ? "تحديث البيانات" : "Data Update",
+      items: [
+        {
+          id: "data-update",
+          label: language === "ar" ? "استيراد الموظفين من إكسل" : "Import Employees (Excel)",
+          iconName: "upload_file",
+          iconSource: "material",
+          accentColor: "#059669",
         },
       ],
     },
@@ -193,8 +275,44 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           label: t.nav.ess,
           iconName: "smartphone",
           iconSource: "material",
+          accentColor: "#0284C7",
           badge: "ESS",
           badgeVariant: "default",
+        },
+      ],
+    },
+    {
+      groupTitle: language === "ar" ? "تهيئة النظام" : "System Setup",
+      items: [
+        {
+          id: "setup",
+          label: t.nav.setup,
+          iconName: "tune",
+          iconSource: "material",
+          accentColor: "#64748B",
+          badge: "الإعداد",
+          badgeVariant: "outline",
+        },
+        {
+          id: "organization",
+          label: t.nav.organization,
+          iconName: "corporate_fare",
+          iconSource: "material",
+          accentColor: "#0066FF",
+        },
+        {
+          id: "rbac",
+          label: t.nav.rbac,
+          iconName: "admin_panel_settings",
+          iconSource: "material",
+          accentColor: "#7C3AED",
+        },
+        {
+          id: "integrations",
+          label: t.nav.integrations,
+          iconName: "hub",
+          iconSource: "material",
+          accentColor: "#2563EB",
         },
       ],
     },
@@ -213,30 +331,21 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       {/* Brand Header (Google Material 3 Style) */}
       <div className="flex h-20 items-center justify-between px-5 border-b border-border/60">
         {!collapsed && (
-          <div className="flex items-center gap-3 overflow-hidden">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-primary to-primary/80 text-primary-foreground font-black text-xl shadow-md shadow-primary/25">
-              HR
-            </div>
-            <div className="flex flex-col truncate">
-              <span className="text-sm font-black text-foreground tracking-tight truncate flex items-center gap-1.5">
-                {t.appName}
-                <Sparkles className="h-3 w-3 text-amber-500 fill-amber-500" />
-              </span>
-              <span className="text-[11px] text-muted-foreground font-medium truncate">
-                {t.appTagline}
-              </span>
+          <div className="flex items-center gap-2 overflow-hidden py-1">
+            <div className="bg-white rounded-2xl px-2.5 py-1.5 shadow-xs border border-border/80 flex items-center justify-center">
+              <AppLogo height={32} />
             </div>
           </div>
         )}
         {collapsed && (
-          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-tr from-primary to-primary/80 text-primary-foreground font-black text-xl shadow-md shadow-primary/25">
-            HR
+          <div className="mx-auto" title="MadarX - منظومة العمل المتكاملة">
+            <AppLogo variant="mark" />
           </div>
         )}
 
         <button
           onClick={onToggleCollapse}
-          className="hidden h-7 w-7 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-xs hover:text-foreground hover:bg-muted md:flex transition-colors"
+          className="hidden h-7 w-7 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-xs hover:text-foreground hover:bg-muted md:flex transition-colors cursor-pointer"
         >
           {direction === "rtl" ? (
             collapsed ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />
@@ -244,33 +353,53 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
             collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />
           )}
         </button>
+
+        {/* Mobile Close Button */}
+        <button
+          type="button"
+          onClick={onMobileClose}
+          className="flex h-8 w-8 items-center justify-center rounded-full border border-border/80 bg-card text-muted-foreground hover:text-foreground hover:bg-muted md:hidden transition-colors cursor-pointer shadow-xs"
+          title="إغلاق القائمة"
+        >
+          <X className="h-4 w-4" />
+        </button>
       </div>
 
       {/* Navigation List with M3 Pill Indicators & Material Symbols */}
       <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5 custom-scrollbar">
-        {navGroups.map((group, gIdx) => (
-          <div key={gIdx} className="space-y-1">
-            {!collapsed && (
-              <p className="px-3 text-[11px] font-bold uppercase tracking-wider text-muted-foreground/70 mb-1.5">
-                {group.groupTitle}
-              </p>
-            )}
-            {group.items
-              .filter((item) => canAccessModule(currentRole, item.id))
-              .map((item) => {
-                const isActive = currentTab === item.id;
+        {navGroups.map((group, gIdx) => {
+          const visibleItems = group.items.filter((item) => canAccessModule(currentRole, item.id));
+          if (visibleItems.length === 0) return null;
+          return (
+            <div key={gIdx} className="space-y-1">
+              {!collapsed && (
+                <p className="px-3 text-[11px] font-bold uppercase tracking-wider text-muted-foreground/70 mb-1.5">
+                  {group.groupTitle}
+                </p>
+              )}
+              {visibleItems.map((item) => {
+                const itemRoute = MODULE_ROUTE_MAP[item.id] || `/${item.id}`;
+                const isActive =
+                  activePath === itemRoute ||
+                  (itemRoute !== "/dashboard" && activePath.startsWith(itemRoute)) ||
+                  currentTab === item.id;
+
                 return (
                   <button
                     key={item.id}
                     onClick={() => {
-                      onSelectTab(item.id);
+                      if (onNavigate) {
+                        onNavigate(itemRoute);
+                      } else if (onSelectTab) {
+                        onSelectTab(item.id);
+                      }
                       onMobileClose?.();
                     }}
                     title={collapsed ? item.label : undefined}
-                    className={`group relative flex w-full items-center gap-3 rounded-full px-4 py-2 text-xs font-bold transition-all duration-200 ${
+                    className={`group relative flex w-full items-center gap-3 rounded-full px-4 py-2.5 text-xs font-bold transition-all duration-200 ${
                       isActive
-                        ? "bg-secondary text-secondary-foreground shadow-xs"
-                        : "text-foreground/75 hover:bg-muted hover:text-foreground"
+                        ? "bg-gradient-to-r from-[#0066FF] to-[#00A3FF] text-white shadow-md shadow-blue-600/25 scale-[1.02]"
+                        : "text-foreground/75 hover:bg-muted/80 hover:text-foreground"
                     } ${collapsed ? "justify-center px-0 h-11 w-11 mx-auto" : ""}`}
                   >
                     <IconSymbol
@@ -279,14 +408,19 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                       filled={isActive}
                       size={20}
                       className={`shrink-0 transition-transform duration-200 group-hover:scale-110 ${
-                        isActive ? "text-primary font-black" : "text-muted-foreground"
+                        isActive ? "text-white font-black drop-shadow-xs" : "group-hover:text-foreground"
                       }`}
+                      style={!isActive && item.accentColor ? { color: item.accentColor } : undefined}
                     />
                     {!collapsed && <span className="flex-1 text-start truncate">{item.label}</span>}
                     {!collapsed && item.badge !== undefined && (
                       <Badge
                         variant={item.badgeVariant || "secondary"}
-                        className="h-5 px-2 text-[10px] font-black rounded-full shadow-xs"
+                        className={`h-5 px-2 text-[10px] font-black rounded-full shadow-xs ${
+                          isActive
+                            ? "bg-white/20 text-white border-white/30 backdrop-blur-xs"
+                            : ""
+                        }`}
                       >
                         {item.badge}
                       </Badge>
@@ -294,18 +428,25 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                   </button>
                 );
               })}
-          </div>
-        ))}
+            </div>
+          );
+        })}
       </div>
 
-      {/* Footer Status Badge */}
+      {/* Footer Status Badge & Legal Notice */}
       {!collapsed && (
-        <div className="border-t border-border/60 p-4 bg-muted/20">
-          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-            <span className="font-semibold">نظام الموارد المؤسسي M3</span>
-            <span className="font-mono bg-primary/10 text-primary font-bold px-2 py-0.5 rounded-full text-[10px]">
-              v2.0 (2026)
+        <div className="border-t border-border/60 p-3 bg-muted/20">
+          <div className="flex items-center justify-between text-[11px] text-muted-foreground mb-1">
+            <span className="font-bold flex items-center gap-1.5 text-foreground">
+              <span className="h-2 w-2 rounded-full bg-[#00A3FF] animate-pulse" />
+              MadarX Platform
             </span>
+            <span className="font-mono bg-primary/10 text-primary font-bold px-2 py-0.5 rounded-full text-[10px]">
+              v2026
+            </span>
+          </div>
+          <div className="text-[9.5px] text-muted-foreground/80 text-start leading-tight">
+            جميع الحقوق محفوظة لمنظومة مدار إكس © {new Date().getFullYear()}
           </div>
         </div>
       )}

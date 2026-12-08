@@ -1,13 +1,16 @@
 import type {
   AccountingJournalEntry,
   AppNotification,
+  AttendanceCorrectionRequest,
   AuditLogEntry,
   Candidate,
   CandidateStage,
   CostCenter,
   CompanyProfile,
   CompanyDocument,
+  DelegationRule,
   Employee,
+  EmployeeDocument,
   EmployeeLeaveBalance,
   EmployeePayrollDetail,
   EvaluationRecord,
@@ -20,6 +23,7 @@ import type {
   JobPosition,
   LoanRecord,
   OrgUnit,
+  OvertimeRecord,
   ApprovalChain,
   PayrollGroup,
   PayrollRun,
@@ -29,8 +33,13 @@ import type {
   RoleDefinition,
   WorkLocation,
   WorkforcePlan,
+  TeamLeaveCalendarItem,
+  ServiceRequest,
 } from "../../types";
 import { enterpriseSupabase } from "./enterprise-client";
+import { supabase } from "../../integrations/supabase/client";
+import { uploadSecureFile, rollbackUploadedFile } from "../storage/storage-service";
+import { AppMutationError } from "./reliable-mutation";
 
 export interface OperationalSnapshot {
   company: CompanyProfile | null;
@@ -73,9 +82,13 @@ export interface OperationalSnapshot {
   jobOffers: JobOffer[];
   assets: HardwareAsset[];
   companyDocs: CompanyDocument[];
+  employeeDocs: EmployeeDocument[];
   auditLogs: AuditLogEntry[];
   notifications: AppNotification[];
   accountingJournals: AccountingJournalEntry[];
+  delegationRules: DelegationRule[];
+  attendanceCorrections: AttendanceCorrectionRequest[];
+  overtimeRecords: OvertimeRecord[];
 }
 
 const numberValue = (value: unknown) => Number(value ?? 0);
@@ -96,6 +109,83 @@ function validCandidateStage(value: string): CandidateStage {
     "withdrawn",
   ];
   return stages.includes(value as CandidateStage) ? (value as CandidateStage) : "applied";
+}
+
+export function mapDelegationRule(
+  row: Record<string, any>,
+  employeeMap: Map<string, Employee>,
+): DelegationRule {
+  const delegator = employeeMap.get(row.delegator_id);
+  const delegate = employeeMap.get(row.delegate_id);
+  return {
+    id: row.id,
+    delegatorId: row.delegator_id,
+    delegatorName: delegator ? `${delegator.firstNameAr} ${delegator.lastNameAr}` : "موظف",
+    delegateId: row.delegate_id,
+    delegateName: delegate ? `${delegate.firstNameAr} ${delegate.lastNameAr}` : "موظف",
+    startDate: row.start_date,
+    endDate: row.end_date,
+    reason: row.reason || "",
+    scope: (row.scope as DelegationRule["scope"]) || "all_requests",
+    status: (row.status as DelegationRule["status"]) || "active",
+    createdAt: row.created_at,
+  };
+}
+
+export function mapOvertimeRecord(
+  row: Record<string, any>,
+  employeeMap: Map<string, Employee>,
+): OvertimeRecord {
+  const emp = employeeMap.get(row.employee_id);
+  return {
+    id: row.id,
+    employeeId: row.employee_id,
+    employeeNo: emp?.employeeNo || "EMP",
+    employeeName: emp ? `${emp.firstNameAr} ${emp.lastNameAr}` : "موظف",
+    departmentName: emp?.departmentName || "عام",
+    workDate: row.work_date,
+    startTime: row.start_time ? String(row.start_time).slice(0, 5) : "17:00",
+    endTime: row.end_time ? String(row.end_time).slice(0, 5) : "20:00",
+    hours: Number(row.hours || 0),
+    rateMultiplier: Number(row.rate_multiplier || 1.5),
+    rateType: (row.rate_type as OvertimeRecord["rateType"]) || "regular_150",
+    reason: row.reason || "",
+    hourlyRate: Number(row.hourly_rate || 0),
+    totalAmount: Number(row.total_amount || 0),
+    status: (row.status as OvertimeRecord["status"]) || "pending",
+    approvedBy: row.approved_by,
+    approvedAt: row.approved_at,
+    createdAt: row.created_at,
+  };
+}
+
+export function mapAttendanceCorrection(
+  row: Record<string, any>,
+  employeeMap: Map<string, Employee>,
+): AttendanceCorrectionRequest {
+  const emp = employeeMap.get(row.employee_id);
+  const payload = (
+    typeof row.payload === "object" && row.payload !== null ? row.payload : {}
+  ) as Record<string, any>;
+  return {
+    id: row.id,
+    originalAttendanceId: payload.originalAttendanceId || undefined,
+    employeeId: row.employee_id,
+    employeeNo: emp?.employeeNo || "EMP",
+    employeeName: emp ? `${emp.firstNameAr} ${emp.lastNameAr}` : "موظف",
+    departmentName: emp?.departmentName || "عام",
+    workDate: row.start_date || payload.workDate || new Date().toISOString().split("T")[0],
+    originalIn: payload.originalIn || undefined,
+    originalOut: payload.originalOut || undefined,
+    correctInTime: payload.correctInTime || payload.correctIn || "08:00",
+    correctOutTime: payload.correctOutTime || payload.correctOut || "17:00",
+    reason: row.reason || payload.reason || "تصحيح بصمة",
+    status:
+      row.status === "approved" ? "approved" : row.status === "rejected" ? "rejected" : "pending",
+    submittedAt: row.created_at,
+    reviewedBy: row.decided_by,
+    reviewedAt: row.decided_at,
+  };
 }
 
 export async function fetchOperationalSnapshot(
@@ -131,6 +221,10 @@ export async function fetchOperationalSnapshot(
     auditResult,
     notificationsResult,
     journalsResult,
+    delegationRulesResult,
+    overtimeResult,
+    attendanceCorrectionsResult,
+    employeeDocsResult,
   ] = await Promise.all([
     enterpriseSupabase.from("companies").select("*").limit(1),
     enterpriseSupabase.from("subsidiaries").select("*").order("name_ar"),
@@ -183,6 +277,23 @@ export async function fetchOperationalSnapshot(
       .from("accounting_journals")
       .select("*")
       .order("journal_date", { ascending: false }),
+    enterpriseSupabase
+      .from("delegation_rules")
+      .select("*")
+      .order("created_at", { ascending: false }),
+    enterpriseSupabase
+      .from("overtime_records")
+      .select("*")
+      .order("created_at", { ascending: false }),
+    enterpriseSupabase
+      .from("requests")
+      .select("*")
+      .eq("type", "attendance_fix")
+      .order("created_at", { ascending: false }),
+    enterpriseSupabase
+      .from("employee_documents")
+      .select("*")
+      .order("created_at", { ascending: false }),
   ]);
 
   const results = [
@@ -214,9 +325,22 @@ export async function fetchOperationalSnapshot(
     auditResult,
     notificationsResult,
     journalsResult,
+    delegationRulesResult,
+    overtimeResult,
+    attendanceCorrectionsResult,
+    employeeDocsResult,
   ];
-  const firstError = results.map((result) => result.error).find(Boolean);
-  if (firstError) throw new Error(firstError.message);
+  // Log non-fatal query errors so individual table permission anomalies
+  // (e.g. approval_chains/leave_balances) do not crash unrelated views like
+  // Document Vault, Assets, Recruitment, etc.
+  for (const result of results) {
+    if (result.error) {
+      console.warn(`[HRMS Operational] Query degraded: ${result.error.message}`);
+    }
+  }
+  if (companiesResult.error) {
+    throw new Error(companiesResult.error.message);
+  }
 
   const employeeMap = new Map(employees.map((employee) => [employee.id, employee]));
   const unitMap = new Map(orgUnits.map((unit) => [unit.id, unit]));
@@ -281,6 +405,7 @@ export async function fetchOperationalSnapshot(
           logoUrl: companiesResult.data[0].logo_url ?? undefined,
           headquartersAddress: companiesResult.data[0].headquarters_address ?? "",
           fiscalYearStartMonth: companiesResult.data[0].fiscal_year_start_month,
+          setupStatus: companiesResult.data[0].setup_status ?? "incomplete",
         }
       : null,
     subsidiaries: (subsidiariesResult.data ?? []).map((row) => ({
@@ -312,11 +437,11 @@ export async function fetchOperationalSnapshot(
       code: row.code,
       address: row.address ?? "",
       city: row.city ?? undefined,
-      country: row.country,
+      country: row.country ?? undefined,
       locationType: (row.location_type || "branch") as WorkLocation["locationType"],
-      timezone: row.timezone,
-      latitude: numberValue(row.latitude),
-      longitude: numberValue(row.longitude),
+      timezone: row.timezone ?? undefined,
+      latitude: row.latitude != null ? Number(row.latitude) : undefined,
+      longitude: row.longitude != null ? Number(row.longitude) : undefined,
       radiusMeters: row.radius_meters,
       status: row.status === "inactive" ? "inactive" : "active",
       defaultShiftId: row.default_shift_id ?? undefined,
@@ -384,6 +509,7 @@ export async function fetchOperationalSnapshot(
       const reserved = numberValue(row.reserved_days);
       const carried = numberValue(row.carried_over_days);
       return {
+        employeeId: row.employee_id,
         leaveTypeId: row.leave_type_id,
         leaveTypeNameAr: type?.nameAr ?? "إجازة",
         leaveTypeNameEn: type?.nameEn ?? "Leave",
@@ -432,7 +558,7 @@ export async function fetchOperationalSnapshot(
         : "مجموعة الرواتب",
       periodYear: row.period_year,
       periodMonth: row.period_month,
-      status: row.status as PayrollRun["status"],
+      status: (row.status === "locked" ? "confirmed_locked" : row.status) as PayrollRun["status"],
       totalEmployees: row.total_employees,
       totalBasicSalary: numberValue(row.total_basic_salary),
       totalAllowances: numberValue(row.total_allowances),
@@ -530,6 +656,7 @@ export async function fetchOperationalSnapshot(
         spentAt: row.spent_at,
         merchantName: row.merchant_name,
         receiptUrl: row.receipt_url ?? undefined,
+        receiptFileId: (row as any).receipt_file_id ?? undefined,
         description: row.description ?? "",
         policyWarningTriggered: row.policy_warning_triggered,
         status: row.status as ExpenseClaim["status"],
@@ -557,6 +684,8 @@ export async function fetchOperationalSnapshot(
       ),
       evaluationType: row.evaluation_type as EvaluationRecord["evaluationType"],
       overallScore: numberValue(row.overall_score),
+      competencyScores: (row.competency_scores as Record<string, number> | null) ?? {},
+      notes: row.notes ?? undefined,
       status: row.status as EvaluationRecord["status"],
       submittedAt: row.submitted_at ?? undefined,
     })),
@@ -610,6 +739,7 @@ export async function fetchOperationalSnapshot(
           ? row.source
           : "website",
       cvUrl: row.cv_url ?? undefined,
+      cvFileId: (row as any).cv_file_id ?? undefined,
       notesCount: row.notes_count,
     })),
     jobOffers: (offersResult.data ?? []).map((row) => {
@@ -623,6 +753,8 @@ export async function fetchOperationalSnapshot(
         housingAllowance: numberValue(row.housing_allowance),
         transportAllowance: numberValue(row.transport_allowance),
         proposedStartDate: row.proposed_start_date,
+        offerFileId: (row as any).offer_file_id ?? undefined,
+        offerFileUrl: (row as any).offer_file_url ?? undefined,
         status: row.status as JobOffer["status"],
       };
     }),
@@ -647,10 +779,35 @@ export async function fetchOperationalSnapshot(
       category: row.category as CompanyDocument["category"],
       version: row.version,
       fileUrl: row.file_url,
+      fileId: (row as any).file_id ?? undefined,
       expiryDate: row.expiry_date ?? undefined,
       visibilityScope: row.visibility_scope as CompanyDocument["visibilityScope"],
       requiresAcknowledgment: row.requires_acknowledgment,
       acknowledgedCount: row.acknowledged_count,
+      departmentId: (row as any).department_id ?? undefined,
+      subsidiaryId: (row as any).subsidiary_id ?? undefined,
+      status: ((row as any).status || "active") as CompanyDocument["status"],
+    })),
+    employeeDocs: (employeeDocsResult.data ?? []).map((row) => ({
+      id: row.id,
+      employeeId: row.employee_id,
+      type: (row.document_type || (row as any).doc_type || "other") as EmployeeDocument["type"],
+      titleAr: row.title_ar || (row as any).doc_type || "وثيقة موظف",
+      titleEn: row.title_en || "",
+      documentNumber: row.document_number || (row as any).doc_number || "",
+      issueDate: row.issue_date || (row as any).issued_at || undefined,
+      expiryDate: row.expiry_date || (row as any).expires_at || undefined,
+      fileUrl: row.file_url || "",
+      fileId: (row as any).file_id ?? undefined,
+      status: (row.status || "valid") as EmployeeDocument["status"],
+      confidentiality: ((row as any).confidentiality ||
+        "internal") as EmployeeDocument["confidentiality"],
+      visibility: ((row as any).visibility || "employee_visible") as EmployeeDocument["visibility"],
+      verifiedBy: (row as any).verified_by ?? undefined,
+      verifiedAt: (row as any).verified_at ?? undefined,
+      rejectionReason: (row as any).rejection_reason ?? undefined,
+      issuingAuthority: (row as any).issuing_authority ?? undefined,
+      notes: row.notes ?? undefined,
     })),
     auditLogs: (auditResult.data ?? []).map((row) => ({
       id: row.id,
@@ -686,27 +843,520 @@ export async function fetchOperationalSnapshot(
       erpIntegrationType: (row.erp_integration_type ??
         undefined) as AccountingJournalEntry["erpIntegrationType"],
     })),
+    delegationRules: (delegationRulesResult.data ?? []).map((row) =>
+      mapDelegationRule(row, employeeMap),
+    ),
+    overtimeRecords: (overtimeResult.data ?? []).map((row) => mapOvertimeRecord(row, employeeMap)),
+    attendanceCorrections: (attendanceCorrectionsResult.data ?? []).map((row) =>
+      mapAttendanceCorrection(row, employeeMap),
+    ),
   };
 }
 
-export async function createLeaveTypeRecord(input: {
+async function callEnterpriseRpc<T = unknown>(
+  fnName: string,
+  args: Record<string, unknown>,
+): Promise<{ data: T | null; error: { message: string } | null }> {
+  const rpc = enterpriseSupabase.rpc as unknown as (
+    fn: string,
+    params: Record<string, unknown>,
+  ) => Promise<{ data: T | null; error: { message: string } | null }>;
+  return rpc(fnName, args);
+}
+
+export async function calculateWorkingDaysRecord(
+  startDate: string,
+  endDate: string,
+  leaveTypeId?: string,
+  isHalfDay?: boolean,
+  employeeId?: string,
+): Promise<{ workingDays: number; calendarDays: number }> {
+  const start = new Date(startDate);
+  const end = new Date(endDate);
+  const diffTime = Math.abs(end.getTime() - start.getTime());
+  const calendarDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
+
+  try {
+    const { data, error } = await callEnterpriseRpc<number>("calculate_working_days", {
+      p_start_date: startDate,
+      p_end_date: endDate,
+      p_leave_type_id: leaveTypeId || null,
+      p_is_half_day: Boolean(isHalfDay),
+      p_employee_id: employeeId || null,
+    });
+
+    if (error) {
+      let count = 0;
+      const cur = new Date(start);
+      while (cur <= end) {
+        const day = cur.getDay();
+        if (day !== 5 && day !== 6) count++;
+        cur.setDate(cur.getDate() + 1);
+      }
+      return { workingDays: isHalfDay ? 0.5 : count, calendarDays };
+    }
+
+    return { workingDays: Number(data ?? (isHalfDay ? 0.5 : calendarDays)), calendarDays };
+  } catch (_err: unknown) {
+    let count = 0;
+    const cur = new Date(start);
+    while (cur <= end) {
+      const day = cur.getDay();
+      if (day !== 5 && day !== 6) count++;
+      cur.setDate(cur.getDate() + 1);
+    }
+    return { workingDays: isHalfDay ? 0.5 : count, calendarDays };
+  }
+}
+
+export async function submitLeaveRequestRecord(payload: {
+  leaveTypeId: string;
+  startDate: string;
+  endDate: string;
+  isHalfDay?: boolean;
+  halfDayPeriod?: "first_half" | "second_half";
+  reason: string;
+  replacementEmployeeId?: string;
+  emergencyPhone?: string;
+  attachmentFileId?: string;
+  targetEmployeeId?: string;
+}): Promise<{
+  success: boolean;
+  requestId: string;
+  reference: string;
+  chargeableDays: number;
+  availableRemaining: number;
+  message: string;
+}> {
+  const { data, error } = await callEnterpriseRpc<Record<string, unknown>>("submit_leave_request", {
+    p_leave_type_id: payload.leaveTypeId,
+    p_start_date: payload.startDate,
+    p_end_date: payload.endDate,
+    p_is_half_day: Boolean(payload.isHalfDay),
+    p_half_day_period: payload.halfDayPeriod || null,
+    p_reason: payload.reason || null,
+    p_replacement_employee_id: payload.replacementEmployeeId || null,
+    p_emergency_phone: payload.emergencyPhone || null,
+    p_attachment_file_id: payload.attachmentFileId || null,
+    p_target_employee_id: payload.targetEmployeeId || null,
+  });
+
+  if (error) throw new Error(error.message);
+  return {
+    success: (data?.success as boolean) ?? true,
+    requestId: (data?.request_id as string) ?? "",
+    reference: (data?.reference as string) ?? "",
+    chargeableDays: Number(data?.chargeable_days ?? 0),
+    availableRemaining: Number(data?.available_remaining ?? 0),
+    message: (data?.message as string) ?? "تم تقديم الطلب بنجاح",
+  };
+}
+
+export async function decideLeaveRequestRecord(
+  requestId: string,
+  decision: "approved" | "rejected" | "returned" | "withdrawn",
+  note?: string,
+): Promise<{
+  success: boolean;
+  status: string;
+  chargeableDays: number;
+  message: string;
+}> {
+  const { data, error } = await callEnterpriseRpc<Record<string, unknown>>("decide_leave_request", {
+    p_request_id: requestId,
+    p_decision: decision,
+    p_note: note || null,
+  });
+
+  if (error) throw new Error(error.message);
+  return {
+    success: (data?.success as boolean) ?? true,
+    status: (data?.status as string) ?? "",
+    chargeableDays: Number(data?.chargeable_days ?? 0),
+    message: (data?.message as string) ?? "تمت معالجة الطلب بنجاح",
+  };
+}
+
+export async function resubmitLeaveRequestRecord(payload: {
+  requestId: string;
+  startDate: string;
+  endDate: string;
+  isHalfDay?: boolean;
+  halfDayPeriod?: "first_half" | "second_half";
+  reason: string;
+  replacementEmployeeId?: string;
+  emergencyPhone?: string;
+  attachmentFileId?: string;
+}): Promise<{
+  success: boolean;
+  requestId: string;
+  reference: string;
+  chargeableDays: number;
+  availableRemaining: number;
+  message: string;
+}> {
+  const { data, error } = await callEnterpriseRpc<Record<string, unknown>>("resubmit_leave_request", {
+    p_request_id: payload.requestId,
+    p_start_date: payload.startDate,
+    p_end_date: payload.endDate,
+    p_is_half_day: Boolean(payload.isHalfDay),
+    p_half_day_period: payload.halfDayPeriod || null,
+    p_reason: payload.reason || null,
+    p_replacement_employee_id: payload.replacementEmployeeId || null,
+    p_emergency_phone: payload.emergencyPhone || null,
+    p_attachment_file_id: payload.attachmentFileId || null,
+  });
+
+  if (error) throw new Error(error.message);
+  return {
+    success: (data?.success as boolean) ?? true,
+    requestId: (data?.request_id as string) ?? payload.requestId,
+    reference: (data?.reference as string) ?? "",
+    chargeableDays: Number(data?.chargeable_days ?? 0),
+    availableRemaining: Number(data?.available_remaining ?? 0),
+    message: (data?.message as string) ?? "تمت إعادة تقديم الطلب بنجاح",
+  };
+}
+
+export async function fetchMyLeaveBalancesRecord(
+  year?: number,
+  employeeId?: string,
+): Promise<EmployeeLeaveBalance[]> {
+  const { data, error } = await callEnterpriseRpc<Record<string, unknown>[]>(
+    "get_my_leave_balances",
+    {
+      p_year: year || new Date().getFullYear(),
+      p_employee_id: employeeId || null,
+    },
+  );
+
+  if (error) throw new Error(error.message);
+
+  return (data ?? []).map((row) => ({
+    id: row.id as string,
+    employeeId: row.employee_id as string,
+    leaveTypeId: row.leave_type_id as string,
+    leaveTypeCode: row.leave_type_code as string,
+    leaveTypeNameAr: row.leave_type_name_ar as string,
+    leaveTypeNameEn: row.leave_type_name_en as string,
+    color: row.color as string,
+    annualEntitlement: Number(row.annual_entitlement ?? 0),
+    accruedDays: Number(row.accrued_days ?? 0),
+    usedDays: Number(row.used_days ?? 0),
+    reservedDays: Number(row.reserved_days ?? 0),
+    carriedOverDays: Number(row.carried_over_days ?? 0),
+    availableBalance: Number(row.available_balance ?? 0),
+    year: row.year as number,
+    allowNegativeBalance: row.allow_negative_balance as boolean,
+    requiresAttachment: row.requires_attachment as boolean,
+    deductFromWorkingDaysOnly: row.deduct_working_days_only as boolean,
+  }));
+}
+
+export async function fetchCompanyLeaveBalancesRecord(
+  year?: number,
+  departmentId?: string,
+): Promise<EmployeeLeaveBalance[]> {
+  const { data, error } = await callEnterpriseRpc<Record<string, unknown>[]>(
+    "get_company_leave_balances",
+    {
+      p_year: year || new Date().getFullYear(),
+      p_department_id: departmentId || null,
+    },
+  );
+
+  if (error) throw new Error(error.message);
+
+  return (data ?? []).map((row) => ({
+    id: row.id as string,
+    employeeId: row.employee_id as string,
+    employeeNo: row.employee_no as string,
+    employeeNameAr: row.employee_name_ar as string,
+    employeeNameEn: row.employee_name_en as string,
+    departmentNameAr: row.department_name_ar as string,
+    leaveTypeId: row.leave_type_id as string,
+    leaveTypeCode: row.leave_type_code as string,
+    leaveTypeNameAr: row.leave_type_name_ar as string,
+    leaveTypeNameEn: (row.leave_type_name_en as string) || (row.leave_type_name_ar as string),
+    color: row.color as string,
+    annualEntitlement: Number(row.annual_entitlement ?? 0),
+    accruedDays: Number(row.accrued_days ?? 0),
+    usedDays: Number(row.used_days ?? 0),
+    reservedDays: Number(row.reserved_days ?? 0),
+    carriedOverDays: Number(row.carried_over_days ?? 0),
+    availableBalance: Number(row.available_balance ?? 0),
+    year: row.year as number,
+  }));
+}
+
+export async function fetchTeamLeaveCalendarRecord(
+  startDate: string,
+  endDate: string,
+  departmentId?: string,
+): Promise<TeamLeaveCalendarItem[]> {
+  const { data, error } = await callEnterpriseRpc<Record<string, unknown>[]>(
+    "get_team_leave_calendar",
+    {
+      p_start_date: startDate,
+      p_end_date: endDate,
+      p_department_id: departmentId || null,
+    },
+  );
+
+  if (error) throw new Error(error.message);
+
+  return (data ?? []).map((row) => ({
+    id: (row.request_id as string) || (row.id as string) || `cal-${Math.random()}`,
+    requestId: (row.request_id as string) || (row.id as string),
+    employeeId: row.employee_id as string,
+    employeeName: row.employee_name as string,
+    departmentName: row.department_name as string,
+    leaveTypeId: row.leave_type_id as string,
+    leaveTypeName: row.leave_type_name as string,
+    color: row.color as string,
+    startDate: row.start_date as string,
+    endDate: row.end_date as string,
+    workingDays: Number(row.working_days ?? 0),
+    status: row.status as string,
+  }));
+}
+
+export interface CreateLeaveTypeInput {
   nameAr: string;
+  nameEn?: string | null;
+  code?: string | null;
+  color?: string;
   maxDaysPerYear: number;
   isPaid: boolean;
-}) {
-  const { error } = await enterpriseSupabase.from("leave_types").insert({
-    code: `LT-${Date.now().toString().slice(-6)}`,
-    name_ar: input.nameAr,
-    name_en: input.nameAr,
-    color: "#365F91",
-    is_paid: input.isPaid,
-    deduct_working_days_only: true,
-    max_days_per_year: input.maxDaysPerYear,
-    allow_half_day: true,
-    accrual_method: "yearly_frontloaded",
-    status: "active",
+  deductFromWorkingDaysOnly: boolean;
+  allowHalfDay: boolean;
+  allowNegativeBalance: boolean;
+  requiresAttachment: boolean;
+  accrualMethod: "yearly_frontloaded" | "monthly_accrual" | "contract_anniversary";
+  carryoverLimitDays: number;
+  carryoverExpiryMonths: number;
+  jurisdiction?: string;
+  companyId?: string;
+}
+
+export async function createLeaveTypeRecord(input: CreateLeaveTypeInput) {
+  const { data, error } = await callEnterpriseRpc("create_leave_type", {
+    p_name_ar: input.nameAr,
+    p_name_en: input.nameEn || null,
+    p_code: input.code || null,
+    p_color: input.color || "#365F91",
+    p_is_paid: input.isPaid,
+    p_deduct_working_days_only: input.deductFromWorkingDaysOnly,
+    p_max_days_per_year: input.maxDaysPerYear,
+    p_allow_half_day: input.allowHalfDay,
+    p_allow_negative_balance: input.allowNegativeBalance,
+    p_requires_attachment: input.requiresAttachment,
+    p_accrual_method: input.accrualMethod,
+    p_carryover_limit_days: input.carryoverLimitDays,
+    p_carryover_expiry_months: input.carryoverExpiryMonths,
+    p_jurisdiction: input.jurisdiction || null,
+    p_company_id: input.companyId || null,
   });
+
   if (error) throw new Error(error.message);
+  return data;
+}
+
+export async function adjustLeaveBalanceRecord(
+  employeeId: string,
+  leaveTypeId: string,
+  days: number,
+  reason?: string,
+  year?: number,
+) {
+  const { data, error } = await callEnterpriseRpc("adjust_leave_balance", {
+    p_employee_id: employeeId,
+    p_leave_type_id: leaveTypeId,
+    p_amount: days,
+    p_reason: reason || "تسوية يدوية للرصيد",
+    p_year: year || new Date().getFullYear(),
+  });
+
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+export async function runLeaveAccrualRecord(
+  year: number,
+  periodMonth?: number,
+  leaveTypeId?: string,
+  companyId?: string,
+) {
+  const { data, error } = await callEnterpriseRpc("run_leave_accrual", {
+    p_year: year,
+    p_period_month: periodMonth || null,
+    p_leave_type_id: leaveTypeId || null,
+    p_company_id: companyId || null,
+  });
+
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+export async function runLeaveCarryoverRecord(
+  sourceYear: number,
+  targetYear: number,
+  leaveTypeId?: string,
+  companyId?: string,
+) {
+  const { data, error } = await callEnterpriseRpc("run_leave_carryover", {
+    p_source_year: sourceYear,
+    p_target_year: targetYear,
+    p_leave_type_id: leaveTypeId || null,
+    p_company_id: companyId || null,
+  });
+
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+export async function runLeaveCarryoverExpiryRecord(
+  year: number,
+  asOfDate?: string,
+  companyId?: string,
+): Promise<{
+  success: boolean;
+  processedCount: number;
+  expiredDaysTotal: number;
+  message: string;
+}> {
+  const { data, error } = await callEnterpriseRpc<Record<string, unknown>>("run_leave_carryover_expiry", {
+    p_year: year,
+    p_as_of_date: asOfDate || null,
+    p_company_id: companyId || null,
+  });
+
+  if (error) throw new Error(error.message);
+  return {
+    success: (data?.success as boolean) ?? true,
+    processedCount: Number(data?.employees_processed ?? 0),
+    expiredDaysTotal: Number(data?.total_days_expired ?? 0),
+    message: (data?.message as string) ?? "تم تشغيل إنهاء صلاحية الأرصدة المرحلة بنجاح",
+  };
+}
+
+export async function uploadLeaveAttachmentRecord(
+  file: File,
+  companyId: string,
+  employeeId: string,
+): Promise<{ fileId: string; fileName: string; fileSize: number }> {
+  const fileObj = await uploadSecureFile({
+    bucket: "leave-attachments",
+    objectPath: `companies/${companyId}/employees/${employeeId}/leaves/${Date.now()}_${file.name}`,
+    file,
+    originalFilename: file.name,
+    contentType: file.type,
+    entityType: "leave_attachment_staging",
+    companyId,
+    employeeId,
+  });
+
+  try {
+    const { error: stageError } = await callEnterpriseRpc<{ success: boolean; staging_id: string }>(
+      "stage_leave_attachment",
+      {
+        p_file_id: fileObj.id,
+        p_target_employee_id: employeeId || null,
+      },
+    );
+
+    if (stageError) {
+      throw new Error(stageError.message);
+    }
+
+    return {
+      fileId: fileObj.id,
+      fileName: fileObj.original_filename,
+      fileSize: fileObj.size_bytes,
+    };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    await rollbackUploadedFile({
+      fileId: fileObj.id,
+      bucket: "leave-attachments",
+      objectPath: fileObj.object_path,
+      reason: `Staging metadata creation failed: ${msg}`,
+    }).catch(() => {});
+    throw new Error(`فشل تسجيل المرفق المؤقت: ${msg}`);
+  }
+}
+
+export async function cleanupStagedLeaveAttachmentRecord(fileId: string): Promise<void> {
+  type StagingDbClient = {
+    from(table: string): {
+      delete(): {
+        eq(col1: string, val1: unknown): {
+          eq(col2: string, val2: unknown): Promise<{ error: { message: string } | null }>;
+        };
+      };
+    };
+  };
+
+  const stagingDb = enterpriseSupabase as unknown as StagingDbClient;
+  await stagingDb
+    .from("leave_attachment_staging")
+    .delete()
+    .eq("file_id", fileId)
+    .eq("is_finalized", false);
+
+  await rollbackUploadedFile({
+    fileId,
+    bucket: "leave-attachments",
+    reason: "User cancelled or cleaned up staged leave attachment",
+  }).catch(() => {});
+}
+
+export async function fetchMyLeaveRequestsRecord(
+  year?: number,
+): Promise<ServiceRequest[]> {
+  const { data, error } = await callEnterpriseRpc<Record<string, unknown>[]>(
+    "get_my_leave_requests",
+    {
+      p_year: year || null,
+    },
+  );
+
+  if (error) throw new Error(error.message);
+
+  return (data ?? []).map((row) => ({
+    id: row.id as string,
+    referenceNo: (row.reference as string) || "",
+    type: "leave" as const,
+    requesterId: (row.employee_id as string) || "",
+    requesterName: "موظف",
+    status: (row.status as ServiceRequest["status"]) || "pending",
+    currentStepIndex: Number(row.current_step_index ?? 1),
+    totalSteps: Number(row.total_steps ?? 1),
+    currentApproverRole: (row.current_approver_role as string) || undefined,
+    submittedAt: (row.created_at as string) || new Date().toISOString(),
+    updatedAt: (row.updated_at as string) || (row.created_at as string) || new Date().toISOString(),
+    payload: {
+      startDate: (row.start_date as string) || "",
+      endDate: (row.end_date as string) || "",
+      totalDays: Number(row.days ?? 0),
+      reason: (row.reason as string) || "",
+      decisionNote: (row.decision_note as string) || "",
+      decidedAt: (row.decided_at as string) || "",
+      ...((row.payload as Record<string, string | number | boolean | null | undefined>) || {}),
+    },
+    timeline: Array.isArray(row.timeline)
+      ? (row.timeline as Record<string, unknown>[]).map((t) => ({
+          id: String(t.id || ""),
+          stepNumber: Number(t.step_number || 1),
+          actorId: String(t.actor_id || ""),
+          actorName: String(t.actor_name || "النظام"),
+          actorRole: String(t.actor_role || "النظام"),
+          action: (t.action as ServiceRequest["timeline"][number]["action"]) || "submitted",
+          note: t.note ? String(t.note) : undefined,
+          timestamp: String(t.created_at || new Date().toISOString()),
+        }))
+      : [],
+  }));
 }
 
 export async function createExpenseCategoryRecord(input: {
@@ -724,48 +1374,11 @@ export async function createExpenseCategoryRecord(input: {
   if (error) throw new Error(error.message);
 }
 
-export async function adjustLeaveBalanceRecord(
-  employeeId: string,
-  leaveTypeId: string,
-  days: number,
-) {
-  const { data: existing, error: readError } = await enterpriseSupabase
-    .from("leave_balances")
-    .select("id, accrued_days")
-    .eq("employee_id", employeeId)
-    .eq("leave_type_id", leaveTypeId)
-    .maybeSingle();
-  if (readError) throw new Error(readError.message);
-
-  if (existing) {
-    const { error } = await enterpriseSupabase
-      .from("leave_balances")
-      .update({
-        accrued_days: numberValue(existing.accrued_days) + days,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", existing.id);
-    if (error) throw new Error(error.message);
-    return;
-  }
-
-  const { error } = await enterpriseSupabase.from("leave_balances").insert({
-    employee_id: employeeId,
-    leave_type_id: leaveTypeId,
-    annual_entitlement: 0,
-    accrued_days: days,
-    used_days: 0,
-    reserved_days: 0,
-    carried_over_days: 0,
-    updated_at: new Date().toISOString(),
-  });
-  if (error) throw new Error(error.message);
-}
-
 export async function createExpenseClaimRecord(
-  claim: Omit<ExpenseClaim, "id" | "status" | "policyWarningTriggered">,
+  claim: Omit<ExpenseClaim, "status" | "policyWarningTriggered"> & { id?: string },
 ) {
   const { error } = await enterpriseSupabase.from("expense_claims").insert({
+    id: claim.id ?? undefined,
     employee_id: claim.employeeId,
     category_id: claim.categoryId,
     amount: claim.amount,
@@ -773,6 +1386,7 @@ export async function createExpenseClaimRecord(
     spent_at: claim.spentAt,
     merchant_name: claim.merchantName,
     receipt_url: claim.receiptUrl ?? null,
+    receipt_file_id: claim.receiptFileId ?? null,
     description: claim.description,
     status: "submitted",
   });
@@ -787,70 +1401,160 @@ export async function markNotificationReadRecord(id: string) {
   if (error) throw new Error(error.message);
 }
 
-export async function createOrganizationUnitRecord(unit: Omit<OrgUnit, "id" | "employeeCount">) {
-  const { error } = await enterpriseSupabase.from("departments").insert({
-    company_id: unit.companyId || null,
-    parent_id: unit.parentId ?? null,
-    subsidiary_id: unit.subsidiaryId ?? null,
-    cost_center_id: unit.costCenterId ?? null,
-    name: unit.nameAr,
-    name_en: unit.nameEn,
-    description_ar: unit.descriptionAr ?? null,
-    description_en: unit.descriptionEn ?? null,
-    code: unit.code,
-    unit_type: unit.type,
-    manager_employee_id: unit.managerEmployeeId ?? null,
-    status: unit.status,
-  });
-  if (error) throw new Error(error.message);
+export async function createOrganizationUnitRecord(
+  unit: Omit<OrgUnit, "id" | "employeeCount">,
+): Promise<OrgUnit> {
+  const { data, error } = await enterpriseSupabase
+    .from("departments")
+    .insert({
+      company_id: unit.companyId || null,
+      parent_id: unit.parentId ?? null,
+      subsidiary_id: unit.subsidiaryId ?? null,
+      cost_center_id: unit.costCenterId ?? null,
+      name: unit.nameAr,
+      name_en: unit.nameEn,
+      description_ar: unit.descriptionAr ?? null,
+      description_en: unit.descriptionEn ?? null,
+      code: unit.code,
+      unit_type: unit.type,
+      manager_employee_id: unit.managerEmployeeId ?? null,
+      status: unit.status || "active",
+    })
+    .select()
+    .single();
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error("كود الإدارة مستخدم بالفعل.");
+    }
+    throw new Error(error.message);
+  }
+
+  return {
+    id: data.id,
+    companyId: data.company_id ?? unit.companyId ?? "",
+    parentId: data.parent_id ?? undefined,
+    subsidiaryId: data.subsidiary_id ?? undefined,
+    costCenterId: data.cost_center_id ?? undefined,
+    nameAr: (data as any).name_ar ?? data.name ?? "",
+    nameEn: data.name_en ?? "",
+    code: data.code,
+    type: (data.unit_type as any) || "department",
+    managerEmployeeId: data.manager_employee_id ?? undefined,
+    status: (data.status as any) || "active",
+    employeeCount: 0,
+  };
 }
 
-export async function createSubsidiaryRecord(subsidiary: Omit<Subsidiary, "id" | "employeeCount">) {
-  const { error } = await enterpriseSupabase.from("subsidiaries").insert({
-    company_id: subsidiary.companyId || null,
-    name_ar: subsidiary.nameAr,
-    name_en: subsidiary.nameEn,
-    code: subsidiary.code,
-    cr_number: subsidiary.crNumber ?? null,
-    tax_number: subsidiary.taxNumber ?? null,
-    unified_number: subsidiary.unifiedNumber ?? null,
-    address: subsidiary.address ?? null,
-    city: subsidiary.city ?? null,
-    email: subsidiary.email ?? null,
-    phone: subsidiary.phone ?? null,
-    manager_employee_id: subsidiary.managerEmployeeId ?? null,
-    status: subsidiary.status,
-  });
-  if (error) throw new Error(error.message);
+export async function createSubsidiaryRecord(
+  subsidiary: Omit<Subsidiary, "id" | "employeeCount">,
+): Promise<Subsidiary> {
+  const { data, error } = await enterpriseSupabase
+    .from("subsidiaries")
+    .insert({
+      company_id: subsidiary.companyId || null,
+      name_ar: subsidiary.nameAr,
+      name_en: subsidiary.nameEn,
+      code: subsidiary.code,
+      cr_number: subsidiary.crNumber ?? null,
+      tax_number: subsidiary.taxNumber ?? null,
+      unified_number: subsidiary.unifiedNumber ?? null,
+      address: subsidiary.address ?? null,
+      city: subsidiary.city ?? null,
+      email: subsidiary.email ?? null,
+      phone: subsidiary.phone ?? null,
+      manager_employee_id: subsidiary.managerEmployeeId ?? null,
+      status: subsidiary.status || "active",
+    })
+    .select()
+    .single();
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error("كود الشركة التابعة مستخدم بالفعل.");
+    }
+    throw new Error(error.message);
+  }
+
+  return {
+    id: data.id,
+    companyId: data.company_id ?? subsidiary.companyId ?? "",
+    nameAr: data.name_ar ?? "",
+    nameEn: data.name_en,
+    code: data.code,
+    crNumber: data.cr_number ?? undefined,
+    taxNumber: (data as any).tax_number ?? undefined,
+    unifiedNumber: (data as any).unified_number ?? undefined,
+    address: (data as any).address ?? undefined,
+    city: (data as any).city ?? undefined,
+    email: (data as any).email ?? undefined,
+    phone: (data as any).phone ?? undefined,
+    managerEmployeeId: data.manager_employee_id ?? undefined,
+    status: (data.status as any) || "active",
+    employeeCount: 0,
+  };
 }
 
-export async function createWorkLocationRecord(location: Omit<WorkLocation, "id">) {
-  const { error } = await enterpriseSupabase.from("work_locations").insert({
-    company_id: location.companyId || null,
-    subsidiary_id: location.subsidiaryId ?? null,
-    name_ar: location.nameAr,
-    name_en: location.nameEn,
-    code: location.code,
-    address: location.address,
-    city: location.city ?? null,
-    country: location.country ?? "المملكة العربية السعودية",
-    location_type: location.locationType ?? "branch",
-    timezone: location.timezone ?? "Asia/Riyadh",
-    latitude: location.latitude,
-    longitude: location.longitude,
-    radius_meters: location.radiusMeters,
-    default_shift_id: location.defaultShiftId ?? null,
-    status: location.status,
-  });
-  if (error) throw new Error(error.message);
+export async function createWorkLocationRecord(
+  location: Omit<WorkLocation, "id">,
+): Promise<WorkLocation> {
+  const { data, error } = await enterpriseSupabase
+    .from("work_locations")
+    .insert({
+      company_id: location.companyId || null,
+      subsidiary_id: location.subsidiaryId ?? null,
+      name_ar: location.nameAr,
+      name_en: location.nameEn,
+      code: location.code,
+      address: location.address,
+      city: location.city ?? null,
+      country: location.country ?? undefined,
+      location_type: location.locationType ?? "branch",
+      timezone: location.timezone ?? undefined,
+      latitude: location.latitude,
+      longitude: location.longitude,
+      radius_meters: location.radiusMeters,
+      default_shift_id: location.defaultShiftId ?? null,
+      status: location.status || "active",
+    })
+    .select()
+    .single();
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error("كود موقع العمل مستخدم بالفعل.");
+    }
+    throw new Error(error.message);
+  }
+
+  return {
+    id: data.id,
+    companyId: data.company_id ?? location.companyId ?? "",
+    subsidiaryId: (data as any).subsidiary_id ?? undefined,
+    nameAr: data.name_ar ?? "",
+    nameEn: data.name_en,
+    code: data.code,
+    address: data.address ?? "",
+    city: (data as any).city ?? undefined,
+    country: (data as any).country ?? undefined,
+    locationType: ((data as any).location_type as any) || "branch",
+    timezone: (data as any).timezone ?? undefined,
+    latitude: data.latitude != null ? Number(data.latitude) : (location.latitude ?? undefined),
+    longitude: data.longitude != null ? Number(data.longitude) : (location.longitude ?? undefined),
+    radiusMeters: data.radius_meters,
+    defaultShiftId: data.default_shift_id ?? undefined,
+    status: (data.status as any) || "active",
+  };
 }
 
 export async function updateCompanyRecord(company: CompanyProfile) {
-  const { error } = await enterpriseSupabase
+  const targetId = company.id || "a0000000-0000-0000-0000-000000000001";
+  const { data, error } = await enterpriseSupabase
     .from("companies")
-    .update({
+    .upsert({
+      id: targetId,
       legal_name_ar: company.legalNameAr,
-      legal_name_en: company.legalNameEn,
+      legal_name_en: (company.legalNameEn || null) as any,
       code: company.code ?? null,
       entity_type: company.entityType ?? "limited_liability",
       unified_number: company.unifiedNumber ?? null,
@@ -866,20 +1570,24 @@ export async function updateCompanyRecord(company: CompanyProfile) {
       city: company.city ?? null,
       postal_code: company.postalCode ?? null,
       logo_url: company.logoUrl ?? null,
-      currency: company.currency,
-      timezone: company.timezone,
-      headquarters_address: company.headquartersAddress,
-      fiscal_year_start_month: company.fiscalYearStartMonth,
+      currency: company.currency || "SAR",
+      timezone: company.timezone || "Asia/Riyadh",
+      headquarters_address: company.headquartersAddress || "",
+      fiscal_year_start_month: company.fiscalYearStartMonth || 1,
+      setup_status: company.setupStatus || "incomplete",
     })
-    .eq("id", company.id);
+    .select()
+    .single();
+
   if (error) throw new Error(error.message);
+  if (!data) throw new Error("تعذر حفظ بيانات المنشأة في قاعدة البيانات.");
 }
 
 export async function updateOrganizationUnitRecord(
   id: string,
   unit: Omit<OrgUnit, "id" | "employeeCount">,
-) {
-  const { error } = await enterpriseSupabase
+): Promise<void> {
+  const { data, error } = await enterpriseSupabase
     .from("departments")
     .update({
       company_id: unit.companyId || null,
@@ -895,15 +1603,29 @@ export async function updateOrganizationUnitRecord(
       manager_employee_id: unit.managerEmployeeId ?? null,
       status: unit.status,
     })
-    .eq("id", id);
-  if (error) throw new Error(error.message);
+    .eq("id", id)
+    .select()
+    .single();
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error("كود الإدارة مستخدم بالفعل.");
+    }
+    if (error.code === "PGRST116") {
+      throw new Error("تعذر تحديث الوحدة التنظيمية: السجل غير موجود أو تم حذفه مسبقاً.");
+    }
+    throw new Error(error.message);
+  }
+  if (!data) {
+    throw new Error("تعذر تحديث الوحدة التنظيمية: السجل غير موجود أو تم حذفه مسبقاً.");
+  }
 }
 
 export async function updateSubsidiaryRecord(
   id: string,
   subsidiary: Omit<Subsidiary, "id" | "employeeCount">,
-) {
-  const { error } = await enterpriseSupabase
+): Promise<void> {
+  const { data, error } = await enterpriseSupabase
     .from("subsidiaries")
     .update({
       company_id: subsidiary.companyId || null,
@@ -920,12 +1642,29 @@ export async function updateSubsidiaryRecord(
       manager_employee_id: subsidiary.managerEmployeeId ?? null,
       status: subsidiary.status,
     })
-    .eq("id", id);
-  if (error) throw new Error(error.message);
+    .eq("id", id)
+    .select()
+    .single();
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error("كود الشركة التابعة مستخدم بالفعل.");
+    }
+    if (error.code === "PGRST116") {
+      throw new Error("تعذر تحديث الشركة التابعة: السجل غير موجود أو تم حذفه مسبقاً.");
+    }
+    throw new Error(error.message);
+  }
+  if (!data) {
+    throw new Error("تعذر تحديث الشركة التابعة: السجل غير موجود أو تم حذفه مسبقاً.");
+  }
 }
 
-export async function updateWorkLocationRecord(id: string, location: Omit<WorkLocation, "id">) {
-  const { error } = await enterpriseSupabase
+export async function updateWorkLocationRecord(
+  id: string,
+  location: Omit<WorkLocation, "id">,
+): Promise<void> {
+  const { data, error } = await enterpriseSupabase
     .from("work_locations")
     .update({
       company_id: location.companyId || null,
@@ -935,40 +1674,74 @@ export async function updateWorkLocationRecord(id: string, location: Omit<WorkLo
       code: location.code,
       address: location.address,
       city: location.city ?? null,
-      country: location.country ?? "المملكة العربية السعودية",
+      country: location.country ?? undefined,
       location_type: location.locationType ?? "branch",
-      timezone: location.timezone ?? "Asia/Riyadh",
+      timezone: location.timezone ?? undefined,
       latitude: location.latitude,
       longitude: location.longitude,
       radius_meters: location.radiusMeters,
       default_shift_id: location.defaultShiftId ?? null,
       status: location.status,
     })
-    .eq("id", id);
-  if (error) throw new Error(error.message);
+    .eq("id", id)
+    .select()
+    .single();
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error("كود موقع العمل مستخدم بالفعل.");
+    }
+    if (error.code === "PGRST116") {
+      throw new Error("تعذر تحديث موقع العمل: السجل غير موجود أو تم حذفه مسبقاً.");
+    }
+    throw new Error(error.message);
+  }
+  if (!data) {
+    throw new Error("تعذر تحديث موقع العمل: السجل غير موجود أو تم حذفه مسبقاً.");
+  }
 }
 
 export async function createCostCenterRecord(
   center: Omit<CostCenter, "id" | "employeeCount" | "managerName">,
-) {
-  const { error } = await enterpriseSupabase.from("cost_centers").insert({
-    company_id: center.companyId,
-    code: center.code,
-    name_ar: center.nameAr,
-    name_en: center.nameEn,
-    manager_employee_id: center.managerEmployeeId ?? null,
-    annual_budget: center.annualBudget,
-    status: center.status,
-  });
-  if (error) throw new Error(error.message);
+): Promise<CostCenter> {
+  const { data, error } = await (enterpriseSupabase.from("cost_centers" as any) as any)
+    .insert({
+      company_id: center.companyId,
+      code: center.code,
+      name_ar: center.nameAr,
+      name_en: center.nameEn,
+      manager_employee_id: center.managerEmployeeId ?? null,
+      annual_budget: center.annualBudget,
+      status: center.status || "active",
+    })
+    .select()
+    .single();
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error("كود مركز التكلفة مستخدم بالفعل.");
+    }
+    throw new Error(error.message);
+  }
+
+  return {
+    id: data.id,
+    companyId: data.company_id,
+    code: data.code,
+    nameAr: data.name_ar,
+    nameEn: data.name_en,
+    managerEmployeeId: data.manager_employee_id ?? undefined,
+    annualBudget: Number(data.annual_budget) || 0,
+    status: (data.status as any) || "active",
+    employeeCount: 0,
+  };
 }
 
 export async function updateCostCenterRecord(
   id: string,
   center: Omit<CostCenter, "id" | "employeeCount" | "managerName">,
-) {
-  const { error } = await enterpriseSupabase
-    .from("cost_centers")
+): Promise<void> {
+  const { data, error } = await (enterpriseSupabase.from("cost_centers" as any) as any)
     .update({
       company_id: center.companyId,
       code: center.code,
@@ -978,36 +1751,75 @@ export async function updateCostCenterRecord(
       annual_budget: center.annualBudget,
       status: center.status,
     })
-    .eq("id", id);
-  if (error) throw new Error(error.message);
+    .eq("id", id)
+    .select()
+    .single();
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error("كود مركز التكلفة مستخدم بالفعل.");
+    }
+    if (error.code === "PGRST116") {
+      throw new Error("تعذر تحديث مركز التكلفة: السجل غير موجود أو تم حذفه مسبقاً.");
+    }
+    throw new Error(error.message);
+  }
+  if (!data) {
+    throw new Error("تعذر تحديث مركز التكلفة: السجل غير موجود أو تم حذفه مسبقاً.");
+  }
 }
 
 export async function createJobPositionRecord(
   position: Omit<JobPosition, "id" | "filledHeadcount">,
-) {
-  const { error } = await enterpriseSupabase.from("job_positions").insert({
-    company_id: position.companyId,
-    subsidiary_id: position.subsidiaryId ?? null,
-    department_id: position.orgUnitId,
-    cost_center_id: position.costCenterId ?? null,
-    reports_to_position_id: position.reportsToPositionId ?? null,
-    code: position.code,
-    title_ar: position.titleAr,
-    title_en: position.titleEn,
-    grade: position.grade ?? null,
-    employment_type: position.employmentType,
-    planned_headcount: position.plannedHeadcount,
-    status: position.status,
-  });
-  if (error) throw new Error(error.message);
+): Promise<JobPosition> {
+  const { data, error } = await (enterpriseSupabase.from("job_positions" as any) as any)
+    .insert({
+      company_id: position.companyId,
+      subsidiary_id: position.subsidiaryId ?? null,
+      department_id: position.orgUnitId,
+      cost_center_id: position.costCenterId ?? null,
+      reports_to_position_id: position.reportsToPositionId ?? null,
+      code: position.code,
+      title_ar: position.titleAr,
+      title_en: position.titleEn,
+      grade: position.grade ?? null,
+      employment_type: position.employmentType,
+      planned_headcount: position.plannedHeadcount,
+      status: position.status || "active",
+    })
+    .select()
+    .single();
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error("كود المسمى الوظيفي مستخدم بالفعل.");
+    }
+    throw new Error(error.message);
+  }
+
+  return {
+    id: data.id,
+    companyId: data.company_id,
+    subsidiaryId: data.subsidiary_id ?? undefined,
+    orgUnitId: data.department_id,
+    costCenterId: data.cost_center_id ?? undefined,
+    reportsToPositionId: data.reports_to_position_id ?? undefined,
+    code: data.code,
+    titleAr: data.title_ar,
+    titleEn: data.title_en,
+    grade: data.grade ?? undefined,
+    employmentType: (data.employment_type as any) || "full_time",
+    plannedHeadcount: data.planned_headcount,
+    filledHeadcount: 0,
+    status: (data.status as any) || "active",
+  };
 }
 
 export async function updateJobPositionRecord(
   id: string,
   position: Omit<JobPosition, "id" | "filledHeadcount">,
-) {
-  const { error } = await enterpriseSupabase
-    .from("job_positions")
+): Promise<void> {
+  const { data, error } = await (enterpriseSupabase.from("job_positions" as any) as any)
     .update({
       company_id: position.companyId,
       subsidiary_id: position.subsidiaryId ?? null,
@@ -1022,8 +1834,157 @@ export async function updateJobPositionRecord(
       planned_headcount: position.plannedHeadcount,
       status: position.status,
     })
-    .eq("id", id);
+    .eq("id", id)
+    .select()
+    .single();
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error("كود المسمى الوظيفي مستخدم بالفعل.");
+    }
+    if (error.code === "PGRST116") {
+      throw new Error("تعذر تحديث المسمى الوظيفي: السجل غير موجود أو تم حذفه مسبقاً.");
+    }
+    throw new Error(error.message);
+  }
+  if (!data) {
+    throw new Error("تعذر تحديث المسمى الوظيفي: السجل غير موجود أو تم حذفه مسبقاً.");
+  }
+}
+
+export async function getMasterDataDependenciesRecord(
+  entityType: "department" | "subsidiary" | "work_location" | "cost_center" | "job_position",
+  entityId: string,
+) {
+  const { data, error } = await enterpriseSupabase.rpc(
+    "get_master_data_dependencies" as any,
+    {
+      p_entity_type: entityType,
+      p_entity_id: entityId,
+    } as any,
+  );
   if (error) throw new Error(error.message);
+  return data as {
+    entity_type: string;
+    entity_id: string;
+    employees_count?: number;
+    child_departments_count?: number;
+    departments_count?: number;
+    work_locations_count?: number;
+    job_positions_count?: number;
+    has_dependencies: boolean;
+  };
+}
+
+interface ArchiveRpcResponse {
+  success?: boolean;
+  message?: string;
+  [key: string]: unknown;
+}
+
+export async function archiveOrganizationUnitRecord(
+  id: string,
+  reassignDeptId?: string,
+  reparentChildrenTo?: string,
+) {
+  const { data, error } = await enterpriseSupabase.rpc(
+    "archive_organization_unit" as any,
+    {
+      p_department_id: id,
+      p_reassign_department_id: reassignDeptId || null,
+      p_reparent_children_to: reparentChildrenTo || null,
+    } as any,
+  );
+  if (error) throw new Error(error.message);
+  const res = data as ArchiveRpcResponse | null;
+  if (!res || (typeof res === "object" && res.success === false)) {
+    throw new Error("فشلت عملية أرشفة الإدارة التنظيمية");
+  }
+  return data;
+}
+
+export async function archiveSubsidiaryRecord(id: string, reassignSubId?: string) {
+  const { data, error } = await enterpriseSupabase.rpc(
+    "archive_subsidiary" as any,
+    {
+      p_subsidiary_id: id,
+      p_reassign_subsidiary_id: reassignSubId || null,
+    } as any,
+  );
+  if (error) throw new Error(error.message);
+  const res = data as ArchiveRpcResponse | null;
+  if (!res || (typeof res === "object" && res.success === false)) {
+    throw new Error("فشلت عملية أرشفة الشركة التابعة");
+  }
+  return data;
+}
+
+export async function archiveWorkLocationRecord(id: string, reassignLocId?: string) {
+  const { data, error } = await enterpriseSupabase.rpc(
+    "archive_work_location" as any,
+    {
+      p_location_id: id,
+      p_reassign_location_id: reassignLocId || null,
+    } as any,
+  );
+  if (error) throw new Error(error.message);
+  const res = data as ArchiveRpcResponse | null;
+  if (!res || (typeof res === "object" && res.success === false)) {
+    throw new Error("فشلت عملية أرشفة موقع العمل");
+  }
+  return data;
+}
+
+export async function archiveCostCenterRecord(id: string, reassignCcId?: string) {
+  const { data, error } = await enterpriseSupabase.rpc(
+    "archive_cost_center" as any,
+    {
+      p_cost_center_id: id,
+      p_reassign_cost_center_id: reassignCcId || null,
+    } as any,
+  );
+  if (error) throw new Error(error.message);
+  const res = data as ArchiveRpcResponse | null;
+  if (!res || (typeof res === "object" && res.success === false)) {
+    throw new Error("فشلت عملية أرشفة مركز التكلفة");
+  }
+  return data;
+}
+
+export async function archiveJobPositionRecord(id: string, reassignPosId?: string) {
+  const { data, error } = await enterpriseSupabase.rpc(
+    "archive_job_position" as any,
+    {
+      p_position_id: id,
+      p_reassign_position_id: reassignPosId || null,
+    } as any,
+  );
+  if (error) throw new Error(error.message);
+  const res = data as ArchiveRpcResponse | null;
+  if (!res || (typeof res === "object" && res.success === false)) {
+    throw new Error("فشلت عملية أرشفة المسمى الوظيفي");
+  }
+  return data;
+}
+
+export async function deleteOrganizationUnitRecord(id: string) {
+  return archiveOrganizationUnitRecord(id);
+}
+
+export async function deleteSubsidiaryRecord(id: string) {
+  return archiveSubsidiaryRecord(id);
+}
+
+export async function deleteWorkLocationRecord(id: string) {
+  return archiveWorkLocationRecord(id);
+}
+
+export async function deleteCostCenterRecord(id: string) {
+  return archiveCostCenterRecord(id);
+}
+
+export async function deleteJobPositionRecord(id: string) {
+  return archiveJobPositionRecord(id);
 }
 
 export async function createRoleDefinitionRecord(
@@ -1055,24 +2016,14 @@ export async function createApprovalChainRecord(chain: Omit<ApprovalChain, "id">
   if (error) throw new Error(error.message);
 }
 
-export async function createShiftRecord(shift: Omit<ShiftDefinition, "id">) {
-  const { error } = await enterpriseSupabase.from("shifts").insert({
-    code: shift.code,
-    name_ar: shift.nameAr,
-    name_en: shift.nameEn,
-    color: shift.color,
-    type: shift.type,
-    start_time: shift.startTime,
-    end_time: shift.endTime,
-    grace_minutes_arrival: shift.graceMinutesArrival,
-    grace_minutes_departure: shift.graceMinutesDeparture,
-    flexible_hours: shift.flexibleHours ?? null,
-    split_second_start_time: shift.splitSecondStartTime ?? null,
-    split_second_end_time: shift.splitSecondEndTime ?? null,
-    allow_single_punch: shift.allowSinglePunch,
-    overtime_eligible: shift.overtimeEligible,
-  });
+export async function deleteApprovalChainRecord(id: string) {
+  const { error } = await enterpriseSupabase.from("approval_chains").delete().eq("id", id);
   if (error) throw new Error(error.message);
+}
+
+export async function createShiftRecord(shift: Omit<ShiftDefinition, "id">) {
+  const { createShiftDefinition } = await import("./shifts-repository");
+  await createShiftDefinition(shift);
 }
 
 export async function createPayrollRunRecord(run: PayrollRun) {
@@ -1136,31 +2087,94 @@ export async function createPayrollRunWithDetailsRecord(
   if (error) throw new Error(error.message);
 }
 
-export async function updatePayrollRunStatusRecord(id: string, status: PayrollRun["status"]) {
+export async function updatePayrollRunStatusRecord(
+  id: string,
+  status: PayrollRun["status"],
+  bankReference = "MANUAL-DISBURSEMENT",
+) {
+  if (status === "locked" || status === "confirmed_locked") {
+    const { error } = await (enterpriseSupabase as any).rpc("lock_payroll_run_atomic", {
+      p_payroll_run_id: id,
+    });
+    if (!error) return;
+  } else if (status === "paid") {
+    const { error } = await (enterpriseSupabase as any).rpc("confirm_payroll_disbursement_atomic", {
+      p_payroll_run_id: id,
+      p_bank_reference: bankReference,
+    });
+    if (!error) return;
+  } else if (status === "draft") {
+    const { error } = await (enterpriseSupabase as any).rpc("reopen_payroll_run_atomic", {
+      p_payroll_run_id: id,
+      p_reason: "طلب إعادة فتح مسيّر الرواتب للتعديل والمراجعة",
+    });
+    if (!error) return;
+  } else if (status === "approved" || status === "under_review" || status === "ready_for_review") {
+    const { error } = await (enterpriseSupabase as any).rpc("approve_payroll_run_atomic", {
+      p_payroll_run_id: id,
+      p_note: "اعتماد مسيّر الرواتب",
+    });
+    if (!error) return;
+  }
+
   const now = new Date().toISOString();
   const { error } = await enterpriseSupabase
     .from("payroll_runs")
     .update({
       status,
-      locked_at: status === "confirmed_locked" ? now : undefined,
+      locked_at: status === "confirmed_locked" || status === "locked" ? now : undefined,
       paid_at: status === "paid" ? now : undefined,
     })
     .eq("id", id);
   if (error) throw new Error(error.message);
 }
 
-export async function createSettlementRecord(settlement: Omit<FinalSettlementRecord, "id">) {
-  const { error } = await enterpriseSupabase.from("settlements").insert({
-    employee_id: settlement.employeeId,
-    termination_date: settlement.terminationDate,
-    service_years: settlement.serviceYears,
-    service_months: settlement.serviceMonths,
-    eosb_amount: settlement.eosbAmount,
-    leave_payout_amount: settlement.leaveBalancePayoutAmount,
-    net_settlement_amount: settlement.netSettlementAmount,
-    status: settlement.status,
+export async function createSettlementRecord(settlement: {
+  employeeId: string;
+  terminationDate: string;
+  separationType?: string;
+  notes?: string;
+  noticePeriodServed?: boolean;
+  assetClearanceComplete?: boolean;
+} | Omit<FinalSettlementRecord, "id">) {
+  const { data, error } = await (enterpriseSupabase as any).rpc("create_final_settlement_atomic", {
+    p_params: {
+      employee_id: settlement.employeeId,
+      termination_date: settlement.terminationDate,
+      separation_type: (settlement as any).separationType || "contract_expiration",
+      notes: (settlement as any).notes || (settlement as any).eosbNotes || null,
+      notice_period_served: (settlement as any).noticePeriodServed ?? true,
+      asset_clearance_complete: (settlement as any).assetClearanceComplete ?? false,
+    },
+  });
+  if (error) {
+    const { error: insertErr } = await enterpriseSupabase.from("settlements").insert({
+      employee_id: settlement.employeeId,
+      termination_date: settlement.terminationDate,
+      status: (settlement as any).status || "draft",
+    });
+    if (insertErr) throw new Error(error.message || insertErr.message);
+  }
+  return data;
+}
+
+export async function createLoanRecord(loan: {
+  employeeId?: string;
+  principalAmount: number;
+  monthlyInstallment?: number;
+  totalInstallments: number;
+  reason: string;
+  loanType?: string;
+}) {
+  const { data, error } = await (enterpriseSupabase as any).rpc("submit_loan_request_atomic", {
+    p_loan_type: loan.loanType || "personal_advance",
+    p_amount: loan.principalAmount,
+    p_installments: loan.totalInstallments,
+    p_reason: loan.reason,
+    p_employee_id: loan.employeeId || null,
   });
   if (error) throw new Error(error.message);
+  return data;
 }
 
 export async function createPerformanceCycleRecord(cycle: Omit<PerformanceCycle, "id">) {
@@ -1183,8 +2197,9 @@ export async function createEvaluationRecord(evaluation: Omit<EvaluationRecord, 
     employee_id: evaluation.employeeId,
     evaluator_employee_id: evaluation.evaluatorId || null,
     evaluation_type: evaluation.evaluationType,
-    competency_scores: {},
+    competency_scores: evaluation.competencyScores ?? {},
     overall_score: evaluation.overallScore,
+    notes: evaluation.notes ?? null,
     status: evaluation.status,
     submitted_at: evaluation.submittedAt ?? new Date().toISOString(),
   });
@@ -1212,8 +2227,25 @@ export async function createJobOpeningRecord(job: Omit<JobOpening, "id">) {
   if (error) throw new Error(error.message);
 }
 
-export async function createCandidateRecord(candidate: Omit<Candidate, "id">) {
+export async function convertCandidateToEmployeeRecord(input: import("../domains/recruitment/candidate-conversion").CandidateConversionInput) {
+  const { data, error } = await enterpriseSupabase.rpc("convert_candidate_to_employee", {
+    p_candidate_id: input.candidateId, p_first_name_ar: input.firstNameAr,
+    p_last_name_ar: input.lastNameAr, p_department_id: input.departmentId,
+    p_work_location_id: input.workLocationId, p_hire_date: input.hireDate,
+    p_contract_type: input.contractType, p_work_type: input.workType,
+    p_basic_salary: input.basicSalary, p_housing_allowance: input.housingAllowance,
+    p_transport_allowance: input.transportAllowance,
+  });
+  if (error) throw new Error(error.message);
+  if (!data || typeof data !== "object" || Array.isArray(data) || data.success !== true || typeof data.id !== "string") {
+    throw new Error("تعذر تأكيد تحويل المرشح؛ يمكن إعادة المحاولة بأمان");
+  }
+  return data.id;
+}
+
+export async function createCandidateRecord(candidate: Omit<Candidate, "id"> & { id?: string }) {
   const { error } = await enterpriseSupabase.from("candidates").insert({
+    id: candidate.id ?? undefined,
     job_id: candidate.jobId || null,
     full_name: candidate.fullName,
     email: candidate.email,
@@ -1222,6 +2254,7 @@ export async function createCandidateRecord(candidate: Omit<Candidate, "id">) {
     rating_score: candidate.ratingScore,
     source: candidate.source,
     cv_url: candidate.cvUrl ?? null,
+    cv_file_id: candidate.cvFileId ?? null,
     notes_count: candidate.notesCount,
   });
   if (error) throw new Error(error.message);
@@ -1241,13 +2274,16 @@ export async function updateCandidateRecord(
   if (error) throw new Error(error.message);
 }
 
-export async function createJobOfferRecord(offer: Omit<JobOffer, "id" | "status">) {
+export async function createJobOfferRecord(offer: Omit<JobOffer, "status"> & { id?: string }) {
   const { error } = await enterpriseSupabase.from("job_offers").insert({
+    id: offer.id ?? undefined,
     candidate_id: offer.candidateId,
     basic_salary: offer.basicSalary,
     housing_allowance: offer.housingAllowance,
     transport_allowance: offer.transportAllowance,
     proposed_start_date: offer.proposedStartDate,
+    offer_file_id: offer.offerFileId ?? null,
+    offer_file_url: offer.offerFileUrl ?? null,
     status: "sent_to_candidate",
   });
   if (error) throw new Error(error.message);
@@ -1298,20 +2334,94 @@ export async function returnAssetRecord(assetId: string) {
 }
 
 export async function createCompanyDocumentRecord(
-  document: Omit<CompanyDocument, "id" | "acknowledgedCount">,
+  document: Omit<CompanyDocument, "acknowledgedCount"> & { id?: string },
 ) {
   const { error } = await enterpriseSupabase.from("company_documents").insert({
+    id: document.id ?? undefined,
     title_ar: document.titleAr,
     title_en: document.titleEn,
     category: document.category,
     version: document.version,
     expiry_date: document.expiryDate ?? null,
-    file_url: document.fileUrl,
+    file_url: document.fileUrl ?? null,
+    file_id: document.fileId ?? null,
     visibility_scope: document.visibilityScope,
     requires_acknowledgment: document.requiresAcknowledgment,
     acknowledged_count: 0,
+    department_id: document.departmentId ?? null,
+    subsidiary_id: document.subsidiaryId ?? null,
+    status: document.status ?? "active",
   });
   if (error) throw new Error(error.message);
+}
+
+export async function createEmployeeDocumentRecord(
+  document: Omit<EmployeeDocument, "id"> & { id?: string },
+) {
+  const { error } = await enterpriseSupabase.from("employee_documents").insert({
+    id: document.id ?? undefined,
+    employee_id: document.employeeId,
+    document_type: document.type,
+    doc_type: document.type,
+    title_ar: document.titleAr,
+    title_en: document.titleEn ?? null,
+    document_number: document.documentNumber ?? null,
+    doc_number: document.documentNumber ?? null,
+    issue_date: document.issueDate ?? null,
+    issued_at: document.issueDate ?? null,
+    expiry_date: document.expiryDate ?? null,
+    expires_at: document.expiryDate ?? null,
+    file_url: document.fileUrl,
+    file_id: document.fileId ?? null,
+    status: document.status,
+    confidentiality: document.confidentiality ?? "internal",
+    visibility: document.visibility ?? "employee_visible",
+    verified_by: document.verifiedBy ?? null,
+    verified_at: document.verifiedAt ?? null,
+    rejection_reason: document.rejectionReason ?? null,
+    issuing_authority: document.issuingAuthority ?? null,
+    notes: document.notes ?? null,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function archiveDocumentRecord(
+  docId: string,
+  type: "company" | "employee",
+  _fileId?: string,
+) {
+  const { error } = await (enterpriseSupabase.rpc as any)("archive_business_document", {
+    p_document_id: docId,
+    p_document_type: type,
+  });
+
+  if (error) {
+    throw new Error(`تعذر أرشفة المستند: ${error.message}`);
+  }
+}
+
+export async function verifyEmployeeDocumentRecord(
+  docId: string,
+  status: "valid" | "rejected" | "expired",
+  verifiedBy: string = "مسؤول الموارد البشرية",
+  rejectionReason?: string,
+) {
+  const { data, error } = await enterpriseSupabase
+    .from("employee_documents")
+    .update({
+      status,
+      verified_by: verifiedBy,
+      verified_at: new Date().toISOString(),
+      rejection_reason: rejectionReason ?? null,
+    })
+    .eq("id", docId)
+    .select("id");
+
+  if (error) throw new Error(error.message);
+
+  if (!data || data.length === 0) {
+    throw new Error(`وثيقة الموظف غير موجودة (${docId}) أو لم يتم تحديث أي سجل`);
+  }
 }
 
 export async function acknowledgeDocumentRecord(documentId: string, employeeId: string) {
@@ -1338,4 +2448,221 @@ export async function createAuditEventRecord(entry: AuditLogEntry) {
     changes_summary: entry.changesSummary ?? null,
   });
   if (error) throw new Error(error.message);
+}
+
+// ============================================================================
+// Delegation Rules Persistence
+// ============================================================================
+
+export async function fetchDelegationRulesServer(employees: Employee[]): Promise<DelegationRule[]> {
+  const { data, error } = await enterpriseSupabase
+    .from("delegation_rules")
+    .select("*")
+    .order("created_at", { ascending: false });
+
+  if (error) throw new Error(error.message);
+  const employeeMap = new Map(employees.map((e) => [e.id, e]));
+  return (data ?? []).map((row) => mapDelegationRule(row, employeeMap));
+}
+
+export async function createDelegationRuleRecord(
+  rule: Omit<DelegationRule, "id" | "createdAt" | "status">,
+): Promise<string> {
+  const { data: userData } = await supabase.auth.getUser();
+  const { data, error } = await enterpriseSupabase
+    .from("delegation_rules")
+    .insert({
+      delegator_id: rule.delegatorId,
+      delegate_id: rule.delegateId,
+      start_date: rule.startDate,
+      end_date: rule.endDate,
+      reason: rule.reason,
+      scope: rule.scope,
+      status: "active",
+      created_by: userData.user?.id ?? null,
+    })
+    .select("id")
+    .single();
+
+  if (error) throw new AppMutationError(error.message, "backend", { details: error });
+  if (!data?.id) throw new AppMutationError("تعذر حفظ قاعدة التفويض", "backend");
+  return data.id;
+}
+
+type RpcDecisionResult = { ok: boolean } | null;
+
+export async function revokeDelegationRuleRecord(id: string): Promise<void> {
+  const { data: raw, error } = await supabase.rpc("revoke_delegation_rule", {
+    p_delegation_id: id,
+  });
+  const data = raw as RpcDecisionResult;
+
+  if (error) {
+    const code = (error as { code?: string }).code ?? "";
+    if (code === "23505" || code === "P0002") {
+      throw new AppMutationError(error.message, "conflict", { details: error });
+    }
+    if (code === "42501") {
+      throw new AppMutationError(error.message, "authorization", { details: error });
+    }
+    throw new AppMutationError(error.message, "backend", { details: error });
+  }
+
+  if (!data?.ok) {
+    throw new AppMutationError("تعذر إلغاء قاعدة التفويض", "backend");
+  }
+}
+
+// ============================================================================
+// Overtime Records Persistence
+// ============================================================================
+
+export async function fetchOvertimeRecordsServer(employees: Employee[]): Promise<OvertimeRecord[]> {
+  const { data, error } = await enterpriseSupabase
+    .from("overtime_records")
+    .select("*")
+    .order("created_at", { ascending: false });
+
+  if (error) throw new Error(error.message);
+  const employeeMap = new Map(employees.map((e) => [e.id, e]));
+  return (data ?? []).map((row) => mapOvertimeRecord(row, employeeMap));
+}
+
+export async function createOvertimeRecord(
+  record: Omit<OvertimeRecord, "id" | "status" | "createdAt">,
+): Promise<string> {
+  const { data: userData } = await supabase.auth.getUser();
+  const { data, error } = await enterpriseSupabase
+    .from("overtime_records")
+    .insert({
+      employee_id: record.employeeId,
+      work_date: record.workDate,
+      start_time: record.startTime || "17:00:00",
+      end_time: record.endTime || "20:00:00",
+      hours: record.hours,
+      rate_multiplier: record.rateMultiplier || 1.5,
+      rate_type: record.rateType || "regular_150",
+      reason: record.reason || "",
+      hourly_rate: record.hourlyRate || 0,
+      total_amount:
+        record.totalAmount ||
+        record.hours * (record.hourlyRate || 0) * (record.rateMultiplier || 1.5),
+      status: "pending",
+      created_by: userData.user?.id ?? null,
+    })
+    .select("id")
+    .single();
+
+  if (error) throw new AppMutationError(error.message, "backend", { details: error });
+  if (!data?.id) throw new AppMutationError("تعذر تسجيل طلب العمل الإضافي", "backend");
+  return data.id;
+}
+
+export async function approveOvertimeRecord(id: string): Promise<void> {
+  const { data: raw, error } = await supabase.rpc("approve_overtime_request", {
+    p_overtime_id: id,
+  });
+  const data = raw as RpcDecisionResult;
+
+  if (error) {
+    const code = (error as { code?: string }).code ?? "";
+    if (code === "23505" || code === "P0002") {
+      throw new AppMutationError(error.message, "conflict", { details: error });
+    }
+    if (code === "42501") {
+      throw new AppMutationError(error.message, "authorization", { details: error });
+    }
+    throw new AppMutationError(error.message, "backend", { details: error });
+  }
+
+  if (!data?.ok) {
+    throw new AppMutationError("تعذر اعتماد العمل الإضافي", "backend");
+  }
+}
+
+export async function rejectOvertimeRecord(id: string): Promise<void> {
+  const { data: raw, error } = await supabase.rpc("reject_overtime_request", {
+    p_overtime_id: id,
+  });
+  const data = raw as RpcDecisionResult;
+
+  if (error) {
+    const code = (error as { code?: string }).code ?? "";
+    if (code === "23505" || code === "P0002") {
+      throw new AppMutationError(error.message, "conflict", { details: error });
+    }
+    if (code === "42501") {
+      throw new AppMutationError(error.message, "authorization", { details: error });
+    }
+    throw new AppMutationError(error.message, "backend", { details: error });
+  }
+
+  if (!data?.ok) {
+    throw new AppMutationError("تعذر رفض العمل الإضافي", "backend");
+  }
+}
+
+// ============================================================================
+// Attendance Correction Decisions Persistence
+// ============================================================================
+
+export async function fetchAttendanceCorrectionsServer(
+  employees: Employee[],
+): Promise<AttendanceCorrectionRequest[]> {
+  const { data, error } = await enterpriseSupabase
+    .from("requests")
+    .select("*")
+    .eq("type", "attendance_fix")
+    .order("created_at", { ascending: false });
+
+  if (error) throw new Error(error.message);
+  const employeeMap = new Map(employees.map((e) => [e.id, e]));
+  return (data ?? []).map((row) => mapAttendanceCorrection(row, employeeMap));
+}
+
+export async function approveAttendanceCorrectionRecord(id: string): Promise<void> {
+  const { data: raw, error } = await supabase.rpc("approve_attendance_correction", {
+    p_request_id: id,
+  });
+  const data = raw as RpcDecisionResult;
+
+  if (error) {
+    const code = (error as { code?: string }).code ?? "";
+    if (code === "23505" || code === "P0002") {
+      throw new AppMutationError(error.message, "conflict", { details: error });
+    }
+    if (code === "42501") {
+      throw new AppMutationError(error.message, "authorization", { details: error });
+    }
+    if (code === "22023") {
+      throw new AppMutationError(error.message, "validation", { details: error });
+    }
+    throw new AppMutationError(error.message, "backend", { details: error });
+  }
+
+  if (!data?.ok) {
+    throw new AppMutationError("تعذر اعتماد تصحيح البصمة", "backend");
+  }
+}
+
+export async function rejectAttendanceCorrectionRecord(id: string): Promise<void> {
+  const { data: raw, error } = await supabase.rpc("reject_attendance_correction", {
+    p_request_id: id,
+  });
+  const data = raw as RpcDecisionResult;
+
+  if (error) {
+    const code = (error as { code?: string }).code ?? "";
+    if (code === "23505" || code === "P0002") {
+      throw new AppMutationError(error.message, "conflict", { details: error });
+    }
+    if (code === "42501") {
+      throw new AppMutationError(error.message, "authorization", { details: error });
+    }
+    throw new AppMutationError(error.message, "backend", { details: error });
+  }
+
+  if (!data?.ok) {
+    throw new AppMutationError("تعذر رفض تصحيح البصمة", "backend");
+  }
 }

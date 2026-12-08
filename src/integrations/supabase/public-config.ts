@@ -1,10 +1,7 @@
 /**
- * Public browser credentials for the production Supabase project.
- *
- * These values are intentionally safe to ship to the browser: the publishable
- * (anon) key cannot bypass Row Level Security. Environment variables still take
- * precedence so staging or self-hosted deployments can point at another project.
- * Never add the service-role key to this file.
+ * Public browser credentials for the production backend project.
+ * Safe to ship: the publishable key cannot bypass Row Level Security.
+ * Environment variables still take precedence. Never add the service-role key here.
  */
 export const DEFAULT_SUPABASE_URL = "https://rzsybirgoxwrxsnnowvx.supabase.co";
 

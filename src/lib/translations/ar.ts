@@ -1,7 +1,7 @@
 export const ar = {
   // Global & Navigation
-  appName: "نظام إدارة الموارد البشرية المؤسسي",
-  appTagline: "HRMS Enterprise Solution",
+  appName: "مدار إكس | MadarX",
+  appTagline: "منظومة العمل المتكاملة (Enterprise Workforce Platform)",
   searchPlaceholder: "بحث في الموظفين، الطلبات، السياسات، الأقسام...",
   notifications: "الإشعارات",
   role: "الدور الحالي",
@@ -38,6 +38,7 @@ export const ar = {
   // Navigation Links
   nav: {
     dashboard: "لوحة المتابعة",
+    setup: "تهيئة النظام",
     organization: "المنشأة والهيكل التنظيمي",
     employees: "دليل وملفات الموظفين",
     documents: "مستودع الوثائق والمستندات",
@@ -57,6 +58,15 @@ export const ar = {
     integrations: "التكاملات والقيود",
     audit: "سجل التدقيق والعمليات",
     ess: "الخدمة الذاتية (الموظف)",
+    onboarding: "التهيئة وفترة التجربة",
+    movements: "تنقلات الموظفين والترقيات",
+    learning: "التدريب والمهارات والشهادات",
+    talent: "المواهب والتعاقب والتنقل الداخلي",
+    engagement: "الارتباط المؤسسي والنبض والتقدير",
+    employee_relations: "علاقات الموظفين والقضايا والتحقيقات",
+    compensation: "التعويضات والمزايا والمكافآت الشاملة",
+    country_packs: "حزم الدول والامتثال القانوني والتأمينات",
+    ai_copilot: "مساعد MadarX الذكي ومركز العمليات",
   },
 
   // Roles

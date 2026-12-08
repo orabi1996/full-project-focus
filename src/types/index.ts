@@ -26,12 +26,14 @@ export type RequestStatus =
   | "draft"
   | "submitted"
   | "pending_approval"
+  | "pending"
   | "returned"
   | "approved"
   | "rejected"
   | "in_execution"
   | "completed"
-  | "cancelled";
+  | "cancelled"
+  | "withdrawn";
 
 // ----------------------------------------------------------------------------
 // M02: Organization & Work Structure
@@ -59,6 +61,8 @@ export interface CompanyProfile {
   logoUrl?: string;
   headquartersAddress: string;
   fiscalYearStartMonth: number;
+  setupStatus?: "incomplete" | "complete" | string;
+  workweekConfig?: WorkweekConfig;
 }
 
 export interface Subsidiary {
@@ -110,8 +114,8 @@ export interface WorkLocation {
   country?: string;
   locationType?: "headquarters" | "branch" | "office" | "warehouse" | "remote";
   timezone?: string;
-  latitude: number;
-  longitude: number;
+  latitude?: number;
+  longitude?: number;
   radiusMeters: number;
   status: "active" | "inactive";
   defaultShiftId?: string;
@@ -168,8 +172,23 @@ export interface EmployeeDocument {
   issueDate?: string;
   expiryDate?: string;
   fileUrl: string;
+  fileId?: string;
   fileSize?: string;
-  status: "valid" | "expiring_soon" | "expired" | "pending_verification";
+  status:
+    | "valid"
+    | "expiring_soon"
+    | "expired"
+    | "pending_verification"
+    | "pending_review"
+    | "rejected"
+    | "archived";
+  confidentiality?: "public" | "internal" | "confidential" | "strictly_confidential";
+  visibility?: "employee_visible" | "hr_only" | "restricted";
+  verifiedBy?: string;
+  verifiedAt?: string;
+  rejectionReason?: string;
+  issuingAuthority?: string;
+  notes?: string;
 }
 
 export interface SalaryProfile {
@@ -187,9 +206,27 @@ export interface SalaryProfile {
   payrollGroupId: string;
 }
 
+export interface EmployeeContract {
+  id: string;
+  companyId: string;
+  employeeId: string;
+  contractNumber?: string;
+  contractType: ContractType;
+  contractStatus: "active" | "expired" | "terminated" | "draft" | "renewed";
+  startDate: string;
+  endDate?: string;
+  probationEndDate?: string;
+  documentId?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Employee {
   id: string;
+  companyId?: string;
   employeeNo: string;
+  fullName?: string;
   firstNameAr: string;
   lastNameAr: string;
   firstNameEn: string;
@@ -199,10 +236,11 @@ export interface Employee {
   phone: string;
   nationalIdOrIqama: string;
   nationality: string;
-  gender: Gender;
+  gender?: Gender | null;
   birthDate: string;
-  maritalStatus: MaritalStatus;
+  maritalStatus?: MaritalStatus | null;
   avatarUrl?: string;
+  avatarStoragePath?: string | null;
 
   // Organization Placement
   subsidiaryId: string;
@@ -216,13 +254,22 @@ export interface Employee {
   managerName?: string;
   workLocationId: string;
   workLocationName?: string;
+  payrollGroupId?: string | null;
+  payrollGroupName?: string;
 
   // Employment Details
   hireDate: string;
-  contractType: ContractType;
+  contractType?: ContractType | null;
   probationEndDate?: string;
   status: EmployeeStatus;
   completionScore: number; // 0 to 100%
+
+  // Termination & Rehire Details
+  terminationDate?: string;
+  lastWorkingDate?: string;
+  terminationReason?: string;
+  terminationType?: string;
+  rehireDate?: string;
 
   // Financial Summary
   basicSalary: number;
@@ -239,6 +286,53 @@ export interface Employee {
   isGosiEnrolled?: boolean;
 
   // Identity & Civil
+  identityType?: "national_id" | "iqama" | "passport" | "border_number";
+  biometricId?: string;
+  religion?: string;
+  birthPlace?: string;
+  secondaryPhone?: string;
+  workPhone?: string;
+  homeCountryAddress?: {
+    country?: string;
+    city?: string;
+    detailedAddress?: string;
+    phone?: string;
+  };
+  currentResidenceAddress?: string;
+  shortNationalAddress?: string;
+  region?: string;
+  mainDepartment?: string;
+  careerTrack?: string;
+  sector?: string;
+  currentRoleName?: string;
+  specialization?: string;
+  annualLeaveCalculation?: string;
+  experienceYears?: number;
+  probationDays?: number;
+  kingdomEntryDate?: string;
+  highestQualification?: string;
+  jobCategory?: string;
+  sponsorName?: string;
+  paymentMethod?: "cash" | "bank" | "exchange";
+  bankCommissionStatus?: "deducted" | "not_deducted";
+  bankAccountNumber?: string;
+  lockBankData?: boolean;
+  contractDurationType?: "fixed_term" | "indefinite" | "ajeer" | "part_time" | "seasonal";
+  contractAnnualLeaveDays?: number;
+  annualLeavePolicy?: string;
+  contractWorkPattern?: "full_time" | "part_time" | "remote" | "voluntary";
+  workJurisdiction?: "inside_kingdom" | "outside_kingdom";
+  weeklyWorkDays?: number;
+  workHoursStandard?: "daily" | "weekly";
+  standardWorkHoursCount?: number;
+  weeklyRestDays?: number;
+  qiwaContractClauses?: string;
+  contractAttachmentName?: string;
+  contractAttachmentUrl?: string;
+  contractNotes?: string;
+  contractAutoRenew?: boolean;
+  customAllowances?: { id: string; name: string; amount: number }[];
+  customDeductions?: { id: string; name: string; amount: number }[];
   passportNo?: string;
   passportExpiry?: string;
   nationalIdExpiry?: string;
@@ -263,11 +357,12 @@ export interface Employee {
   // Job Structure & Career
   jobGrade?: string;
   costCenter?: string;
+  costCenterId?: string | null;
   contractStartDate?: string;
   contractEndDate?: string;
   qiwaContractNo?: string;
   yearsOfService?: number;
-  workType?: "on_site" | "hybrid" | "remote";
+  workType?: "on_site" | "hybrid" | "remote" | null;
   shiftId?: string;
   joiningDate?: string;
 
@@ -295,6 +390,84 @@ export interface Employee {
 
   // Custom Fields
   customFields?: Record<string, unknown>;
+}
+
+export interface EmployeeDirectoryItem {
+  id: string;
+  employeeNo: string;
+  firstNameAr: string;
+  lastNameAr: string;
+  firstNameEn?: string | null;
+  lastNameEn?: string | null;
+  fullName: string;
+  email?: string | null;
+  phone?: string | null;
+  jobTitle: string;
+  jobTitleAr?: string | null;
+  jobTitleEn?: string | null;
+  status: EmployeeStatus;
+  hireDate: string;
+  contractType?: ContractType | null;
+  workType?: string | null;
+  departmentId?: string | null;
+  departmentName?: string | null;
+  subsidiaryId?: string | null;
+  subsidiaryName?: string | null;
+  workLocationId?: string | null;
+  workLocationName?: string | null;
+  avatarUrl?: string | null;
+  avatarStoragePath?: string | null;
+  completionScore: number;
+  nationality?: string | null;
+  qiwaContractNo?: string | null;
+  nationalIdOrIqama?: string | null;
+  basicSalary?: number | null;
+  housingAllowance?: number | null;
+  transportAllowance?: number | null;
+  totalSalary?: number | null;
+  jobGrade?: string | null;
+  gender?: Gender | null;
+}
+
+export interface EmployeeDirectoryFilters {
+  search?: string;
+  status?: string;
+  departmentId?: string;
+  subsidiaryId?: string;
+  locationId?: string;
+  gender?: string;
+  page?: number;
+  pageSize?: number;
+  sort?: string;
+  contractType?: string;
+  nationality?: string;
+  quickPreset?: string;
+  minSalary?: number;
+  maxSalary?: number;
+}
+
+export interface EmployeeDirectoryResponse {
+  items: EmployeeDirectoryItem[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface EmployeeDirectoryKpis {
+  available: boolean;
+  totalEmployees: number;
+  totalEmployed?: number;
+  activeEmployees?: number;
+  saudiEmployees: number;
+  expatEmployees: number;
+  nonSaudiEmployees?: number;
+  unknownNationalityCount?: number;
+  saudizationRate: number;
+  probationCount: number;
+  onLeaveCount: number;
+  expiringDocsCount: number;
+  hrRestricted?: boolean;
+  reason?: string;
 }
 
 // ----------------------------------------------------------------------------
@@ -332,11 +505,13 @@ export interface RoleDefinition {
 export type RequestCategory =
   | "leave"
   | "attendance_correction"
+  | "overtime"
   | "expense_claim"
   | "loan_advance"
   | "salary_certificate"
   | "resignation"
   | "asset_request"
+  | "shift_swap"
   | "general";
 
 export interface ApprovalStep {
@@ -347,7 +522,9 @@ export interface ApprovalStep {
     | "hr_manager"
     | "finance_manager"
     | "specific_user"
-    | "custom_role";
+    | "specific_employee"
+    | "custom_role"
+    | "role";
   resolverValue?: string;
   stepNameAr: string;
   stepNameEn: string;
@@ -362,7 +539,13 @@ export interface ApprovalChain {
   scopeValues?: string[];
   steps: ApprovalStep[];
   isDefault: boolean;
-  status: "active" | "inactive";
+  status: "active" | "inactive" | "archived";
+  version?: number;
+  priority?: number;
+  effectiveFrom?: string;
+  effectiveTo?: string;
+  departmentId?: string;
+  description?: string;
 }
 
 export interface DelegationRule {
@@ -388,11 +571,14 @@ export interface RequestTimelineEvent {
   action: "submitted" | "approved" | "rejected" | "returned" | "delegated";
   note?: string;
   timestamp: string;
+  revisionNumber?: number;
 }
 
 export interface ServiceRequest {
   id: string;
   referenceNo: string;
+  reference?: string;
+  employeeId?: string;
   type: RequestCategory;
   requesterId: string;
   requesterName: string;
@@ -405,10 +591,15 @@ export interface ServiceRequest {
   totalSteps: number;
   currentApproverRole?: string;
   submittedAt: string;
+  createdAt?: string;
   updatedAt: string;
   payload: Record<string, string | number | boolean | null | undefined>;
   timeline: RequestTimelineEvent[];
   attachmentUrls?: string[];
+  dueAt?: string;
+  isOverdue?: boolean;
+  decisionNote?: string;
+  revisionNumber?: number;
 }
 
 // ----------------------------------------------------------------------------
@@ -419,6 +610,7 @@ export type LeaveAccrualMethod = "yearly_frontloaded" | "monthly_accrual" | "con
 export interface LeaveTypePolicy {
   id: string;
   code: string;
+  companyId?: string;
   nameAr: string;
   nameEn: string;
   color: string;
@@ -430,11 +622,17 @@ export interface LeaveTypePolicy {
   requiresAttachment: boolean;
   accrualMethod: LeaveAccrualMethod;
   carryoverLimitDays: number;
+  carryoverExpiryMonths?: number | null;
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+  jurisdiction?: string;
   status: "active" | "inactive";
 }
 
 export interface EmployeeLeaveBalance {
+  id?: string;
   employeeId?: string;
+  companyId?: string;
   leaveTypeId: string;
   leaveTypeNameAr: string;
   leaveTypeNameEn: string;
@@ -445,6 +643,76 @@ export interface EmployeeLeaveBalance {
   reservedDays: number; // In pending requests
   carriedOverDays: number;
   availableBalance: number;
+  allowNegativeBalance?: boolean;
+  requiresAttachment?: boolean;
+  allowHalfDay?: boolean;
+  year?: number;
+}
+
+export interface LeaveBalanceTransaction {
+  id: string;
+  companyId: string;
+  employeeId: string;
+  leaveTypeId: string;
+  year: number;
+  transactionType:
+    | "opening"
+    | "entitlement"
+    | "accrual"
+    | "carryover"
+    | "reservation"
+    | "reservation_release"
+    | "usage"
+    | "adjustment"
+    | "expiry"
+    | "reversal";
+  days: number;
+  requestId?: string | null;
+  reason?: string | null;
+  metadata?: Record<string, unknown>;
+  createdBy?: string | null;
+  createdAt: string;
+}
+
+export interface LeaveAccrualRun {
+  id: string;
+  companyId: string;
+  leaveTypeId: string;
+  periodYear: number;
+  periodMonth: number;
+  employeesProcessed: number;
+  totalDaysAccrued: number;
+  executedBy?: string | null;
+  executedAt: string;
+}
+
+export interface CompanyHoliday {
+  id: string;
+  companyId: string;
+  nameAr: string;
+  nameEn?: string | null;
+  startDate: string;
+  endDate: string;
+  isPaid: boolean;
+  jurisdiction?: string;
+  createdAt: string;
+}
+
+export interface TeamLeaveCalendarItem {
+  id: string;
+  requestId?: string;
+  employeeId: string;
+  employeeName: string;
+  color?: string;
+  avatarUrl?: string | null;
+  avatarStoragePath?: string | null;
+  departmentName?: string | null;
+  leaveTypeId?: string;
+  leaveTypeName: string;
+  startDate: string;
+  endDate: string;
+  workingDays: number;
+  status: string;
 }
 
 export interface LeaveRequestPayload {
@@ -460,6 +728,7 @@ export interface LeaveRequestPayload {
   replacementEmployeeId?: string;
   replacementEmployeeName?: string;
   emergencyContactPhone?: string;
+  attachmentFileId?: string;
 }
 
 // ----------------------------------------------------------------------------
@@ -471,17 +740,44 @@ export type AttendanceStatus =
   | "early_departure"
   | "absent"
   | "on_leave"
+  | "leave"
   | "holiday"
   | "rest_day"
-  | "missing_punch";
+  | "missing_punch"
+  | "remote"
+  | "schedule_not_configured"
+  | "authoritative_schedule_integrity_error";
+
+export interface WorkweekConfig {
+  weekendDays: number[]; // e.g. [5, 6] (Friday = 5, Saturday = 6)
+  maxConsecutiveWorkDays?: number; // e.g. 6
+  minWeeklyRestHours?: number; // e.g. 24 or 36
+  defaultDailyHours?: number; // e.g. 8
+}
+
+export type ShiftType = "fixed" | "flexible" | "split" | "overnight";
+export type ShiftStatus = "draft" | "active" | "archived";
+export type ShiftBreakType = "paid" | "unpaid" | "none";
+
+export interface ShiftSegment {
+  id?: string;
+  shiftId?: string;
+  segmentOrder: number;
+  startTime: string; // "HH:mm"
+  endTime: string; // "HH:mm"
+  segmentType: "work" | "break";
+  isOvernight: boolean;
+  paid: boolean;
+}
 
 export interface ShiftDefinition {
   id: string;
+  companyId?: string;
   code: string;
   nameAr: string;
   nameEn: string;
   color: string;
-  type: "fixed" | "flexible" | "split";
+  type: ShiftType;
   startTime: string; // "09:00"
   endTime: string; // "17:00"
   flexibleHours?: number; // 8 hours
@@ -491,17 +787,205 @@ export interface ShiftDefinition {
   graceMinutesDeparture: number; // 15 mins
   allowSinglePunch: boolean;
   overtimeEligible: boolean;
+  version?: number;
+  status?: ShiftStatus;
+  effectiveFrom?: string;
+  effectiveTo?: string;
+  breakType?: ShiftBreakType;
+  autoDeductBreaks?: boolean;
+  minRestHoursAfter?: number;
+  createdBy?: string;
+  segments?: ShiftSegment[];
+}
+
+export type RosterPeriodStatus =
+  | "draft"
+  | "validation_failed"
+  | "ready"
+  | "published"
+  | "superseded"
+  | "locked"
+  | "archived";
+
+export interface RosterPeriod {
+  id: string;
+  companyId: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  timezone: string;
+  status: RosterPeriodStatus;
+  version: number;
+  publishedAt?: string | null;
+  publishedBy?: string | null;
+  lockedAt?: string | null;
+  createdBy?: string | null;
+  notes?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface ScheduleAssignment {
   id: string;
+  companyId?: string;
   employeeId: string;
+  rosterPeriodId?: string;
+  rosterVersion?: number;
   date: string;
   shiftId: string;
+  shiftVersion?: number;
   shiftNameAr: string;
   shiftColor: string;
+  workLocationId?: string | null;
   isRestDay: boolean;
   status: "draft" | "published";
+  source?: "direct" | "template" | "rotation" | "swap" | "copy";
+  createdBy?: string;
+  publishedAt?: string;
+  notes?: string;
+}
+
+export interface EffectivePublishedSchedule {
+  assignmentId: string;
+  companyId: string;
+  rosterPeriodId: string;
+  rosterVersion: number;
+  employeeId: string;
+  workDate: string;
+  shiftId: string | null;
+  shiftVersion: number;
+  isRestDay: boolean;
+  workLocationId?: string | null;
+  shiftCode?: string | null;
+  shiftNameAr?: string | null;
+  shiftNameEn?: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  graceMinutesArrival?: number;
+  graceMinutesDeparture?: number;
+  overtimeEligible?: boolean;
+  breakType?: string;
+  breakMinutes?: number;
+  isOvernight?: boolean;
+  shiftType?: string;
+  flexibleHours?: number | null;
+}
+
+export interface RosterTemplate {
+  id: string;
+  companyId: string;
+  name: string;
+  description?: string;
+  templateType?: "weekly" | "rotating" | "custom";
+  patternType?: "weekly" | "rotating" | "custom";
+  cycleDays: number;
+  pattern?: any;
+  templateData?: Record<string, any>;
+  isActive?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface RotationPattern {
+  id: string;
+  companyId: string;
+  name: string;
+  description?: string;
+  cycleDays: number;
+  pattern?: { day: number; shiftId: string | null; isRestDay: boolean }[];
+  patternSequence?: { day: number; shiftId: string | null; isRestDay: boolean }[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface RosterCoverageRequirement {
+  id: string;
+  companyId: string;
+  rosterPeriodId?: string;
+  name?: string;
+  workLocationId?: string | null;
+  departmentId?: string | null;
+  jobPositionId?: string | null;
+  shiftId?: string | null;
+  dayOfWeek?: number | null; // 0-6 (0=Sunday, 1=Monday, ... 5=Friday, 6=Saturday)
+  minHeadcount?: number;
+  minStaff?: number;
+  maxStaff?: number | null;
+  isMandatory?: boolean;
+  createdAt?: string;
+}
+
+export type RosterExceptionSeverity = "info" | "warning" | "error" | "fatal";
+export type RosterExceptionType =
+  | "overlap"
+  | "insufficient_rest"
+  | "excess_hours"
+  | "under_staffed"
+  | "unassigned_shift"
+  | "contract_breach";
+
+export interface RosterException {
+  id: string;
+  companyId: string;
+  rosterPeriodId: string;
+  assignmentId?: string | null;
+  employeeId?: string | null;
+  exceptionType: RosterExceptionType;
+  severity: RosterExceptionSeverity;
+  message: string;
+  conflictDetails?: Record<string, any>;
+  resolved: boolean;
+  resolvedBy?: string | null;
+  resolvedAt?: string | null;
+  createdAt?: string;
+}
+
+export type ShiftSwapStatus =
+  | "draft"
+  | "submitted"
+  | "pending_approval"
+  | "pending"
+  | "peer_accepted"
+  | "peer_rejected"
+  | "approved"
+  | "rejected"
+  | "cancelled";
+
+export interface ShiftSwapRequest {
+  id: string;
+  companyId: string;
+  requesterId: string;
+  requesterEmployeeId?: string;
+  requesterAssignmentId: string;
+  targetEmployeeId: string;
+  targetAssignmentId: string;
+  reason?: string | null;
+  status: ShiftSwapStatus;
+  reviewedBy?: string | null;
+  approvedBy?: string | null;
+  reviewNotes?: string | null;
+  approvalNotes?: string | null;
+  reviewedAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  requesterName?: string;
+  targetEmployeeName?: string;
+  requesterDate?: string;
+  targetDate?: string;
+  requesterShiftName?: string;
+  targetShiftName?: string;
+}
+
+export interface RosterAuditLog {
+  id: string;
+  companyId: string;
+  rosterPeriodId?: string | null;
+  actorId?: string | null;
+  action: string;
+  entityType: string;
+  entityId?: string | null;
+  diffSummary?: Record<string, any>;
+  createdAt: string;
 }
 
 export interface DailyAttendanceRecord {
@@ -575,39 +1059,394 @@ export interface AttendanceCorrectionRequest {
   reviewedAt?: string;
 }
 
+export interface AttendancePolicy {
+  id: string;
+  companyId: string;
+  nameAr: string;
+  version: number;
+  effectiveFrom: string;
+  effectiveTo?: string | null;
+  status: "active" | "draft" | "archived";
+  jurisdiction?: string | null;
+  maxGpsAccuracyMeters?: number | null;
+  gpsAccuracyAction?: "reject" | "flag" | "allow";
+  gracePeriodInMinutes: number | null;
+  gracePeriodOutMinutes: number | null;
+  overtimeRegularMultiplier: number | null;
+  overtimeHolidayMultiplier: number | null;
+  defaultWorkHoursPerDay: number | null;
+  ramadanWorkHoursPerDay: number | null;
+  maxWorkHoursPerWeek: number | null;
+  ramadanMaxWorkHoursPerWeek: number | null;
+  geofenceEnforced: boolean;
+  geofenceRadiusMeters: number | null;
+  autoDeductBreaks: boolean;
+  breakDurationMinutes: number | null;
+  maxConsecutiveHoursWithoutBreak: number | null;
+  requireBiometricOrGps: boolean;
+  allowMobilePunch: boolean;
+  overtimePreApprovalRequired: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface AttendancePeriod {
+  id: string;
+  companyId: string;
+  periodYear: number;
+  periodMonth: number;
+  fromDate: string;
+  toDate: string;
+  status: "open" | "processing" | "review" | "closed" | "exported_to_payroll" | "reopened";
+  version: number;
+  closingNotes?: string | null;
+  closedBy?: string;
+  closedAt?: string;
+  reopenedBy?: string;
+  reopenedAt?: string;
+  reopenReason?: string;
+  createdAt: string;
+}
+
+export interface AttendancePayrollSnapshot {
+  id: string;
+  companyId: string;
+  periodId: string;
+  periodVersion: number;
+  snapshotVersion: number;
+  employeeId: string;
+  employeeNo?: string;
+  employeeName?: string;
+  departmentName?: string;
+  totalExpectedDays: number;
+  expectedWorkMinutes: number;
+  totalPresentDays: number;
+  totalAbsentDays: number;
+  totalRestDays: number;
+  totalLeaveDays: number;
+  totalLateMinutes: number;
+  totalEarlyDepartureMinutes: number;
+  totalWorkedHours: number;
+  regularOvertimeHours: number;
+  holidayOvertimeHours: number;
+  approvedOvertimeMinutes: number;
+  requestedOvertimeMinutes?: number;
+  actualOvertimeMinutes: number;
+  payableOvertimeMinutes: number;
+  overtimeCategory?: string;
+  overtimeCategories?: Record<string, unknown> | null;
+  unexcusedAbsenceDays: number;
+  violationsCount: number;
+  snapshotHash: string;
+  createdAt: string;
+}
+
+export type AttendanceExceptionType =
+  | "late_arrival"
+  | "early_departure"
+  | "missing_in"
+  | "missing_out"
+  | "unexcused_absence"
+  | "geofence_breach"
+  | "overtime_without_approval"
+  | "excessive_break"
+  | "no_shift_assignment"
+  | "low_gps_accuracy"
+  | "unpaired_in"
+  | "unpaired_out"
+  | "duplicate_in"
+  | "duplicate_out"
+  | "policy_not_configured"
+  | "timezone_not_configured"
+  | "schedule_not_configured"
+  | "authoritative_schedule_integrity_error";
+
+export interface AttendanceException {
+  id: string;
+  companyId: string;
+  employeeId: string;
+  employeeNo?: string;
+  employeeName?: string;
+  departmentName?: string;
+  workDate: string;
+  exceptionType: AttendanceExceptionType;
+  severity: "info" | "warning" | "violation";
+  minutes: number;
+  description: string;
+  resolved: boolean;
+  resolvedBy?: string;
+  resolvedAt?: string;
+  resolutionNote?: string;
+  createdAt: string;
+}
+
+export interface PunchRecord {
+  id: string;
+  companyId?: string;
+  clientEventId?: string | null;
+  employeeId: string;
+  employeeNo?: string;
+  employeeName?: string;
+  punchTime: string;
+  punchType: "in" | "out";
+  source: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  accuracyMeters?: number | null;
+  distanceFromLocationMeters?: number | null;
+  geofenceValid: boolean;
+  deviceId?: string;
+  approvalStatus: "pending" | "approved" | "rejected";
+  batchId?: string;
+  createdAt: string;
+}
+
+export interface AttendanceDevice {
+  id: string;
+  companyId: string;
+  locationId?: string | null;
+  deviceName: string;
+  vendor: string;
+  model?: string | null;
+  serialNumber?: string | null;
+  deviceCode?: string | null;
+  timezone?: string | null;
+  status: "active" | "inactive" | "maintenance";
+  lastSeenAt?: string | null;
+  lastSyncAt?: string | null;
+  healthStatus?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AttendanceDeviceEmployeeMapping {
+  id: string;
+  companyId: string;
+  deviceId: string;
+  externalUserId: string;
+  employeeId: string;
+  createdAt: string;
+}
+
+export interface AttendanceRecordFilters {
+  page?: number;
+  pageSize?: number;
+  fromDate?: string;
+  toDate?: string;
+  employeeId?: string;
+  departmentId?: string;
+  locationId?: string;
+  status?: AttendanceStatus | "all";
+  shiftId?: string;
+  searchTerm?: string;
+}
+
+export interface PaginatedAttendanceRecords {
+  records: DailyAttendanceRecord[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export interface PunchImportBatch {
+  id: string;
+  companyId: string;
+  deviceId?: string;
+  importedBy?: string;
+  totalRecords: number;
+  successfulRecords: number;
+  failedRecords: number;
+  duplicateRecords: number;
+  status: "processing" | "completed" | "failed";
+  errorLog?: Array<{ employee_no?: string; error: string }>;
+  createdAt: string;
+}
+
+export interface AttendanceSummaryKPIs {
+  totalEmployees: number;
+  presentCount: number;
+  lateCount: number;
+  absentCount: number;
+  leaveCount: number;
+  attendanceRate: number;
+  totalOvertimeHours: number;
+  openExceptionsCount: number;
+  isPolicyConfigured: boolean;
+}
+
 // ----------------------------------------------------------------------------
-// M10 & M11: Payroll, Loans & Settlements
+// M10 & M11: Payroll, Loans & Settlements (Prompt 15 Enhanced)
 // ----------------------------------------------------------------------------
-export type PayrollCalculationBasis = "fixed_30_days" | "calendar_days";
+export type PayrollCalculationBasis = "fixed_30_days" | "calendar_days" | "working_days";
 
 export interface PayrollGroup {
   id: string;
+  companyId?: string;
   nameAr: string;
   nameEn: string;
+  code?: string;
   calculationBasis: PayrollCalculationBasis;
   cutoffDay: number; // e.g. 25th of month
   payday: number; // e.g. 28th of month
   currency: string;
-  employeeCount: number;
+  employeeCount?: number;
+  status?: "active" | "archived";
 }
 
 export type PayrollRunStatus =
   | "draft"
   | "calculating"
+  | "calculated"
   | "ready_for_review"
+  | "under_review"
   | "pending_approval"
   | "approved"
   | "confirmed_locked"
+  | "locked"
+  | "payment_processing"
   | "paid"
-  | "closed";
+  | "closed"
+  | "reversed";
+
+export type PayrollPaymentStatus =
+  | "not_processed"
+  | "payment_ready"
+  | "file_generated"
+  | "sent_to_bank"
+  | "partially_paid"
+  | "paid"
+  | "failed";
+
+export interface CompanyPayrollConfig {
+  companyId: string;
+  currency: string;
+  timezone: string;
+  payFrequency: "monthly" | "bi_weekly" | "weekly";
+  payrollCutoffDay: number;
+  payday: number;
+  calculationBasis: PayrollCalculationBasis;
+  workingDaysPerMonth: number;
+  roundingRule: "round_2" | "round_0" | "ceil_2" | "floor_2";
+  prorationPolicy: "fixed_30" | "calendar_days" | "working_days";
+  overtimeTreatment: "statutory_article_107" | "basic_only" | "gross_based" | "fixed_multiplier";
+  overtimeCustomMultiplier?: number;
+  unpaidLeaveTreatment: "fixed_30_basis" | "calendar_day_basis" | "working_day_basis";
+  statutoryRegime: "saudi_gosi" | "egypt_social_insurance" | "generic_statutory" | "none";
+  status: "active" | "suspended";
+}
+
+export interface SalaryComponent {
+  id: string;
+  companyId?: string;
+  code: string;
+  nameAr: string;
+  nameEn: string;
+  type: "earning" | "deduction" | "employer_contribution" | "employee_contribution" | "informational";
+  calculationMethod: "fixed" | "percentage" | "formula";
+  formulaExpression?: string;
+  isTaxable: boolean;
+  isStatutoryInsurable: boolean;
+  isRecurring: boolean;
+  effectiveFrom: string;
+  effectiveTo?: string;
+  rounding: string;
+  displayOrder: number;
+  status: "active" | "archived";
+}
+
+export interface SalaryStructure {
+  id: string;
+  companyId: string;
+  code: string;
+  nameAr: string;
+  nameEn: string;
+  description?: string;
+  version: number;
+  effectiveFrom: string;
+  effectiveTo?: string;
+  status: "active" | "archived";
+  components?: SalaryStructureComponent[];
+}
+
+export interface SalaryStructureComponent {
+  id: string;
+  structureId: string;
+  componentId: string;
+  defaultAmount?: number;
+  percentageOfBasic?: number;
+  isMandatory: boolean;
+  component?: SalaryComponent;
+}
+
+export interface EmployeeCompensationVersion {
+  id: string;
+  employeeId: string;
+  companyId: string;
+  salaryStructureId?: string;
+  version: number;
+  effectiveFrom: string;
+  effectiveTo?: string;
+  basicSalary: number;
+  housingAllowance: number;
+  transportAllowance: number;
+  otherAllowances: Array<{ code: string; nameAr: string; amount: number }>;
+  currency: string;
+  bankName?: string;
+  iban?: string;
+  payrollGroupId?: string;
+  statutoryApplicable: boolean;
+  statutoryScheme: string;
+  gosiSchemeTier?: "legacy" | "new_1445";
+  reason?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  status: "draft" | "pending_approval" | "approved" | "superseded" | "cancelled";
+}
+
+export interface StatutoryRuleSet {
+  id: string;
+  jurisdictionCode: string; // e.g. SA, EG
+  nameAr: string;
+  nameEn: string;
+  currency: string;
+  status: "active" | "archived";
+}
+
+export interface StatutoryRuleVersion {
+  id: string;
+  ruleSetId: string;
+  version: number;
+  nameAr: string;
+  nameEn: string;
+  effectiveFrom: string;
+  effectiveTo?: string;
+  wageCeiling: number;
+  wageFloor: number;
+  wageBasis: "basic_plus_housing" | "basic_only" | "gross_salary";
+  nationalPensionEmployeeRate: number;
+  nationalPensionEmployerRate: number;
+  sanedEmployeeRate: number;
+  sanedEmployerRate: number;
+  hazardsEmployerRate: number;
+  expatHazardsRate: number;
+  isActive: boolean;
+}
 
 export interface PayrollRun {
+  countryCode?: string;
+  countryPolicyId?: string;
   id: string;
-  payrollGroupId: string;
-  payrollGroupName: string;
+  companyId?: string;
+  payrollGroupId?: string;
+  payrollGroupName?: string;
   periodYear: number;
   periodMonth: number; // 1 to 12
+  periodId?: string;
+  calculationBasis?: string;
   status: PayrollRunStatus;
+  paymentStatus?: PayrollPaymentStatus;
+  currency?: string;
   totalEmployees: number;
   totalBasicSalary: number;
   totalAllowances: number;
@@ -615,11 +1454,128 @@ export interface PayrollRun {
   totalDeductions: number;
   totalNetSalary: number;
   totalEmployerGosi: number;
+  blockingExceptionsCount?: number;
+  warningsCount?: number;
   lockedAt?: string;
+  lockedBy?: string;
+  approvedAt?: string;
+  approvedBy?: string;
+  reopenedAt?: string;
+  reopenedBy?: string;
+  reopenReason?: string;
   paidAt?: string;
+  // Extended Payroll Run Scope & Options
+  branchId?: string;
+  branchName?: string;
+  departmentFilterId?: string;
+  departmentFilterName?: string;
+  jobCategoryFilter?: string;
+  periodStartDate?: string;
+  periodEndDate?: string;
+  customDaysCount?: number;
+  periodCalculationMode?: "full_month" | "custom_end_date" | "custom_days";
+  selectedEmployeeIds?: string[];
+  runNotes?: string;
+}
+
+export interface PayrollRunEmployee {
+  incomeTax?: number;
+  id: string;
+  payrollRunId: string;
+  employeeId: string;
+  compensationVersionId?: string;
+  employeeNo: string;
+  employeeName: string;
+  departmentName?: string;
+  branchName?: string;
+  jobTitle?: string;
+  jobCategory?: string;
+  nationality: string;
+  isSaudi: boolean;
+  bankName?: string;
+  iban?: string;
+  eligibleDays: number;
+  daysInPeriod: number;
+  basicSalary: number;
+  housingAllowance: number;
+  transportAllowance: number;
+  overtimeHours: number;
+  overtimeAmount: number;
+  bonusAmount: number;
+  unpaidLeaveDays: number;
+  unpaidLeaveDeduction: number;
+  absenceDays: number;
+  absenceDeduction: number;
+  loanDeduction: number;
+  gosiEmployee: number;
+  gosiEmployer: number;
+  otherDeductions: number;
+  grossSalary: number;
+  totalDeductions: number;
+  netSalary: number;
+  hasBlockingException: boolean;
+  status: "calculated" | "under_review" | "approved" | "locked" | "excluded";
+}
+
+export interface PayrollRunLine {
+  id: string;
+  payrollRunId: string;
+  runEmployeeId: string;
+  componentId?: string;
+  componentCode: string;
+  componentNameAr: string;
+  componentType: "earning" | "deduction" | "employer_contribution" | "employee_contribution" | "informational";
+  quantity: number;
+  rate: number;
+  amount: number;
+  isStatutoryInsurable: boolean;
+  calculationTrace: string;
+  sourceReference?: string;
+}
+
+export interface PayrollException {
+  id: string;
+  payrollRunId: string;
+  employeeId?: string;
+  employeeName?: string;
+  code: string;
+  titleAr: string;
+  messageAr: string;
+  severity: "warning" | "blocking";
+  details?: Record<string, unknown>;
+  isResolved: boolean;
+  resolvedAt?: string;
+}
+
+export interface PayrollPaymentBatch {
+  id: string;
+  companyId: string;
+  payrollRunId: string;
+  batchNumber: string;
+  bankAccountId?: string;
+  totalCount: number;
+  totalAmount: number;
+  currency: string;
+  status: "draft" | "file_generated" | "submitted" | "reconciled" | "failed";
+  bankReference?: string;
+  disbursedAt?: string;
+}
+
+export interface PayrollKpis {
+  latestRunId?: string;
+  latestPeriod: string;
+  latestRunStatus: PayrollRunStatus;
+  latestPaymentStatus: PayrollPaymentStatus;
+  totalMonthlyNet: number;
+  totalMonthlyEmployerGosi: number;
+  activeLoansCount: number;
+  activeLoansBalance: number;
+  pendingApprovalRunsCount: number;
+  blockingExceptionsCount: number;
 }
 
 export interface EmployeePayrollDetail {
+  incomeTax?: number;
   id: string;
   payrollRunId: string;
   employeeId: string;
@@ -646,12 +1602,23 @@ export interface EmployeePayrollDetail {
   absenceLateDeduction: number;
   loanInstallmentDeduction: number;
   gosiEmployeeDeduction: number;
+  gosiEmployerContribution?: number;
   otherDeductions: number;
   totalDeductions: number;
 
   // Net
   netSalary: number;
   notes?: string;
+
+  // Granular attendance, leave & penalty breakdown
+  absenceDays?: number;
+  lateMinutes?: number;
+  earlyDepartureMinutes?: number;
+  earlyDepartureDeduction?: number;
+  unpaidLeaveDays?: number;
+  sickLeaveDays?: number;
+  sickLeaveDeduction?: number;
+  penaltiesAmount?: number;
 }
 
 export interface LoanRecord {
@@ -713,6 +1680,7 @@ export interface ExpenseClaim {
   spentAt: string;
   merchantName: string;
   receiptUrl?: string;
+  receiptFileId?: string;
   description: string;
   policyWarningTriggered: boolean;
   status: "draft" | "submitted" | "approved" | "rejected" | "reimbursed";
@@ -756,6 +1724,8 @@ export interface EvaluationRecord {
   evaluatorName: string;
   evaluationType: "self" | "manager" | "peer" | "subordinate";
   overallScore: number; // e.g. 4.2 / 5.0
+  competencyScores?: Record<string, number>;
+  notes?: string;
   status: "pending" | "submitted" | "acknowledged";
   submittedAt?: string;
 }
@@ -823,6 +1793,7 @@ export interface Candidate {
   stage: CandidateStage;
   ratingScore: number; // 1 to 5
   cvUrl?: string;
+  cvFileId?: string;
   appliedDate: string;
   source: "website" | "linkedin" | "referral" | "agency";
   notesCount: number;
@@ -837,6 +1808,8 @@ export interface JobOffer {
   housingAllowance: number;
   transportAllowance: number;
   proposedStartDate: string;
+  offerFileId?: string;
+  offerFileUrl?: string;
   status: "draft" | "pending_approval" | "sent_to_candidate" | "accepted" | "declined";
 }
 
@@ -864,9 +1837,13 @@ export interface CompanyDocument {
   version: string;
   expiryDate?: string;
   fileUrl: string;
-  visibilityScope: "all" | "subsidiary" | "department";
+  fileId?: string;
+  visibilityScope: "all" | "subsidiary" | "department" | "hr_only";
   requiresAcknowledgment: boolean;
   acknowledgedCount: number;
+  departmentId?: string;
+  subsidiaryId?: string;
+  status?: "active" | "archived" | "inactive";
 }
 
 // ----------------------------------------------------------------------------

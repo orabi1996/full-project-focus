@@ -487,3 +487,17 @@
     scroll-behavior: auto !important;
   }
 }
+
+.focus-dashboard {
+  font-family: "IBM Plex Sans Arabic", "Plus Jakarta Sans", var(--font-sans);
+}
+
+.focus-dashboard-title {
+  font-family: "Alexandria", var(--font-sans);
+}
+
+.focus-dashboard .classera-kpi-card {
+  min-width: 0;
+  border-radius: 1rem;
+  font-variant-numeric: tabular-nums;
+}

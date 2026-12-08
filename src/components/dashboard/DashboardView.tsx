@@ -26,7 +26,6 @@ import {
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { toast } from "sonner";
-import { AppLogo } from "../common/AppLogo";
 import {
   AreaChart,
   Area,
@@ -53,12 +52,12 @@ import type {
 } from "../../lib/domains/dashboard/dashboard-types";
 
 // ─── Period Presets ─────────────────────────────────────────────────────────
-const PERIOD_PRESETS: { value: DashboardPeriodPreset; labelAr: string }[] = [
-  { value: "today",     labelAr: "اليوم" },
-  { value: "last7",     labelAr: "آخر 7 أيام" },
-  { value: "last30",    labelAr: "آخر 30 يوم" },
-  { value: "thisMonth", labelAr: "هذا الشهر" },
-  { value: "prevMonth", labelAr: "الشهر الماضي" },
+const PERIOD_PRESETS: { value: DashboardPeriodPreset; labelAr: string; labelEn: string }[] = [
+  { value: "today",     labelAr: "اليوم", labelEn: "Today" },
+  { value: "last7",     labelAr: "آخر 7 أيام", labelEn: "Last 7 days" },
+  { value: "last30",    labelAr: "آخر 30 يوم", labelEn: "Last 30 days" },
+  { value: "thisMonth", labelAr: "هذا الشهر", labelEn: "This month" },
+  { value: "prevMonth", labelAr: "الشهر الماضي", labelEn: "Last month" },
 ];
 
 function buildFiltersFromPreset(
@@ -115,7 +114,6 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
   const {
     t,
     language,
-    currentUser,
     company,
     orgUnits,
     auditLogs,
@@ -143,6 +141,7 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
     trend: trendData,
     integrationHealth,
     isLoading: analyticsLoading,
+    isError: analyticsError,
     isRefreshing,
     refetch,
   } = useDashboardAnalytics(filters, companyTimezone);
@@ -274,103 +273,20 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
     : null;
 
   return (
-    <div className="w-full space-y-6 pb-12">
-      {/* 1. Executive Welcome & Command Center Header */}
-      <div className="relative overflow-hidden rounded-3xl bg-card border border-border/80 p-6 md:p-8 shadow-xs">
-        <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
-        <div className="absolute -left-10 -bottom-10 opacity-[0.04] pointer-events-none hidden sm:block">
-          <AppLogo height={200} />
-        </div>
-
-        <div className="relative z-10 flex flex-col justify-between gap-6 xl:flex-row xl:items-center">
-          {/* Welcome & System State */}
-          <div className="space-y-3.5 flex-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-primary/10 text-primary border border-primary/20 px-3 py-1 text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs">
-                <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-                مركز القيادة والرقابة التشغيلية المعتمدة
-              </span>
-              <Badge
-                variant="outline"
-                className="rounded-full border-border/80 text-muted-foreground text-xs font-semibold px-3 py-0.5"
-              >
-                {company.legalNameAr}
-              </Badge>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-[11px] font-bold border border-emerald-500/20">
-                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-ping" />
-                لوحة القيادة التشغيلية
-              </span>
-            </div>
-
-            <div className="space-y-1">
-              <h1 className="text-2xl md:text-3xl font-black text-foreground tracking-tight">
-                {t.dashboard.welcome}،{" "}
-                <span className="text-primary">
-                  {language === "ar"
-                    ? `${currentUser.firstNameAr} ${currentUser.lastNameAr}`.replace(/\(مدير النظام\)/g, "").trim()
-                    : `${currentUser.firstNameEn} ${currentUser.lastNameEn}`.replace(/\(مدير النظام\)/g, "").trim()}
-                </span>
-              </h1>
-              <p className="text-xs md:text-sm text-muted-foreground font-medium flex flex-wrap items-center gap-2">
-                <span>متابعة مركزية لكافة مؤشرات العمليات، الأجور، والامتثال وفق الأنظمة السعودية</span>
-                <span className="text-muted-foreground/40 hidden sm:inline">•</span>
-                <span className="font-semibold text-foreground/80 flex items-center gap-1.5">
-                  <Calendar className="h-3.5 w-3.5 text-primary" />
-                  {todayFormatted}
-                </span>
-              </p>
-            </div>
-
-            {/* Micro Pulse Metrics Banner */}
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              <div className="inline-flex items-center gap-2 rounded-xl bg-muted/60 border border-border/70 px-3 py-1.5 text-xs">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                <span className="text-muted-foreground">حضور اليوم:</span>
-                {analyticsLoading ? (
-                  <span className="w-8 h-3 bg-muted animate-pulse rounded" />
-                ) : attendanceRateFormatted ? (
-                  <span className="font-bold text-foreground font-mono">
-                    {attendanceRateFormatted}
-                  </span>
-                ) : (
-                  <Unavailable reason={attendance?.reasonUnavailable} />
-                )}
-              </div>
-
-              <div className="inline-flex items-center gap-2 rounded-xl bg-muted/60 border border-border/70 px-3 py-1.5 text-xs">
-                <span className="h-2 w-2 rounded-full bg-primary" />
-                <span className="text-muted-foreground">نسبة السعوديين:</span>
-                {analyticsLoading ? (
-                  <span className="w-10 h-3 bg-muted animate-pulse rounded" />
-                ) : headcount?.available ? (
-                  <span className="font-bold text-primary font-mono">{saudizationRate}%</span>
-                ) : (
-                  <Unavailable reason={headcount?.reasonUnavailable} />
-                )}
-              </div>
-
-              <div className="inline-flex items-center gap-2 rounded-xl bg-amber-500/10 border border-amber-500/20 px-3 py-1.5 text-xs">
-                <span className="h-2 w-2 rounded-full bg-amber-500" />
-                <span className="text-amber-800 dark:text-amber-300 font-semibold">بانتظار القرار:</span>
-                <span className="font-bold text-amber-700 dark:text-amber-400 font-mono">
-                  {pendingCount} طلبات
-                </span>
-              </div>
-
-              <div className="inline-flex items-center gap-2 rounded-xl bg-purple-500/10 border border-purple-500/20 px-3 py-1.5 text-xs">
-                <span className="h-2 w-2 rounded-full bg-purple-500" />
-                <span className="text-purple-800 dark:text-purple-300 font-semibold">مسير الرواتب:</span>
-                {analyticsLoading ? (
-                  <span className="w-12 h-3 bg-muted animate-pulse rounded" />
-                ) : payroll?.available && payroll.status ? (
-                  <span className="font-bold text-purple-700 dark:text-purple-400 font-mono">
-                    {payroll.status === "paid" ? "مدفوع" : payroll.status === "confirmed_locked" ? "معتمد ومقفل" : "قيد التحضير"}
-                  </span>
-                ) : (
-                  <Unavailable reason={payroll?.reasonUnavailable} />
-                )}
-              </div>
-            </div>
+    <div className="focus-dashboard w-full space-y-6 pb-12">
+      <header className="overflow-hidden rounded-3xl border border-border bg-card shadow-sm">
+        <div className="flex flex-col justify-between gap-6 bg-linear-to-br from-primary/10 via-transparent to-transparent p-5 sm:p-8 xl:flex-row xl:items-end">
+          <div className="min-w-0 space-y-3">
+            <p className="text-sm font-semibold text-primary">
+              {language === "ar" ? company.legalNameAr : company.legalNameEn || company.legalNameAr}
+            </p>
+            <h1 className="focus-dashboard-title text-3xl font-bold leading-tight text-foreground sm:text-5xl">
+              {language === "ar" ? "لوحة المؤشرات" : "HR dashboard"}
+            </h1>
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Calendar className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+              {todayFormatted}
+            </p>
           </div>
 
           {/* Period Selector + Quick Launchers */}
@@ -382,13 +298,14 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
                   key={p.value}
                   type="button"
                   onClick={() => handlePreset(p.value)}
+                  aria-pressed={filters.preset === p.value}
                   className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-all ${
                     filters.preset === p.value
                       ? "bg-primary text-primary-foreground border-primary shadow-sm"
                       : "bg-muted/60 text-muted-foreground border-border/70 hover:bg-muted"
                   }`}
                 >
-                  {p.labelAr}
+                  {language === "ar" ? p.labelAr : p.labelEn}
                 </button>
               ))}
               <button
@@ -396,6 +313,7 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
                 onClick={refetch}
                 className="p-1.5 rounded-full border border-border/70 text-muted-foreground hover:text-foreground hover:bg-muted transition-all cursor-pointer"
                 title="تحديث البيانات"
+                aria-label={language === "ar" ? "تحديث البيانات" : "Refresh dashboard"}
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
               </button>
@@ -407,7 +325,7 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
                 className="rounded-2xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs gap-2 shadow-sm px-4 h-11 cursor-pointer transition-all hover:scale-[1.02]"
               >
                 <Clock className="h-4 w-4" />
-                تسجيل حضور وانصراف
+                {language === "ar" ? "تسجيل حضور وانصراف" : "Record attendance"}
               </Button>
 
               <Button
@@ -416,7 +334,7 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
                 className="rounded-2xl font-bold text-xs gap-2 px-4 h-11 border-border/80 hover:bg-muted/70 cursor-pointer shadow-2xs relative"
               >
                 <AlertCircle className="h-4 w-4 text-amber-500" />
-                الطلبات المعلقة
+                {language === "ar" ? "الطلبات المعلقة" : "Pending requests"}
                 {pendingCount > 0 && (
                   <span className="rounded-full bg-amber-500 text-white font-mono text-[10px] font-black px-1.5 py-0.2">
                     {pendingCount}
@@ -430,7 +348,7 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
                 className="rounded-2xl font-bold text-xs gap-2 px-4 h-11 border-border/80 hover:bg-muted/70 cursor-pointer shadow-2xs text-purple-700 dark:text-purple-400 hover:text-purple-800"
               >
                 <Wallet className="h-4 w-4" />
-                مسير الرواتب
+                {language === "ar" ? "مسير الرواتب" : "Payroll"}
               </Button>
 
               <Button
@@ -439,15 +357,24 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
                 className="rounded-2xl font-bold text-xs gap-2 px-3.5 h-11 hover:bg-muted/70 text-muted-foreground hover:text-foreground cursor-pointer"
               >
                 <Users className="h-4 w-4" />
-                دليل الموظفين
+                {language === "ar" ? "دليل الموظفين" : "Employee directory"}
               </Button>
             </div>
           </div>
         </div>
-      </div>
+      </header>
+
+      {analyticsError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-foreground">
+          <span>{language === "ar" ? "تعذّر تحميل بعض مؤشرات اللوحة." : "Some dashboard metrics could not be loaded."}</span>
+          <Button variant="outline" size="sm" disabled={isRefreshing} onClick={refetch}>
+            {language === "ar" ? "إعادة المحاولة" : "Try again"}
+          </Button>
+        </div>
+      )}
 
       {/* 2. 6-Column High-Impact KPI Metric Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3.5">
+      <div className="grid grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-6 gap-4">
         {/* Metric 1: Total Employees */}
         <div
           onClick={() => onNavigate("employees")}

@@ -48,6 +48,8 @@ import { toast } from "sonner";
 import { latestEmployeePayroll, employeeLeaveBalances } from "../../lib/utils/ess-records";
 import {
   PROFILE_CHANGE_FIELDS_CATALOG,
+  type AuthenticatedEmployeeContext,
+  type EmployeeSelfProfile,
   useAuthenticatedEmployeeContext,
   useMyProfileChangeRequests,
   useManagerTeamSummary,
@@ -63,8 +65,69 @@ export type MssSubTab = "team_overview" | "team_approvals" | "team_attendance";
 export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = ({
   onNavigate,
 }) => {
+  const { language } = useApp();
   const {
-    currentUser,
+    data: authContext,
+    refetch: refetchAuthContext,
+    isPending: profilePending,
+    isError: profileError,
+    isFetching: profileFetching,
+  } = useAuthenticatedEmployeeContext();
+  if (profilePending || profileError || !authContext?.employee) {
+    const ar = language === "ar";
+    const message = profilePending
+      ? ar
+        ? "جاري تحميل ملف الموظف…"
+        : "Loading your employee profile…"
+      : profileError
+        ? ar
+          ? "تعذّر تحميل ملف الموظف."
+          : "We couldn't load your employee profile."
+        : ar
+          ? "حسابك غير مرتبط بملف موظف في هذه المنشأة. تواصل مع الموارد البشرية."
+          : "Your account has no employee profile in this company. Contact HR.";
+
+    return (
+      <section className="mx-auto my-8 max-w-lg rounded-2xl border bg-card p-6 text-center">
+        <h1 className="text-xl font-bold">{ar ? "الخدمة الذاتية" : "Employee self-service"}</h1>
+        <p role={profileError ? "alert" : "status"} className="mt-3 text-sm text-muted-foreground">
+          {message}
+        </p>
+        {!profilePending && (
+          <Button
+            className="mt-4"
+            disabled={profileFetching}
+            onClick={() => void refetchAuthContext()}
+          >
+            {ar ? "إعادة المحاولة" : "Try again"}
+          </Button>
+        )}
+      </section>
+    );
+  }
+
+  return (
+    <EssLoadedView
+      onNavigate={onNavigate}
+      authContext={authContext}
+      empProfile={authContext.employee}
+      refetchAuthContext={refetchAuthContext}
+    />
+  );
+};
+
+function EssLoadedView({
+  onNavigate,
+  authContext,
+  empProfile,
+  refetchAuthContext,
+}: {
+  onNavigate: (tabId: string) => void;
+  authContext: AuthenticatedEmployeeContext;
+  empProfile: EmployeeSelfProfile;
+  refetchAuthContext: () => Promise<unknown>;
+}) {
+  const {
     leaveBalances,
     leaveTypes,
     punchInOut,
@@ -92,7 +155,6 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
   const [showSensitiveData, setShowSensitiveData] = useState(false);
 
   // ESS & MSS Server Queries & Mutations
-  const { data: authContext, refetch: refetchAuthContext } = useAuthenticatedEmployeeContext();
   const { data: profileChangeRequests = [], refetch: refetchPcr } = useMyProfileChangeRequests();
   const isManagerUser = Boolean(
     authContext?.is_manager ||
@@ -147,46 +209,11 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
   const [pcrReason, setPcrReason] = useState("");
 
   // Direct Contact Edit State
-  const [directPhone, setDirectPhone] = useState(currentUser.phone || "0551234567");
+  const [directPhone, setDirectPhone] = useState(empProfile.phone || "");
   const [directPersonalEmail, setDirectPersonalEmail] = useState("");
-  const [emergencyName, setEmergencyName] = useState(currentUser.emergencyContact?.name || "");
-  const [emergencyPhone, setEmergencyPhone] = useState(currentUser.emergencyContact?.phone || "");
-  const [emergencyRelation, setEmergencyRelation] = useState(currentUser.emergencyContact?.relation || "أب");
-
-  // Profile resolution (server context preferred, fallback to AppContext currentUser)
-  const empProfile = authContext?.employee || {
-    id: currentUser.id,
-    company_id: company.id,
-    employee_no: currentUser.employeeNo,
-    first_name_ar: currentUser.firstNameAr,
-    last_name_ar: currentUser.lastNameAr,
-    first_name_en: currentUser.firstNameEn,
-    last_name_en: currentUser.lastNameEn,
-    full_name: `${currentUser.firstNameAr} ${currentUser.lastNameAr}`,
-    email: currentUser.email,
-    phone: currentUser.phone,
-    job_title_ar: currentUser.jobTitleAr,
-    job_title_en: currentUser.jobTitleEn,
-    department_id: currentUser.departmentId,
-    department_name: currentUser.departmentName || "تقنية المعلومات",
-    manager_id: currentUser.managerId || null,
-    manager_name: "سارة المنصور",
-    status: currentUser.status,
-    hire_date: currentUser.hireDate,
-    contract_type: currentUser.contractType || "full_time",
-    national_id_or_iqama: currentUser.nationalIdOrIqama,
-    nationality: currentUser.nationality,
-    gender: currentUser.gender || "male",
-    marital_status: currentUser.maritalStatus || "single",
-    avatar_url: currentUser.avatarUrl,
-    basic_salary: currentUser.basicSalary,
-    housing_allowance: currentUser.housingAllowance || 0,
-    transport_allowance: currentUser.transportAllowance || 0,
-    total_salary: currentUser.totalSalary,
-    bank_iban: currentUser.iban || "SA0380000000608010167519",
-    bank_name: currentUser.bankName || "مصرف الراجحي",
-    emergency_contact: currentUser.emergencyContact || null,
-  };
+  const [emergencyName, setEmergencyName] = useState(empProfile.emergency_contact?.name || "");
+  const [emergencyPhone, setEmergencyPhone] = useState(empProfile.emergency_contact?.phone || "");
+  const [emergencyRelation, setEmergencyRelation] = useState(empProfile.emergency_contact?.relation || "أب");
 
   // Balances & Payroll resolution
   const myBalances = employeeLeaveBalances(empProfile.id, leaveBalances, dataMode === "demo");

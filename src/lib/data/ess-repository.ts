@@ -185,29 +185,19 @@ const DEMO_TEAM_MEMBERS: ManagerTeamMember[] = [
 export async function fetchAuthenticatedEmployeeContextServer(
   companyId?: string,
 ): Promise<AuthenticatedEmployeeContext> {
-  try {
-    const { data, error } = await db.rpc("get_authenticated_employee_context", {
-      p_company_id: companyId || null,
-    });
-
-    if (!error && data && data.found) {
-      return {
-        found: true,
-        employee: data.employee as EmployeeSelfProfile,
-        is_manager: Boolean(data.is_manager),
-        direct_reports_count: Number(data.direct_reports_count || 0),
-      };
-    }
-  } catch (err) {
-    console.warn("[EssRepo] RPC get_authenticated_employee_context failed or unavailable:", err);
+  const { data, error } = await db.rpc("get_authenticated_employee_context", {
+    p_company_id: companyId || null,
+  });
+  if (error) throw error;
+  if (!data || typeof data.found !== "boolean" || (data.found && !data.employee?.id)) {
+    throw new Error("Invalid employee context response");
   }
 
-  // Graceful fallback for demo or unlinked environment
   return {
-    found: true,
-    employee: DEMO_EMPLOYEE_SELF,
-    is_manager: false,
-    direct_reports_count: 0,
+    found: data.found,
+    employee: data.found ? (data.employee as EmployeeSelfProfile) : null,
+    is_manager: data.found && Boolean(data.is_manager),
+    direct_reports_count: data.found ? Number(data.direct_reports_count || 0) : 0,
   };
 }
 
@@ -430,11 +420,21 @@ export async function reviewProfileChangeRequestRecord(params: {
 // ============================================================================
 export function useAuthenticatedEmployeeContext(companyId?: string) {
   const { company } = useBootstrapData();
+  const { isDemo, user } = useAuth();
   const effectiveCompanyId = companyId || company?.id;
 
-  return useQuery({
-    queryKey: essQueryKeys.profile(effectiveCompanyId),
-    queryFn: () => fetchAuthenticatedEmployeeContextServer(effectiveCompanyId),
+  return useQuery<AuthenticatedEmployeeContext>({
+    queryKey: [...essQueryKeys.profile(effectiveCompanyId), isDemo ? "demo" : user?.id],
+    enabled: isDemo || Boolean(user?.id),
+    queryFn: () =>
+      isDemo
+        ? {
+            found: true,
+            employee: DEMO_EMPLOYEE_SELF,
+            is_manager: false,
+            direct_reports_count: 0,
+          }
+        : fetchAuthenticatedEmployeeContextServer(effectiveCompanyId),
     staleTime: 60 * 1000,
   });
 }

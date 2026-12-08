@@ -5,6 +5,7 @@
 // ============================================================================
 
 import type { StatutoryRuleMetadata } from "./egypt";
+import { roundHalfUp, sanitizeNonNegativeNumber } from "./numeric-guards";
 
 export const KUWAIT_SOURCES: Record<string, StatutoryRuleMetadata> = {
   socialInsurance: {
@@ -48,7 +49,8 @@ export function calculateKuwaitSocialInsurance(wage: number, isKuwaiti: boolean)
   employerContribution: number;
   totalEmployeeDeduction: number;
 } {
-  if (!isKuwaiti) {
+  const safeWage = sanitizeNonNegativeNumber(wage);
+  if (!isKuwaiti || safeWage <= 0) {
     return {
       insurableWage: 0,
       employeeContribution: 0,
@@ -59,12 +61,12 @@ export function calculateKuwaitSocialInsurance(wage: number, isKuwaiti: boolean)
 
   const minBasis = 230;
   const maxBasis = 2750; // 2,750 KWD statutory cap
-  const insurableWage = Math.min(maxBasis, Math.max(minBasis, wage));
+  const insurableWage = roundHalfUp(Math.min(maxBasis, Math.max(minBasis, safeWage)), 3);
 
   // 10.5% employee contribution (7.5% basic + 2.5% supplementary + 0.5% unemployment)
-  const employeeContribution = Math.round(insurableWage * 0.105 * 1000) / 1000;
+  const employeeContribution = roundHalfUp(insurableWage * 0.105, 3);
   // 11.5% employer contribution (10% pension + 1.5% unemployment)
-  const employerContribution = Math.round(insurableWage * 0.115 * 1000) / 1000;
+  const employerContribution = roundHalfUp(insurableWage * 0.115, 3);
 
   return {
     insurableWage,

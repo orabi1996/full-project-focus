@@ -27,9 +27,14 @@ function EmployeeProfileRoute() {
   const canViewAllEmployees = canAccessModule(currentRole, "employees");
   const isSelf = currentUser?.id === employeeId;
 
+  const fallbackRoute = canViewAllEmployees ? "/employees" : "/ess";
+
   if (!canViewAllEmployees && !isSelf) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] p-6 text-center">
+      <div
+        role="alert"
+        className="flex flex-col items-center justify-center min-h-[60vh] p-6 text-center"
+      >
         <div className="h-16 w-16 rounded-full bg-destructive/10 text-destructive flex items-center justify-center mb-4">
           <UserX className="h-8 w-8" />
         </div>
@@ -66,11 +71,11 @@ function EmployeeProfileRoute() {
           لم يتم العثور على سجل للموظف بالمعرّف ({employeeId}). قد يكون تم نقله أو حذفه من المنظومة.
         </p>
         <Button
-          onClick={() => navigate({ to: "/employees" })}
+          onClick={() => navigate({ to: fallbackRoute })}
           className="rounded-full text-xs font-bold gap-2 cursor-pointer"
         >
           <ArrowRight className="h-4 w-4" />
-          العودة لدليل الموظفين
+          {canViewAllEmployees ? "العودة لدليل الموظفين" : "العودة للخدمة الذاتية"}
         </Button>
       </div>
     );
@@ -86,7 +91,7 @@ function EmployeeProfileRoute() {
     >
       <EmployeeFullProfileView
         employeeId={employeeId}
-        onBack={() => navigate({ to: "/employees" })}
+        onBack={() => navigate({ to: fallbackRoute })}
       />
     </Suspense>
   );

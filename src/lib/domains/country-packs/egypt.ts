@@ -4,6 +4,8 @@
 // src/lib/domains/country-packs/egypt.ts
 // ============================================================================
 
+import { roundHalfUp, sanitizeNonNegativeNumber } from "./numeric-guards";
+
 export interface StatutoryRuleMetadata {
   ruleCode: string;
   sourceAuthority: string;
@@ -111,8 +113,14 @@ export function calculateEgyptPayrollTax(
     (options?.effectiveDate && options.effectiveDate >= "2027-01-01" && !options?.ruleVersion);
   const ruleVersion = options?.ruleVersion ?? (is2027 ? "EG-2027-V1" : "EG-2024-V1");
   const brackets = is2027 ? EGYPT_TAX_BRACKETS_2027 : EGYPT_TAX_BRACKETS;
-  const personalExemption = options?.personalExemptionOverride ?? (is2027 ? 24000 : 20000);
-  const netMonthlyAfterPreTax = Math.max(0, monthlyGrossTaxable - (options?.socialInsuranceDeductionMonthly ?? 0));
+  const defaultExemption = is2027 ? 24000 : 20000;
+  const personalExemption =
+    options?.personalExemptionOverride !== undefined
+      ? sanitizeNonNegativeNumber(options.personalExemptionOverride)
+      : defaultExemption;
+  const safeGrossTaxable = sanitizeNonNegativeNumber(monthlyGrossTaxable);
+  const safeSiDeduction = sanitizeNonNegativeNumber(options?.socialInsuranceDeductionMonthly ?? 0);
+  const netMonthlyAfterPreTax = Math.max(0, safeGrossTaxable - safeSiDeduction);
   const annualGross = netMonthlyAfterPreTax * 12;
   const taxableNetAnnual = Math.max(0, annualGross - personalExemption);
 
@@ -135,26 +143,27 @@ export function calculateEgyptPayrollTax(
       const taxableSlice = b.upperBound
         ? Math.min(taxableNetAnnual, b.upperBound) - b.lowerBound
         : taxableNetAnnual - b.lowerBound;
-      const annualSliceTax = Math.round(taxableSlice * b.rate * 100) / 100;
+      const annualSliceTax = roundHalfUp(taxableSlice * b.rate, 2);
       totalAnnualTax += annualSliceTax;
       bracketBreakdown.push({
         order: b.order,
         lowerBound: b.lowerBound,
         upperBound: b.upperBound,
         rate: b.rate,
-        taxableSliceAmount: Math.round(taxableSlice * 100) / 100,
+        taxableSliceAmount: roundHalfUp(taxableSlice, 2),
         annualSliceTax,
       });
     }
   }
 
-  const monthlyTax = Math.round((totalAnnualTax / 12) * 100) / 100;
-  const effectiveRate = annualGross > 0 ? Math.round((totalAnnualTax / annualGross) * 10000) / 100 : 0;
+  const roundedAnnualTax = roundHalfUp(totalAnnualTax, 2);
+  const monthlyTax = roundHalfUp(roundedAnnualTax / 12, 2);
+  const effectiveRate = annualGross > 0 ? roundHalfUp((roundedAnnualTax / annualGross) * 100, 2) : 0;
 
   return {
     monthlyTax,
-    annualTax: Math.round(totalAnnualTax * 100) / 100,
-    taxableNetAnnual: Math.round(taxableNetAnnual * 100) / 100,
+    annualTax: roundedAnnualTax,
+    taxableNetAnnual: roundHalfUp(taxableNetAnnual, 2),
     personalExemption,
     effectiveRate,
     ruleVersion,
@@ -184,7 +193,8 @@ export function calculateEgyptSocialInsurance(
     (options?.effectiveDate && options.effectiveDate >= "2027-01-01" && !options?.ruleVersion);
   const ruleVersion = options?.ruleVersion ?? (is2027 ? "EG-2027-V1" : "EG-2024-V1");
 
-  if (options?.isExempt) {
+  const safeGrossWage = sanitizeNonNegativeNumber(grossWage);
+  if (options?.isExempt || safeGrossWage <= 0) {
     return {
       insurableWage: 0,
       employeeContribution: 0,
@@ -199,17 +209,17 @@ export function calculateEgyptSocialInsurance(
 
   const minBasis = is2027 ? 2300 : 2000;
   const maxBasis = is2027 ? 14500 : 12600;
-  const insurableWage = Math.min(maxBasis, Math.max(minBasis, grossWage));
+  const insurableWage = roundHalfUp(Math.min(maxBasis, Math.max(minBasis, safeGrossWage)), 2);
 
   const employeeRate = 0.11; // 11%
   const employerRate = 0.1875; // 18.75%
   const martyrsFundRate = 0.0005; // 0.05% (Law 4 of 2021)
   const emergencyFundRate = 0.01; // 1% of basic/insurable wage (Law 156 of 2002)
 
-  const employeeContribution = Math.round(insurableWage * employeeRate * 100) / 100;
-  const employerContribution = Math.round(insurableWage * employerRate * 100) / 100;
-  const martyrsFund = Math.round(insurableWage * martyrsFundRate * 100) / 100;
-  const emergencyFund = Math.round(insurableWage * emergencyFundRate * 100) / 100;
+  const employeeContribution = roundHalfUp(insurableWage * employeeRate, 2);
+  const employerContribution = roundHalfUp(insurableWage * employerRate, 2);
+  const martyrsFund = roundHalfUp(insurableWage * martyrsFundRate, 2);
+  const emergencyFund = roundHalfUp(insurableWage * emergencyFundRate, 2);
 
   return {
     insurableWage,
@@ -217,8 +227,8 @@ export function calculateEgyptSocialInsurance(
     employerContribution,
     martyrsFund,
     emergencyFund,
-    totalEmployeeDeduction: Math.round((employeeContribution + martyrsFund) * 100) / 100,
-    totalEmployerCost: Math.round((employerContribution + emergencyFund) * 100) / 100,
+    totalEmployeeDeduction: roundHalfUp(employeeContribution + martyrsFund, 2),
+    totalEmployerCost: roundHalfUp(employerContribution + emergencyFund, 2),
     ruleVersion,
   };
 }

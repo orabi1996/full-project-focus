@@ -5,6 +5,7 @@
 // ============================================================================
 
 import type { StatutoryRuleMetadata } from "./egypt";
+import { roundHalfUp, sanitizeNonNegativeNumber } from "./numeric-guards";
 
 export const BAHRAIN_SOURCES: Record<string, StatutoryRuleMetadata> = {
   socialInsurance: {
@@ -48,14 +49,24 @@ export function calculateBahrainSocialInsurance(wage: number, isBahraini: boolea
   employerContribution: number;
   totalEmployeeDeduction: number;
 } {
+  const safeWage = sanitizeNonNegativeNumber(wage);
+  if (safeWage <= 0) {
+    return {
+      insurableWage: 0,
+      employeeContribution: 0,
+      employerContribution: 0,
+      totalEmployeeDeduction: 0,
+    };
+  }
+
   const maxBasis = 4000; // 4,000 BHD cap
   const minBasis = isBahraini ? 100 : 50;
-  const insurableWage = Math.min(maxBasis, Math.max(minBasis, wage));
+  const insurableWage = roundHalfUp(Math.min(maxBasis, Math.max(minBasis, safeWage)), 3);
 
   if (!isBahraini) {
     // 1% unemployment employee, 3% work injury employer
-    const employeeContribution = Math.round(insurableWage * 0.01 * 1000) / 1000;
-    const employerContribution = Math.round(insurableWage * 0.03 * 1000) / 1000;
+    const employeeContribution = roundHalfUp(insurableWage * 0.01, 3);
+    const employerContribution = roundHalfUp(insurableWage * 0.03, 3);
     return {
       insurableWage,
       employeeContribution,
@@ -65,9 +76,9 @@ export function calculateBahrainSocialInsurance(wage: number, isBahraini: boolea
   }
 
   // 8% employee (7% retirement + 1% unemployment)
-  const employeeContribution = Math.round(insurableWage * 0.08 * 1000) / 1000;
+  const employeeContribution = roundHalfUp(insurableWage * 0.08, 3);
   // 16% employer (12% retirement + 3% work injury + 1% unemployment)
-  const employerContribution = Math.round(insurableWage * 0.16 * 1000) / 1000;
+  const employerContribution = roundHalfUp(insurableWage * 0.16, 3);
 
   return {
     insurableWage,

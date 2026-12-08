@@ -5,6 +5,7 @@
 // ============================================================================
 
 import type { StatutoryRuleMetadata } from "./egypt";
+import { roundHalfUp, sanitizeNonNegativeNumber } from "./numeric-guards";
 
 export const UAE_SOURCES: Record<string, StatutoryRuleMetadata> = {
   socialInsurance: {
@@ -48,7 +49,8 @@ export function calculateUaeSocialInsurance(wage: number, isEmirati: boolean): {
   employerContribution: number;
   totalEmployeeDeduction: number;
 } {
-  if (!isEmirati) {
+  const safeWage = sanitizeNonNegativeNumber(wage);
+  if (!isEmirati || safeWage <= 0) {
     return {
       insurableWage: 0,
       employeeContribution: 0,
@@ -59,12 +61,12 @@ export function calculateUaeSocialInsurance(wage: number, isEmirati: boolean): {
 
   const minBasis = 1000;
   const maxBasis = 70000; // 70,000 AED cap under Decree-Law 57/2023
-  const insurableWage = Math.min(maxBasis, Math.max(minBasis, wage));
+  const insurableWage = roundHalfUp(Math.min(maxBasis, Math.max(minBasis, safeWage)), 2);
 
   // 11% employee contribution
-  const employeeContribution = Math.round(insurableWage * 0.11 * 100) / 100;
+  const employeeContribution = roundHalfUp(insurableWage * 0.11, 2);
   // 15% employer contribution
-  const employerContribution = Math.round(insurableWage * 0.15 * 100) / 100;
+  const employerContribution = roundHalfUp(insurableWage * 0.15, 2);
 
   return {
     insurableWage,

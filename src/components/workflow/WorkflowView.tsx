@@ -456,7 +456,7 @@ export const WorkflowView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" dir="rtl" data-testid="workflow-view">
       {/* Executive Page Header */}
       <div className="classera-page-header">
         <div>
@@ -489,17 +489,19 @@ export const WorkflowView: React.FC = () => {
               variant="outline"
               size="sm"
               onClick={() => navigate({ to: "/setup?tab=workflows" as any })}
+              data-testid="workflow-setup-link-btn"
               className="rounded-full font-bold text-xs gap-1.5 border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10 h-10 px-4 cursor-pointer"
             >
-              <Settings className="h-3.5 w-3.5" />
+              <Settings className="h-3.5 w-3.5" aria-hidden="true" />
               تهيئة مسارات الاعتماد والتفويض
             </Button>
           )}
           <Button
             onClick={() => setIsNewRequestOpen(true)}
+            data-testid="workflow-new-request-btn"
             className="classera-btn-primary rounded-full font-bold text-xs gap-1.5 shadow-xs h-10 px-5 cursor-pointer"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4" aria-hidden="true" />
             تقديم طلب جديد
           </Button>
         </div>
@@ -507,7 +509,10 @@ export const WorkflowView: React.FC = () => {
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="classera-kpi-card p-5 shadow-xs flex items-center justify-between">
+        <div
+          className="classera-kpi-card p-5 shadow-xs flex items-center justify-between"
+          data-testid="workflow-kpi-inbox"
+        >
           <div>
             <span className="text-[11px] font-bold text-muted-foreground">
               صندوق الوارد (بانتظار قرارك)
@@ -517,12 +522,15 @@ export const WorkflowView: React.FC = () => {
             </p>
             <span className="text-[10px] text-muted-foreground font-bold">معاملات تتطلب اتخاذ إجراء</span>
           </div>
-          <div className="h-11 w-11 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-600">
+          <div className="h-11 w-11 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-600" aria-hidden="true">
             <Clock className="h-6 w-6" />
           </div>
         </div>
 
-        <div className="classera-kpi-card p-5 shadow-xs flex items-center justify-between">
+        <div
+          className="classera-kpi-card p-5 shadow-xs flex items-center justify-between"
+          data-testid="workflow-kpi-my-requests"
+        >
           <div>
             <span className="text-[11px] font-bold text-muted-foreground">طلباتي الجارية</span>
             <p className="text-2xl font-black text-foreground mt-0.5 font-tabular-nums font-mono">
@@ -532,12 +540,15 @@ export const WorkflowView: React.FC = () => {
               {kpis?.myApproved ?? myRequests.filter((r) => r.status === "approved").length} معتمد • {kpis?.myReturned ?? myRequests.filter((r) => r.status === "returned").length} معاد للاستكمال
             </span>
           </div>
-          <div className="h-11 w-11 rounded-2xl bg-primary/10 flex items-center justify-center text-primary">
+          <div className="h-11 w-11 rounded-2xl bg-primary/10 flex items-center justify-center text-primary" aria-hidden="true">
             <Send className="h-6 w-6" />
           </div>
         </div>
 
-        <div className="classera-kpi-card p-5 shadow-xs flex items-center justify-between">
+        <div
+          className="classera-kpi-card p-5 shadow-xs flex items-center justify-between"
+          data-testid="workflow-kpi-chains"
+        >
           <div>
             <span className="text-[11px] font-bold text-muted-foreground">
               سلاسل الاعتماد النشطة
@@ -549,12 +560,15 @@ export const WorkflowView: React.FC = () => {
               مسارات حوكمة مُعرفة حسب النطاق
             </span>
           </div>
-          <div className="h-11 w-11 rounded-2xl bg-primary/10 flex items-center justify-center text-primary">
+          <div className="h-11 w-11 rounded-2xl bg-primary/10 flex items-center justify-center text-primary" aria-hidden="true">
             <Layers className="h-6 w-6" />
           </div>
         </div>
 
-        <div className="classera-kpi-card p-5 shadow-xs flex items-center justify-between">
+        <div
+          className="classera-kpi-card p-5 shadow-xs flex items-center justify-between"
+          data-testid="workflow-kpi-delegations"
+        >
           <div>
             <span className="text-[11px] font-bold text-muted-foreground">
               قواعد تفويض الصلاحيات
@@ -566,7 +580,7 @@ export const WorkflowView: React.FC = () => {
               تفويضات سارية وموثقة
             </span>
           </div>
-          <div className="h-11 w-11 rounded-2xl bg-emerald-500/10 flex items-center justify-center text-emerald-600">
+          <div className="h-11 w-11 rounded-2xl bg-emerald-500/10 flex items-center justify-center text-emerald-600" aria-hidden="true">
             <UserCheck className="h-6 w-6" />
           </div>
         </div>
@@ -574,40 +588,59 @@ export const WorkflowView: React.FC = () => {
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="space-y-4">
-        <TabsList className="classera-tabs-strip">
-          <TabsTrigger value="inbox" className="rounded-xl text-xs font-bold gap-1.5 py-2">
-            <Clock className="h-3.5 w-3.5 text-amber-500" />
+        <TabsList className="classera-tabs-strip" data-testid="workflow-tabs">
+          <TabsTrigger
+            value="inbox"
+            data-testid="workflow-tab-inbox"
+            className="rounded-xl text-xs font-bold gap-1.5 py-2"
+          >
+            <Clock className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
             صندوق الوارد للاعتماد
             {(kpis?.inboxPending || inboxRequests.length) > 0 && (
-              <Badge className="mr-1 bg-amber-500 text-white rounded-full text-[10px] h-4 px-1.5 font-mono">
+              <Badge className="ms-1 bg-amber-500 text-white rounded-full text-[10px] h-4 px-1.5 font-mono">
                 {kpis?.inboxPending ?? inboxRequests.length}
               </Badge>
             )}
           </TabsTrigger>
-          <TabsTrigger value="my_requests" className="rounded-xl text-xs font-bold gap-1.5 py-2">
-            <Send className="h-3.5 w-3.5 text-primary" />
+          <TabsTrigger
+            value="my_requests"
+            data-testid="workflow-tab-my-requests"
+            className="rounded-xl text-xs font-bold gap-1.5 py-2"
+          >
+            <Send className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
             طلباتي ومتابعة الحالات
-            <Badge className="mr-1 bg-muted text-foreground border border-border rounded-full text-[10px] h-4 px-1.5 font-mono">
+            <Badge className="ms-1 bg-muted text-foreground border border-border rounded-full text-[10px] h-4 px-1.5 font-mono">
               {myRequestsData?.totalCount ?? myRequests.length}
             </Badge>
           </TabsTrigger>
-          <TabsTrigger value="chains" className="rounded-xl text-xs font-bold gap-1.5 py-2">
-            <Layers className="h-3.5 w-3.5 text-primary" />
+          <TabsTrigger
+            value="chains"
+            data-testid="workflow-tab-chains"
+            className="rounded-xl text-xs font-bold gap-1.5 py-2"
+          >
+            <Layers className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
             مصمم مسارات الاعتماد ({approvalChains.length})
           </TabsTrigger>
-          <TabsTrigger value="delegations" className="rounded-xl text-xs font-bold gap-1.5 py-2">
-            <ArrowLeftRight className="h-3.5 w-3.5 text-emerald-600" />
+          <TabsTrigger
+            value="delegations"
+            data-testid="workflow-tab-delegations"
+            className="rounded-xl text-xs font-bold gap-1.5 py-2"
+          >
+            <ArrowLeftRight className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
             تفويض الصلاحيات ({delegationRules.length})
           </TabsTrigger>
         </TabsList>
 
         {/* TAB 1: Inbox */}
-        <TabsContent value="inbox" className="space-y-4">
+        <TabsContent value="inbox" className="space-y-4" data-testid="workflow-inbox-panel">
           <div className="rounded-3xl border border-border/80 bg-card p-5 shadow-xs space-y-4">
             <div className="flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3 border-b border-border/60 pb-4">
               <div className="flex flex-wrap items-center gap-2.5 flex-1">
                 <div className="relative flex-1 min-w-[200px] max-w-sm">
-                  <Search className="absolute right-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Search
+                    className="absolute start-3 top-2.5 h-4 w-4 text-muted-foreground pointer-events-none"
+                    aria-hidden="true"
+                  />
                   <input
                     type="text"
                     value={inboxSearch}
@@ -615,8 +648,10 @@ export const WorkflowView: React.FC = () => {
                       setInboxSearch(e.target.value);
                       setInboxPage(1);
                     }}
+                    aria-label="البحث في صندوق الوارد"
+                    data-testid="workflow-inbox-search"
                     placeholder="بحث برقم الطلب، اسم الموظف، المبرر..."
-                    className="w-full h-9 rounded-full border border-border/80 bg-muted/40 pr-9 pl-4 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    className="w-full h-9 rounded-full border border-border/80 bg-muted/40 ps-9 pe-4 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                   />
                 </div>
 
@@ -626,6 +661,8 @@ export const WorkflowView: React.FC = () => {
                     setInboxCategoryFilter(e.target.value);
                     setInboxPage(1);
                   }}
+                  aria-label="تصفية صندوق الوارد حسب نوع المعاملة"
+                  data-testid="workflow-inbox-category-filter"
                   className="h-9 rounded-full border border-border/80 bg-muted/40 px-3 text-xs font-medium focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                 >
                   <option value="all">كافة أنواع المعاملات</option>
@@ -642,10 +679,12 @@ export const WorkflowView: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <Button
                     size="sm"
+                    disabled={isSaving}
                     onClick={handleBulkApprove}
+                    data-testid="workflow-inbox-bulk-approve-btn"
                     className="rounded-full h-9 text-xs font-bold gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 cursor-pointer"
                   >
-                    <CheckCircle2 className="h-4 w-4" />
+                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                     اعتماد محدد ({selectedRequestIds.length})
                   </Button>
                 </div>
@@ -654,7 +693,7 @@ export const WorkflowView: React.FC = () => {
 
             {/* Inbox Table */}
             <div className="overflow-x-auto rounded-2xl border border-border/60">
-              <table className="w-full text-xs">
+              <table className="w-full text-xs" data-testid="workflow-inbox-table">
                 <thead className="border-b border-border/60 bg-muted/40 font-bold text-muted-foreground">
                   <tr>
                     {canApprove && (
@@ -662,13 +701,24 @@ export const WorkflowView: React.FC = () => {
                         <button
                           type="button"
                           onClick={handleToggleSelectAll}
+                          aria-label={
+                            selectedRequestIds.length === inboxRequests.length &&
+                            inboxRequests.length > 0
+                              ? "إلغاء تحديد جميع الطلبات"
+                              : "تحديد جميع الطلبات"
+                          }
+                          aria-pressed={
+                            selectedRequestIds.length === inboxRequests.length &&
+                            inboxRequests.length > 0
+                          }
+                          data-testid="workflow-inbox-select-all"
                           className="text-muted-foreground hover:text-foreground cursor-pointer"
                         >
                           {selectedRequestIds.length === inboxRequests.length &&
                           inboxRequests.length > 0 ? (
-                            <CheckSquare className="h-4 w-4 text-primary" />
+                            <CheckSquare className="h-4 w-4 text-primary" aria-hidden="true" />
                           ) : (
-                            <Square className="h-4 w-4" />
+                            <Square className="h-4 w-4" aria-hidden="true" />
                           )}
                         </button>
                       </th>
@@ -685,25 +735,37 @@ export const WorkflowView: React.FC = () => {
                 <tbody className="divide-y divide-border/60">
                   {isInboxLoading ? (
                     <tr>
-                      <td colSpan={8} className="text-center py-10 text-muted-foreground">
+                      <td
+                        colSpan={canApprove ? 8 : 7}
+                        role="status"
+                        aria-live="polite"
+                        className="text-center py-10 text-muted-foreground"
+                      >
                         جاري تحميل صندوق الوارد...
                       </td>
                     </tr>
                   ) : inboxRequests.map((req) => {
                     const catalogItem = getRequestCatalogItem(req.type);
+                    const isSelected = selectedRequestIds.includes(req.id);
                     return (
-                      <tr key={req.id} className="hover:bg-muted/20 transition-colors">
+                      <tr
+                        key={req.id}
+                        data-testid={`workflow-inbox-row-${req.id}`}
+                        className="hover:bg-muted/20 transition-colors"
+                      >
                         {canApprove && (
                           <td className="py-3 px-4 text-center">
                             <button
                               type="button"
                               onClick={() => handleToggleSelectOne(req.id)}
+                              aria-label={`تحديد الطلب ${req.referenceNo}`}
+                              aria-pressed={isSelected}
                               className="text-muted-foreground hover:text-foreground cursor-pointer"
                             >
-                              {selectedRequestIds.includes(req.id) ? (
-                                <CheckSquare className="h-4 w-4 text-primary" />
+                              {isSelected ? (
+                                <CheckSquare className="h-4 w-4 text-primary" aria-hidden="true" />
                               ) : (
-                                <Square className="h-4 w-4" />
+                                <Square className="h-4 w-4" aria-hidden="true" />
                               )}
                             </button>
                           </td>
@@ -762,6 +824,7 @@ export const WorkflowView: React.FC = () => {
                             <Button
                               size="sm"
                               onClick={() => setSelectedRequest(req)}
+                              data-testid={`workflow-decide-btn-${req.id}`}
                               className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold h-7 px-3 cursor-pointer"
                             >
                               اتخاذ قرار
@@ -774,10 +837,45 @@ export const WorkflowView: React.FC = () => {
                   {!isInboxLoading && inboxRequests.length === 0 && (
                     <tr>
                       <td
-                        colSpan={8}
-                        className="text-center py-10 text-muted-foreground font-medium"
+                        colSpan={canApprove ? 8 : 7}
+                        data-testid="workflow-inbox-empty"
+                        className="text-center py-12 px-4"
                       >
-                        رائع! لا توجد طلبات معلقة بانتظار قرارك حالياً 🎉
+                        <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
+                          <CheckCircle2 className="h-8 w-8 text-emerald-500/70" aria-hidden="true" />
+                          {inboxSearch.trim() || inboxCategoryFilter !== "all" ? (
+                            <>
+                              <p className="text-sm font-bold text-foreground">
+                                لا توجد طلبات تطابق معايير البحث أو التصفية الحالية
+                              </p>
+                              <p className="text-xs">
+                                جرّب تعديل نص البحث أو إعادة ضبط فلاتر نوع المعاملة
+                              </p>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  setInboxSearch("");
+                                  setInboxCategoryFilter("all");
+                                  setInboxPage(1);
+                                }}
+                                data-testid="workflow-inbox-reset-filters"
+                                className="mt-1 rounded-full text-xs font-bold h-8 px-4 cursor-pointer"
+                              >
+                                مسح الفلاتر
+                              </Button>
+                            </>
+                          ) : (
+                            <>
+                              <p className="text-sm font-bold text-foreground">
+                                رائع! لا توجد طلبات معلقة بانتظار قرارك حالياً
+                              </p>
+                              <p className="text-xs">
+                                كافة معاملات صندوق الوارد تمت معالجتها بالكامل
+                              </p>
+                            </>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   )}
@@ -816,12 +914,12 @@ export const WorkflowView: React.FC = () => {
         </TabsContent>
 
         {/* TAB 2: My Requests */}
-        <TabsContent value="my_requests" className="space-y-4">
+        <TabsContent value="my_requests" className="space-y-4" data-testid="workflow-my-requests-panel">
           <div className="rounded-3xl border border-border/80 bg-card p-5 shadow-xs space-y-4">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-border/60 pb-4">
               <div>
                 <h2 className="text-base font-black text-foreground flex items-center gap-2">
-                  <Send className="h-5 w-5 text-primary" />
+                  <Send className="h-5 w-5 text-primary" aria-hidden="true" />
                   سجل طلباتي ومتابعة مسار الاعتمادات
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
@@ -832,16 +930,17 @@ export const WorkflowView: React.FC = () => {
                 <Button
                   size="sm"
                   onClick={() => setIsNewRequestOpen(true)}
+                  data-testid="workflow-my-requests-new-btn"
                   className="rounded-full text-xs font-bold gap-1.5 bg-primary text-primary-foreground h-9 px-4 cursor-pointer"
                 >
-                  <Plus className="h-4 w-4" />
+                  <Plus className="h-4 w-4" aria-hidden="true" />
                   طلب جديد
                 </Button>
               </div>
             </div>
 
             <div className="overflow-x-auto rounded-2xl border border-border/60">
-              <table className="w-full text-xs">
+              <table className="w-full text-xs" data-testid="workflow-my-requests-table">
                 <thead className="border-b border-border/60 bg-muted/40 font-bold text-muted-foreground">
                   <tr>
                     <th className="py-3 px-4 text-start">رقم الطلب</th>
@@ -856,18 +955,27 @@ export const WorkflowView: React.FC = () => {
                 <tbody className="divide-y divide-border/60">
                   {isMyRequestsLoading ? (
                     <tr>
-                      <td colSpan={7} className="text-center py-10 text-muted-foreground">
+                      <td
+                        colSpan={7}
+                        role="status"
+                        aria-live="polite"
+                        className="text-center py-10 text-muted-foreground"
+                      >
                         جاري تحميل طلباتك...
                       </td>
                     </tr>
                   ) : myRequests.map((req) => {
                     const catalogItem = getRequestCatalogItem(req.type);
                     return (
-                      <tr key={req.id} className="hover:bg-muted/20 transition-colors">
+                      <tr
+                        key={req.id}
+                        data-testid={`workflow-my-request-row-${req.id}`}
+                        className="hover:bg-muted/20 transition-colors"
+                      >
                         <td className="py-3 px-4 font-mono font-bold text-primary">
                           {req.referenceNo}
                           {((req as any).revisionNumber || 1) > 1 && (
-                            <span className="mr-1 text-[9px] text-muted-foreground">
+                            <span className="ms-1 text-[9px] text-muted-foreground">
                               (تعديل {(req as any).revisionNumber})
                             </span>
                           )}
@@ -953,20 +1061,64 @@ export const WorkflowView: React.FC = () => {
                     <tr>
                       <td
                         colSpan={7}
-                        className="text-center py-10 text-muted-foreground font-medium"
+                        data-testid="workflow-my-requests-empty"
+                        className="text-center py-12 px-4"
                       >
-                        لم تقم بتقديم أي طلبات حتى الآن
+                        <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
+                          <Send className="h-8 w-8 text-primary/50" aria-hidden="true" />
+                          <p className="text-sm font-bold text-foreground">
+                            لم تقم بتقديم أي طلبات حتى الآن
+                          </p>
+                          <p className="text-xs">
+                            يمكنك تقديم طلب إجازة أو سلفة أو شهادة أو مطالبة مصروفات ومتابعة اعتماده مباشرة
+                          </p>
+                          <Button
+                            size="sm"
+                            onClick={() => setIsNewRequestOpen(true)}
+                            className="mt-1 rounded-full text-xs font-bold gap-1.5 bg-primary text-primary-foreground h-8 px-4 cursor-pointer"
+                          >
+                            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                            تقديم أول طلب
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
             </div>
+
+            {(myRequestsData?.totalCount || 0) > 15 && (
+              <div className="flex justify-between items-center pt-2 text-xs text-muted-foreground">
+                <span>إجمالي طلباتي: {myRequestsData?.totalCount}</span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={myPage <= 1}
+                    onClick={() => setMyPage((p) => Math.max(p - 1, 1))}
+                    className="h-8 rounded-full px-3"
+                  >
+                    السابق
+                  </Button>
+                  <span className="font-mono">صفحة {myPage}</span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={myPage * 15 >= (myRequestsData?.totalCount || 0)}
+                    onClick={() => setMyPage((p) => p + 1)}
+                    className="h-8 rounded-full px-3"
+                  >
+                    التالي
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         </TabsContent>
 
         {/* TAB 3: Approval Chains Designer */}
-        <TabsContent value="chains" className="space-y-4">
+        <TabsContent value="chains" className="space-y-4" data-testid="workflow-chains-panel">
           <div className="bg-amber-500/5 border border-amber-500/20 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
               <div className="h-9 w-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
@@ -1005,9 +1157,10 @@ export const WorkflowView: React.FC = () => {
                 <Button
                   size="sm"
                   onClick={() => setIsNewChainOpen(true)}
+                  data-testid="workflow-new-chain-btn"
                   className="rounded-full text-xs font-bold gap-1.5 bg-primary text-primary-foreground h-9 px-4 cursor-pointer"
                 >
-                  <Plus className="h-4 w-4" />
+                  <Plus className="h-4 w-4" aria-hidden="true" />
                   تصميم مسار جديد
                 </Button>
               )}
@@ -1015,19 +1168,47 @@ export const WorkflowView: React.FC = () => {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {isChainsLoading ? (
-                <div className="col-span-2 text-center py-10 text-muted-foreground">
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="col-span-full text-center py-10 text-muted-foreground"
+                >
                   جاري تحميل مسارات الاعتماد...
+                </div>
+              ) : approvalChains.length === 0 ? (
+                <div
+                  data-testid="workflow-chains-empty"
+                  className="col-span-full rounded-2xl border border-dashed border-border/80 bg-muted/20 py-12 px-4 text-center flex flex-col items-center justify-center gap-2 text-muted-foreground"
+                >
+                  <Layers className="h-8 w-8 text-indigo-500/60" aria-hidden="true" />
+                  <p className="text-sm font-bold text-foreground">
+                    لا توجد سلاسل اعتماد مفعّلة حالياً
+                  </p>
+                  <p className="text-xs max-w-md">
+                    قم بتصميم مسار اعتماد متعدد المستويات لربط أنواع الطلبات بالمديرين وأصحاب الصلاحية
+                  </p>
+                  {canApprove && (
+                    <Button
+                      size="sm"
+                      onClick={() => setIsNewChainOpen(true)}
+                      className="mt-1 rounded-full text-xs font-bold gap-1.5 bg-primary text-primary-foreground h-8 px-4 cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      تصميم مسار جديد
+                    </Button>
+                  )}
                 </div>
               ) : approvalChains.map((chain) => {
                 const catalogItem = getRequestCatalogItem(chain.requestType);
                 return (
                   <div
                     key={chain.id}
+                    data-testid={`workflow-chain-card-${chain.id}`}
                     className="rounded-2xl border border-border/70 bg-card p-5 shadow-xs space-y-3 hover:border-primary/40 transition-colors"
                   >
-                    <div className="flex justify-between items-start">
+                    <div className="flex justify-between items-start gap-2">
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-black text-sm text-foreground">{chain.nameAr}</span>
                           {chain.isDefault && (
                             <Badge className="bg-primary/10 text-primary border-primary/20 text-[10px] rounded-full">
@@ -1050,8 +1231,9 @@ export const WorkflowView: React.FC = () => {
                           onClick={() => mutations.archiveChain(chain.id)}
                           className="text-muted-foreground hover:text-destructive transition-colors p-1 cursor-pointer"
                           title="أرشفة المسار"
+                          aria-label={`أرشفة المسار ${chain.nameAr}`}
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
                         </button>
                       )}
                     </div>
@@ -1099,7 +1281,7 @@ export const WorkflowView: React.FC = () => {
         </TabsContent>
 
         {/* TAB 4: Delegation of Authority */}
-        <TabsContent value="delegations" className="space-y-4">
+        <TabsContent value="delegations" className="space-y-4" data-testid="workflow-delegations-panel">
           <div className="bg-amber-500/5 border border-amber-500/20 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
               <div className="h-9 w-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
@@ -1137,16 +1319,17 @@ export const WorkflowView: React.FC = () => {
               <Button
                 size="sm"
                 onClick={() => setIsNewDelegationOpen(true)}
+                data-testid="workflow-new-delegation-btn"
                 className="rounded-full text-xs font-bold gap-1.5 bg-primary text-primary-foreground h-9 px-4 cursor-pointer"
               >
-                <Plus className="h-4 w-4" />
+                <Plus className="h-4 w-4" aria-hidden="true" />
                 تفعيل تفويض جديد
               </Button>
             </div>
 
             {/* Delegation Rules Table */}
             <div className="overflow-x-auto rounded-2xl border border-border/60">
-              <table className="w-full text-xs">
+              <table className="w-full text-xs" data-testid="workflow-delegations-table">
                 <thead className="border-b border-border/60 bg-muted/40 font-bold text-muted-foreground">
                   <tr>
                     <th className="py-3 px-4 text-start">المفوض (الأصيل)</th>
@@ -1161,16 +1344,27 @@ export const WorkflowView: React.FC = () => {
                 <tbody className="divide-y divide-border/60">
                   {isDelegationsLoading ? (
                     <tr>
-                      <td colSpan={7} className="text-center py-10 text-muted-foreground">
+                      <td
+                        colSpan={7}
+                        role="status"
+                        aria-live="polite"
+                        className="text-center py-10 text-muted-foreground"
+                      >
                         جاري تحميل التفويضات...
                       </td>
                     </tr>
                   ) : delegationRules.map((del) => (
-                    <tr key={del.id} className="hover:bg-muted/20 transition-colors">
+                    <tr
+                      key={del.id}
+                      data-testid={`workflow-delegation-row-${del.id}`}
+                      className="hover:bg-muted/20 transition-colors"
+                    >
                       <td className="py-3 px-4 font-bold text-foreground">{del.delegatorName}</td>
                       <td className="py-3 px-4 font-bold text-primary">{del.delegateName}</td>
                       <td className="py-3 px-4 text-center font-mono text-[11px]">
-                        {del.startDate} — {del.endDate}
+                        <span dir="ltr" className="inline-block">
+                          {del.startDate} — {del.endDate}
+                        </span>
                       </td>
                       <td className="py-3 px-4 text-center">
                         <Badge
@@ -1224,9 +1418,26 @@ export const WorkflowView: React.FC = () => {
                     <tr>
                       <td
                         colSpan={7}
-                        className="text-center py-10 text-muted-foreground font-medium"
+                        data-testid="workflow-delegations-empty"
+                        className="text-center py-12 px-4"
                       >
-                        لا توجد قواعد تفويض مسجلة حالياً
+                        <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
+                          <ArrowLeftRight className="h-8 w-8 text-emerald-500/60" aria-hidden="true" />
+                          <p className="text-sm font-bold text-foreground">
+                            لا توجد قواعد تفويض مسجلة حالياً
+                          </p>
+                          <p className="text-xs">
+                            يمكنك تفويض صلاحيات الاعتماد لموظف بديل أثناء الإجازات أو الانتدابات الرسمية
+                          </p>
+                          <Button
+                            size="sm"
+                            onClick={() => setIsNewDelegationOpen(true)}
+                            className="mt-1 rounded-full text-xs font-bold gap-1.5 bg-primary text-primary-foreground h-8 px-4 cursor-pointer"
+                          >
+                            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                            تفعيل تفويض جديد
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   )}
@@ -1239,12 +1450,12 @@ export const WorkflowView: React.FC = () => {
 
       {/* MODAL: Request Details & Timeline with Decision Actions */}
       <Dialog open={!!selectedRequest} onOpenChange={(open) => !open && setSelectedRequest(null)}>
-        <DialogContent className="max-w-xl rounded-3xl p-6">
-          <DialogHeader>
-            <div className="flex justify-between items-start">
+        <DialogContent className="max-w-xl rounded-3xl p-6" dir="rtl" data-testid="workflow-decision-dialog">
+          <DialogHeader className="text-start">
+            <div className="flex justify-between items-start gap-2">
               <div>
                 <DialogTitle className="text-base font-black flex items-center gap-2">
-                  <FileCheck className="h-5 w-5 text-primary" />
+                  <FileCheck className="h-5 w-5 text-primary" aria-hidden="true" />
                   تفاصيل الطلب: {selectedRequest?.referenceNo}
                 </DialogTitle>
                 <DialogDescription className="text-xs font-medium mt-0.5">
@@ -1262,14 +1473,18 @@ export const WorkflowView: React.FC = () => {
               {/* Payload Data */}
               <div className="p-3.5 rounded-2xl bg-muted/40 border border-border/60 space-y-2">
                 <span className="font-bold text-foreground block">بيانات ومحتوى الطلب:</span>
-                <div className="grid grid-cols-2 gap-2 font-medium text-muted-foreground">
-                  {Object.entries(selectedRequest.payload).map(([k, v]) => (
-                    <div key={k} className="flex justify-between border-b border-border/40 pb-1">
-                      <span className="capitalize">{k}:</span>
-                      <span className="font-bold text-foreground">{String(v)}</span>
-                    </div>
-                  ))}
-                </div>
+                {Object.entries(selectedRequest.payload).length > 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-medium text-muted-foreground">
+                    {Object.entries(selectedRequest.payload).map(([k, v]) => (
+                      <div key={k} className="flex justify-between gap-2 border-b border-border/40 pb-1">
+                        <span className="capitalize">{k}:</span>
+                        <span className="font-bold text-foreground text-end break-words">{String(v)}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-muted-foreground">لا توجد تفاصيل إضافية مسجلة لهذا الطلب</p>
+                )}
               </div>
 
               {/* Approval Timeline Stepper */}
@@ -1277,9 +1492,9 @@ export const WorkflowView: React.FC = () => {
                 <span className="font-bold text-foreground block">
                   المسار الزمني وسجل الموافقات الإلكترونية:
                 </span>
-                <div className="border-r-2 border-primary/30 pr-4 space-y-3 mr-2">
+                <div className="border-s-2 border-primary/30 ps-4 space-y-3 ms-2">
                   <div className="relative">
-                    <div className="absolute -right-[23px] top-0.5 h-3 w-3 rounded-full bg-emerald-500" />
+                    <div className="absolute -start-[23px] top-0.5 h-3 w-3 rounded-full bg-emerald-500" aria-hidden="true" />
                     <span className="font-bold text-foreground block">
                       تقديم الطلب بواسطة {selectedRequest.requesterName}
                     </span>
@@ -1288,47 +1503,56 @@ export const WorkflowView: React.FC = () => {
                     </span>
                   </div>
 
-                  {selectedRequest.timeline?.map((evt) => (
-                    <div key={evt.id} className="relative">
-                      <div
-                        className={`absolute -right-[23px] top-0.5 h-3 w-3 rounded-full ${
-                          evt.action === "approved"
-                            ? "bg-emerald-500"
+                  {selectedRequest.timeline && selectedRequest.timeline.length > 0 ? (
+                    selectedRequest.timeline.map((evt) => (
+                      <div key={evt.id} className="relative">
+                        <div
+                          aria-hidden="true"
+                          className={`absolute -start-[23px] top-0.5 h-3 w-3 rounded-full ${
+                            evt.action === "approved"
+                              ? "bg-emerald-500"
+                              : evt.action === "rejected"
+                                ? "bg-destructive"
+                                : "bg-amber-500"
+                          }`}
+                        />
+                        <span className="font-bold text-foreground block">
+                          المرحلة {evt.stepNumber}:{" "}
+                          {evt.action === "approved"
+                            ? "موافقة"
                             : evt.action === "rejected"
-                              ? "bg-destructive"
-                              : "bg-amber-500"
-                        }`}
-                      />
-                      <span className="font-bold text-foreground block">
-                        المرحلة {evt.stepNumber}:{" "}
-                        {evt.action === "approved"
-                          ? "موافقة"
-                          : evt.action === "rejected"
-                            ? "رفض"
-                            : evt.action === "returned"
-                              ? "إعادة للاستكمال"
-                              : evt.action} • {evt.actorName} ({evt.actorRole})
-                      </span>
-                      {evt.note && (
-                        <p className="text-[11px] text-muted-foreground italic mt-0.5">
-                          "{evt.note}"
-                        </p>
-                      )}
-                      <span className="text-[10px] text-muted-foreground font-mono">
-                        {evt.timestamp}
-                      </span>
-                    </div>
-                  ))}
+                              ? "رفض"
+                              : evt.action === "returned"
+                                ? "إعادة للاستكمال"
+                                : evt.action} • {evt.actorName} ({evt.actorRole})
+                        </span>
+                        {evt.note && (
+                          <p className="text-[11px] text-muted-foreground italic mt-0.5">
+                            "{evt.note}"
+                          </p>
+                        )}
+                        <span className="text-[10px] text-muted-foreground font-mono">
+                          {evt.timestamp}
+                        </span>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground">
+                      بانتظار تسجيل أول قرار اعتماد في المسار
+                    </p>
+                  )}
                 </div>
               </div>
 
               {/* Decision Input & Actions (if pending) */}
               {(selectedRequest.status === "pending" || selectedRequest.status === "pending_approval") && canApprove && (
                 <div className="space-y-2 pt-2 border-t border-border/60">
-                  <label className="font-bold text-foreground block">
+                  <label htmlFor="workflow-decision-note" className="font-bold text-foreground block">
                     ملاحظات وتوجيهات القرار:
                   </label>
                   <textarea
+                    id="workflow-decision-note"
+                    data-testid="workflow-decision-note"
                     rows={2}
                     value={decisionNote}
                     onChange={(e) => setDecisionNote(e.target.value)}
@@ -1338,28 +1562,34 @@ export const WorkflowView: React.FC = () => {
                   <div className="flex flex-wrap gap-2 pt-2">
                     <Button
                       size="sm"
+                      disabled={isSaving}
                       onClick={() => handleApprove(selectedRequest.id)}
+                      data-testid="workflow-approve-btn"
                       className="rounded-full text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 cursor-pointer"
                     >
-                      <CheckCircle2 className="h-4 w-4 mr-1" />
+                      <CheckCircle2 className="h-4 w-4 me-1" aria-hidden="true" />
                       موافقة واعتماد الطلب
                     </Button>
                     <Button
                       size="sm"
                       variant="outline"
+                      disabled={isSaving}
                       onClick={() => handleReturn(selectedRequest.id)}
+                      data-testid="workflow-return-btn"
                       className="rounded-full text-xs font-bold text-amber-700 border-amber-300 hover:bg-amber-50 px-4 cursor-pointer"
                     >
-                      <RotateCcw className="h-4 w-4 mr-1" />
+                      <RotateCcw className="h-4 w-4 me-1" aria-hidden="true" />
                       إعادة للتعديل
                     </Button>
                     <Button
                       size="sm"
                       variant="outline"
+                      disabled={isSaving}
                       onClick={() => handleReject(selectedRequest.id)}
+                      data-testid="workflow-reject-btn"
                       className="rounded-full text-xs font-bold text-destructive border-destructive/30 hover:bg-destructive/10 px-4 cursor-pointer"
                     >
-                      <XCircle className="h-4 w-4 mr-1" />
+                      <XCircle className="h-4 w-4 me-1" aria-hidden="true" />
                       رفض
                     </Button>
                   </div>
@@ -1372,10 +1602,10 @@ export const WorkflowView: React.FC = () => {
 
       {/* MODAL: Create New Request */}
       <Dialog open={isNewRequestOpen} onOpenChange={setIsNewRequestOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
-          <DialogHeader>
+        <DialogContent className="max-w-md rounded-3xl p-6" dir="rtl" data-testid="workflow-new-request-dialog">
+          <DialogHeader className="text-start">
             <DialogTitle className="text-base font-black flex items-center gap-2">
-              <Send className="h-5 w-5 text-primary" />
+              <Send className="h-5 w-5 text-primary" aria-hidden="true" />
               تقديم طلب خدمة إدارية جديد
             </DialogTitle>
             <DialogDescription className="text-xs font-medium">
@@ -1385,8 +1615,12 @@ export const WorkflowView: React.FC = () => {
 
           <div className="space-y-3.5 text-xs py-2">
             <div className="space-y-1.5">
-              <label className="font-bold">نوع الخدمة المطلوبة *</label>
+              <label htmlFor="workflow-new-request-type" className="font-bold">
+                نوع الخدمة المطلوبة *
+              </label>
               <select
+                id="workflow-new-request-type"
+                data-testid="workflow-new-request-type"
                 value={reqType}
                 onChange={(e) => setReqType(e.target.value as any)}
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
@@ -1403,10 +1637,11 @@ export const WorkflowView: React.FC = () => {
             {(reqType === "leave" || reqType === "attendance_correction" || reqType === "overtime") && (
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1.5">
-                  <label className="font-bold">
+                  <label htmlFor="workflow-new-request-start-date" className="font-bold">
                     {reqType === "leave" ? "تاريخ البدء *" : "تاريخ اليوم المعني *"}
                   </label>
                   <input
+                    id="workflow-new-request-start-date"
                     type="date"
                     value={reqStartDate}
                     onChange={(e) => setReqStartDate(e.target.value)}
@@ -1415,8 +1650,11 @@ export const WorkflowView: React.FC = () => {
                 </div>
                 {reqType === "leave" ? (
                   <div className="space-y-1.5">
-                    <label className="font-bold">تاريخ الانتهاء *</label>
+                    <label htmlFor="workflow-new-request-end-date" className="font-bold">
+                      تاريخ الانتهاء *
+                    </label>
                     <input
+                      id="workflow-new-request-end-date"
                       type="date"
                       value={reqEndDate}
                       onChange={(e) => setReqEndDate(e.target.value)}
@@ -1425,8 +1663,11 @@ export const WorkflowView: React.FC = () => {
                   </div>
                 ) : (
                   <div className="space-y-1.5">
-                    <label className="font-bold">عدد الساعات / الدقائق</label>
+                    <label htmlFor="workflow-new-request-duration" className="font-bold">
+                      عدد الساعات / الدقائق
+                    </label>
                     <input
+                      id="workflow-new-request-duration"
                       type="number"
                       value={reqDays}
                       onChange={(e) => setReqDays(e.target.value ? Number(e.target.value) : "")}
@@ -1440,8 +1681,11 @@ export const WorkflowView: React.FC = () => {
 
             {(reqType === "expense_claim" || reqType === "loan_advance") && (
               <div className="space-y-1.5">
-                <label className="font-bold">المبلغ المطلوب (ريال سعودي) *</label>
+                <label htmlFor="workflow-new-request-amount" className="font-bold">
+                  المبلغ المطلوب (ريال سعودي) *
+                </label>
                 <input
+                  id="workflow-new-request-amount"
                   type="number"
                   value={reqAmount}
                   onChange={(e) => setReqAmount(e.target.value ? Number(e.target.value) : "")}
@@ -1452,8 +1696,12 @@ export const WorkflowView: React.FC = () => {
             )}
 
             <div className="space-y-1.5">
-              <label className="font-bold">تفاصيل ومبررات الطلب *</label>
+              <label htmlFor="workflow-new-request-reason" className="font-bold">
+                تفاصيل ومبررات الطلب *
+              </label>
               <textarea
+                id="workflow-new-request-reason"
+                data-testid="workflow-new-request-reason"
                 rows={3}
                 value={reqReason}
                 onChange={(e) => setReqReason(e.target.value)}
@@ -1463,11 +1711,13 @@ export const WorkflowView: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-bold text-muted-foreground">
+              <label htmlFor="workflow-new-request-attachment" className="font-bold text-muted-foreground">
                 رابط المرفق أو المستند الداعم (اختياري)
               </label>
               <input
-                type="text"
+                id="workflow-new-request-attachment"
+                type="url"
+                dir="ltr"
                 value={reqAttachmentUrl}
                 onChange={(e) => setReqAttachmentUrl(e.target.value)}
                 placeholder="https://..."
@@ -1479,7 +1729,9 @@ export const WorkflowView: React.FC = () => {
           <DialogFooter className="mt-3">
             <Button
               size="sm"
+              disabled={isSaving}
               onClick={handleCreateNewRequest}
+              data-testid="workflow-submit-request-btn"
               className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-6 h-9 cursor-pointer"
             >
               إرسال الطلب للاعتماد
@@ -1490,10 +1742,10 @@ export const WorkflowView: React.FC = () => {
 
       {/* MODAL: Return and Resubmit (Item 10) */}
       <Dialog open={isResubmitOpen} onOpenChange={setIsResubmitOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
-          <DialogHeader>
+        <DialogContent className="max-w-md rounded-3xl p-6" dir="rtl" data-testid="workflow-resubmit-dialog">
+          <DialogHeader className="text-start">
             <DialogTitle className="text-base font-black flex items-center gap-2">
-              <RotateCcw className="h-5 w-5 text-purple-600" />
+              <RotateCcw className="h-5 w-5 text-purple-600" aria-hidden="true" />
               تعديل وإعادة تقديم الطلب: {requestToResubmit?.referenceNo}
             </DialogTitle>
             <DialogDescription className="text-xs font-medium">
@@ -1502,7 +1754,7 @@ export const WorkflowView: React.FC = () => {
           </DialogHeader>
 
           <div className="space-y-3.5 text-xs py-2">
-            <div className="p-3 rounded-2xl bg-purple-500/10 border border-purple-200 text-purple-900 space-y-1">
+            <div className="p-3 rounded-2xl bg-purple-500/10 border border-purple-200 text-purple-900 dark:text-purple-200 space-y-1">
               <span className="font-bold block">ملاحظة المعتمد السابقة:</span>
               <p className="text-[11px] italic">
                 "{String(requestToResubmit?.decisionNote || "يرجى استكمال البيانات")}"
@@ -1510,8 +1762,11 @@ export const WorkflowView: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-bold">المبررات والتفاصيل بعد التعديل *</label>
+              <label htmlFor="workflow-resubmit-reason" className="font-bold">
+                المبررات والتفاصيل بعد التعديل *
+              </label>
               <textarea
+                id="workflow-resubmit-reason"
                 rows={3}
                 value={resubmitReason}
                 onChange={(e) => setResubmitReason(e.target.value)}
@@ -1521,10 +1776,11 @@ export const WorkflowView: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-bold text-muted-foreground">
+              <label htmlFor="workflow-resubmit-note" className="font-bold text-muted-foreground">
                 ملاحظة توضيحية للمعتمد (اختياري)
               </label>
               <input
+                id="workflow-resubmit-note"
                 type="text"
                 value={resubmitNote}
                 onChange={(e) => setResubmitNote(e.target.value)}
@@ -1537,7 +1793,9 @@ export const WorkflowView: React.FC = () => {
           <DialogFooter className="mt-3">
             <Button
               size="sm"
+              disabled={isSaving}
               onClick={handleConfirmResubmit}
+              data-testid="workflow-confirm-resubmit-btn"
               className="rounded-full text-xs bg-purple-600 hover:bg-purple-700 text-white font-bold px-6 h-9 cursor-pointer"
             >
               إعادة التقديم
@@ -1548,10 +1806,10 @@ export const WorkflowView: React.FC = () => {
 
       {/* MODAL: Withdraw Request (Item 11) */}
       <Dialog open={isWithdrawOpen} onOpenChange={setIsWithdrawOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
-          <DialogHeader>
+        <DialogContent className="max-w-md rounded-3xl p-6" dir="rtl" data-testid="workflow-withdraw-dialog">
+          <DialogHeader className="text-start">
             <DialogTitle className="text-base font-black flex items-center gap-2 text-destructive">
-              <AlertCircle className="h-5 w-5" />
+              <AlertCircle className="h-5 w-5" aria-hidden="true" />
               تأكيد سحب الطلب: {requestToWithdraw?.referenceNo}
             </DialogTitle>
             <DialogDescription className="text-xs font-medium">
@@ -1561,8 +1819,11 @@ export const WorkflowView: React.FC = () => {
 
           <div className="space-y-3.5 text-xs py-2">
             <div className="space-y-1.5">
-              <label className="font-bold">سبب سحب الطلب *</label>
+              <label htmlFor="workflow-withdraw-reason" className="font-bold">
+                سبب سحب الطلب *
+              </label>
               <textarea
+                id="workflow-withdraw-reason"
                 rows={2}
                 value={withdrawReason}
                 onChange={(e) => setWithdrawReason(e.target.value)}
@@ -1583,7 +1844,9 @@ export const WorkflowView: React.FC = () => {
             </Button>
             <Button
               size="sm"
+              disabled={isSaving}
               onClick={handleConfirmWithdraw}
+              data-testid="workflow-confirm-withdraw-btn"
               className="rounded-full text-xs bg-destructive hover:bg-destructive/90 text-white font-bold px-5 h-9 cursor-pointer"
             >
               تأكيد السحب
@@ -1594,10 +1857,10 @@ export const WorkflowView: React.FC = () => {
 
       {/* MODAL: Multi-level Chain Designer */}
       <Dialog open={isNewChainOpen} onOpenChange={setIsNewChainOpen}>
-        <DialogContent className="max-w-lg rounded-3xl p-6">
-          <DialogHeader>
+        <DialogContent className="max-w-lg rounded-3xl p-6" dir="rtl" data-testid="workflow-new-chain-dialog">
+          <DialogHeader className="text-start">
             <DialogTitle className="text-base font-black flex items-center gap-2">
-              <Layers className="h-5 w-5 text-indigo-600" />
+              <Layers className="h-5 w-5 text-indigo-600" aria-hidden="true" />
               تصميم مسار موافقات متعدد المستويات
             </DialogTitle>
             <DialogDescription className="text-xs font-medium">
@@ -1607,8 +1870,11 @@ export const WorkflowView: React.FC = () => {
 
           <div className="space-y-3.5 text-xs py-2">
             <div className="space-y-1.5">
-              <label className="font-bold">اسم مسار الاعتماد *</label>
+              <label htmlFor="workflow-chain-name" className="font-bold">
+                اسم مسار الاعتماد *
+              </label>
               <input
+                id="workflow-chain-name"
                 type="text"
                 value={chainNameAr}
                 onChange={(e) => setChainNameAr(e.target.value)}
@@ -1617,10 +1883,13 @@ export const WorkflowView: React.FC = () => {
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div className="space-y-1.5">
-                <label className="font-bold">نوع المعاملة</label>
+                <label htmlFor="workflow-chain-category" className="font-bold">
+                  نوع المعاملة
+                </label>
                 <select
+                  id="workflow-chain-category"
                   value={chainCategory}
                   onChange={(e) => setChainCategory(e.target.value as any)}
                   className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
@@ -1634,8 +1903,11 @@ export const WorkflowView: React.FC = () => {
               </div>
 
               <div className="space-y-1.5">
-                <label className="font-bold">نطاق التطبيق</label>
+                <label htmlFor="workflow-chain-scope" className="font-bold">
+                  نطاق التطبيق
+                </label>
                 <select
+                  id="workflow-chain-scope"
                   value={chainScope}
                   onChange={(e) => setChainScope(e.target.value as any)}
                   className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
@@ -1647,8 +1919,11 @@ export const WorkflowView: React.FC = () => {
               </div>
 
               <div className="space-y-1.5">
-                <label className="font-bold">الأولوية (Priority)</label>
+                <label htmlFor="workflow-chain-priority" className="font-bold">
+                  الأولوية (Priority)
+                </label>
                 <input
+                  id="workflow-chain-priority"
                   type="number"
                   value={chainPriority}
                   onChange={(e) => setChainPriority(Number(e.target.value) || 100)}
@@ -1660,9 +1935,9 @@ export const WorkflowView: React.FC = () => {
             {/* Dynamic Step Builder */}
             <div className="space-y-2 pt-2 border-t border-border/60">
               <div className="flex justify-between items-center">
-                <label className="font-bold">
+                <span className="font-bold">
                   مستويات الاعتماد المتسلسلة ({chainSteps.length}):
-                </label>
+                </span>
                 <Button
                   type="button"
                   size="sm"
@@ -1670,12 +1945,12 @@ export const WorkflowView: React.FC = () => {
                   onClick={handleAddStepToChain}
                   className="h-7 text-[11px] rounded-full px-2.5 font-bold gap-1 cursor-pointer"
                 >
-                  <Plus className="h-3 w-3" />
+                  <Plus className="h-3 w-3" aria-hidden="true" />
                   إضافة مستوى
                 </Button>
               </div>
 
-              <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+              <div className="space-y-2 max-h-48 overflow-y-auto pe-1">
                 {chainSteps.map((step, idx) => (
                   <div
                     key={step.sequence}
@@ -1686,6 +1961,7 @@ export const WorkflowView: React.FC = () => {
                     </span>
                     <input
                       type="text"
+                      aria-label={`اسم المستوى ${idx + 1}`}
                       value={step.stepNameAr}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -1696,6 +1972,7 @@ export const WorkflowView: React.FC = () => {
                       className="flex-1 h-8 rounded-xl border border-border/80 bg-card px-2 text-xs"
                     />
                     <select
+                      aria-label={`جهة الاعتماد للمستوى ${idx + 1}`}
                       value={step.resolverType}
                       onChange={(e) => {
                         const val = e.target.value as any;
@@ -1715,9 +1992,11 @@ export const WorkflowView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleRemoveStepFromChain(idx)}
+                        title="حذف المستوى"
+                        aria-label={`حذف المستوى ${idx + 1}`}
                         className="text-muted-foreground hover:text-destructive p-1 cursor-pointer"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
                       </button>
                     )}
                   </div>
@@ -1729,7 +2008,9 @@ export const WorkflowView: React.FC = () => {
           <DialogFooter className="mt-3">
             <Button
               size="sm"
+              disabled={isSaving}
               onClick={handleCreateNewChain}
+              data-testid="workflow-save-chain-btn"
               className="rounded-full text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-6 h-9 cursor-pointer"
             >
               حفظ وتفعيل المسار
@@ -1740,10 +2021,10 @@ export const WorkflowView: React.FC = () => {
 
       {/* MODAL: New Delegation */}
       <Dialog open={isNewDelegationOpen} onOpenChange={setIsNewDelegationOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
-          <DialogHeader>
+        <DialogContent className="max-w-md rounded-3xl p-6" dir="rtl" data-testid="workflow-new-delegation-dialog">
+          <DialogHeader className="text-start">
             <DialogTitle className="text-base font-black flex items-center gap-2">
-              <ArrowLeftRight className="h-5 w-5 text-emerald-600" />
+              <ArrowLeftRight className="h-5 w-5 text-emerald-600" aria-hidden="true" />
               تفعيل تفويض صلاحيات جديد (Out of Office)
             </DialogTitle>
             <DialogDescription className="text-xs font-medium">
@@ -1753,8 +2034,11 @@ export const WorkflowView: React.FC = () => {
 
           <div className="space-y-3.5 text-xs py-2">
             <div className="space-y-1.5">
-              <label className="font-bold">الموظف المفوض له (البديل) *</label>
+              <label htmlFor="workflow-delegation-delegate" className="font-bold">
+                الموظف المفوض له (البديل) *
+              </label>
               <select
+                id="workflow-delegation-delegate"
                 value={delegateEmpId}
                 onChange={(e) => setDelegateEmpId(e.target.value)}
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
@@ -1772,8 +2056,11 @@ export const WorkflowView: React.FC = () => {
 
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1.5">
-                <label className="font-bold">من تاريخ *</label>
+                <label htmlFor="workflow-delegation-start" className="font-bold">
+                  من تاريخ *
+                </label>
                 <input
+                  id="workflow-delegation-start"
                   type="date"
                   value={delStartDate}
                   onChange={(e) => setDelStartDate(e.target.value)}
@@ -1781,8 +2068,11 @@ export const WorkflowView: React.FC = () => {
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="font-bold">إلى تاريخ *</label>
+                <label htmlFor="workflow-delegation-end" className="font-bold">
+                  إلى تاريخ *
+                </label>
                 <input
+                  id="workflow-delegation-end"
                   type="date"
                   value={delEndDate}
                   onChange={(e) => setDelEndDate(e.target.value)}
@@ -1792,8 +2082,11 @@ export const WorkflowView: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-bold">نطاق الصلاحيات المفوضة</label>
+              <label htmlFor="workflow-delegation-scope" className="font-bold">
+                نطاق الصلاحيات المفوضة
+              </label>
               <select
+                id="workflow-delegation-scope"
                 value={delScope}
                 onChange={(e) => setDelScope(e.target.value as any)}
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
@@ -1806,8 +2099,11 @@ export const WorkflowView: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-bold">مبرر وسبب التفويض *</label>
+              <label htmlFor="workflow-delegation-reason" className="font-bold">
+                مبرر وسبب التفويض *
+              </label>
               <textarea
+                id="workflow-delegation-reason"
                 rows={2}
                 value={delReason}
                 onChange={(e) => setDelReason(e.target.value)}
@@ -1820,7 +2116,9 @@ export const WorkflowView: React.FC = () => {
           <DialogFooter className="mt-3">
             <Button
               size="sm"
+              disabled={isSaving}
               onClick={handleCreateDelegation}
+              data-testid="workflow-create-delegation-btn"
               className="rounded-full text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-6 h-9 cursor-pointer"
             >
               تفعيل التفويض

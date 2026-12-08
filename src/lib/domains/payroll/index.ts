@@ -36,6 +36,29 @@ import { queryKeys } from "../../query/query-keys";
 import { useBootstrapData } from "../bootstrap/use-bootstrap";
 import { toast } from "sonner";
 
+function isValidDateString(value?: string | null): boolean {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (isoMatch) {
+    const y = Number(isoMatch[1]);
+    const m = Number(isoMatch[2]);
+    const d = Number(isoMatch[3]);
+    const parsed = new Date(Date.UTC(y, m - 1, d));
+    return parsed.getUTCFullYear() === y && parsed.getUTCMonth() === m - 1 && parsed.getUTCDate() === d;
+  }
+  return !Number.isNaN(new Date(trimmed).getTime());
+}
+
+function roundCurrency2(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  const sign = value < 0 ? -1 : 1;
+  const scaled = Math.abs(value) * 100;
+  const rounded = (Math.floor(scaled + 0.5 + Number.EPSILON * 8 * Math.max(1, scaled)) / 100) * sign;
+  return rounded === 0 ? 0 : rounded;
+}
+
 export function usePayroll(filters?: Record<string, unknown>) {
   const runsQuery = usePayrollRuns(filters);
   const groupsQuery = usePayrollGroups();
@@ -108,6 +131,30 @@ export function usePayrollMutations() {
         runNotes?: string | null;
       }
     ): Promise<boolean> => {
+      if (!groupId || !groupId.trim()) {
+        toast.error("يرجى تحديد مجموعة الرواتب");
+        return false;
+      }
+      if (!Number.isInteger(year) || year < 1900 || year > 2200 || !Number.isInteger(month) || month < 1 || month > 12) {
+        toast.error("فترة الرواتب (الشهر أو السنة) غير صالحة");
+        return false;
+      }
+      if (options?.periodCalculationMode === "custom_days") {
+        const days = options.customDaysCount;
+        if (typeof days !== "number" || !Number.isInteger(days) || days < 1 || days > 31) {
+          toast.error("عدد الأيام المخصص يجب أن يكون عدداً صحيحاً بين 1 و 31 يوماً");
+          return false;
+        }
+      }
+      if (
+        options?.periodCalculationMode === "custom_end_date" &&
+        options.periodEndDate &&
+        !isValidDateString(options.periodEndDate)
+      ) {
+        toast.error("تاريخ نهاية فترة الرواتب المخصص غير صالح");
+        return false;
+      }
+
       const selectedScopeKey = options?.branchId || "all";
       const selectedCountKey = options?.selectedEmployeeIds ? options.selectedEmployeeIds.length : "all";
       const result = await executeReliableMutation({
@@ -265,15 +312,33 @@ export function usePayrollMutations() {
         toast.error("يرجى تحديد الموظف المطلوب");
         return false;
       }
+      if (!Number.isFinite(payload.principalAmount) || payload.principalAmount <= 0) {
+        toast.error("مبلغ السلفة الأساسي يجب أن يكون أكبر من صفر");
+        return false;
+      }
+      if (!Number.isFinite(payload.monthlyInstallment) || payload.monthlyInstallment <= 0) {
+        toast.error("قيمة القسط الشهري يجب أن تكون أكبر من صفر");
+        return false;
+      }
+      if (!Number.isInteger(payload.totalInstallments) || payload.totalInstallments < 1) {
+        toast.error("عدد الأقساط يجب أن يكون عدداً صحيحاً لا يقل عن 1");
+        return false;
+      }
+      const safePrincipal = roundCurrency2(payload.principalAmount);
+      const safeInstallment = roundCurrency2(payload.monthlyInstallment);
+      if (safeInstallment > safePrincipal) {
+        toast.error("قيمة القسط الشهري لا يمكن أن تتجاوز إجمالي مبلغ السلفة");
+        return false;
+      }
 
       const result = await executeReliableMutation({
         mode,
-        mutationKey: `payroll-loan-${empId}-${payload.principalAmount}-${payload.totalInstallments}`,
+        mutationKey: `payroll-loan-${empId}-${safePrincipal}-${payload.totalInstallments}`,
         operation: async () => {
           const res = await createLoanRecord({
             employeeId: empId,
-            principalAmount: payload.principalAmount,
-            monthlyInstallment: payload.monthlyInstallment,
+            principalAmount: safePrincipal,
+            monthlyInstallment: safeInstallment,
             totalInstallments: payload.totalInstallments,
             reason: payload.reason,
           });
@@ -296,7 +361,19 @@ export function usePayrollMutations() {
 
   const calculateSettlement = useCallback(
     async (input: SettlementInput): Promise<SettlementCalculationPreview> => {
-      return (await calculateSettlementServer({ data: input })) as unknown as SettlementCalculationPreview;
+      if (!input.employeeId || !input.employeeId.trim()) {
+        throw new Error("يرجى تحديد الموظف لحساب تسوية نهاية الخدمة");
+      }
+      if (!isValidDateString(input.terminationDate)) {
+        throw new Error("تاريخ إنهاء الخدمة غير صالح");
+      }
+      const unpaidDays = input.unpaidLeaveDays ?? 0;
+      if (!Number.isFinite(unpaidDays) || unpaidDays < 0) {
+        throw new Error("أيام الإجازة بدون أجر لا يمكن أن تكون سالبة أو غير صالحة");
+      }
+      return (await calculateSettlementServer({
+        data: { ...input, unpaidLeaveDays: unpaidDays },
+      })) as unknown as SettlementCalculationPreview;
     },
     [],
   );
@@ -306,6 +383,20 @@ export function usePayrollMutations() {
       const empId = payload.employeeId;
       const termDate = payload.terminationDate;
       const sepType = ((payload as any).separationType || "contract_expiration") as SettlementInput["separationType"];
+      const rawUnpaidDays = (payload as any).unpaidLeaveDays ?? 0;
+
+      if (!empId || !empId.trim()) {
+        toast.error("يرجى تحديد الموظف المطلوب للتسوية");
+        return false;
+      }
+      if (!isValidDateString(termDate)) {
+        toast.error("تاريخ إنهاء الخدمة غير صالح");
+        return false;
+      }
+      if (typeof rawUnpaidDays !== "number" || !Number.isFinite(rawUnpaidDays) || rawUnpaidDays < 0) {
+        toast.error("أيام الإجازة بدون أجر غير صالحة");
+        return false;
+      }
 
       const result = await executeReliableMutation({
         mode,
@@ -316,7 +407,7 @@ export function usePayrollMutations() {
               employeeId: empId,
               terminationDate: termDate,
               separationType: sepType,
-              unpaidLeaveDays: (payload as any).unpaidLeaveDays ?? 0,
+              unpaidLeaveDays: rawUnpaidDays,
               notes: (payload as any).notes || (payload as any).eosbNotes,
               noticePeriodServed: (payload as any).noticePeriodServed ?? true,
               assetClearanceComplete: (payload as any).assetClearanceComplete ?? false,

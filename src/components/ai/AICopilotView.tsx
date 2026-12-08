@@ -39,19 +39,12 @@ import {
   TrendingUp,
   Briefcase,
   Users,
-  Settings,
-  Key,
-  Cpu,
   Zap,
-  Globe,
-  X,
-  MessageSquare,
   Mic,
   MicOff,
   Volume2,
   VolumeX,
   Camera,
-  Paperclip,
   Check,
   UserPlus,
 } from "lucide-react";
@@ -69,10 +62,6 @@ import {
   useSendMessage,
   SMART_REPORT_DOMAINS,
   buildSmartReportAnalysis,
-  loadAIProviderConfig,
-  saveAIProviderConfig,
-  callExternalLLM,
-  type AIProviderConfig,
   type SmartReportDomainId,
 } from "../../lib/data/ai-repository";
 import { GOVERNED_AI_TOOLS, isUserAuthorizedForTool } from "../../lib/ai/tools/registry";
@@ -96,6 +85,7 @@ function ChatMessageRenderer({
   isEmployeeConfirmed,
   isCreatingEmployee,
   onNavigateToEmployees,
+  onNavigateRoute,
 }: {
   content: string;
   isUser: boolean;
@@ -104,6 +94,7 @@ function ChatMessageRenderer({
   isEmployeeConfirmed?: boolean;
   isCreatingEmployee?: boolean;
   onNavigateToEmployees?: () => void;
+  onNavigateRoute?: (path: string) => void;
 }) {
   if (isUser) {
     return <div className="text-sm leading-relaxed whitespace-pre-wrap">{content}</div>;
@@ -171,7 +162,7 @@ function ChatMessageRenderer({
   };
 
   const renderInlineStyles = (raw: string) => {
-    const parts = raw.split(/(\*\*.*?\*\*|\`.*?\`)/g);
+    const parts = raw.split(/(\*\*.*?\*\*|\`.*?\`|\[[^\]]+\]\(\/[a-zA-Z0-9/_-]+\))/g);
     return parts.map((part, pIdx) => {
       if (part.startsWith("**") && part.endsWith("**")) {
         return (
@@ -188,6 +179,21 @@ function ChatMessageRenderer({
           >
             {part.slice(1, -1)}
           </code>
+        );
+      }
+      const linkMatch = part.match(/^\[([^\]]+)\]\((\/[a-zA-Z0-9/_-]+)\)$/);
+      if (linkMatch) {
+        const [, linkLabel, linkPath] = linkMatch;
+        return (
+          <button
+            key={pIdx}
+            type="button"
+            onClick={() => onNavigateRoute?.(linkPath)}
+            className="inline-flex items-center gap-0.5 text-indigo-600 dark:text-indigo-400 font-bold underline decoration-indigo-400/70 underline-offset-2 hover:text-indigo-700 dark:hover:text-indigo-300 transition mx-0.5"
+          >
+            <span>{linkLabel}</span>
+            <ArrowUpRight className="w-3 h-3" />
+          </button>
         );
       }
       return part;
@@ -339,7 +345,10 @@ function ChatMessageRenderer({
 
       {/* Interactive Employee Creation Confirmation Card */}
       {employeeDraft && (
-        <div className="my-3.5 rounded-2xl border-2 border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 shadow-md overflow-hidden animate-in fade-in duration-200">
+        <div
+          data-testid="ai-employee-confirmation-card"
+          className="my-3.5 rounded-2xl border-2 border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 shadow-md overflow-hidden animate-in fade-in duration-200"
+        >
           <div className="bg-gradient-to-r from-emerald-600/15 via-teal-600/10 to-indigo-600/10 dark:bg-emerald-950/70 border-b border-emerald-200 dark:border-emerald-800 p-3 px-4 flex items-center justify-between flex-wrap gap-2">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-xs">
@@ -438,6 +447,7 @@ function ChatMessageRenderer({
                 <>
                   <button
                     type="button"
+                    data-testid="ai-confirm-employee-btn"
                     disabled={isCreatingEmployee}
                     onClick={() => onConfirmEmployee && onConfirmEmployee(employeeDraft!, messageId || "")}
                     className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-sm"
@@ -505,19 +515,7 @@ export function AICopilotView() {
   const { createEmployeeWithResult } = useCreateEmployee();
   const [isCreatingEmployee, setIsCreatingEmployee] = useState<boolean>(false);
   const [confirmedEmployeeDrafts, setConfirmedEmployeeDrafts] = useState<Record<string, boolean>>({});
-
-  // AI Provider Configuration (Built-in, OpenAI, Gemini, OpenRouter)
-  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
-  const [providerConfig, setProviderConfig] = useState<AIProviderConfig>(() => loadAIProviderConfig());
-  const [apiKeyInput, setApiKeyInput] = useState<string>(() => loadAIProviderConfig().apiKey || "");
-  const [modelInput, setModelInput] = useState<string>(() => loadAIProviderConfig().model || "");
-  const [selectedProvider, setSelectedProvider] = useState<AIProviderConfig["provider"]>(
-    () => loadAIProviderConfig().provider
-  );
-  const [isTestingConnection, setIsTestingConnection] = useState<boolean>(false);
-  const [showApiKey, setShowApiKey] = useState<boolean>(false);
-  const [chipCategory, setChipCategory] = useState<"general" | "reports">("general");
-  const [paletteTab, setPaletteTab] = useState<"letters" | "law" | "system" | "strategy">("letters");
+  const [paletteTab, setPaletteTab] = useState<"letters" | "law" | "system" | "strategy">("system");
 
   const handleExportChatText = () => {
     if (!messages || messages.length === 0) {
@@ -561,12 +559,17 @@ export function AICopilotView() {
       { title: "أحدث أخبار الموارد البشرية 2026", description: "تحديثات مكاتب العمل والذكاء الاصطناعي", prompt: "ما هي أحدث أخبار وتحديثات الموارد البشرية وأنظمة العمل لعام 2026؟", badge: "أخبار 2026" },
     ],
     system: [
+      { title: "مين في فترة التجربة؟", description: "كشف الموظفين تحت التجربة والمدة المتبقية وفق المادة 53", prompt: "مين في فترة التجربة؟", badge: "التجربة" },
+      { title: "مين غايب النهاردة؟", description: "حالات الغياب والتأخير المباشرة ومعدل الانضباط اليومي", prompt: "مين غايب النهاردة؟", badge: "الحضور" },
+      { title: "إيه الطلبات المعلقة؟", description: "معاملات الإجازات والسلف والموافقات المنتظرة للاعتماد", prompt: "إيه الطلبات المعلقة؟", badge: "الموافقات" },
+      { title: "مين إقامته قربت تنتهي؟", description: "تنبيهات الإقامات والوثائق الرسمية القريبة للانتهاء", prompt: "مين إقامته قربت تنتهي؟", badge: "الإقامات" },
+      { title: "كام موظف عندنا؟", description: "إحصائيات القوى العاملة ونسبة السعودة ونطاقات المنشأة", prompt: "كام موظف عندنا؟", badge: "القوى العاملة" },
+      { title: "إيه المشاكل اللي محتاجة تدخل؟", description: "فحص تشغيلي شامل للآيبان والطلبات والوثائق والتجربة", prompt: "إيه المشاكل اللي محتاجة تدخل؟", badge: "فحص فوري" },
+      { title: "مين واخد إجازة دلوقتي؟", description: "قائمة الموظفين المجازين حالياً في النظام", prompt: "مين واخد إجازة دلوقتي؟", badge: "الإجازات" },
+      { title: "إيه الأقسام الموجودة في الشركة؟", description: "عرض الإدارات وتوزيع الموظفين في الهيكل التنظيمي", prompt: "إيه الأقسام الموجودة في الشركة؟", badge: "الهيكل" },
       { title: "أعلى 5 موظفين راتباً بالمنشأة", description: "كشف مباشر لأعلى الرواتب المسجلة بالنظام", prompt: "من هم أعلى 5 موظفين من حيث إجمالي الراتب في المنشأة؟", badge: "رواتب" },
-      { title: "تحليل كادر قسم تقنية المعلومات", description: "إحصائيات الموظفين والرواتب في IT", prompt: "حلل لي كادر قسم تقنية المعلومات، عددهم، متوسط رواتبهم، والموظفين المسجلين في القسم", badge: "أقسام" },
-      { title: "تحليل كادر قسم المبيعات", description: "بيانات الموظفين والتوطين في المبيعات", prompt: "حلل لي إدارة المبيعات من حيث عدد الموظفين ونسبة التوطين ومتوسط الرواتب", badge: "أقسام" },
       { title: "التقرير التنفيذي الشامل 360°", description: "تحليل شامل لكافة مؤشرات المنظومة بالأرقام", prompt: "حلل لي التقرير التنفيذي الشامل لكل النظام 360 مع أهم المؤشرات والتوصيات", badge: "شامل" },
       { title: "مسير الرواتب وحماية الأجور WPS", description: "تحليل الرواتب والبدلات وجاهزية WPS", prompt: "حلل تقرير مسير الرواتب والتكاليف المالية والتأمينات وجاهزية حماية الأجور WPS", badge: "مالي" },
-      { title: "الحضور والانصراف والورديات", description: "تحليل نسب الحضور والتأخير وساعات الإضافي", prompt: "حلل تقرير الحضور والانصراف وحالات التأخير وساعات العمل الإضافي والورديات", badge: "حضور" },
     ],
     strategy: [
       { title: "الفرق بين OKRs و KPIs", description: "مصفوفة الفروق والتطبيق في الموارد البشرية", prompt: "ما هو الفرق الجوهري بين مؤشرات الأداء (KPIs) والأهداف والنتائج الرئيسية (OKRs) وكيف نطبقها؟", badge: "استراتيجية" },
@@ -922,154 +925,47 @@ export function AICopilotView() {
     return ins.severity === insightFilter;
   });
 
-  const handleSaveProviderConfig = () => {
-    const newConfig: AIProviderConfig = {
-      provider: selectedProvider,
-      apiKey: apiKeyInput.trim(),
-      model: modelInput.trim() || undefined,
-    };
-    saveAIProviderConfig(newConfig);
-    setProviderConfig(newConfig);
-    setIsSettingsOpen(false);
-    toast.success("تم تفعيل إعدادات محرك الذكاء الاصطناعي بنجاح");
-  };
-
-  const handleTestConnection = async () => {
-    if (selectedProvider === "built_in") {
-      toast.success("المحرك التحليلي المدمج (MadarX AI) جاهز ونشط بنسبة 100%");
-      return;
-    }
-    if (!apiKeyInput.trim()) {
-      toast.error("يرجى إدخال مفتاح API أولاً لاختبار الاتصال");
-      return;
-    }
-    setIsTestingConnection(true);
-    try {
-      const testConfig: AIProviderConfig = {
-        provider: selectedProvider,
-        apiKey: apiKeyInput.trim(),
-        model: modelInput.trim() || undefined,
-      };
-      const reply = await callExternalLLM(
-        "أهلاً، قم باختبار الاتصال في كلمة واحدة فقط: جاهز.",
-        "أنت مساعد ذكي تجريبي للتحقق من الاتصال.",
-        testConfig
-      );
-      toast.success(`تم الاتصال بنجاح بمحرك ${selectedProvider}! الرد: ${reply.slice(0, 50)}`);
-    } catch (err: any) {
-      toast.error(`فشل الاتصال بمحرك ${selectedProvider}: ${err?.message || "تحقق من صحة المفتاح وصلاحيته"}`);
-    } finally {
-      setIsTestingConnection(false);
-    }
-  };
-
-  const getProviderBadge = () => {
-    switch (providerConfig.provider) {
-      case "openai":
-        return {
-          label: `OpenAI ChatGPT (${providerConfig.model || "gpt-4o-mini"})`,
-          color: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
-        };
-      case "gemini":
-        return {
-          label: `Google Gemini (${providerConfig.model || "gemini-1.5-flash"})`,
-          color: "bg-blue-500/20 text-blue-300 border-blue-500/30",
-        };
-      case "openrouter":
-        return {
-          label: `OpenRouter (${providerConfig.model || "claude-3.5"})`,
-          color: "bg-purple-500/20 text-purple-300 border-purple-500/30",
-        };
-      case "built_in":
-      default:
-        return {
-          label: "المحرك التحليلي المدمج (MadarX AI)",
-          color: "bg-indigo-500/20 text-indigo-300 border-indigo-500/30",
-        };
-    }
-  };
-
-  const generalQuickPrompts: Array<{
+  const operationalQuickChips: Array<{
+    id: string;
     label: string;
     prompt: string;
     badge: string;
   }> = [
     {
-      label: "إيميل ترحيبي بموظف جديد (Onboarding)",
-      prompt: "صيغ لي إيميل ترحيبي رسمي واحترافي بموظف جديد انضم لفريق العمل يتضمن تفاصيل اليوم الأول والتمنيات بالتوفيق",
-      badge: "صياغة",
+      id: "probation",
+      label: "مين في فترة التجربة؟",
+      prompt: "مين في فترة التجربة؟",
+      badge: "التجربة",
     },
     {
-      label: "خطاب عرض وظيفي رسمي (Job Offer)",
-      prompt: "صيغ لي نموذج خطاب عرض وظيفي رسمي (Job Offer Letter) متكامل يوضح الراتب والمزايا والمهام وفترة التجربة",
-      badge: "توظيف",
+      id: "attendance",
+      label: "مين غايب النهاردة؟",
+      prompt: "مين غايب النهاردة؟",
+      badge: "الحضور",
     },
     {
-      label: "حساب مكافأة نهاية الخدمة (نظام العمل)",
-      prompt: "اشرح لي بالتفصيل طريقة حساب مكافأة نهاية الخدمة وفق نظام العمل السعودي مع الفرق بين الاستقالة وإنهاء العقد",
-      badge: "نظام العمل",
+      id: "workflow",
+      label: "إيه الطلبات المعلقة؟",
+      prompt: "إيه الطلبات المعلقة؟",
+      badge: "الموافقات",
     },
     {
-      label: "خطاب لفت نظر وإنذار إداري كتابي",
-      prompt: "صيغ لي نموذج رسمي لخطاب لفت نظر وإنذار كتابي أول لموظف بسبب تكرار التأخير بدون عذر مع السند النظامي",
-      badge: "خطابات",
+      id: "documents",
+      label: "مين إقامته قربت تنتهي؟",
+      prompt: "مين إقامته قربت تنتهي؟",
+      badge: "الإقامات",
     },
     {
-      label: "الفرق بين OKRs و KPIs في إدارة الأداء",
-      prompt: "ما هو الفرق الجوهري بين مؤشرات الأداء الرئيسية (KPIs) والأهداف والنتائج الرئيسية (OKRs) وكيف نطبقها في الموارد البشرية؟",
-      badge: "استراتيجية",
+      id: "headcount",
+      label: "كام موظف عندنا؟",
+      prompt: "كام موظف عندنا؟",
+      badge: "الموظفون",
     },
     {
-      label: "أسئلة المقابلات السلوكية (منهجية STAR)",
-      prompt: "اقترح لي أهم أسئلة المقابلات الوظيفية السلوكية وفق منهجية STAR لتقييم مهارات حل المشكلات والتواصل والعمل الجماعي",
-      badge: "مقابلات",
-    },
-  ];
-
-  const quickAnalysisChips: Array<{
-    label: string;
-    prompt: string;
-    badge: string;
-  }> = [
-    {
-      label: "تحليل التقرير الشامل 360°",
-      prompt: "حلل لي التقرير التنفيذي الشامل لكل النظام 360 مع أهم المؤشرات والتوصيات",
-      badge: "شامل",
-    },
-    {
-      label: "تحليل مسير الرواتب وWPS",
-      prompt: "حلل تقرير مسير الرواتب والتكاليف المالية والتأمينات وجاهزية حماية الأجور WPS",
-      badge: "مالي",
-    },
-    {
-      label: "تحليل القوى العاملة والتوطين",
-      prompt: "ما هي حالة القوى العاملة ونسبة التوطين ونطاقات وتوزيع الموظفين على الإدارات؟",
-      badge: "توطين",
-    },
-    {
-      label: "تحليل الحضور والتأخير والإضافي",
-      prompt: "حلل تقرير الحضور والانصراف وحالات التأخير وساعات العمل الإضافي والورديات",
-      badge: "حضور",
-    },
-    {
-      label: "تحليل الإجازات وسير الموافقات",
-      prompt: "حلل تقرير أرصدة الإجازات السنوية والطلبات المعلقة في سير الموافقات Workflow",
-      badge: "إجازات",
-    },
-    {
-      label: "تحليل العقود ومنصة قوى والوثائق",
-      prompt: "ما هي حالة عقود قوى وفترات التجربة والوثائق الرسمية التي تنتهي قريباً؟",
-      badge: "عقود",
-    },
-    {
-      label: "تحليل الأداء والتوظيف",
-      prompt: "حلل تقرير تقييم الأداء الوظيفي والشواغر المفتوحة والمرشحين في التوظيف",
-      badge: "أداء",
-    },
-    {
-      label: "تحليل العهد والسلف والمصروفات",
-      prompt: "حلل تقرير العهد التقنية المسلمة للموظفين والسلف النشطة ومطالبات المصروفات",
-      badge: "عهد",
+      id: "diagnostic",
+      label: "إيه المشاكل اللي محتاجة تدخل؟",
+      prompt: "إيه المشاكل اللي محتاجة تدخل؟",
+      badge: "فحص النظام",
     },
   ];
 
@@ -1096,7 +992,7 @@ export function AICopilotView() {
   };
 
   return (
-    <div className="space-y-6" dir="rtl">
+    <div className="space-y-6" dir="rtl" data-testid="ai-copilot-view">
       {/* Page Header */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 bg-gradient-to-l from-indigo-950 via-slate-900 to-slate-900 text-white p-6 rounded-2xl shadow-lg border border-indigo-500/20">
         <div className="flex items-start gap-4">
@@ -1121,6 +1017,8 @@ export function AICopilotView() {
         {/* Navigation Tabs */}
         <div className="flex items-center gap-1.5 bg-slate-800/90 p-1.5 rounded-xl border border-slate-700 self-start lg:self-auto flex-wrap">
           <button
+            type="button"
+            data-testid="ai-tab-chat"
             onClick={() => setActiveTab("chat")}
             className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 ${
               activeTab === "chat"
@@ -1132,6 +1030,8 @@ export function AICopilotView() {
             المحادثة الذكية
           </button>
           <button
+            type="button"
+            data-testid="ai-tab-reports"
             onClick={() => setActiveTab("reports_analyzer")}
             className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 ${
               activeTab === "reports_analyzer"
@@ -1143,6 +1043,8 @@ export function AICopilotView() {
             محلل التقارير والنظام (360°)
           </button>
           <button
+            type="button"
+            data-testid="ai-tab-insights"
             onClick={() => setActiveTab("insights")}
             className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 ${
               activeTab === "insights"
@@ -1159,6 +1061,8 @@ export function AICopilotView() {
             )}
           </button>
           <button
+            type="button"
+            data-testid="ai-tab-governance"
             onClick={() => setActiveTab("governance")}
             className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all flex items-center gap-1.5 ${
               activeTab === "governance"
@@ -1258,6 +1162,7 @@ export function AICopilotView() {
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
+                    data-testid="ai-new-conversation-btn"
                     onClick={handleCreateNewConversation}
                     className="inline-flex items-center gap-1 text-xs bg-indigo-600 text-white px-2.5 py-1.5 rounded-lg font-bold hover:bg-indigo-700 transition shadow-xs"
                   >
@@ -1266,6 +1171,7 @@ export function AICopilotView() {
                   </button>
                   <button
                     type="button"
+                    data-testid="ai-clear-conversation-btn"
                     onClick={handleClearConversation}
                     title="مسح رسائل الجلسة الحالية"
                     className="inline-flex items-center justify-center p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition"
@@ -1395,7 +1301,10 @@ export function AICopilotView() {
           {/* ================================================================= */}
           {/* MAIN CHAT WORKSPACE (IMMERSIVE, RICH, RESPONSIVE)                 */}
           {/* ================================================================= */}
-          <div className="lg:col-span-8 flex flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm h-[780px] overflow-hidden">
+          <div
+            data-testid="ai-chat-workspace"
+            className="lg:col-span-8 flex flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm h-[800px] overflow-hidden"
+          >
             {/* Header with Sovereign AI Identity */}
             <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between flex-wrap gap-3 bg-slate-50/50 dark:bg-slate-800/30">
               <div className="flex items-center gap-3">
@@ -1405,15 +1314,15 @@ export function AICopilotView() {
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="font-bold text-slate-900 dark:text-white text-sm sm:text-base">
-                      مساعد مدار إكس الذكي المستقل (MadarX AI)
+                      وكيل عمليات الموارد البشرية الذكي (MadarX AI)
                     </h3>
                     <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[10px] font-bold flex items-center gap-1">
                       <ShieldCheck className="w-3 h-3" />
-                      محرك سيادي خاص 100%
+                      وكيل داخلي جاهز 100%
                     </span>
                   </div>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    مبني خصيصاً لمنشأتك • متصل بـ {app.employees.length} موظف • سرية وأمان محلي تام
+                    يعمل مباشرةً داخل نظامك • متصل بـ {app.employees.length} موظف • خصوصية واستجابة لحظية بدون إعدادات إضافية
                   </p>
                 </div>
               </div>
@@ -1441,7 +1350,10 @@ export function AICopilotView() {
             </div>
 
             {/* Messages Stream Viewport */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-slate-50/20 dark:bg-slate-950/20">
+            <div
+              data-testid="ai-chat-messages"
+              className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-slate-50/20 dark:bg-slate-950/20"
+            >
               {loadingMessages ? (
                 <div className="flex items-center justify-center h-full text-slate-400 gap-2">
                   <RefreshCw className="w-5 h-5 animate-spin text-indigo-600" />
@@ -1458,6 +1370,9 @@ export function AICopilotView() {
                   return (
                     <div
                       key={msg.id}
+                      data-testid="ai-chat-message"
+                      data-message-role={msg.role}
+                      data-message-id={msg.id}
                       className={`flex items-start gap-3 ${isUser ? "flex-row-reverse" : ""}`}
                     >
                       <div
@@ -1486,6 +1401,7 @@ export function AICopilotView() {
                           isEmployeeConfirmed={Boolean(confirmedEmployeeDrafts[msg.id])}
                           isCreatingEmployee={isCreatingEmployee}
                           onNavigateToEmployees={() => navigate({ to: "/employees" as any })}
+                          onNavigateRoute={(path) => navigate({ to: path as any })}
                         />
 
                         {/* Human-in-the-loop Confirmation Card */}
@@ -1600,11 +1516,35 @@ export function AICopilotView() {
               <div ref={messagesEndRef} />
             </div>
 
+            {/* Instant One-Click Internal HR Operations Agent Quick-Action Chips */}
+            <div
+              data-testid="ai-quick-prompts"
+              className="px-4 py-2.5 border-t border-indigo-100 dark:border-indigo-900/50 bg-indigo-50/40 dark:bg-indigo-950/20 flex flex-wrap items-center gap-1.5"
+            >
+              <span className="text-[11px] text-indigo-700 dark:text-indigo-300 shrink-0 font-bold flex items-center gap-1 ml-1">
+                <Zap className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                وكيل العمليات الفوري:
+              </span>
+              {operationalQuickChips.map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  data-testid={`ai-quick-prompt-${chip.id}`}
+                  data-quick-prompt={chip.prompt}
+                  disabled={sendMessageMutation.isPending}
+                  onClick={() => sendPromptImmediately(chip.prompt)}
+                  className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-white dark:bg-slate-800 border border-indigo-200/90 dark:border-indigo-800/80 text-slate-800 dark:text-slate-100 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 dark:hover:bg-indigo-600 dark:hover:border-indigo-500 transition font-semibold shadow-xs disabled:opacity-50"
+                >
+                  <span>{chip.label}</span>
+                </button>
+              ))}
+            </div>
+
             {/* Smart Contextual Follow-Up Suggestions Bar */}
             <div className="px-4 py-2 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 flex items-center gap-2 overflow-x-auto scrollbar-none">
               <span className="text-[11px] text-slate-400 shrink-0 font-medium flex items-center gap-1">
                 <Sparkles className="w-3 h-3 text-indigo-500" />
-                اقتراحات سريعة:
+                المزيد:
               </span>
               {[
                 {
@@ -1643,6 +1583,7 @@ export function AICopilotView() {
                 <button
                   key={sIdx}
                   type="button"
+                  data-testid={`ai-suggested-prompt-${sIdx}`}
                   disabled={sendMessageMutation.isPending}
                   onClick={() => sendPromptImmediately(sug.prompt)}
                   className="text-xs px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-300 hover:border-indigo-300 transition whitespace-nowrap shrink-0 shadow-xs disabled:opacity-50"
@@ -1692,6 +1633,7 @@ export function AICopilotView() {
             <input
               type="file"
               ref={fileInputRef}
+              data-testid="ai-ocr-file-input"
               accept="image/*"
               onChange={handleImageUpload}
               className="hidden"
@@ -1699,12 +1641,14 @@ export function AICopilotView() {
 
             {/* Multi-Line Input Dock with Voice and OCR Attachments */}
             <form
+              data-testid="ai-chat-form"
               onSubmit={handleSendMessage}
               className="p-3 sm:p-4 border-t border-slate-200 dark:border-slate-800 flex items-end gap-2 bg-white dark:bg-slate-900"
             >
               {/* Attachment / Camera OCR Button */}
               <button
                 type="button"
+                data-testid="ai-ocr-upload-btn"
                 disabled={isScanningOcr || sendMessageMutation.isPending}
                 onClick={() => fileInputRef.current?.click()}
                 className="p-3 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-2xl transition flex items-center justify-center shrink-0 border border-slate-200 dark:border-slate-700 shadow-xs disabled:opacity-50"
@@ -1720,6 +1664,7 @@ export function AICopilotView() {
               {/* Voice Microphone (STT) Button */}
               <button
                 type="button"
+                data-testid="ai-voice-input-btn"
                 disabled={sendMessageMutation.isPending}
                 onClick={toggleVoiceRecognition}
                 className={`p-3 rounded-2xl transition flex items-center justify-center shrink-0 border shadow-xs ${
@@ -1739,6 +1684,7 @@ export function AICopilotView() {
               {/* Text Area */}
               <div className="flex-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-2.5 focus-within:ring-2 focus-within:ring-indigo-500 focus-within:border-transparent transition">
                 <textarea
+                  data-testid="ai-chat-input"
                   rows={2}
                   value={inputText}
                   onChange={(e) => setInputText(e.target.value)}
@@ -1748,13 +1694,13 @@ export function AICopilotView() {
                       handleSendMessage(e);
                     }
                   }}
-                  placeholder="اسألني أي شيء (قوانين عمل 7 دول، أخبار 2026، حساب نهاية الخدمة، أو قل 'أضف موظف' بالصوت أو الصورة)..."
+                  placeholder="اسأل وكيل العمليات مباشرة (مين في فترة التجربة؟، مين غايب النهاردة؟، إيه الطلبات المعلقة؟، قوانين 7 دول، أو قل 'أضف موظف' بالصوت أو الصورة)..."
                   className="w-full bg-transparent border-0 resize-none text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-0 leading-relaxed"
                 />
                 <div className="flex items-center justify-between pt-1 border-t border-slate-200/50 dark:border-slate-700/50 text-[10px] text-slate-400">
                   <span className="flex items-center gap-1">
                     <Lock className="w-3 h-3 text-emerald-500" />
-                    بياناتك محمية محلياً 100% • إدخال صوتي • مسح ضوئي OCR
+                    يعمل محلياً داخل نظامك 100% • إدخال صوتي • مسح ضوئي OCR
                   </span>
                   <span>اضغط Enter للإرسال • Shift+Enter لسطر جديد</span>
                 </div>
@@ -1763,6 +1709,7 @@ export function AICopilotView() {
               {/* Send Submit Button */}
               <button
                 type="submit"
+                data-testid="ai-chat-send-btn"
                 disabled={!inputText.trim() || sendMessageMutation.isPending}
                 className="px-5 py-3.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-2xl font-bold text-xs sm:text-sm flex items-center gap-2 transition shrink-0 shadow-sm"
               >

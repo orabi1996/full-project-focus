@@ -849,7 +849,7 @@ describe("Prompt 35: Enterprise AI Copilot & Hardening Engine", () => {
       expect(res.intent).toBe("workflow_operational");
       expect(res.responseText).toContain("REQ-2026-0091");
       expect(res.responseText).toContain("ماجد الغامدي");
-      expect(res.responseText).toContain("/workflow");
+      expect(res.responseText).toContain("/workflows");
     });
 
     it("identifies employees currently on leave", () => {

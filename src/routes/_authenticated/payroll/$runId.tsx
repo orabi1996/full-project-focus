@@ -27,7 +27,10 @@ function PayrollRunDetailRoute() {
   const hasPayrollAccess = canAccessModule(currentRole, "payroll");
   if (!hasPayrollAccess) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] p-6 text-center">
+      <div
+        role="alert"
+        className="flex flex-col items-center justify-center min-h-[60vh] p-6 text-center"
+      >
         <div className="h-16 w-16 rounded-full bg-destructive/10 text-destructive flex items-center justify-center mb-4">
           <ShieldAlert className="h-8 w-8" />
         </div>

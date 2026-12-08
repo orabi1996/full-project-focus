@@ -1,6 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { lazy, Suspense } from "react";
 import { RouteGuard } from "../../components/auth/RouteGuard";
-import { EmployeeExcelImport } from "../../components/data-update/EmployeeExcelImport";
+
+const EmployeeExcelImport = lazy(() =>
+  import("../../components/data-update/EmployeeExcelImport").then((m) => ({
+    default: m.EmployeeExcelImport,
+  })),
+);
 
 export const Route = createFileRoute("/_authenticated/data-update")({
   head: () => ({
@@ -9,9 +15,21 @@ export const Route = createFileRoute("/_authenticated/data-update")({
       { name: "description", content: "إضافة الموظفين دفعة واحدة من ملف إكسل." },
     ],
   }),
-  component: () => (
-    <RouteGuard moduleId="data_update" moduleNameAr="تحديث البيانات">
-      <EmployeeExcelImport />
-    </RouteGuard>
-  ),
+  component: DataUpdateRoute,
 });
+
+function DataUpdateRoute() {
+  return (
+    <RouteGuard moduleId="data_update" moduleNameAr="تحديث البيانات">
+      <Suspense
+        fallback={
+          <div className="p-8 text-center text-sm text-muted-foreground">
+            جاري تحميل أداة استيراد وتحديث البيانات…
+          </div>
+        }
+      >
+        <EmployeeExcelImport />
+      </Suspense>
+    </RouteGuard>
+  );
+}

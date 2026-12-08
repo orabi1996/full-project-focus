@@ -113,7 +113,7 @@ export async function verifyMfaFactor(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const cleanCode = code.trim().replace(/\s+/g, "");
-    if (!cleanCode || cleanCode.length !== 6) {
+    if (!/^\d{6}$/.test(cleanCode)) {
       return { success: false, error: "يجب إدخال رمز التحقق المكون من 6 أرقام." };
     }
 

@@ -5,6 +5,7 @@
 // ============================================================================
 
 import type { StatutoryRuleMetadata } from "./egypt";
+import { roundHalfUp, sanitizeNonNegativeNumber } from "./numeric-guards";
 
 export const SAUDI_SOURCES: Record<string, StatutoryRuleMetadata> = {
   socialInsurance: {
@@ -53,12 +54,27 @@ export function calculateSaudiSocialInsurance(wage: number, isSaudi: boolean): {
   hazardsEmployer: number;
   totalEmployeeDeduction: number;
 } {
+  const safeWage = sanitizeNonNegativeNumber(wage);
+  if (safeWage <= 0) {
+    return {
+      insurableWage: 0,
+      employeeContribution: 0,
+      employerContribution: 0,
+      pensionEmployee: 0,
+      pensionEmployer: 0,
+      sanedEmployee: 0,
+      sanedEmployer: 0,
+      hazardsEmployer: 0,
+      totalEmployeeDeduction: 0,
+    };
+  }
+
   const minBasis = isSaudi ? 1500 : 400;
   const maxBasis = 45000;
-  const insurableWage = Math.min(maxBasis, Math.max(minBasis, wage));
+  const insurableWage = roundHalfUp(Math.min(maxBasis, Math.max(minBasis, safeWage)), 2);
 
   if (!isSaudi) {
-    const hazardsEmployer = Math.round(insurableWage * 0.02 * 100) / 100;
+    const hazardsEmployer = roundHalfUp(insurableWage * 0.02, 2);
     return {
       insurableWage,
       employeeContribution: 0,
@@ -72,14 +88,14 @@ export function calculateSaudiSocialInsurance(wage: number, isSaudi: boolean): {
     };
   }
 
-  const pensionEmployee = Math.round(insurableWage * 0.09 * 100) / 100;
-  const pensionEmployer = Math.round(insurableWage * 0.09 * 100) / 100;
-  const sanedEmployee = Math.round(insurableWage * 0.0075 * 100) / 100;
-  const sanedEmployer = Math.round(insurableWage * 0.0075 * 100) / 100;
-  const hazardsEmployer = Math.round(insurableWage * 0.02 * 100) / 100;
+  const pensionEmployee = roundHalfUp(insurableWage * 0.09, 2);
+  const pensionEmployer = roundHalfUp(insurableWage * 0.09, 2);
+  const sanedEmployee = roundHalfUp(insurableWage * 0.0075, 2);
+  const sanedEmployer = roundHalfUp(insurableWage * 0.0075, 2);
+  const hazardsEmployer = roundHalfUp(insurableWage * 0.02, 2);
 
-  const employeeContribution = Math.round((pensionEmployee + sanedEmployee) * 100) / 100;
-  const employerContribution = Math.round((pensionEmployer + sanedEmployer + hazardsEmployer) * 100) / 100;
+  const employeeContribution = roundHalfUp(pensionEmployee + sanedEmployee, 2);
+  const employerContribution = roundHalfUp(pensionEmployer + sanedEmployer + hazardsEmployer, 2);
 
   return {
     insurableWage,

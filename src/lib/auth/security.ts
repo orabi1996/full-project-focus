@@ -109,6 +109,13 @@ export async function changeUserPassword(
       return { success: false, error: strength.error || "كلمة المرور لا تستوفي معايير الأمان" };
     }
 
+    if (currentPassword === newPassword) {
+      return {
+        success: false,
+        error: "كلمة المرور الجديدة يجب أن تكون مختلفة عن كلمة المرور السابقة.",
+      };
+    }
+
     // Sensitive action re-authentication
     const reauth = await reauthenticateUser(currentPassword);
     if (!reauth.success) {
@@ -169,8 +176,13 @@ export async function recordSecurityAuditEvent(
     const { data: sessionData } = await supabase.auth.getSession();
     const user = sessionData.session?.user;
 
+    const uniqueSuffix =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+
     await createAuditEventRecord({
-      id: `sec-aud-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      id: `sec-aud-${uniqueSuffix}`,
       actorId: user?.id || "unknown",
       actorName: user?.email || "User",
       actorRole: "Security Guard",

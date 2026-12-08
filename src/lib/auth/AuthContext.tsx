@@ -96,9 +96,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const loadRole = useCallback(async (userId: string) => {
     try {
       const { data, error } = await supabase.from("user_roles").select("role").eq("user_id", userId);
-      if (!error) {
-        setRole(resolvePrimaryRole((data ?? []).map((assignment) => assignment.role)));
+      if (error) {
+        setRole("employee");
+        return;
       }
+      setRole(resolvePrimaryRole((data ?? []).map((assignment) => assignment.role)));
     } catch {
       setRole("employee");
     }
@@ -217,6 +219,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Clear previous user's cached HR data if authenticated identity changes without full reload
         if (previousUserId.current && nextUserId && previousUserId.current !== nextUserId) {
           clearSensitiveQueryCache(queryClient);
+          setRole("employee");
         }
         previousUserId.current = nextUserId;
         setSession(nextSession);
@@ -332,7 +335,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (code: string) => {
       try {
         const cleanCode = code.trim().replace(/\s+/g, "");
-        if (cleanCode.length !== 6) {
+        if (!/^\d{6}$/.test(cleanCode)) {
           return { error: "يرجى إدخال رمز التحقق المكون من 6 أرقام." };
         }
 
@@ -415,7 +418,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     hadActiveSession.current = false;
     previousUserId.current = null;
     persistDemoSession(false);
+    setSession(null);
+    setRole("employee");
     setIsDemo(false);
+    setIsRecoveryMode(false);
     setAal("aal1");
     setNextLevel("aal1");
     setMfaFactors([]);
@@ -486,6 +492,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   const context = useContext(AuthContext);
   if (!context) throw new Error("useAuth must be used within AuthProvider");

@@ -5,6 +5,7 @@
 // ============================================================================
 
 import type { StatutoryRuleMetadata } from "./egypt";
+import { roundHalfUp, sanitizeNonNegativeNumber } from "./numeric-guards";
 
 export const QATAR_SOURCES: Record<string, StatutoryRuleMetadata> = {
   socialInsurance: {
@@ -48,7 +49,8 @@ export function calculateQatarSocialInsurance(wage: number, isQatari: boolean): 
   employerContribution: number;
   totalEmployeeDeduction: number;
 } {
-  if (!isQatari) {
+  const safeWage = sanitizeNonNegativeNumber(wage);
+  if (!isQatari || safeWage <= 0) {
     return {
       insurableWage: 0,
       employeeContribution: 0,
@@ -57,9 +59,9 @@ export function calculateQatarSocialInsurance(wage: number, isQatari: boolean): 
     };
   }
 
-  const insurableWage = Math.max(1000, wage);
-  const employeeContribution = Math.round(insurableWage * 0.07 * 100) / 100; // 7%
-  const employerContribution = Math.round(insurableWage * 0.14 * 100) / 100; // 14%
+  const insurableWage = roundHalfUp(Math.max(1000, safeWage), 2);
+  const employeeContribution = roundHalfUp(insurableWage * 0.07, 2); // 7%
+  const employerContribution = roundHalfUp(insurableWage * 0.14, 2); // 14%
 
   return {
     insurableWage,

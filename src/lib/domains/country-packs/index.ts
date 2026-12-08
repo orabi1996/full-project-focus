@@ -20,6 +20,7 @@ import { OMAN_SOURCES, calculateOmanSocialInsurance } from "./oman";
 import { BAHRAIN_SOURCES, calculateBahrainSocialInsurance } from "./bahrain";
 import { UAE_SOURCES, calculateUaeSocialInsurance } from "./united-arab-emirates";
 import { KUWAIT_SOURCES, calculateKuwaitSocialInsurance } from "./kuwait";
+import { parseValidDate, roundHalfUp, sanitizeNonNegativeNumber } from "./numeric-guards";
 
 export {
   UAE_SOURCES,
@@ -241,8 +242,7 @@ export const COUNTRY_PACK_CATALOG: Record<CountryCode, CountryPackConfig> = {
 
 export function roundByCountryCurrency(country: CountryCode, amount: number): number {
   const precision = COUNTRY_PACK_CATALOG[country]?.decimalPrecision ?? 2;
-  const factor = Math.pow(10, precision);
-  return Math.round((amount + Number.EPSILON) * factor) / factor;
+  return roundHalfUp(amount, precision);
 }
 
 // ============================================================================
@@ -493,8 +493,9 @@ export function resolveStatutoryRuleSet(
   effectiveDate: string = "2026-06-01",
   explicitVersion?: string
 ): StatutoryRuleSetVersionConfig {
-  if (explicitVersion && VERSIONED_STATUTORY_RULE_REGISTRY[explicitVersion]) {
-    return VERSIONED_STATUTORY_RULE_REGISTRY[explicitVersion];
+  const explicitRule = explicitVersion ? VERSIONED_STATUTORY_RULE_REGISTRY[explicitVersion] : undefined;
+  if (explicitRule && explicitRule.countryCode === country) {
+    return explicitRule;
   }
   const candidates = Object.values(VERSIONED_STATUTORY_RULE_REGISTRY).filter(
     (r) =>
@@ -536,7 +537,7 @@ export interface StatutoryCalculationTrace {
 // ============================================================================
 
 export function validateNationalIdFormat(country: CountryCode, idValue: string): { valid: boolean; message?: string } {
-  const cleaned = idValue.trim();
+  const cleaned = typeof idValue === "string" ? idValue.trim() : "";
   if (!cleaned) return { valid: false, message: "رقم الهوية إلزامي" };
 
   switch (country) {
@@ -588,7 +589,7 @@ export function validateNationalIdFormat(country: CountryCode, idValue: string):
 }
 
 export function validateIbanFormat(country: CountryCode, iban: string): { valid: boolean; message?: string } {
-  const cleaned = iban.replace(/\s+/g, "").toUpperCase();
+  const cleaned = typeof iban === "string" ? iban.replace(/\s+/g, "").toUpperCase() : "";
   const config = COUNTRY_PACK_CATALOG[country];
   if (!config) return { valid: false, message: "دولة غير معتمدة" };
 
@@ -657,24 +658,35 @@ export function calculateEOSByCountry(
   separationReason: SeparationReason = "termination_by_employer",
   unpaidDays: number = 0
 ): EOSCalculationResult {
-  const start = new Date(serviceStartDate);
-  const end = new Date(serviceEndDate);
-  let calYears = end.getFullYear() - start.getFullYear();
-  let calMonths = end.getMonth() - start.getMonth();
-  let calDays = end.getDate() - start.getDate();
-  if (calDays < 0) {
-    calMonths -= 1;
-    const prevMonthDays = new Date(end.getFullYear(), end.getMonth(), 0).getDate();
-    calDays += prevMonthDays;
+  const start = parseValidDate(serviceStartDate);
+  const end = parseValidDate(serviceEndDate);
+  const safeWageBasis = sanitizeNonNegativeNumber(lastWageBasis);
+  const safeUnpaidDays = sanitizeNonNegativeNumber(unpaidDays);
+
+  let totalDays = 0;
+  let netServiceDays = 0;
+  let serviceYearsDecimal = 0;
+
+  if (start && end && end.getTime() > start.getTime()) {
+    let calYears = end.getUTCFullYear() - start.getUTCFullYear();
+    let calMonths = end.getUTCMonth() - start.getUTCMonth();
+    let calDays = end.getUTCDate() - start.getUTCDate();
+    if (calDays < 0) {
+      calMonths -= 1;
+      const prevMonthDays = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), 0)).getUTCDate();
+      calDays += prevMonthDays;
+    }
+    if (calMonths < 0) {
+      calYears -= 1;
+      calMonths += 12;
+    }
+    totalDays = Math.max(0, Math.floor((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
+    netServiceDays = Math.max(0, totalDays - safeUnpaidDays);
+    if (netServiceDays > 0) {
+      const rawYears = calYears + calMonths / 12 + (calDays - safeUnpaidDays) / 365.25;
+      serviceYearsDecimal = Math.max(0, roundHalfUp(rawYears, 4));
+    }
   }
-  if (calMonths < 0) {
-    calYears -= 1;
-    calMonths += 12;
-  }
-  const totalDays = Math.max(0, Math.floor((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
-  const netServiceDays = Math.max(0, totalDays - unpaidDays);
-  const serviceYearsDecimal =
-    Math.round((calYears + calMonths / 12 + Math.max(0, calDays - unpaidDays) / 365.25) * 10000) / 10000;
 
   let baseEOS = 0;
   let multiplier = 1.0;
@@ -684,9 +696,9 @@ export function calculateEOSByCountry(
     case "SA":
       ruleTitle = "نظام العمل السعودي (المادتان 84 و 85)";
       if (serviceYearsDecimal <= 5) {
-        baseEOS = serviceYearsDecimal * (lastWageBasis * 0.5);
+        baseEOS = serviceYearsDecimal * (safeWageBasis * 0.5);
       } else {
-        baseEOS = 5 * (lastWageBasis * 0.5) + (serviceYearsDecimal - 5) * lastWageBasis;
+        baseEOS = 5 * (safeWageBasis * 0.5) + (serviceYearsDecimal - 5) * safeWageBasis;
       }
       if (separationReason === "resignation") {
         if (serviceYearsDecimal < 2) multiplier = 0;
@@ -699,16 +711,16 @@ export function calculateEOSByCountry(
     case "EG":
       ruleTitle = "قانون العمل المصري 12/2003 (المادة 126)";
       if (serviceYearsDecimal <= 5) {
-        baseEOS = serviceYearsDecimal * (lastWageBasis * 0.5);
+        baseEOS = serviceYearsDecimal * (safeWageBasis * 0.5);
       } else {
-        baseEOS = 5 * (lastWageBasis * 0.5) + (serviceYearsDecimal - 5) * lastWageBasis;
+        baseEOS = 5 * (safeWageBasis * 0.5) + (serviceYearsDecimal - 5) * safeWageBasis;
       }
       break;
 
     case "QA":
       ruleTitle = "قانون العمل القطري 14/2004 (المادة 54)";
       // Minimum 3 weeks basic salary per year of service (21/30 of monthly wage)
-      baseEOS = serviceYearsDecimal * (lastWageBasis * (21 / 30));
+      baseEOS = serviceYearsDecimal * (safeWageBasis * (21 / 30));
       if (separationReason === "resignation" && serviceYearsDecimal < 2) {
         multiplier = 0;
       }
@@ -717,16 +729,16 @@ export function calculateEOSByCountry(
     case "OM":
       ruleTitle = "قانون العمل العماني المرسوم 53/2023 (المادة 61)";
       // 1 full month salary per year
-      baseEOS = serviceYearsDecimal * lastWageBasis;
+      baseEOS = serviceYearsDecimal * safeWageBasis;
       break;
 
     case "BH":
       ruleTitle = "قانون العمل في القطاع الأهلي البحريني 36/2012 (المادة 116)";
       // 0.5 month for first 3 years, 1 month thereafter
       if (serviceYearsDecimal <= 3) {
-        baseEOS = serviceYearsDecimal * (lastWageBasis * 0.5);
+        baseEOS = serviceYearsDecimal * (safeWageBasis * 0.5);
       } else {
-        baseEOS = 3 * (lastWageBasis * 0.5) + (serviceYearsDecimal - 3) * lastWageBasis;
+        baseEOS = 3 * (safeWageBasis * 0.5) + (serviceYearsDecimal - 3) * safeWageBasis;
       }
       break;
 
@@ -734,22 +746,22 @@ export function calculateEOSByCountry(
       ruleTitle = "قانون العمل الإماراتي مرسوم بقانون 33/2021 (المادة 51)";
       // 21 days basic salary for first 5 years, 30 days per year thereafter, capped at 2 years' wage
       if (serviceYearsDecimal <= 5) {
-        baseEOS = serviceYearsDecimal * (lastWageBasis * (21 / 30));
+        baseEOS = serviceYearsDecimal * (safeWageBasis * (21 / 30));
       } else {
-        baseEOS = 5 * (lastWageBasis * (21 / 30)) + (serviceYearsDecimal - 5) * lastWageBasis;
+        baseEOS = 5 * (safeWageBasis * (21 / 30)) + (serviceYearsDecimal - 5) * safeWageBasis;
       }
-      baseEOS = Math.min(baseEOS, lastWageBasis * 24);
+      baseEOS = Math.min(baseEOS, safeWageBasis * 24);
       break;
 
     case "KW":
       ruleTitle = "قانون العمل الكويتي في القطاع الأهلي 6/2010 (المادتان 51 و 53)";
       // 15 days remuneration for first 5 years, 1 month per year thereafter, capped at 1.5 years' wage
       if (serviceYearsDecimal <= 5) {
-        baseEOS = serviceYearsDecimal * (lastWageBasis * (15 / 30));
+        baseEOS = serviceYearsDecimal * (safeWageBasis * (15 / 30));
       } else {
-        baseEOS = 5 * (lastWageBasis * (15 / 30)) + (serviceYearsDecimal - 5) * lastWageBasis;
+        baseEOS = 5 * (safeWageBasis * (15 / 30)) + (serviceYearsDecimal - 5) * safeWageBasis;
       }
-      baseEOS = Math.min(baseEOS, lastWageBasis * 18);
+      baseEOS = Math.min(baseEOS, safeWageBasis * 18);
       if (separationReason === "resignation") {
         if (serviceYearsDecimal < 3) multiplier = 0;
         else if (serviceYearsDecimal < 5) multiplier = 0.5;
@@ -771,7 +783,7 @@ export function calculateEOSByCountry(
     ruleVersion: ruleSet.versionCode,
     serviceYearsDecimal,
     netServiceDays,
-    wageBasis: lastWageBasis,
+    wageBasis: safeWageBasis,
     baseEOS: roundedBaseEOS,
     resignationMultiplier: multiplier,
     finalEOSAmount,
@@ -787,11 +799,11 @@ export function calculateEOSByCountry(
       inputs: {
         serviceStartDate,
         serviceEndDate,
-        lastWageBasis,
+        lastWageBasis: safeWageBasis,
         separationReason,
-        unpaidDays,
+        unpaidDays: safeUnpaidDays,
       },
-      wageBasis: lastWageBasis,
+      wageBasis: safeWageBasis,
       appliedFloor: 0,
       appliedCeiling: null,
       employeeAmount: 0,
@@ -942,15 +954,16 @@ export function validateCountryLeaveEntitlement(
   configuredAnnualDays: number
 ): { valid: boolean; minimumRequiredDays: number; message?: string } {
   const policy = COUNTRY_LEAVE_POLICIES[country];
+  const safeServiceYears = sanitizeNonNegativeNumber(serviceYears);
   const minimumRequiredDays =
-    serviceYears >= policy.seniorityThresholdYears
+    safeServiceYears >= policy.seniorityThresholdYears
       ? policy.annualLeaveSeniorDays
       : policy.annualLeaveBaseDays;
-  if (configuredAnnualDays < minimumRequiredDays) {
+  if (!Number.isFinite(configuredAnnualDays) || configuredAnnualDays < minimumRequiredDays) {
     return {
       valid: false,
       minimumRequiredDays,
-      message: `رصيد الإجازة السنوية (${configuredAnnualDays} يوم) أقل من الحد الأدنى النظامي (${minimumRequiredDays} يوم)`,
+      message: `رصيد الإجازة السنوية (${Number.isFinite(configuredAnnualDays) ? configuredAnnualDays : 0} يوم) أقل من الحد الأدنى النظامي (${minimumRequiredDays} يوم)`,
     };
   }
   return { valid: true, minimumRequiredDays };
@@ -966,6 +979,14 @@ export function validateCountryProbationPeriod(
     country === "SA" && hasWrittenExtension && pack.maxProbationDaysExtended
       ? pack.maxProbationDaysExtended
       : pack.maxProbationDaysStandard;
+
+  if (!Number.isFinite(probationDays) || probationDays < 0) {
+    return {
+      valid: false,
+      maxAllowedDays,
+      message: `فترة التجربة غير صالحة ولا يمكن أن تكون سالبة`,
+    };
+  }
 
   if (probationDays > maxAllowedDays) {
     return {
@@ -987,7 +1008,14 @@ export function validateWeeklyWorkingHours(
     isRamadan && pack.ramadanWorkingHoursPerWeek
       ? pack.ramadanWorkingHoursPerWeek
       : pack.standardWorkingHoursPerWeek;
-  const excessOvertimeHours = Math.max(0, weeklyHours - maxWeeklyHours);
+  if (!Number.isFinite(weeklyHours) || weeklyHours < 0) {
+    return {
+      valid: false,
+      maxWeeklyHours,
+      excessOvertimeHours: 0,
+    };
+  }
+  const excessOvertimeHours = Math.max(0, roundHalfUp(weeklyHours - maxWeeklyHours, 2));
   return {
     valid: excessOvertimeHours === 0,
     maxWeeklyHours,
@@ -1085,7 +1113,7 @@ export function generateCountryWpsPackage(
   const pack = COUNTRY_PACK_CATALOG[country];
   const fileVersion = options?.fileVersion ?? 1;
   const batchReference =
-    options?.batchReference ?? `WPS-${country}-${employer.periodEnd.slice(0, 7)}-V${fileVersion}`;
+    options?.batchReference ?? `WPS-${country}-${(employer.periodEnd || "").slice(0, 7)}-V${fileVersion}`;
 
   const adapterMap: Record<
     CountryCode,
@@ -1130,13 +1158,31 @@ export function generateCountryWpsPackage(
       messages.push(ibanCheck.message || "Invalid IBAN");
     }
 
+    const hasInvalidMonetaryField =
+      !Number.isFinite(rec.basicSalary) ||
+      !Number.isFinite(rec.housingAllowance) ||
+      !Number.isFinite(rec.otherAllowances) ||
+      !Number.isFinite(rec.deductions) ||
+      !Number.isFinite(rec.netSalary) ||
+      rec.basicSalary < 0 ||
+      rec.housingAllowance < 0 ||
+      rec.otherAllowances < 0 ||
+      rec.deductions < 0;
+
+    const safeBasic = roundByCountryCurrency(country, sanitizeNonNegativeNumber(rec.basicSalary));
+    const safeHousing = roundByCountryCurrency(country, sanitizeNonNegativeNumber(rec.housingAllowance));
+    const safeOther = roundByCountryCurrency(country, sanitizeNonNegativeNumber(rec.otherAllowances));
+    const safeDeductions = roundByCountryCurrency(country, sanitizeNonNegativeNumber(rec.deductions));
     const expectedNet = roundByCountryCurrency(
       country,
-      rec.basicSalary + rec.housingAllowance + rec.otherAllowances - rec.deductions
+      safeBasic + safeHousing + safeOther - safeDeductions
     );
     const actualNet = roundByCountryCurrency(country, rec.netSalary);
 
-    if (Math.abs(expectedNet - actualNet) > 0.01) {
+    if (hasInvalidMonetaryField) {
+      status = "blocked";
+      messages.push("Invalid or negative salary component value in WPS record");
+    } else if (Math.abs(expectedNet - actualNet) > 0.01) {
       status = "blocked";
       messages.push(`Net salary mismatch: expected ${expectedNet}, got ${actualNet}`);
     } else if (actualNet <= 0) {
@@ -1162,7 +1208,7 @@ export function generateCountryWpsPackage(
     totalSalaries = roundByCountryCurrency(country, totalSalaries + actualNet);
     const precision = pack.decimalPrecision;
     lines.push(
-      `EDR,${rec.employeeNo},${rec.nationalOrResidentId},${rec.bankCode},${rec.iban},${rec.basicSalary.toFixed(precision)},${rec.housingAllowance.toFixed(precision)},${rec.otherAllowances.toFixed(precision)},${rec.deductions.toFixed(precision)},${actualNet.toFixed(precision)},${status.toUpperCase()}`
+      `EDR,${rec.employeeNo},${rec.nationalOrResidentId},${rec.bankCode},${rec.iban},${safeBasic.toFixed(precision)},${safeHousing.toFixed(precision)},${safeOther.toFixed(precision)},${safeDeductions.toFixed(precision)},${actualNet.toFixed(precision)},${status.toUpperCase()}`
     );
   }
 
@@ -1256,50 +1302,68 @@ export function createImmutablePayrollStatutorySnapshot(params: {
   const { countryCode, periodEnd, grossWage, isNational, explicitRuleVersion } = params;
   const pack = COUNTRY_PACK_CATALOG[countryCode];
   const ruleSet = resolveStatutoryRuleSet(countryCode, periodEnd, explicitRuleVersion);
+  const safeGrossWage = sanitizeNonNegativeNumber(grossWage);
 
   let socialInsuranceEmployee = 0;
   let socialInsuranceEmployer = 0;
   let incomeTaxMonthly = 0;
-  let insurableWage = grossWage;
+  let insurableWage = safeGrossWage;
 
   if (countryCode === "EG") {
-    const si = calculateEgyptSocialInsurance(grossWage, { ruleVersion: ruleSet.versionCode });
+    const si = calculateEgyptSocialInsurance(safeGrossWage, { ruleVersion: ruleSet.versionCode });
     insurableWage = si.insurableWage;
     socialInsuranceEmployee = si.totalEmployeeDeduction;
     socialInsuranceEmployer = si.totalEmployerCost;
-    const tax = calculateEgyptPayrollTax(grossWage, {
+    const tax = calculateEgyptPayrollTax(safeGrossWage, {
       ruleVersion: ruleSet.versionCode,
       socialInsuranceDeductionMonthly: si.employeeContribution,
     });
     incomeTaxMonthly = tax.monthlyTax;
   } else if (countryCode === "SA") {
-    const minBasis = isNational ? ruleSet.socialInsurance.minWageBasisNational : ruleSet.socialInsurance.minWageBasisExpat;
-    const maxBasis = ruleSet.socialInsurance.maxWageBasis ?? grossWage;
-    insurableWage = Math.min(maxBasis, Math.max(minBasis, grossWage));
-    const empRate = isNational ? ruleSet.socialInsurance.nationalEmployeeRate : ruleSet.socialInsurance.expatEmployeeRate;
-    const erRate = isNational ? ruleSet.socialInsurance.nationalEmployerRate : ruleSet.socialInsurance.expatEmployerRate;
-    socialInsuranceEmployee = roundByCountryCurrency(countryCode, insurableWage * empRate);
-    socialInsuranceEmployer = roundByCountryCurrency(countryCode, insurableWage * erRate);
+    if (safeGrossWage > 0) {
+      const minBasis = isNational ? ruleSet.socialInsurance.minWageBasisNational : ruleSet.socialInsurance.minWageBasisExpat;
+      const maxBasis = ruleSet.socialInsurance.maxWageBasis ?? safeGrossWage;
+      insurableWage = roundByCountryCurrency(countryCode, Math.min(maxBasis, Math.max(minBasis, safeGrossWage)));
+      const empRate = isNational ? ruleSet.socialInsurance.nationalEmployeeRate : ruleSet.socialInsurance.expatEmployeeRate;
+      const erRate = isNational ? ruleSet.socialInsurance.nationalEmployerRate : ruleSet.socialInsurance.expatEmployerRate;
+      socialInsuranceEmployee = roundByCountryCurrency(countryCode, insurableWage * empRate);
+      socialInsuranceEmployer = roundByCountryCurrency(countryCode, insurableWage * erRate);
+    } else {
+      insurableWage = 0;
+    }
   } else if (countryCode === "QA") {
-    const si = calculateQatarSocialInsurance(grossWage, isNational);
+    const si = calculateQatarSocialInsurance(safeGrossWage, isNational);
     insurableWage = si.insurableWage;
     socialInsuranceEmployee = si.totalEmployeeDeduction;
     socialInsuranceEmployer = si.employerContribution;
   } else if (countryCode === "OM") {
-    const si = calculateOmanSocialInsurance(grossWage, isNational);
+    const si = calculateOmanSocialInsurance(safeGrossWage, isNational);
     insurableWage = si.insurableWage;
     socialInsuranceEmployee = si.totalEmployeeDeduction;
     socialInsuranceEmployer = si.employerContribution;
   } else if (countryCode === "BH") {
-    const si = calculateBahrainSocialInsurance(grossWage, isNational);
+    const si = calculateBahrainSocialInsurance(safeGrossWage, isNational);
+    insurableWage = si.insurableWage;
+    socialInsuranceEmployee = si.totalEmployeeDeduction;
+    socialInsuranceEmployer = si.employerContribution;
+  } else if (countryCode === "AE") {
+    const si = calculateUaeSocialInsurance(safeGrossWage, isNational);
+    insurableWage = si.insurableWage;
+    socialInsuranceEmployee = si.totalEmployeeDeduction;
+    socialInsuranceEmployer = si.employerContribution;
+  } else if (countryCode === "KW") {
+    const si = calculateKuwaitSocialInsurance(safeGrossWage, isNational);
     insurableWage = si.insurableWage;
     socialInsuranceEmployee = si.totalEmployeeDeduction;
     socialInsuranceEmployer = si.employerContribution;
   }
 
-  const netPay = roundByCountryCurrency(
-    countryCode,
-    grossWage - socialInsuranceEmployee - incomeTaxMonthly
+  const netPay = Math.max(
+    0,
+    roundByCountryCurrency(
+      countryCode,
+      safeGrossWage - socialInsuranceEmployee - incomeTaxMonthly
+    )
   );
 
   return Object.freeze({
@@ -1325,7 +1389,7 @@ export function createImmutablePayrollStatutorySnapshot(params: {
       currencyCode: pack.currencyCode,
       decimalPrecision: pack.decimalPrecision,
       roundingPolicy: pack.roundingPolicy,
-      inputs: { grossWage, isNational },
+      inputs: { grossWage: safeGrossWage, isNational },
       wageBasis: insurableWage,
       appliedFloor: isNational
         ? ruleSet.socialInsurance.minWageBasisNational
@@ -1527,7 +1591,10 @@ export function transferEmployeeBetweenCountries(
     transferReason: string;
   }
 ): EmployeeLocalizationSlice[] {
-  const prevDay = new Date(transfer.effectiveDate);
+  const prevDay = parseValidDate(transfer.effectiveDate);
+  if (!prevDay) {
+    throw new Error("Invalid effectiveDate for country transfer");
+  }
   prevDay.setUTCDate(prevDay.getUTCDate() - 1);
   const closedDateStr = prevDay.toISOString().slice(0, 10);
 

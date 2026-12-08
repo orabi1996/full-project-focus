@@ -24,9 +24,40 @@ import { queryKeys } from "../../query/query-keys";
 import { useBootstrapData } from "../bootstrap/use-bootstrap";
 import { toast } from "sonner";
 
+function isValidCalendarYear(year?: number): year is number {
+  return typeof year === "number" && Number.isInteger(year) && year >= 1900 && year <= 2200;
+}
+
+function parseStrictDate(dateStr?: string | null): Date | null {
+  if (typeof dateStr !== "string") return null;
+  const trimmed = dateStr.trim();
+  if (!trimmed) return null;
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (isoMatch) {
+    const y = Number(isoMatch[1]);
+    const m = Number(isoMatch[2]);
+    const d = Number(isoMatch[3]);
+    const parsed = new Date(Date.UTC(y, m - 1, d));
+    if (parsed.getUTCFullYear() !== y || parsed.getUTCMonth() !== m - 1 || parsed.getUTCDate() !== d) {
+      return null;
+    }
+    return parsed;
+  }
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function roundLeaveDays(days: number): number {
+  if (!Number.isFinite(days)) return 0;
+  const sign = days < 0 ? -1 : 1;
+  const scaled = Math.abs(days) * 100;
+  const rounded = (Math.floor(scaled + 0.5 + Number.EPSILON * 8 * Math.max(1, scaled)) / 100) * sign;
+  return rounded === 0 ? 0 : rounded;
+}
+
 export function useMyLeaveBalances(year?: number, employeeId?: string) {
   const { session } = useAuth();
-  const targetYear = year || new Date().getFullYear();
+  const targetYear = isValidCalendarYear(year) ? year : new Date().getFullYear();
 
   const query = useQuery({
     queryKey: queryKeys.leaves.myBalances(targetYear),
@@ -50,7 +81,7 @@ export function useCompanyLeaveBalances(
   options?: { enabled?: boolean },
 ) {
   const { session } = useAuth();
-  const targetYear = year || new Date().getFullYear();
+  const targetYear = isValidCalendarYear(year) ? year : new Date().getFullYear();
 
   const query = useQuery({
     queryKey: queryKeys.leaves.adminBalances({ year: targetYear, departmentId }),
@@ -70,7 +101,7 @@ export function useCompanyLeaveBalances(
 
 export function useMyLeaveRequests(year?: number) {
   const { session } = useAuth();
-  const targetYear = year || new Date().getFullYear();
+  const targetYear = isValidCalendarYear(year) ? year : new Date().getFullYear();
 
   const query = useQuery({
     queryKey: ["my-leave-requests", targetYear],
@@ -112,11 +143,14 @@ export function useLeaveTeamCalendar(
   departmentId?: string,
 ) {
   const { session } = useAuth();
+  const parsedStart = parseStrictDate(startDate);
+  const parsedEnd = parseStrictDate(endDate);
+  const hasValidRange = Boolean(parsedStart && parsedEnd && parsedStart.getTime() <= parsedEnd.getTime());
 
   const query = useQuery({
     queryKey: queryKeys.leaves.teamCalendar({ startDate, endDate, departmentId }),
     queryFn: () => fetchTeamLeaveCalendarRecord(startDate, endDate, departmentId),
-    enabled: Boolean(session && startDate && endDate),
+    enabled: Boolean(session && hasValidRange),
     staleTime: 60 * 1000,
   });
 
@@ -162,6 +196,29 @@ export function useLeaveMutations() {
       },
       employeeId?: string,
     ): Promise<boolean> => {
+      if (!payload.leaveTypeId || !payload.leaveTypeId.trim()) {
+        toast.error("يرجى اختيار نوع الإجازة");
+        return false;
+      }
+      const parsedStart = parseStrictDate(payload.startDate);
+      const parsedEnd = parseStrictDate(payload.endDate);
+      if (!parsedStart || !parsedEnd) {
+        toast.error("تاريخ بداية أو نهاية الإجازة غير صالح");
+        return false;
+      }
+      if (parsedEnd.getTime() < parsedStart.getTime()) {
+        toast.error("تاريخ نهاية الإجازة لا يمكن أن يكون قبل تاريخ البداية");
+        return false;
+      }
+      if (payload.isHalfDay && payload.startDate !== payload.endDate) {
+        toast.error("إجازة نصف اليوم يجب أن تكون لتاريخ يوم واحد فقط");
+        return false;
+      }
+      if (payload.totalDays !== undefined && (!Number.isFinite(payload.totalDays) || payload.totalDays <= 0)) {
+        toast.error("عدد أيام الإجازة غير صالح");
+        return false;
+      }
+
       const empId = employeeId || "";
 
       const result = await executeReliableMutation({
@@ -209,6 +266,21 @@ export function useLeaveMutations() {
       emergencyPhone?: string;
       attachmentFileId?: string;
     }): Promise<boolean> => {
+      if (!payload.requestId || !payload.requestId.trim()) {
+        toast.error("معرّف طلب الإجازة غير صالح");
+        return false;
+      }
+      const parsedStart = parseStrictDate(payload.startDate);
+      const parsedEnd = parseStrictDate(payload.endDate);
+      if (!parsedStart || !parsedEnd || parsedEnd.getTime() < parsedStart.getTime()) {
+        toast.error("نطاق تواريخ الإجازة غير صالح");
+        return false;
+      }
+      if (payload.isHalfDay && payload.startDate !== payload.endDate) {
+        toast.error("إجازة نصف اليوم يجب أن تكون لتاريخ يوم واحد فقط");
+        return false;
+      }
+
       const result = await executeReliableMutation({
         mode,
         mutationKey: `resubmit-leave-${payload.requestId}`,
@@ -273,24 +345,22 @@ export function useLeaveMutations() {
 
   const addLeaveType = useCallback(
     async (input: CreateLeaveTypeInput): Promise<boolean> => {
-      const newType: LeaveTypePolicy = {
-        id: `lt-${Date.now()}`,
-        code: input.code || `LT-${Math.floor(10 + Math.random() * 90)}`,
-        nameAr: input.nameAr,
-        nameEn: input.nameEn || "",
-        color: input.color || "#059669",
-        isPaid: input.isPaid,
-        deductFromWorkingDaysOnly: input.deductFromWorkingDaysOnly,
-        maxDaysPerYear: input.maxDaysPerYear,
-        allowHalfDay: input.allowHalfDay,
-        allowNegativeBalance: input.allowNegativeBalance,
-        requiresAttachment: input.requiresAttachment,
-        accrualMethod: input.accrualMethod,
-        carryoverLimitDays: input.carryoverLimitDays,
-        carryoverExpiryMonths: input.carryoverExpiryMonths,
-        jurisdiction: input.jurisdiction || "",
-        status: "active",
-      };
+      if (!input.nameAr || !input.nameAr.trim()) {
+        toast.error("اسم نوع الإجازة مطلوب");
+        return false;
+      }
+      if (!Number.isFinite(input.maxDaysPerYear) || input.maxDaysPerYear < 0) {
+        toast.error("الحد الأقصى لأيام الإجازة سنوياً يجب ألا يقل عن صفر");
+        return false;
+      }
+      if (!Number.isFinite(input.carryoverLimitDays) || input.carryoverLimitDays < 0) {
+        toast.error("حد ترحيل أيام الإجازة يجب ألا يقل عن صفر");
+        return false;
+      }
+      if (!Number.isFinite(input.carryoverExpiryMonths) || input.carryoverExpiryMonths < 0) {
+        toast.error("مدة صلاحية الرصيد المرحّل يجب ألا تقل عن صفر");
+        return false;
+      }
 
       const result = await executeReliableMutation({
         mode,
@@ -322,11 +392,29 @@ export function useLeaveMutations() {
       reason: string,
       year?: number,
     ): Promise<boolean> => {
+      if (!employeeId || !employeeId.trim() || !leaveTypeId || !leaveTypeId.trim()) {
+        toast.error("يرجى تحديد الموظف ونوع الإجازة");
+        return false;
+      }
+      if (!Number.isFinite(days) || days === 0) {
+        toast.error("عدد أيام التسوية يجب أن يكون رقماً صالحاً لا يساوي صفراً");
+        return false;
+      }
+      if (year !== undefined && !isValidCalendarYear(year)) {
+        toast.error("السنة المحددة لتسوية الرصيد غير صالحة");
+        return false;
+      }
+      const normalizedDays = roundLeaveDays(days);
+      if (normalizedDays === 0) {
+        toast.error("عدد أيام التسوية يجب أن يكون رقماً صالحاً لا يساوي صفراً");
+        return false;
+      }
+
       const result = await executeReliableMutation({
         mode,
         mutationKey: `adjust-leave-${employeeId}-${leaveTypeId}`,
         operation: async () => {
-          await adjustLeaveBalanceRecord(employeeId, leaveTypeId, days, reason, year);
+          await adjustLeaveBalanceRecord(employeeId, leaveTypeId, normalizedDays, reason, year);
           await queryClient.invalidateQueries({ queryKey: queryKeys.leaves.balances() });
           await queryClient.invalidateQueries({ queryKey: queryKeys.leaves.all });
           return true;
@@ -351,6 +439,15 @@ export function useLeaveMutations() {
       leaveTypeId?: string,
       companyId?: string,
     ): Promise<boolean> => {
+      if (!isValidCalendarYear(year)) {
+        toast.error("السنة المحددة لاستحقاق الأرصدة غير صالحة");
+        return false;
+      }
+      if (periodMonth !== undefined && (!Number.isInteger(periodMonth) || periodMonth < 1 || periodMonth > 12)) {
+        toast.error("الشهر المحدد لاستحقاق الأرصدة يجب أن يكون بين 1 و 12");
+        return false;
+      }
+
       const result = await executeReliableMutation({
         mode,
         mutationKey: `accrue-leaves-${year}-${periodMonth || "all"}`,
@@ -383,6 +480,11 @@ export function useLeaveMutations() {
       leaveTypeId?: string,
       companyId?: string,
     ): Promise<boolean> => {
+      if (!isValidCalendarYear(sourceYear) || !isValidCalendarYear(targetYear) || targetYear <= sourceYear) {
+        toast.error("سنة الترحيل المستهدفة يجب أن تكون لاحقة لسنة المصدر");
+        return false;
+      }
+
       const result = await executeReliableMutation({
         mode,
         mutationKey: `carryover-leaves-${sourceYear}-${targetYear}`,
@@ -410,6 +512,15 @@ export function useLeaveMutations() {
 
   const expireCarryoverBalances = useCallback(
     async (year: number, companyId?: string, asOfDate?: string): Promise<boolean> => {
+      if (!isValidCalendarYear(year)) {
+        toast.error("السنة المحددة لإنهاء صلاحية الأرصدة المرحلة غير صالحة");
+        return false;
+      }
+      if (asOfDate && !parseStrictDate(asOfDate)) {
+        toast.error("تاريخ الاحتساب المرجعي غير صالح");
+        return false;
+      }
+
       const result = await executeReliableMutation({
         mode,
         mutationKey: `expire-carryover-${year}-${companyId || "all"}`,

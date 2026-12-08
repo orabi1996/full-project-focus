@@ -3,7 +3,7 @@ import { describe, expect, it, beforeAll } from "vitest";
 import fs from "fs";
 import path from "path";
 
-describe.sequential("Prompt 15 Final Closure: 3 Verified Production Blockers Contract & Engine Tests", () => {
+describe("Prompt 15 Final Closure: 3 Verified Production Blockers Contract & Engine Tests", { concurrent: false }, () => {
   // ==========================================================================
   // PART 1: STATIC AST & SOURCE REGEX CONTRACT VERIFICATION
   // ==========================================================================

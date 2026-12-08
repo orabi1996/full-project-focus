@@ -34,7 +34,7 @@ export interface RunPayrollInput {
  */
 export const runPayrollServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: RunPayrollInput) => {
+  .validator((input: RunPayrollInput) => {
     payrollPeriod(input);
     return input;
   })
@@ -272,7 +272,7 @@ export async function computePayrollRun(supabase: any, data: RunPayrollInput, pr
 
 export const previewPayrollServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: RunPayrollInput) => { payrollPeriod(input); return input; })
+  .validator((input: RunPayrollInput) => { payrollPeriod(input); return input; })
   .handler(async ({ data, context }) => {
     await assertRole(context.supabase as any, context.userId, ["super_admin", "org_admin", "hr_manager", "payroll_officer", "finance_officer"]);
     return computePayrollRun(context.supabase as any, data, true);
@@ -283,7 +283,7 @@ export const previewPayrollServer = createServerFn({ method: "POST" })
  */
 export const updatePayrollRunStatusServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: {
       runId: string;
       status: "draft" | "locked" | "paid" | "approved";

@@ -15,7 +15,7 @@ const FINANCE_ROLES = [
  */
 export const prepareReimbursementBatchServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: {
+  .validator((input: {
     periodKey: string;
     claimIds: string[];
     paymentMethod?: "direct_bank_transfer" | "payroll" | "cash";
@@ -49,7 +49,7 @@ export const prepareReimbursementBatchServer = createServerFn({ method: "POST" }
  */
 export const confirmReimbursementPaymentServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { batchId: string; bankReference: string; notes?: string }) => {
+  .validator((input: { batchId: string; bankReference: string; notes?: string }) => {
     if (!input?.batchId) throw new Error("معرف دفعة الصرف مطلوب");
     if (!input?.bankReference) throw new Error("الرقم المرجعي البنكي مطلوب");
     return input;
@@ -77,7 +77,7 @@ export const confirmReimbursementPaymentServer = createServerFn({ method: "POST"
  */
 export const reverseReimbursementBatchServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { batchId: string; reason: string }) => {
+  .validator((input: { batchId: string; reason: string }) => {
     if (!input?.batchId) throw new Error("معرف دفعة الصرف مطلوب");
     if (!input?.reason) throw new Error("سبب إلغاء أو عكس الدفعة مطلوب");
     return input;
@@ -104,7 +104,7 @@ export const reverseReimbursementBatchServer = createServerFn({ method: "POST" }
  */
 export const transferReimbursementToPayrollServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { batchId: string; payrollRunId: string }) => {
+  .validator((input: { batchId: string; payrollRunId: string }) => {
     if (!input?.batchId) throw new Error("معرف دفعة الصرف مطلوب");
     if (!input?.payrollRunId) throw new Error("معرف مسير الرواتب مطلوب");
     return input;

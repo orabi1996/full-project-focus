@@ -24,7 +24,7 @@ const save = (input = run()) => db.query("select save_payroll_run_atomic($1,$2,'
 const savePolicy = (input = policy, activate = true, code = "AE") => db.query<{id:string}>(
   "select save_country_payroll_policy($1,$2,$3,$4) id", [company, code, JSON.stringify(input), activate]);
 
-describe.sequential("country-policy database lifecycle and persistence", () => {
+describe("country-policy database lifecycle and persistence", { concurrent: false }, () => {
   beforeAll(async () => {
     await db.exec(fs.readFileSync("src/tests/fixtures/payroll-db.sql", "utf8"));
     await db.exec(`CREATE ROLE anon; CREATE SCHEMA private_sec;

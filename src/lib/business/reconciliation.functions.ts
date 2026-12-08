@@ -154,7 +154,7 @@ export const listPayrollReconciliationServer = createServerFn({ method: "GET" })
 /** Per-employee reconciliation points for a single payroll run. */
 export const listEmployeeReconciliationServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { runId: string }) => {
+  .validator((input: { runId: string }) => {
     if (!input?.runId) throw new Error("معرّف المسيّر مطلوب");
     return input;
   })

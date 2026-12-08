@@ -1,7 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it, beforeAll } from "vitest";
 
-describe.sequential("PGlite Integration Test — Prompt 12 Attendance Engine Database Verification", () => {
+describe("PGlite Integration Test — Prompt 12 Attendance Engine Database Verification", { concurrent: false }, () => {
   const db = new PGlite();
 
   // Test UUIDs

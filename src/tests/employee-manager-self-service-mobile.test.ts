@@ -8,7 +8,7 @@ import {
 import { essQueryKeys } from "../lib/query/ess-query-keys";
 import { queryKeys } from "../lib/query/query-keys";
 
-describe.sequential("Prompt 25: Employee Self-Service, Manager Self-Service & Mobile Experience", () => {
+describe("Prompt 25: Employee Self-Service, Manager Self-Service & Mobile Experience", { concurrent: false }, () => {
   // ==========================================================================
   // PART 1: STATIC SOURCE CODE CONTRACT TESTS
   // ==========================================================================

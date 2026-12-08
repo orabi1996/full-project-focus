@@ -3,7 +3,7 @@ import { describe, expect, it, beforeAll, afterAll } from "vitest";
 import fs from "fs";
 import path from "path";
 
-describe.sequential("Prompt 21: Production Asset Management, Document Vault & Official Document Engine", () => {
+describe("Prompt 21: Production Asset Management, Document Vault & Official Document Engine", { concurrent: false }, () => {
   // ==========================================================================
   // PART 1: STATIC AST & SOURCE CODE CONTRACT TESTS
   // ==========================================================================

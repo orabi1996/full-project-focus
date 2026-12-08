@@ -20,7 +20,7 @@ const detail = (id = employee, amount = 3000) => ({ employee_id: id, basic_salar
   gross_salary: amount, total_deductions: 0, net_salary: amount, working_days: 30, absent_days: 0 });
 const save = (details: unknown[], input = run) => db.query("select save_payroll_run_atomic($1,$2,'[]'::jsonb) id", [JSON.stringify(input), JSON.stringify(details)]);
 
-describe.sequential("atomic scoped payroll persistence on the production legacy schema", () => {
+describe("atomic scoped payroll persistence on the production legacy schema", { concurrent: false }, () => {
   beforeAll(async () => {
     await db.exec(fs.readFileSync(path.resolve("src/tests/fixtures/payroll-db.sql"), "utf8"));
     await db.exec(`CREATE ROLE anon; CREATE SCHEMA private_sec;

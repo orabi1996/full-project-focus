@@ -125,7 +125,7 @@ export const getCompanyProfileServer = createServerFn({ method: "GET" })
 /** Creates or updates a real company bank account (IBAN checksum validated). */
 export const saveCompanyBankAccountServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: {
       id?: string;
       bankName: string;
@@ -185,7 +185,7 @@ export const saveCompanyBankAccountServer = createServerFn({ method: "POST" })
 /** Saves the employer identity record shown on payroll and bank files. */
 export const saveCompanyProfileServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: {
       id?: string;
       legalNameAr: string;

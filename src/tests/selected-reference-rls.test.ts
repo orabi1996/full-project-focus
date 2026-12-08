@@ -16,7 +16,7 @@ const ids = { user: '00000000-0000-0000-0000-000000000001', other: '00000000-000
   employee: '00000000-0000-0000-0000-000000000003', otherEmployee: '00000000-0000-0000-0000-000000000004',
   company: '00000000-0000-0000-0000-000000000005', otherCompany: '00000000-0000-0000-0000-000000000006' };
 
-describe.sequential('selected reference-data RLS', () => {
+describe('selected reference-data RLS', { concurrent: false }, () => {
   let db: PGlite;
   beforeAll(async () => {
     db = new PGlite();

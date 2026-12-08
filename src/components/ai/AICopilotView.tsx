@@ -57,7 +57,7 @@ import {
 } from "lucide-react";
 import { useApp } from "../../lib/context/AppContext";
 import { useCreateEmployee } from "../../lib/domains/employees";
-import { performEmployeeOCR, type ExtractedEmployeeDraft } from "../../lib/ai/ocr-employee-extractor";
+import { performEmployeeOCR, type ExtractedEmployeeDraft, type OCROutputResult } from "../../lib/ai/ocr-employee-extractor";
 import {
   useAIConversations,
   useCreateAIConversation,
@@ -495,6 +495,7 @@ export function AICopilotView() {
   const recognitionRef = useRef<any>(null);
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [documentReview, setDocumentReview] = useState<OCROutputResult | null>(null);
   const [isScanningOcr, setIsScanningOcr] = useState<boolean>(false);
   const [ocrProgress, setOcrProgress] = useState<{ pct: number; text: string }>({
     pct: 0,
@@ -797,6 +798,7 @@ export function AICopilotView() {
     if (!file) return;
     e.target.value = "";
 
+    setDocumentReview(null);
     setIsScanningOcr(true);
     setOcrProgress({ pct: 15, text: "جاري قراءة ملف الصورة واستخراج النصوص ضوئياً..." });
 
@@ -805,31 +807,8 @@ export function AICopilotView() {
         setOcrProgress({ pct, text });
       });
 
-      const draft = res.extractedDraft;
-      const promptContent = `📷 [مسح ضوئي ذكي لمستند: ${file.name}]
-أضف موظف جديد مستخرج من الصورة:
-الاسم: ${draft.firstNameAr} ${draft.lastNameAr}
-المسمى: ${draft.jobTitleAr}
-الهوية: ${draft.nationalIdOrIqama}
-القسم: ${draft.departmentName}
-الراتب الأساسي: ${draft.basicSalary}
-بدل السكن: ${draft.housingAllowance}
-بدل النقل: ${draft.transportAllowance}
-الجنسية: ${draft.nationality}
-الجوال: ${draft.phone}`;
-
-      sendMessageMutation.mutate({
-        conversationId: selectedConversationId,
-        content: promptContent,
-        userRole: currentRole,
-        metadata: {
-          actionType: "create_employee_confirmation",
-          employeeDraft: draft,
-          ocrFilename: file.name,
-        },
-      });
-
-      toast.success("تم مسح المستند ضوئياً واستخراج بيانات الموظف بنجاح!");
+      setDocumentReview(res);
+      toast.success("نتيجة مسح المستند جاهزة للمراجعة.");
     } catch (err: any) {
       console.error("OCR extraction failed:", err);
       toast.error("تعذر إتمام المسح الضوئي، يمكنك كتابة بيانات الموظف نصياً وسيقوم المساعد بهيكلتها.");
@@ -1670,6 +1649,33 @@ export function AICopilotView() {
             )}
 
             {/* Live OCR Progress Bar */}
+            {documentReview && (
+              <section aria-label="مراجعة نتيجة مسح المستند" className="mb-3 space-y-2 rounded-xl border p-3 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-bold">مراجعة نتيجة مسح المستند</h3>
+                  <button type="button" className="underline" onClick={() => setDocumentReview(null)}>
+                    إغلاق نتيجة المسح
+                  </button>
+                </div>
+                <p className="text-muted-foreground">
+                  راجع القيم أمام المستند الأصلي وأكمل الحقول الفارغة من شاشة إضافة الموظف.
+                </p>
+                <dl className="grid max-h-40 grid-cols-1 gap-2 overflow-auto sm:grid-cols-2">
+                  {documentReview.fields.map(({ label, value }) => (
+                    <div key={label}>
+                      <dt className="font-medium">{label}</dt>
+                      <dd dir="auto" className="break-words text-muted-foreground">{value || "—"}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <details>
+                  <summary className="cursor-pointer">عرض النص المقروء</summary>
+                  <p dir="auto" className="max-h-40 overflow-auto whitespace-pre-wrap break-words">
+                    {documentReview.rawText}
+                  </p>
+                </details>
+              </section>
+            )}
             {isScanningOcr && (
               <div className="px-4 py-2.5 bg-indigo-50 dark:bg-indigo-950/70 border-t border-indigo-200 dark:border-indigo-900 text-xs text-indigo-700 dark:text-indigo-300 font-bold animate-in fade-in space-y-1.5">
                 <div className="flex items-center justify-between">

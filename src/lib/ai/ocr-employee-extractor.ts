@@ -42,11 +42,24 @@ export interface ExtractedEmployeeDraft {
   confidenceScore: number;
 }
 
+const employeeDocumentFields = {
+  name: { label: "الاسم", pattern: /^(?:الاسم(?:[ \t]+الكامل)?|اسم الموظف|(?:employee |full )?name)[ \t]*[:：][ \t]*(.+)$/im },
+  identity: { label: "رقم الهوية أو الإقامة", pattern: /^(?:رقم الهوية|رقم الإقامة|الرقم القومي|national id|iqama(?: number)?)[ \t]*[:：][ \t]*(.+)$/im },
+  jobTitle: { label: "المسمى الوظيفي", pattern: /^(?:المسمى الوظيفي|job title)[ \t]*[:：][ \t]*(.+)$/im },
+  department: { label: "القسم", pattern: /^(?:القسم|department)[ \t]*[:：][ \t]*(.+)$/im },
+  basicSalary: { label: "الراتب الأساسي", pattern: /^(?:الراتب الأساسي|راتب أساسي|basic salary)[ \t]*[:：][ \t]*(.+)$/im },
+  housingAllowance: { label: "بدل السكن", pattern: /^(?:بدل السكن|بدل سكن|housing allowance)[ \t]*[:：][ \t]*(.+)$/im },
+  transportAllowance: { label: "بدل النقل", pattern: /^(?:بدل النقل|بدل نقل|transport(?:ation)? allowance)[ \t]*[:：][ \t]*(.+)$/im },
+  nationality: { label: "الجنسية", pattern: /^(?:الجنسية|nationality)[ \t]*[:：][ \t]*(.+)$/im },
+  phone: { label: "الجوال", pattern: /^(?:الجوال|رقم الجوال|الهاتف|phone|mobile)[ \t]*[:：][ \t]*(.+)$/im },
+  email: { label: "البريد الإلكتروني", pattern: /^(?:البريد الإلكتروني|email|e-mail)[ \t]*[:：][ \t]*(.+)$/im },
+} satisfies Record<string, { label: string; pattern: RegExp }>;
+
 export interface OCROutputResult {
   success: boolean;
   rawText: string;
   confidence: number;
-  extractedDraft: ExtractedEmployeeDraft;
+  fields: Array<{ label: string; value: string }>;
   error?: string;
 }
 
@@ -381,7 +394,11 @@ export async function performEmployeeOCR(
 
     if (onProgress) onProgress(95, "جاري هيكلة وتصنيف بيانات الموظف المستخرجة...");
 
-    const extractedDraft = parseEmployeeDetailsFromText(rawText);
+    const documentText = rawText.split(/\r?\n/).map((line) => line.trim()).join("\n");
+    const fields = Object.values(employeeDocumentFields).map(({ label, pattern }) => ({
+      label,
+      value: documentText.match(pattern)?.[1]?.trim() ?? "",
+    }));
 
     if (onProgress) onProgress(100, "تم استخراج بيانات الموظف بنجاح!");
 
@@ -389,7 +406,7 @@ export async function performEmployeeOCR(
       success: true,
       rawText,
       confidence: Math.round(ret.data.confidence ?? 0),
-      extractedDraft,
+      fields,
     };
   } finally {
     await worker?.terminate().catch(() => {

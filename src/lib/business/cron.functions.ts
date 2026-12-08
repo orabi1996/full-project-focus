@@ -292,7 +292,7 @@ export async function processQueuedBackgroundJobs(
  */
 export const runScheduledCronTasksServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: {
+  .validator((input: {
     task?: "attendance_rollup" | "leave_accrual" | "queue_worker" | "all";
     date?: string;
     year?: number;

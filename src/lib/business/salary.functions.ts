@@ -63,7 +63,7 @@ export const listSalaryProfilesServer = createServerFn({ method: "GET" })
  */
 export const upsertSalaryProfilesServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { rows: SalaryProfileRowInput[] }) => {
+  .validator((input: { rows: SalaryProfileRowInput[] }) => {
     if (!Array.isArray(input?.rows) || input.rows.length === 0) {
       throw new Error("لا توجد صفوف رواتب للرفع");
     }

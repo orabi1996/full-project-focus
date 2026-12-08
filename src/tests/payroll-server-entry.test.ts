@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("@tanstack/react-start", () => {
-  const chain = { middleware: () => chain, inputValidator: () => chain, handler: () => vi.fn() };
+  const chain = { middleware: () => chain, validator: () => chain, handler: () => vi.fn() };
   return { createServerFn: () => chain };
 });
 vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));

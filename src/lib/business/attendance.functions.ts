@@ -31,7 +31,7 @@ function formatTime(minutes: number) {
  */
 export const processAttendanceServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: ProcessInput) => {
+  .validator((input: ProcessInput) => {
     const re = /^\d{4}-\d{2}-\d{2}$/;
     if (!re.test(input.fromDate) || !re.test(input.toDate)) throw new Error("تاريخ غير صالح");
     if (input.toDate < input.fromDate) throw new Error("نطاق التاريخ غير صحيح");
@@ -579,7 +579,7 @@ export const listBiometricDevicesServer = createServerFn({ method: "GET" })
 /** Registers a physical device and returns its connection token exactly once. */
 export const registerBiometricDeviceServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { deviceId: string; nameAr: string; autoApprove?: boolean }) => {
+  .validator((input: { deviceId: string; nameAr: string; autoApprove?: boolean }) => {
     if (!input.deviceId?.trim()) throw new Error("معرّف الجهاز مطلوب");
     if (!input.nameAr?.trim()) throw new Error("اسم الجهاز مطلوب");
     return input;
@@ -605,7 +605,7 @@ export const registerBiometricDeviceServer = createServerFn({ method: "POST" })
 /** Records a real punch (device terminal or supervisor entry) into the punches table. */
 export const recordPunchServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: {
       employeeRef: string;
       punchType: "in" | "out";
@@ -659,7 +659,7 @@ export const recordPunchServer = createServerFn({ method: "POST" })
 /** Lists punches for a day with employee identity and approval state. */
 export const listPunchesServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { date: string }) => {
+  .validator((input: { date: string }) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw new Error("تاريخ غير صالح");
     return input;
   })
@@ -926,7 +926,7 @@ export async function recomputeDay(supabase: any, employeeId: string, day: strin
 /** Approves or rejects a punch, then rebuilds the affected attendance day. */
 export const decidePunchServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { punchId: string; decision: "approved" | "rejected" }) => {
+  .validator((input: { punchId: string; decision: "approved" | "rejected" }) => {
     if (!input.punchId) throw new Error("معرّف البصمة مطلوب");
     if (!["approved", "rejected"].includes(input.decision)) throw new Error("قرار غير صالح");
     return input;
@@ -954,7 +954,7 @@ export const decidePunchServer = createServerFn({ method: "POST" })
  */
 export const settleAttendancePeriodServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { year: number; month: number }) => {
+  .validator((input: { year: number; month: number }) => {
     if (!Number.isInteger(input.year) || !Number.isInteger(input.month)) {
       throw new Error("فترة غير صالحة");
     }
@@ -1015,7 +1015,7 @@ export const settleAttendancePeriodServer = createServerFn({ method: "POST" })
 /** Updates a registered biometric device (name, status, auto-approve). */
 export const updateBiometricDeviceServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: {
       id: string;
       nameAr?: string;
@@ -1050,7 +1050,7 @@ export const updateBiometricDeviceServer = createServerFn({ method: "POST" })
 /** Removes a device; its historical punches (and payroll effect) stay intact. */
 export const deleteBiometricDeviceServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { id: string }) => {
+  .validator((input: { id: string }) => {
     if (!input?.id) throw new Error("معرّف الجهاز مطلوب");
     return input;
   })

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import fs from "fs";
 import path from "path";
 
-describe.sequential("Prompt 12.3 Item 14: Full Migration Chain Applied from Zero (PGlite)", () => {
+describe("Prompt 12.3 Item 14: Full Migration Chain Applied from Zero (PGlite)", { concurrent: false }, () => {
   it("applies 20260924000000, 20260924010000, 20260924020000, and 20260924030000 sequentially from scratch", async () => {
     const db = new PGlite();
 

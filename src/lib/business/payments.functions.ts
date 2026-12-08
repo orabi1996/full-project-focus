@@ -13,7 +13,7 @@ const FINANCE_ROLES = [
 /** Payment sheet for a payroll run + the company accounts money is sent from. */
 export const listRunPaymentsServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { runId: string }) => {
+  .validator((input: { runId: string }) => {
     if (!input?.runId) throw new Error("معرّف المسيّر مطلوب");
     return input;
   })
@@ -74,7 +74,7 @@ export const listRunPaymentsServer = createServerFn({ method: "POST" })
 /** Builds (or refreshes) the pending payment sheet from the run's net salaries. */
 export const prepareRunPaymentsServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { runId: string }) => {
+  .validator((input: { runId: string }) => {
     if (!input?.runId) throw new Error("معرّف المسيّر مطلوب");
     return input;
   })
@@ -92,7 +92,7 @@ export const prepareRunPaymentsServer = createServerFn({ method: "POST" })
 /** Records a transfer completed outside this application; it does not contact a bank. */
 export const disburseRunPaymentsServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: {
       runId: string;
       bankAccountId: string;
@@ -150,7 +150,7 @@ export const listPayrollNotificationsServer = createServerFn({ method: "GET" })
 /** Marks one notification (or all) as read. */
 export const markNotificationReadServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { id?: string; all?: boolean }) => input ?? {})
+  .validator((input: { id?: string; all?: boolean }) => input ?? {})
   .handler(async ({ data, context }) => {
     const supabase = context.supabase as any;
     let query = supabase
@@ -166,7 +166,7 @@ export const markNotificationReadServer = createServerFn({ method: "POST" })
 /** Bank transfer instruction file (WPS/SARIE style) for a payroll run. */
 export const getBankTransferFileServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { runId: string }) => {
+  .validator((input: { runId: string }) => {
     if (!input?.runId) throw new Error("معرّف المسيّر مطلوب");
     return input;
   })

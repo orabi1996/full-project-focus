@@ -30,7 +30,7 @@ interface SummaryEmployeeRow {
 
 export const generateEmployeeAiSummary = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { employeeId: string }) => {
+  .validator((input: { employeeId: string }) => {
     if (!input?.employeeId) throw new Error("يرجى اختيار الموظف أولاً");
     return input;
   })

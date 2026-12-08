@@ -13,7 +13,7 @@ import {
   TASK_CATEGORY_LABELS,
 } from "../lib/domains/tasks";
 
-describe.sequential("Prompt 24: Enterprise Notifications, Task Center, SLA, Audit & Observability", () => {
+describe("Prompt 24: Enterprise Notifications, Task Center, SLA, Audit & Observability", { concurrent: false }, () => {
   // ==========================================================================
   // PART 1: STATIC SOURCE CODE CONTRACT TESTS
   // ==========================================================================

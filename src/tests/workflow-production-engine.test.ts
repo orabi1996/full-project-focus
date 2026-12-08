@@ -3,7 +3,7 @@ import { describe, expect, it, beforeAll } from "vitest";
 import fs from "fs";
 import path from "path";
 
-describe.sequential("Prompt 14: Production Workflow, Request, Approval & Delegation Engine (PGlite Tests)", () => {
+describe("Prompt 14: Production Workflow, Request, Approval & Delegation Engine (PGlite Tests)", { concurrent: false }, () => {
   const db = new PGlite();
 
   // Test UUIDs

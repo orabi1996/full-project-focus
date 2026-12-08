@@ -3,7 +3,7 @@ import { describe, expect, it, beforeAll } from "vitest";
 import fs from "fs";
 import path from "path";
 
-describe.sequential("Prompt 19: Production Workforce Planning, Headcount & Manpower Budget Engine", () => {
+describe("Prompt 19: Production Workforce Planning, Headcount & Manpower Budget Engine", { concurrent: false }, () => {
   // ==========================================================================
   // PART 1: STATIC AST & SOURCE CODE CONTRACT TESTS
   // ==========================================================================

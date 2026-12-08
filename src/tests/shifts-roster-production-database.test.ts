@@ -4,7 +4,7 @@ import fs from "fs";
 import path from "path";
 import { mapScheduleAssignment } from "../lib/data/shifts-repository";
 
-describe.sequential("Prompt 13: Production Shifts, Rosters & Scheduling Engine (PGlite Database Tests)", () => {
+describe("Prompt 13: Production Shifts, Rosters & Scheduling Engine (PGlite Database Tests)", { concurrent: false }, () => {
   const db = new PGlite();
 
   // Test UUIDs
@@ -1869,7 +1869,7 @@ describe.sequential("Prompt 13: Production Shifts, Rosters & Scheduling Engine (
   // ============================================================================
   // Section 11: Prompt 13.7 — PUBLIC EXECUTE Deny-by-Default + RLS Regression
   // ============================================================================
-  describe.sequential("Section 11: PUBLIC Function Deny-by-Default + RLS Regression (Prompt 13.7)", () => {
+  describe("Section 11: PUBLIC Function Deny-by-Default + RLS Regression (Prompt 13.7)", { concurrent: false }, () => {
 
     it("11.1: authenticated has no EXECUTE on internal trigger function (update_updated_at_column) — PUBLIC grant closed", async () => {
       // Verify the pg_proc catalog shows no authenticated privilege on a restricted trigger function.

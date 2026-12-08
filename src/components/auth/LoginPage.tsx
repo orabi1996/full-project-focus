@@ -167,6 +167,7 @@ export function LoginPage() {
 
   // Forgot Password modal state
   const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
+  const forgotPasswordTriggerRef = useRef<HTMLButtonElement>(null);
   const [forgotEmail, setForgotEmail] = useState("");
   const [forgotLoading, setForgotLoading] = useState(false);
 
@@ -385,6 +386,11 @@ export function LoginPage() {
     toast.success(`تم الدخول المباشر إلى بيئة الاستعراض التجريبية`);
   };
 
+  const closeForgotPassword = () => {
+    setForgotPasswordOpen(false);
+    forgotPasswordTriggerRef.current?.focus();
+  };
+
   // Real Supabase Password Reset Request
   const handleForgotPasswordSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -399,7 +405,7 @@ export function LoginPage() {
     if (result.error) {
       toast.error(result.error);
     } else {
-      setForgotPasswordOpen(false);
+      closeForgotPassword();
       setForgotEmail("");
       toast.success("تم إرسال رابط إعادة تعيين كلمة المرور إلى بريدك الوظيفي بنجاح. يرجى مراجعة البريد.");
     }
@@ -750,6 +756,7 @@ export function LoginPage() {
                         </label>
                         <button
                           type="button"
+                          ref={forgotPasswordTriggerRef}
                           onClick={() => setForgotPasswordOpen(true)}
                           className="text-[11px] font-bold text-[#004BCE] hover:underline cursor-pointer"
                         >
@@ -1074,7 +1081,8 @@ export function LoginPage() {
           <div className="w-full max-w-md bg-white rounded-3xl border border-slate-200 shadow-2xl p-6 relative space-y-4">
             <button
               type="button"
-              onClick={() => setForgotPasswordOpen(false)}
+              aria-label="إغلاق نافذة استعادة كلمة المرور"
+              onClick={closeForgotPassword}
               className="absolute left-4 top-4 p-1.5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
             >
               <X className="h-4 w-4" />
@@ -1116,7 +1124,7 @@ export function LoginPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setForgotPasswordOpen(false)}
+                  onClick={closeForgotPassword}
                   className="rounded-xl text-xs h-10 px-4 cursor-pointer border-slate-200"
                 >
                   إلغاء

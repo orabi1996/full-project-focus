@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
+import { useAuth } from "../../lib/auth/AuthContext";
 import { useApp } from "../../lib/context/AppContext";
 import {
   Users,
@@ -22,6 +23,7 @@ import {
   Globe,
   FileSpreadsheet,
   Loader2,
+  SlidersHorizontal,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -107,6 +109,16 @@ const MetricSkeleton: React.FC = () => (
   <div className="h-7 w-20 rounded-lg bg-muted animate-pulse" />
 );
 
+const DASHBOARD_METRICS = [
+  { id: "employees", ar: "الموظفون", en: "Employees" },
+  { id: "attendance", ar: "الحضور", en: "Attendance" },
+  { id: "localization", ar: "التوطين", en: "Localization" },
+  { id: "approvals", ar: "الاعتمادات", en: "Approvals" },
+  { id: "payroll", ar: "الرواتب", en: "Payroll" },
+  { id: "documents", ar: "تنبيهات الوثائق", en: "Document alerts" },
+] as const;
+type DashboardMetricId = (typeof DASHBOARD_METRICS)[number]["id"];
+
 // ─── Main Component ──────────────────────────────────────────────────────────
 export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = ({
   onNavigate,
@@ -123,6 +135,44 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
     rejectRequest,
     isSaving,
   } = useApp();
+
+  const { user, isDemo } = useAuth();
+  const preferenceKey = isDemo
+    ? "focus:dashboard-metrics:v1:demo"
+    : user?.id && company?.id
+      ? `focus:dashboard-metrics:v1:${user.id}:${company.id}`
+      : null;
+  const [preferences, setPreferences] = useState<{
+    key: string | null;
+    hidden: DashboardMetricId[];
+  }>({ key: null, hidden: [] });
+  const hiddenMetrics = preferences.key === preferenceKey ? preferences.hidden : [];
+
+  useEffect(() => {
+    let hidden: DashboardMetricId[] = [];
+    if (preferenceKey) {
+      try {
+        const saved: unknown = JSON.parse(localStorage.getItem(preferenceKey) ?? "[]");
+        if (Array.isArray(saved)) {
+          hidden = DASHBOARD_METRICS.filter(({ id }) => saved.includes(id)).map(({ id }) => id);
+        }
+      } catch {
+        // The dashboard still works when storage is blocked or corrupted.
+      }
+    }
+    setPreferences({ key: preferenceKey, hidden });
+  }, [preferenceKey]);
+
+  function saveMetrics(hidden: DashboardMetricId[]) {
+    setPreferences({ key: preferenceKey, hidden });
+    if (preferenceKey) {
+      try {
+        localStorage.setItem(preferenceKey, JSON.stringify(hidden));
+      } catch {
+        // Keep the selection for this visit even when storage is blocked.
+      }
+    }
+  }
 
   const companyTimezone = company?.timezone || "Asia/Riyadh";
 
@@ -373,10 +423,49 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
         </div>
       )}
 
+      <section aria-labelledby="dashboard-metrics-heading" className="space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <h2 id="dashboard-metrics-heading" className="text-lg font-bold">
+            {language === "ar" ? "المؤشرات الرئيسية" : "Key metrics"}
+          </h2>
+          <details className="rounded-xl border border-border bg-card px-3 py-2 text-sm">
+            <summary className="cursor-pointer font-semibold">
+              <SlidersHorizontal className="me-2 inline size-4" aria-hidden="true" />
+              {language === "ar" ? "تخصيص المؤشرات" : "Customize metrics"}
+            </summary>
+            <div className="mt-3 grid gap-2">
+              {DASHBOARD_METRICS.map(({ id, ar, en }) => {
+                const hidden = hiddenMetrics.includes(id);
+                return (
+                  <label key={id} className="flex cursor-pointer items-center gap-2">
+                    <input
+                      type="checkbox"
+                      className="size-4 accent-primary"
+                      checked={!hidden}
+                      onChange={() => saveMetrics(
+                        hidden ? hiddenMetrics.filter((metric) => metric !== id) : [...hiddenMetrics, id],
+                      )}
+                    />
+                    {language === "ar" ? ar : en}
+                  </label>
+                );
+              })}
+              <Button variant="outline" size="sm" onClick={() => saveMetrics([])}>
+                {language === "ar" ? "إعادة الافتراضي" : "Restore defaults"}
+              </Button>
+            </div>
+          </details>
+        </div>
+        {hiddenMetrics.length === DASHBOARD_METRICS.length && (
+          <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
+            {language === "ar" ? "اختر مؤشرات من قائمة التخصيص لعرضها هنا." : "Choose metrics in Customize metrics to show them here."}
+          </p>
+        )}
       {/* 2. 6-Column High-Impact KPI Metric Grid */}
       <div className="grid grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-6 gap-4">
         {/* Metric 1: Total Employees */}
         <div
+          hidden={hiddenMetrics.includes("employees")}
           onClick={() => onNavigate("employees")}
           className="classera-kpi-card group p-4 md:p-5 shadow-xs transition-all duration-200 cursor-pointer hover:border-primary/50"
         >
@@ -413,6 +502,7 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
 
         {/* Metric 2: Live Attendance */}
         <div
+          hidden={hiddenMetrics.includes("attendance")}
           onClick={() => onNavigate("attendance")}
           className="classera-kpi-card group p-4 md:p-5 shadow-xs transition-all duration-200 cursor-pointer hover:border-emerald-500/50"
         >
@@ -449,6 +539,7 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
 
         {/* Metric 3: Saudization Rate (no Nitaqat band) */}
         <div
+          hidden={hiddenMetrics.includes("localization")}
           onClick={() => onNavigate("reports")}
           className="classera-kpi-card group p-4 md:p-5 shadow-xs transition-all duration-200 cursor-pointer hover:border-emerald-500/50"
         >
@@ -476,6 +567,7 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
 
         {/* Metric 4: Urgent Approvals */}
         <div
+          hidden={hiddenMetrics.includes("approvals")}
           onClick={() => onNavigate("workflow")}
           className="classera-kpi-card group p-4 md:p-5 shadow-xs transition-all duration-200 cursor-pointer hover:border-amber-500/50"
         >
@@ -500,6 +592,7 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
 
         {/* Metric 5: Payroll & WPS */}
         <div
+          hidden={hiddenMetrics.includes("payroll")}
           onClick={() => onNavigate("payroll")}
           className="classera-kpi-card group p-4 md:p-5 shadow-xs transition-all duration-200 cursor-pointer hover:border-purple-500/50"
         >
@@ -532,6 +625,7 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
 
         {/* Metric 6: Compliance & Document Alerts */}
         <div
+          hidden={hiddenMetrics.includes("documents")}
           onClick={() => onNavigate("documents")}
           className="classera-kpi-card group p-4 md:p-5 shadow-xs transition-all duration-200 cursor-pointer hover:border-amber-500/50"
         >
@@ -566,6 +660,8 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
           </p>
         </div>
       </div>
+
+      </section>
 
       {/* 3. Master 12-Column Responsive Workspace Grid */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">

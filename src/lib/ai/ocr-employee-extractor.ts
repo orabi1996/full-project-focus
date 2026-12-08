@@ -360,11 +360,12 @@ export async function performEmployeeOCR(
   imageSource: File | Blob | string,
   onProgress?: (progressPct: number, statusText: string) => void
 ): Promise<OCROutputResult> {
+  let worker: Awaited<ReturnType<typeof createWorker>> | undefined;
   try {
     if (onProgress) onProgress(15, "جاري تهيئة محرك المعالجة والذكاء البصري...");
 
     // Create worker with Arabic and English language support
-    const worker = await createWorker(["ara", "eng"], 1, {
+    worker = await createWorker(["ara", "eng"], 1, {
       logger: (m) => {
         if (m.status === "recognizing text" && onProgress) {
           const pct = Math.round(20 + (m.progress || 0) * 75);
@@ -375,8 +376,8 @@ export async function performEmployeeOCR(
 
     if (onProgress) onProgress(40, "جاري مسح ومعالجة الصورة واستخراج الكلمات...");
     const ret = await worker.recognize(imageSource);
-    const rawText = ret.data.text || "";
-    await worker.terminate();
+    const rawText = ret.data.text?.trim() ?? "";
+    if (!rawText) throw new Error("The document contains no readable text.");
 
     if (onProgress) onProgress(95, "جاري هيكلة وتصنيف بيانات الموظف المستخرجة...");
 
@@ -387,20 +388,12 @@ export async function performEmployeeOCR(
     return {
       success: true,
       rawText,
-      confidence: Math.round(ret.data.confidence || 85),
+      confidence: Math.round(ret.data.confidence ?? 0),
       extractedDraft,
     };
-  } catch (err: any) {
-    console.warn("Tesseract OCR fallback to heuristic simulation:", err);
-    // If worker initialization or network fetch fails, provide a reliable fallback simulation
-    const fallbackText = typeof imageSource === "string" ? imageSource : "مستند موظف جديد";
-    const extractedDraft = parseEmployeeDetailsFromText(fallbackText);
-
-    return {
-      success: true,
-      rawText: "تمت المعالجة عبر المعالج الذكي البديل للمستندات",
-      confidence: 80,
-      extractedDraft,
-    };
+  } finally {
+    await worker?.terminate().catch(() => {
+      // Worker cleanup must not mask the recognition result or failure.
+    });
   }
 }

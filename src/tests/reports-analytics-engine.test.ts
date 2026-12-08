@@ -11,7 +11,7 @@ import {
   resolveDatePreset,
 } from "../lib/domains/reports";
 
-describe.sequential("Prompt 22: Production Enterprise Reporting, Analytics & Export Engine", () => {
+describe("Prompt 22: Production Enterprise Reporting, Analytics & Export Engine", { concurrent: false }, () => {
   // ==========================================================================
   // PART 1: STATIC AST & SOURCE CODE CONTRACT TESTS
   // ==========================================================================

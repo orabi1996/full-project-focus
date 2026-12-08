@@ -3,7 +3,7 @@ import { describe, expect, it, beforeAll } from "vitest";
 import fs from "fs";
 import path from "path";
 
-describe.sequential("Prompt 16: Production Loans, Employee Separation & End-of-Service Engine", () => {
+describe("Prompt 16: Production Loans, Employee Separation & End-of-Service Engine", { concurrent: false }, () => {
   // ==========================================================================
   // PART 1: STATIC AST & SOURCE CODE CONTRACT TESTS
   // ==========================================================================

@@ -6,7 +6,7 @@ const HR_ROLES = ["super_admin", "org_admin", "hr_manager"] as const;
 
 export const submitResignationServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { lastWorkingDay: string; reason: string; noticeServed?: boolean }) => {
+  .validator((input: { lastWorkingDay: string; reason: string; noticeServed?: boolean }) => {
     if (!input?.lastWorkingDay) throw new Error("تاريخ آخر يوم عمل مطلوب");
     if (!input?.reason) throw new Error("سبب الاستقالة مطلوب");
     return input;
@@ -24,7 +24,7 @@ export const submitResignationServer = createServerFn({ method: "POST" })
 
 export const initiateSeparationServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: {
+  .validator((input: {
     employeeId: string;
     separationType: string;
     lastWorkingDay: string;
@@ -52,7 +52,7 @@ export const initiateSeparationServer = createServerFn({ method: "POST" })
 
 export const updateClearanceItemServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: {
+  .validator((input: {
     itemId: string;
     status: "pending" | "cleared" | "waived" | "blocked";
     notes?: string;
@@ -76,7 +76,7 @@ export const updateClearanceItemServer = createServerFn({ method: "POST" })
 
 export const finalizeOffboardingServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { separationId: string }) => {
+  .validator((input: { separationId: string }) => {
     if (!input?.separationId) throw new Error("معرف إجراء إنهاء الخدمة مطلوب");
     return input;
   })

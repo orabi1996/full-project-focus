@@ -30,7 +30,20 @@ export default tseslint.config(
       "react-refresh": reactRefresh,
     },
     rules: {
-      ...reactHooks.configs.recommended.rules,
+      // Keep the existing Hooks contract blocking. New compiler diagnostics stay
+      // visible as warnings while the existing screens are migrated separately.
+      ...Object.fromEntries(
+        Object.entries(reactHooks.configs.recommended.rules).map(([name, level]) => [
+          name,
+          ["react-hooks/rules-of-hooks", "react-hooks/exhaustive-deps"].includes(name)
+            ? level
+            : "warn",
+        ]),
+      ),
+      // ESLint 10 adds these checks to recommended; retain them visibly without
+      // mixing unrelated legacy business-logic refactors into the library upgrade.
+      "no-useless-assignment": "warn",
+      "preserve-caught-error": "warn",
       "no-restricted-imports": [
         "error",
         {

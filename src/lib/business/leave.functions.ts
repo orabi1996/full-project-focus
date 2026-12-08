@@ -8,7 +8,7 @@ import { executeLeaveAccrual } from "./leave-accrual";
  */
 export const accrueLeaveBalancesServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { year: number; months?: number }) => {
+  .validator((input: { year: number; months?: number }) => {
     if (!Number.isInteger(input.year)) throw new Error("سنة غير صالحة");
     return input;
   })
@@ -24,7 +24,7 @@ export const accrueLeaveBalancesServer = createServerFn({ method: "POST" })
  */
 export const settleLeaveReservationServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (input: { employeeId: string; leaveTypeId: string; days: number; outcome: "commit" | "release" }) => {
       if (!input.employeeId || !input.leaveTypeId) throw new Error("بيانات ناقصة");
       if (!(input.days > 0)) throw new Error("عدد الأيام غير صالح");

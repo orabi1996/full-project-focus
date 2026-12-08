@@ -74,7 +74,7 @@ afterAll(async () => {
   await db.close();
 });
 
-describe.sequential("atomic candidate conversion in PostgreSQL", () => {
+describe("atomic candidate conversion in PostgreSQL", { concurrent: false }, () => {
   it("rejects direct hired stage and direct ledger writes", async () => {
     await expect(
       db.exec(`UPDATE candidates SET stage='hired' WHERE id='${candidate}'`),

@@ -9,7 +9,7 @@ import { validateImportRows, type ImportRowInput } from "./employee-import-rules
 
 export const importEmployeesFromExcel = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { rows: ImportRowInput[] }) => {
+  .validator((input: { rows: ImportRowInput[] }) => {
     if (!Array.isArray(input?.rows) || input.rows.length === 0) throw new Error("الملف لا يحتوي على صفوف");
     if (input.rows.length > 2000) throw new Error("الحد الأقصى 2000 موظف في الملف الواحد");
     return input;

@@ -3,7 +3,7 @@ import { describe, expect, it, beforeAll } from "vitest";
 import fs from "fs";
 import path from "path";
 
-describe.sequential("Prompt 17: Production Expense Management & Employee Reimbursement Engine", () => {
+describe("Prompt 17: Production Expense Management & Employee Reimbursement Engine", { concurrent: false }, () => {
   // ==========================================================================
   // PART 1: STATIC AST & SOURCE CODE CONTRACT TESTS
   // ==========================================================================

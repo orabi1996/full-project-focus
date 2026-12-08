@@ -11,7 +11,7 @@ import {
   generateIdempotencyKey,
 } from "../lib/domains/integrations";
 
-describe.sequential("Prompt 23: Production Integration Hub, Public API & Webhooks Platform", () => {
+describe("Prompt 23: Production Integration Hub, Public API & Webhooks Platform", { concurrent: false }, () => {
   // ==========================================================================
   // PART 1: STATIC AST & SOURCE CODE CONTRACT TESTS
   // ==========================================================================

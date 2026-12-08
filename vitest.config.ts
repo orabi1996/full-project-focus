@@ -15,12 +15,8 @@ export default defineConfig({
     hookTimeout: 60000,
     testTimeout: 60000,
     fileParallelism: false,
-    poolOptions: {
-      forks: {
-        maxForks: 2,
-        minForks: 1,
-      },
-    },
+    pool: "forks",
+    maxWorkers: 2,
     exclude: ["e2e/**", "node_modules/**", ".output/**"],
     coverage: {
       provider: "v8",

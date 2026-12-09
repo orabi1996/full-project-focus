@@ -24,6 +24,18 @@ test.describe("بوابة الدخول", () => {
     await expect(password).toHaveAttribute("type", "password");
   });
 
+  test("يعود التركيز إلى زر استعادة كلمة المرور بعد إغلاق النافذة", async ({ page }) => {
+    await page.goto("/login");
+    const opener = page.getByRole("button", { name: "نسيت كلمة المرور؟" });
+    for (const name of ["إلغاء", "إغلاق نافذة استعادة كلمة المرور"]) {
+      await opener.press("Enter");
+      await expect(page.locator("#forgot-email")).toBeFocused();
+      await page.getByRole("button", { name, exact: true }).press("Enter");
+      await expect(page.locator("#forgot-email")).toHaveCount(0);
+      await expect(opener).toBeFocused();
+    }
+  });
+
   test("يفتح الوضع التجريبي بدون بيانات اعتماد", async ({ page }) => {
     await enterDemo(page);
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");

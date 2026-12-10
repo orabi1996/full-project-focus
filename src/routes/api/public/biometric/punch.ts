@@ -49,10 +49,23 @@ export const Route = createFileRoute("/api/public/biometric/punch")({
         const isUuid = /^[0-9a-f-]{36}$/i.test(employeeRef);
         const { data: employee } = await supabaseAdmin
           .from("employees")
-          .select("id, full_name, employee_no")
+          .select("id, full_name, employee_no, user_id")
           .eq(isUuid ? "id" : "employee_no", employeeRef)
           .maybeSingle();
         if (!employee) return json({ error: "employee not found" }, 404);
+
+        // Device auto-approval is set by HR; never let it approve punches of
+        // privileged staff, who must be approved independently.
+        let autoApprove = Boolean(device.auto_approve);
+        if (autoApprove && (employee as any).user_id) {
+          const { data: privileged } = await supabaseAdmin
+            .from("user_roles")
+            .select("role")
+            .eq("user_id", (employee as any).user_id)
+            .in("role", ["super_admin", "org_admin", "hr_manager", "attendance_officer"])
+            .limit(1);
+          if (!privileged || privileged.length > 0) autoApprove = false;
+        }
 
         const { error } = await supabaseAdmin.from("punches").insert({
           employee_id: employee.id,
@@ -62,7 +75,7 @@ export const Route = createFileRoute("/api/public/biometric/punch")({
           device_id: deviceId,
           latitude: payload?.latitude ?? null,
           longitude: payload?.longitude ?? null,
-          approval_status: device.auto_approve ? "approved" : "pending",
+          approval_status: autoApprove ? "approved" : "pending",
         });
         if (error) return json({ error: error.message }, 500);
 
@@ -74,7 +87,7 @@ export const Route = createFileRoute("/api/public/biometric/punch")({
           })
           .eq("device_id", deviceId);
 
-        if (device.auto_approve) {
+        if (autoApprove) {
           await recomputeDay(supabaseAdmin as any, employee.id, punchTime.slice(0, 10));
         }
 
@@ -83,7 +96,7 @@ export const Route = createFileRoute("/api/public/biometric/punch")({
           employee: employee.full_name,
           employee_no: employee.employee_no,
           punch_type: punchType,
-          status: device.auto_approve ? "approved" : "pending",
+          status: autoApprove ? "approved" : "pending",
         });
       },
     },

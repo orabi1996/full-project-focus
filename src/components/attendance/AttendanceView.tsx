@@ -223,7 +223,7 @@ export const AttendanceView: React.FC = () => {
       "ساعات العمل": r.workedHours,
       "التأخير (دقائق)": r.lateMinutes,
       "ساعات إضافية": r.overtimeHours,
-      "السياج الجغرافي": r.geofenceValid ? "داخل المقر" : "خارج النطاق",
+      "السياج الجغرافي": r.geofenceValid == null ? "—" : r.geofenceValid ? "داخل المقر" : "خارج النطاق",
       الحالة: attendanceLabel(r.status),
     }));
     exportToCSV(`Attendance_Report_${attendanceMonth(companyTz).to}`, data);
@@ -739,9 +739,9 @@ export const AttendanceView: React.FC = () => {
                                 ? "جهاز البصمة"
                                 : rec.punchSource === "correction_request"
                                   ? "طلب مصحح"
-                                  : "تعديل إداري"}
+                                  : rec.punchSource ? "تعديل إداري" : "—"}
                           </span>
-                          {rec.geofenceValid ? (
+                          {rec.geofenceValid == null ? null : rec.geofenceValid ? (
                             <span
                               className="h-2 w-2 rounded-full bg-emerald-500"
                               title="داخل السياج"

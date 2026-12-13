@@ -81,7 +81,7 @@ export const LeavesView: React.FC = () => {
   const { leaveTypes } = useLeaveTypes();
   const { balances: myBalances } = useMyLeaveBalances(currentYear);
   const { balances: companyBalances, isLoading: loadingBalances, isError: balancesError, refetch: retryBalances } = useCompanyLeaveBalances(currentYear, undefined, { enabled: canManage });
-  const { requests: myLeaveRequests } = useMyLeaveRequests(currentYear);
+  const { requests: myLeaveRequests, isError: leaveHistoryError, isLoading: leaveHistoryLoading, refetch: retryLeaveHistory } = useMyLeaveRequests(currentYear);
   const { calendarItems, isLoading: isCalendarLoading } = useLeaveTeamCalendar(startOfMonth, endOfMonth);
 
   // Dedicated mutations
@@ -700,7 +700,7 @@ export const LeavesView: React.FC = () => {
             <div className="flex flex-col items-center justify-center gap-2">
               <p className="text-xs text-muted-foreground font-medium">
                 {leaveTypes.length === 0
-                  ? "لم يتم تعريف أنواع وسياسات الإجازات لشركة «الأندلس» بعد — انتقل إلى تهيئة النظام للبدء."
+                  ? "لم يتم تعريف أنواع وسياسات الإجازات للمنشأة الحالية بعد — انتقل إلى تهيئة النظام للبدء."
                   : "لا توجد أرصدة إجازات مسجلة لحسابك في هذه السنة."}
               </p>
               {leaveTypes.length === 0 && canManage && (
@@ -778,7 +778,14 @@ export const LeavesView: React.FC = () => {
               </Button>
             </div>
 
-            {myLeaveRequests.length === 0 ? (
+            {leaveHistoryError ? (
+              <div role="alert" className="py-8 text-center">
+                تعذر تحميل سجل طلبات الإجازات
+                <Button type="button" variant="outline" onClick={() => void retryLeaveHistory()}>إعادة المحاولة</Button>
+              </div>
+            ) : leaveHistoryLoading ? (
+              <p role="status" className="py-8 text-center">جارٍ تحميل سجل الإجازات…</p>
+            ) : myLeaveRequests.length === 0 ? (
               <div className="py-10 text-center text-xs text-muted-foreground border border-dashed border-border/60 rounded-2xl p-6 space-y-2">
                 <Calendar className="h-8 w-8 text-muted-foreground/40 mx-auto" />
                 <p className="font-bold text-foreground">لا توجد طلبات إجازة مسجلة لحسابك في هذه السنة</p>
@@ -980,7 +987,7 @@ export const LeavesView: React.FC = () => {
                     أرصدة إجازات منسوبي المنشأة ({currentYear})
                   </h2>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
-                    استعراض تفصيلي لأرصدة الموظفين المستحقة، المستخدمة، والمحجوزة لشركة «{company?.legalNameAr || "الأندلس"}»
+                    استعراض تفصيلي لأرصدة الموظفين المستحقة، المستخدمة، والمحجوزة {company?.id ? `لشركة «${company.legalNameAr}»` : "للمنشأة الحالية"}
                   </p>
                 </div>
                 <div className="relative w-full sm:w-64">
@@ -1109,7 +1116,7 @@ export const LeavesView: React.FC = () => {
                   <CalendarDays className="h-7 w-7" />
                 </div>
                 <p className="font-bold text-foreground text-sm">
-                  لم يتم تعريف أنواع أو سياسات إجازات بعد بشركة «الأندلس»
+                  لم يتم تعريف أنواع أو سياسات إجازات بعد للمنشأة الحالية
                 </p>
                 <p className="text-xs text-muted-foreground max-w-md">
                   يلزم تعريف أنواع الإجازات (اعتيادية، مرضية، دراسية، إلخ) وتحديد رصيد كل نوع لحساب المستحقات للموظفين.

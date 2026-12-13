@@ -1,3 +1,4 @@
+import { directorySelectionScope } from "./directory-selection";
 import { isEmptyDirectory } from "./directory-empty-state";
 import React, { useState, useMemo } from "react";
 import { useApp } from "../../lib/context/AppContext";
@@ -154,9 +155,6 @@ export const EmployeesView: React.FC = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [sortOrder, setSortOrder] = useState<string>("name_asc");
-
-  // Selection & Bulk Actions
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   // Search & Filter State
   const [searchTerm, setSearchTerm] = useState("");
@@ -433,9 +431,18 @@ export const EmployeesView: React.FC = () => {
   // Authoritative View Projection directly from server-side directory query
   const filteredEmployees = directoryEmployees;
 
+  // Clear before children render so a previous page's bulk actions cannot survive a query change.
+  const scope = directorySelectionScope(directoryFilters, filteredEmployees);
+  const [selectionScope, setSelectionScope] = useState(scope);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  if (selectionScope !== scope) {
+    setSelectionScope(scope);
+    setSelectedIds([]);
+  }
+
   // Bulk Selection Handlers
   const isAllSelected =
-    filteredEmployees.length > 0 && selectedIds.length === filteredEmployees.length;
+    filteredEmployees.length > 0 && filteredEmployees.every((employee) => selectedIds.includes(employee.id));
 
   const handleToggleSelectAll = () => {
     if (isAllSelected) {
@@ -512,7 +519,8 @@ export const EmployeesView: React.FC = () => {
   };
 
   const handleBulkStatusUpdate = async (newStatus: EmployeeStatus) => {
-    if (selectedIds.length === 0 || isSaving) return;
+    if (selectedIds.length === 0 || isSaving || isDirectoryFetching) return;
+    if (!selectedIds.every((id) => filteredEmployees.some((employee) => employee.id === id))) return;
     if (!canChangeLifecycle(currentRole)) {
       toast.error("غير مصرح لك بتعديل الحالة التعاقدية للموظفين");
       return;
@@ -1286,6 +1294,7 @@ export const EmployeesView: React.FC = () => {
                   <th className="py-3 px-3 text-center w-10">
                     <input
                       type="checkbox"
+                      aria-label="تحديد موظفي الصفحة"
                       checked={isAllSelected}
                       onChange={handleToggleSelectAll}
                       className="rounded accent-primary cursor-pointer h-4 w-4"
@@ -1555,7 +1564,7 @@ export const EmployeesView: React.FC = () => {
               onClick={handleToggleSelectAll}
               className="text-xs text-primary font-bold hover:underline"
             >
-              {isAllSelected ? "إلغاء تحديد الكل" : "تحديد كافة الموظفين"}
+              {isAllSelected ? "إلغاء تحديد الكل" : "تحديد موظفي الصفحة"}
             </button>
           </div>
 

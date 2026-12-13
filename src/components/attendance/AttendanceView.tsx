@@ -1,3 +1,5 @@
+import { useBootstrapData } from "../../lib/domains/bootstrap/use-bootstrap";
+import { isValidTimezone } from "../../lib/utils/timezone-dates";
 import { attendanceLabel, attendanceLabels, attendanceMonth } from "./attendance-display";
 import React, { useState, useMemo } from "react";
 import { useNavigate } from "@tanstack/react-router";
@@ -55,6 +57,8 @@ import type { OvertimeRecord } from "../../types";
 
 export const AttendanceView: React.FC = () => {
   const navigate = useNavigate();
+  const { company } = useBootstrapData();
+  const companyTz = company?.timezone;
   const {
     employees,
     currentUser,
@@ -68,7 +72,7 @@ export const AttendanceView: React.FC = () => {
   const { records: liveAttendanceRecords, isLoading: recordsLoading, isError: recordsError, refetch: retryRecords } = useAttendanceRecords();
   const { overtimeRecords } = useOvertimeRecords();
   const { attendanceCorrections } = useAttendanceCorrections();
-  const { summary: attendanceSummary } = useAttendanceSummary(attendanceMonth().to);
+  const { summary: attendanceSummary } = useAttendanceSummary(attendanceMonth(companyTz).to);
   const attendanceMutations = useAttendanceMutations();
   const effectiveRecords = liveAttendanceRecords;
 
@@ -90,7 +94,7 @@ export const AttendanceView: React.FC = () => {
 
   // Correction Modal State
   const [isCorrectionModalOpen, setIsCorrectionModalOpen] = useState(false);
-  const [correctionDate, setCorrectionDate] = useState(() => attendanceMonth().to);
+  const [correctionDate, setCorrectionDate] = useState(() => attendanceMonth(companyTz).to);
   const [correctInTime, setCorrectInTime] = useState("");
   const [correctOutTime, setCorrectOutTime] = useState("");
   const [correctionReason, setCorrectionReason] = useState("");
@@ -98,7 +102,7 @@ export const AttendanceView: React.FC = () => {
   // Overtime Modal State
   const [isOvertimeModalOpen, setIsOvertimeModalOpen] = useState(false);
   const [otEmpId, setOtEmpId] = useState("");
-  const [otDate, setOtDate] = useState(() => attendanceMonth().to);
+  const [otDate, setOtDate] = useState(() => attendanceMonth(companyTz).to);
   const [otStartTime, setOtStartTime] = useState("17:00");
   const [otEndTime, setOtEndTime] = useState("20:00");
   const [otHours, setOtHours] = useState(3.0);
@@ -160,9 +164,13 @@ export const AttendanceView: React.FC = () => {
 
   const handleProcessAttendance = async () => {
     if (isProcessingAttendance) return;
+    if (!isValidTimezone(companyTz)) {
+      toast.error("اضبط المنطقة الزمنية للمنشأة قبل معالجة البصمات الشهرية");
+      return;
+    }
     setIsProcessingAttendance(true);
     try {
-      const { from, to } = attendanceMonth();
+      const { from, to } = attendanceMonth(companyTz);
       await attendanceMutations.processAttendance(from, to);
     } finally {
       setIsProcessingAttendance(false);
@@ -218,7 +226,7 @@ export const AttendanceView: React.FC = () => {
       "السياج الجغرافي": r.geofenceValid ? "داخل المقر" : "خارج النطاق",
       الحالة: attendanceLabel(r.status),
     }));
-    exportToCSV(`Attendance_Report_${attendanceMonth().to}`, data);
+    exportToCSV(`Attendance_Report_${attendanceMonth(companyTz).to}`, data);
   };
 
   const handleSubmitCorrection = async () => {
@@ -391,7 +399,7 @@ export const AttendanceView: React.FC = () => {
             تسجيل انصراف
           </Button>
           <Button
-            onClick={() => setIsCorrectionModalOpen(true)}
+            onClick={() => { setCorrectionDate(attendanceMonth(companyTz).to); setIsCorrectionModalOpen(true); }}
             variant="secondary"
             size="sm"
             className="rounded-full text-xs font-bold gap-1.5 bg-secondary text-secondary-foreground hover:bg-secondary/80 h-10 px-4 shadow-xs cursor-pointer"
@@ -402,7 +410,7 @@ export const AttendanceView: React.FC = () => {
           {canManageAttendance && (
             <>
               <Button
-                onClick={() => setIsOvertimeModalOpen(true)}
+                onClick={() => { setOtDate(attendanceMonth(companyTz).to); setIsOvertimeModalOpen(true); }}
                 size="sm"
                 className="rounded-full text-xs font-bold gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground h-10 px-4 shadow-xs cursor-pointer"
               >
@@ -832,7 +840,7 @@ export const AttendanceView: React.FC = () => {
 
               {canManageAttendance && (
                 <Button
-                  onClick={() => setIsOvertimeModalOpen(true)}
+                  onClick={() => { setOtDate(attendanceMonth(companyTz).to); setIsOvertimeModalOpen(true); }}
                   size="sm"
                   className="rounded-full text-xs font-bold gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground h-9 px-4"
                 >
@@ -972,7 +980,7 @@ export const AttendanceView: React.FC = () => {
               </div>
 
               <Button
-                onClick={() => setIsCorrectionModalOpen(true)}
+                onClick={() => { setCorrectionDate(attendanceMonth(companyTz).to); setIsCorrectionModalOpen(true); }}
                 size="sm"
                 className="rounded-full text-xs font-bold gap-1.5 bg-secondary text-secondary-foreground hover:bg-secondary/80 h-9 px-4"
               >

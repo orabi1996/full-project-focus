@@ -98,7 +98,7 @@ export const WorkflowView: React.FC = () => {
     type: inboxCategoryFilter,
   });
 
-  const { data: myRequestsData, isLoading: isMyRequestsLoading } = useMyRequests({
+  const { data: myRequestsData, isLoading: isMyRequestsLoading, isError: myRequestsError, refetch: retryMyRequests } = useMyRequests({
     page: myPage,
     pageSize: 15,
     search: mySearch,
@@ -878,7 +878,12 @@ export const WorkflowView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
-                  {isMyRequestsLoading ? (
+                  {myRequestsError ? (
+                    <tr><td colSpan={7} className="py-8 text-center" role="alert">
+                      تعذر تحميل طلباتي
+                      <Button type="button" variant="outline" onClick={() => void retryMyRequests()}>إعادة المحاولة</Button>
+                    </td></tr>
+                  ) : isMyRequestsLoading ? (
                     <tr>
                       <td colSpan={7} className="text-center py-10 text-muted-foreground">
                         جاري تحميل طلباتك...
@@ -973,13 +978,13 @@ export const WorkflowView: React.FC = () => {
                       </tr>
                     );
                   })}
-                  {!isMyRequestsLoading && myRequests.length === 0 && (
+                  {!myRequestsError && !isMyRequestsLoading && myRequests.length === 0 && (
                     <tr>
                       <td
                         colSpan={7}
                         className="text-center py-10 text-muted-foreground font-medium"
                       >
-                        لم تقم بتقديم أي طلبات حتى الآن
+                        {mySearch.trim() || myStatusFilter !== "all" || myCategoryFilter !== "all" ? "لا توجد طلبات مطابقة للبحث والفلاتر" : "لم تقم بتقديم أي طلبات حتى الآن"}
                       </td>
                     </tr>
                   )}

@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { attendanceLabel, attendanceMonth } from "./attendance-display";
 
 it("distinguishes leave and remote work from absence", () => {
@@ -6,7 +6,15 @@ it("distinguishes leave and remote work from absence", () => {
     .toEqual(["حاضر بالموعد", "متأخر", "غائب", "إجازة", "عمل عن بُعد", "غير محدد"]);
 });
 
-it("keeps local month boundaries at midnight including leap years", () => {
-  expect(attendanceMonth(new Date(2026, 0, 1, 0, 5))).toEqual({ from: "2026-01-01", to: "2026-01-01" });
-  expect(attendanceMonth(new Date(2024, 1, 29, 23, 59))).toEqual({ from: "2024-02-01", to: "2024-02-29" });
+it("uses the company's day at year and leap-month boundaries", () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date("2025-12-31T21:05:00Z"));
+    expect(attendanceMonth("Asia/Riyadh")).toEqual({ from: "2026-01-01", to: "2026-01-01" });
+    expect(attendanceMonth("UTC")).toEqual({ from: "2025-12-01", to: "2025-12-31" });
+    vi.setSystemTime(new Date("2024-02-29T20:59:00Z"));
+    expect(attendanceMonth("Asia/Riyadh")).toEqual({ from: "2024-02-01", to: "2024-02-29" });
+  } finally {
+    vi.useRealTimers();
+  }
 });

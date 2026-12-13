@@ -50,11 +50,12 @@ export function useCompanyLeaveBalances(
   options?: { enabled?: boolean },
 ) {
   const { session } = useAuth();
+  const companyId = useBootstrapData().company?.id;
   const targetYear = year || new Date().getFullYear();
 
   const query = useQuery({
-    queryKey: queryKeys.leaves.adminBalances({ year: targetYear, departmentId }),
-    queryFn: () => fetchCompanyLeaveBalancesRecord(targetYear, departmentId),
+    queryKey: [...queryKeys.leaves.adminBalances({ year: targetYear, departmentId }), companyId],
+    queryFn: () => fetchCompanyLeaveBalancesRecord(targetYear, departmentId, companyId),
     enabled: Boolean(session) && (options?.enabled ?? true),
     staleTime: 60 * 1000,
   });

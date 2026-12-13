@@ -23,6 +23,7 @@ interface AuthContextValue {
   session: Session | null;
   user: User | null;
   role: AuthRole;
+  rolePending: boolean;
   isLoading: boolean;
   isDemo: boolean;
   isRecoveryMode: boolean;
@@ -80,7 +81,10 @@ function persistDemoSession(active: boolean) {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [session, setSession] = useState<Session | null>(null);
-  const [role, setRole] = useState<AuthRole>("employee");
+  const [assignment, setAssignment] = useState<{ userId: string; role: AuthRole } | null>(null);
+  const roleRequest = useRef(0);
+  const rolePending = Boolean(session && assignment?.userId !== session.user.id);
+  const role = session && assignment?.userId === session.user.id ? assignment.role : "employee";
   const [isLoading, setIsLoading] = useState(true);
   const [isDemo, setIsDemo] = useState(false);
   const [isRecoveryMode, setIsRecoveryMode] = useState(false);
@@ -94,14 +98,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const previousUserId = useRef<string | null>(null);
 
   const loadRole = useCallback(async (userId: string) => {
+    const request = ++roleRequest.current;
+    let resolved: AuthRole = "employee";
     try {
       const { data, error } = await supabase.from("user_roles").select("role").eq("user_id", userId);
       if (!error) {
-        setRole(resolvePrimaryRole((data ?? []).map((assignment) => assignment.role)));
+        resolved = resolvePrimaryRole((data ?? []).map((assignment) => assignment.role));
       }
     } catch {
-      setRole("employee");
+      // Keep the employee fallback when role lookup fails.
     }
+    if (request === roleRequest.current) setAssignment({ userId, role: resolved });
   }, []);
 
   const refreshMfaState = useCallback(async () => {
@@ -212,7 +219,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setAal("aal1");
         setNextLevel("aal1");
         setMfaFactors([]);
-        setRole("employee");
+        roleRequest.current++;
+        setAssignment(null);
       } else {
         // Clear previous user's cached HR data if authenticated identity changes without full reload
         if (previousUserId.current && nextUserId && previousUserId.current !== nextUserId) {
@@ -228,7 +236,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           void refreshMfaState();
         } else {
           setIsDemo(hasPersistedDemoSession());
-          setRole("employee");
+          roleRequest.current++;
+          setAssignment(null);
           setAal("aal1");
           setNextLevel("aal1");
           setMfaFactors([]);
@@ -428,6 +437,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       user: session?.user ?? null,
       role,
+      rolePending,
       isLoading,
       isDemo,
       isRecoveryMode,
@@ -463,6 +473,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [
       session,
       role,
+      rolePending,
       isLoading,
       isDemo,
       isRecoveryMode,

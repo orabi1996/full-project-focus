@@ -1,3 +1,4 @@
+import { canSubmitSelection } from "./inbox-selection";
 import React, { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useApp } from "../../lib/context/AppContext";
@@ -90,7 +91,7 @@ export const WorkflowView: React.FC = () => {
   const [myStatusFilter, setMyStatusFilter] = useState<string>("all");
 
   // Server Queries (Authoritative - Item 2 & 3)
-  const { data: inboxData, isLoading: isInboxLoading } = useApprovalInbox({
+  const { data: inboxData, isLoading: isInboxLoading, isError: inboxError, isFetching: inboxFetching, refetch: retryInbox } = useApprovalInbox({
     page: inboxPage,
     pageSize: 15,
     search: inboxSearch,
@@ -112,6 +113,14 @@ export const WorkflowView: React.FC = () => {
 
   const inboxRequests = inboxData?.data || [];
   const myRequests = myRequestsData?.data || [];
+
+  const inboxScope = JSON.stringify([activeTab, inboxPage, inboxSearch, inboxCategoryFilter, inboxRequests.map((r) => r.id)]);
+  const [selectionScope, setSelectionScope] = useState(inboxScope);
+  if (selectionScope !== inboxScope) {
+    setSelectionScope(inboxScope);
+    setSelectedRequestIds([]);
+  }
+  const allowBulk = canApprove && canSubmitSelection(selectedRequestIds, inboxRequests, isSaving || inboxFetching || inboxError);
 
   // Selected Request for Detail Modal
   const [selectedRequest, setSelectedRequest] = useState<ServiceRequest | null>(null);
@@ -191,7 +200,7 @@ export const WorkflowView: React.FC = () => {
   };
 
   const handleBulkApprove = async () => {
-    if (isSaving || selectedRequestIds.length === 0) return;
+    if (!allowBulk) return;
     const res = await mutations.bulkDecide(
       selectedRequestIds,
       "approved",
@@ -643,6 +652,7 @@ export const WorkflowView: React.FC = () => {
                   <Button
                     size="sm"
                     onClick={handleBulkApprove}
+                    disabled={!allowBulk}
                     className="rounded-full h-9 text-xs font-bold gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 cursor-pointer"
                   >
                     <CheckCircle2 className="h-4 w-4" />
@@ -683,7 +693,12 @@ export const WorkflowView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
-                  {isInboxLoading ? (
+                  {inboxError ? (
+                    <tr><td colSpan={8} className="py-8 text-center" role="alert">
+                      تعذر تحميل صندوق الوارد
+                      <Button type="button" variant="outline" onClick={() => void retryInbox()}>إعادة المحاولة</Button>
+                    </td></tr>
+                  ) : isInboxLoading ? (
                     <tr>
                       <td colSpan={8} className="text-center py-10 text-muted-foreground">
                         جاري تحميل صندوق الوارد...
@@ -771,13 +786,22 @@ export const WorkflowView: React.FC = () => {
                       </tr>
                     );
                   })}
-                  {!isInboxLoading && inboxRequests.length === 0 && (
+                  {!inboxError && !isInboxLoading && inboxRequests.length === 0 && (
                     <tr>
                       <td
                         colSpan={8}
                         className="text-center py-10 text-muted-foreground font-medium"
                       >
-                        رائع! لا توجد طلبات معلقة بانتظار قرارك حالياً 🎉
+                        {inboxSearch.trim() || inboxCategoryFilter !== "all" ? (
+                          <div className="flex flex-col items-center gap-3">
+                            لا توجد طلبات مطابقة للبحث والفلاتر
+                            <Button type="button" variant="outline" onClick={() => {
+                              setInboxSearch("");
+                              setInboxCategoryFilter("all");
+                              setInboxPage(1);
+                            }}>مسح البحث والفلاتر</Button>
+                          </div>
+                        ) : "لا توجد طلبات معلقة بانتظار قرارك حالياً"}
                       </td>
                     </tr>
                   )}

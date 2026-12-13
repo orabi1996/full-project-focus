@@ -1058,18 +1058,10 @@ export async function fetchCompanyLeaveBalancesRecord(
   departmentId?: string,
   companyId?: string,
 ): Promise<EmployeeLeaveBalance[]> {
-  const { data, error } = await callEnterpriseRpc<Record<string, unknown>[]>(
-    "get_company_leave_balances",
-    {
-      p_year: year || new Date().getFullYear(),
-      p_department_id: departmentId || null,
-    },
-  );
-
-  // Older deployments do not provide the RPC. Never retry permission or other errors.
-  if (error && (error as { code?: string }).code === "PGRST202" && companyId && !departmentId) {
+  // The deployed schema exposes company balances through RLS. Keep department reads on their RPC.
+  if (companyId && !departmentId) {
     const result = await supabase.from("leave_balances")
-      .select("id, employee_id, leave_type_id, annual_entitlement, accrued_days, used_days, reserved_days, carried_over_days, balance, year, leave_types(name_ar, name_en, code, color)")
+      .select("id, employee_id, leave_type_id, annual_entitlement, accrued_days, used_days, reserved_days, carried_over_days, balance, year, leave_types!leave_balances_leave_type_id_fkey(name_ar, name_en, code, color)")
       .eq("company_id", companyId)
       .eq("year", year || new Date().getFullYear());
     if (result.error) throw new Error(result.error.message);
@@ -1094,6 +1086,14 @@ export async function fetchCompanyLeaveBalancesRecord(
       year: item.year ?? year ?? new Date().getFullYear(),
     }));
   }
+  const { data, error } = await callEnterpriseRpc<Record<string, unknown>[]>(
+    "get_company_leave_balances",
+    {
+      p_year: year || new Date().getFullYear(),
+      p_department_id: departmentId || null,
+    },
+  );
+
   if (error) throw new Error(error.message);
 
   return (data ?? []).map((row) => ({

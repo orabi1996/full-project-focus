@@ -192,7 +192,7 @@ export function mapDailyAttendanceRecord(row: any, employeeMap?: Map<string, any
     employeeId: row.employee_id,
     employeeNo: emp?.employee_no || "",
     employeeName: emp?.full_name || "موظف",
-    departmentName: emp?.departments?.name_ar || "عام",
+    departmentName: emp?.departments?.name_ar || emp?.departments?.name || "—",
     workDate: row.work_date,
     scheduledShift: row.shifts?.name_ar,
     scheduledIn: row.scheduled_in ? String(row.scheduled_in).slice(0, 5) : undefined,
@@ -203,9 +203,9 @@ export function mapDailyAttendanceRecord(row: any, employeeMap?: Map<string, any
     lateMinutes: Number(row.late_minutes ?? 0),
     earlyDepartureMinutes: Number(row.early_departure_minutes ?? 0),
     workedHours: Number(row.worked_hours ?? 0),
-    overtimeHours: Number(row.overtime_hours ?? 0),
-    punchSource: row.punch_source || "mobile_gps",
-    geofenceValid: row.geofence_valid ?? true,
+    overtimeHours: Number(row.overtime_hours ?? Number(row.overtime_minutes ?? 0) / 60),
+    punchSource: row.punch_source ?? (row.is_manual ? "manual" : undefined),
+    geofenceValid: row.geofence_valid ?? undefined,
     violationsCount: Number(row.violations_count ?? 0),
     reviewedByPayroll: Boolean(row.reviewed_by_payroll),
   };
@@ -267,17 +267,10 @@ export async function fetchAttendanceRecordsRecord(filters?: {
       check_out,
       status,
       worked_hours,
-      overtime_hours,
+      overtime_minutes,
       late_minutes,
-      early_departure_minutes,
-      punch_source,
-      geofence_valid,
-      violations_count,
-      reviewed_by_payroll,
-      scheduled_in,
-      scheduled_out,
-      employees(id, employee_no, full_name, departments(name_ar)),
-      shifts(id, name_ar)
+      is_manual,
+      employees!attendance_records_employee_id_fkey(id, employee_no, full_name, department_id, work_location_id, departments!employees_department_id_fkey(name))
     `)
     .order("work_date", { ascending: false });
 
@@ -320,24 +313,17 @@ export async function fetchPaginatedAttendanceRecordsRecord(
       check_out,
       status,
       worked_hours,
-      overtime_hours,
+      overtime_minutes,
       late_minutes,
-      early_departure_minutes,
-      punch_source,
-      geofence_valid,
-      violations_count,
-      reviewed_by_payroll,
-      scheduled_in,
-      scheduled_out,
-      employees(id, employee_no, full_name, department_id, work_location_id, departments(name_ar)),
-      shifts(id, name_ar)
+      is_manual,
+      employees!attendance_records_employee_id_fkey(id, employee_no, full_name, department_id, work_location_id, departments!employees_department_id_fkey(name))
     `, { count: "exact" })
     .order("work_date", { ascending: false });
 
   if (filters?.fromDate) query = query.gte("work_date", filters.fromDate);
   if (filters?.toDate) query = query.lte("work_date", filters.toDate);
   if (filters?.employeeId) query = query.eq("employee_id", filters.employeeId);
-  if (filters?.shiftId) query = (query as any).eq("shift_id", filters.shiftId);
+  if (filters?.shiftId) throw new Error("تصفية سجلات الحضور حسب الوردية غير متاحة في هذه النسخة");
   if (filters?.status && filters.status !== "all") {
     query = query.eq("status", filters.status as any);
   }

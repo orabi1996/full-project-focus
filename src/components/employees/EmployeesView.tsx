@@ -1,3 +1,4 @@
+import { isEmptyDirectory } from "./directory-empty-state";
 import React, { useState, useMemo } from "react";
 import { useApp } from "../../lib/context/AppContext";
 import { exportToCSV } from "../../lib/utils/export-helpers";
@@ -408,6 +409,9 @@ export const EmployeesView: React.FC = () => {
     onlyExpiringDocs,
     quickPreset,
   ]);
+
+  const hasCriteria = Boolean(directoryFilters.search) || activeFiltersCount > 0;
+  const directoryIsEmpty = isEmptyDirectory(totalCount, hasCriteria);
 
   const handleResetFilters = () => {
     setSelectedSubsidiary("all");
@@ -1455,11 +1459,16 @@ export const EmployeesView: React.FC = () => {
                           <Users className="h-6 w-6" />
                         </div>
                         <p className="font-bold text-foreground text-sm">
-                          {totalCount === 0
+                          {directoryIsEmpty
                             ? "لا توجد سجلات موظفين متاحة ضمن نطاق العرض الحالي"
                             : "لا توجد نتائج مطابقة لبحثك أو الفلاتر المحددة"}
                         </p>
-                        {totalCount === 0 && canManage && (
+                        {hasCriteria && (
+                          <Button size="sm" variant="outline" onClick={handleResetFilters}>
+                            مسح البحث والفلاتر
+                          </Button>
+                        )}
+                        {directoryIsEmpty && canManage && (
                           <Button
                             size="sm"
                             onClick={() => setIsAddWizardOpen(true)}
@@ -1557,11 +1566,16 @@ export const EmployeesView: React.FC = () => {
                   <Users className="h-7 w-7" />
                 </div>
                 <p className="font-bold text-foreground text-sm">
-                  {totalCount === 0
+                  {directoryIsEmpty
                     ? "لا توجد سجلات موظفين متاحة ضمن نطاق العرض الحالي"
                     : "لا توجد نتائج مطابقة لبحثك أو الفلاتر المحددة"}
                 </p>
-                {totalCount === 0 && canManage && (
+                {hasCriteria && (
+                  <Button size="sm" variant="outline" onClick={handleResetFilters}>
+                    مسح البحث والفلاتر
+                  </Button>
+                )}
+                {directoryIsEmpty && canManage && (
                   <Button
                     size="sm"
                     onClick={() => setIsAddWizardOpen(true)}

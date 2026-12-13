@@ -5,9 +5,9 @@ import { Loader2 } from "lucide-react";
 import { MfaVerificationGate } from "./MfaVerificationGate";
 
 export function AuthGate({ children }: { children: ReactNode }) {
-  const { session, isDemo, isLoading, needsMfa } = useAuth();
+  const { session, isDemo, isLoading, rolePending, needsMfa } = useAuth();
 
-  if (isLoading) {
+  if (isLoading || rolePending) {
     return (
       <div className="min-h-screen grid place-items-center bg-background text-foreground" dir="rtl">
         <div className="flex flex-col items-center gap-3">

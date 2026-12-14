@@ -64,6 +64,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   onNavigate,
 }) => {
   const navigate = useNavigate();
+  const [inboxOpen, setInboxOpen] = useState(false);
   const {
     currentUser,
     currentRole,
@@ -264,7 +265,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         </Button>
 
         {/* Notifications Sheet Button */}
-        <Sheet>
+        <Sheet open={inboxOpen} onOpenChange={setInboxOpen}>
           <SheetTrigger asChild>
             <Button
               aria-label={language === "ar" ? "التنبيهات" : "Notifications"}
@@ -340,7 +341,12 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                       {language === "ar" ? n.messageAr : n.messageEn}
                     </p>
                     {notificationPath(n.linkPath) && (
-                      <a href={notificationPath(n.linkPath)} className="text-[10px] text-primary font-bold mt-1 inline-block hover:underline">
+                      <a href={notificationPath(n.linkPath)} onClick={event => {
+                        if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+                        event.preventDefault();
+                        setInboxOpen(false);
+                        void navigate({ href: notificationPath(n.linkPath) });
+                      }} className="text-[10px] text-primary font-bold mt-1 inline-block hover:underline">
                         {language === "ar" ? "عرض التفاصيل ←" : "View details →"}
                       </a>
                     )}

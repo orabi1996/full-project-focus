@@ -1,3 +1,4 @@
+import { readInbox } from "./read-inbox";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { supabase } from "../../integrations/supabase/client";
@@ -208,54 +209,39 @@ export async function fetchNotificationsServer(params: {
   unreadOnly?: boolean;
   limit?: number;
 }): Promise<EnterpriseNotification[]> {
-  let query = db
-    .from("notifications_inbox")
-    .select("*")
-    .order("created_at", { ascending: false });
+  const { userId, companyId } = params;
+  if (!userId || !companyId) return [];
 
-  if (params.companyId) {
-    query = query.or(`company_id.eq.${params.companyId},company_id.is.null`);
-  }
-  if (params.userId) {
-    query = query.or(`recipient_id.eq.${params.userId},recipient_id.is.null`);
-  }
-  if (params.category && params.category !== "all") {
-    query = query.eq("category", params.category);
-  }
-  if (params.unreadOnly) {
-    query = query.eq("is_read", false);
-  }
-  if (params.limit) {
-    query = query.limit(params.limit);
-  }
-
-  const { data, error } = await query;
-  if (error) {
-    console.warn("[NotificationsRepo] fetch error:", error.message);
-    throw error;
-  }
+  const list = (legacy: boolean) => {
+    let query = db.from("notifications_inbox").select("*").order("created_at", { ascending: false });
+    if (legacy) {
+      query = query.eq("recipient_id", userId);
+    } else {
+      query = query.or(`company_id.eq.${companyId},company_id.is.null`)
+        .or(`recipient_id.eq.${userId},recipient_id.is.null`);
+    }
+    if (params.category && params.category !== "all") query = query.eq(legacy ? "type" : "category", params.category);
+    if (params.unreadOnly) query = query.eq("is_read", false);
+    if (params.limit) query = query.limit(params.limit);
+    return query;
+  };
+  const { data, error } = await readInbox<{data: any[] | null; error: any}>(list);
+  if (error) throw error;
   return (data || []).map(mapNotificationRow);
 }
 
 export async function fetchUnreadCountServer(userId?: string, companyId?: string): Promise<number> {
-  let query = db
-    .from("notifications_inbox")
-    .select("id", { count: "exact", head: true })
-    .eq("is_read", false);
-
-  if (userId) {
-    query = query.or(`recipient_id.eq.${userId},recipient_id.is.null`);
-  }
-  if (companyId) {
-    query = query.or(`company_id.eq.${companyId},company_id.is.null`);
-  }
-
-  const { count, error } = await query;
-  if (error) {
-    console.warn("[NotificationsRepo] count error:", error.message);
-    return 0;
-  }
-  return count || 0;
+  if (!userId || !companyId) return 0;
+  const { count, error } = await readInbox<{count: number | null; error: any}>(legacy => {
+    // A HEAD request drops the error body needed to distinguish an older schema.
+    const query = db.from("notifications_inbox").select("id", { count: "exact" })
+      .eq("is_read", false).limit(1);
+    return legacy ? query.eq("recipient_id", userId)
+      : query.or(`company_id.eq.${companyId},company_id.is.null`)
+        .or(`recipient_id.eq.${userId},recipient_id.is.null`);
+  });
+  if (error) throw error;
+  return count ?? 0;
 }
 
 export async function fetchNotificationTemplatesServer(companyId?: string): Promise<NotificationTemplate[]> {
@@ -397,7 +383,7 @@ export function useNotificationsInbox(filters?: { category?: string; unreadOnly?
         limit: filters?.limit,
       });
     },
-    enabled: isLive,
+    enabled: isLive && !!userId && !!companyId,
     staleTime: 10_000,
     refetchInterval: 30_000,
   });
@@ -411,12 +397,12 @@ export function useUnreadNotificationsCount() {
   const userId = session?.user?.id;
 
   return useQuery<number>({
-    queryKey: notificationQueryKeys.unreadCount(userId),
+    queryKey: [...notificationQueryKeys.unreadCount(userId), companyId],
     queryFn: async () => {
       if (!isLive) return 0;
       return fetchUnreadCountServer(userId, companyId);
     },
-    enabled: isLive,
+    enabled: isLive && !!userId && !!companyId,
     staleTime: 10_000,
     refetchInterval: 20_000,
   });

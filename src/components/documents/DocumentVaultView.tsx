@@ -1231,8 +1231,8 @@ export const DocumentVaultView: React.FC = () => {
     resetUpload();
   };
 
-  const resetUpload = () => {
-    setIsUploadModalOpen(false);
+  const resetUpload = (close = true) => {
+    if (close) setIsUploadModalOpen(false);
     setSelectedUploadFile(null);
     setSelectedUploadFileSize("");
     if (fileInputRef.current) fileInputRef.current.value = "";
@@ -1662,7 +1662,7 @@ export const DocumentVaultView: React.FC = () => {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="بحث بالاسم، الموظف، المرجع..."
+                  placeholder="بحث باسم الموظف أو رقمه أو مرجع الوثيقة"
                   className="w-full h-10 rounded-full border border-border/80 bg-muted/30 pr-10 pl-3 text-xs font-medium focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 shadow-xs"
                 />
               </div>
@@ -3009,8 +3009,15 @@ export const DocumentVaultView: React.FC = () => {
               <select
                 value={newDoc.employeeId}
                 aria-label="صاحب الوثيقة"
-                onChange={(e) => setNewDoc({ ...newDoc, employeeId: e.target.value,
-                  category: e.target.value === "company-hq" ? "company" : "iqama_id" })}
+                onChange={(e) => {
+                  const employeeId = e.target.value;
+                  if (newDoc.employeeId && newDoc.employeeId !== employeeId) {
+                    resetUpload(false);
+                    toast.info("تم مسح بيانات الوثيقة والمرفق لتغيير صاحب الوثيقة");
+                  }
+                  setNewDoc(prev => ({ ...prev, employeeId,
+                    category: employeeId === "company-hq" ? "company" : "iqama_id" }));
+                }}
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 font-semibold"
               >
                 <option value="">اختر صاحب الوثيقة</option>

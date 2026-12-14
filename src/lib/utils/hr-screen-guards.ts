@@ -11,7 +11,7 @@ export function normalizeHrSearch(value: unknown) {
 }
 
 export function notificationPath(value: unknown): string | undefined {
-  if (typeof value !== "string" || !/^\/(?!\/)/.test(value) || /[\\\s\u0000-\u001f]/.test(value)) return;
+  if (typeof value !== "string" || !/^\/(?!\/)/.test(value) || /[\\\s]/.test(value) || Array.from(value).some(c => c.charCodeAt(0) < 32)) return;
   const url = new URL(value, "https://local.invalid");
   if (url.origin === "https://local.invalid" && !url.pathname.startsWith("//")) return value;
   return undefined;

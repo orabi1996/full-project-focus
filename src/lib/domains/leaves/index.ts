@@ -1,3 +1,4 @@
+import { sessionRequests } from "../../data/session-requests";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import type { EmployeeLeaveBalance, LeaveTypePolicy, TeamLeaveCalendarItem } from "../../../types";
@@ -9,7 +10,6 @@ import {
   fetchMyLeaveBalancesRecord,
   fetchCompanyLeaveBalancesRecord,
   fetchTeamLeaveCalendarRecord,
-  fetchMyLeaveRequestsRecord,
   createLeaveTypeRecord,
   type CreateLeaveTypeInput,
   adjustLeaveBalanceRecord,
@@ -74,8 +74,8 @@ export function useMyLeaveRequests(year?: number) {
   const targetYear = year || new Date().getFullYear();
 
   const query = useQuery({
-    queryKey: ["my-leave-requests", targetYear],
-    queryFn: () => fetchMyLeaveRequestsRecord(targetYear),
+    queryKey: ["my-leave-requests", targetYear, session?.user.id],
+    queryFn: async () => (await sessionRequests(session!.user.id, "leave", {}, targetYear)).data,
     enabled: Boolean(session),
     staleTime: 60 * 1000,
   });

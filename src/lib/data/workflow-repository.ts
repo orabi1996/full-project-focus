@@ -111,7 +111,6 @@ export async function fetchApprovalChainsRecord(
   let query = (supabase as any)
     .from("approval_chains")
     .select("*")
-    .order("priority", { ascending: false })
     .order("created_at", { ascending: false });
 
   if (filters.status) {

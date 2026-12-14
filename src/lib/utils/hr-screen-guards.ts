@@ -14,4 +14,5 @@ export function notificationPath(value: unknown): string | undefined {
   if (typeof value !== "string" || !/^\/(?!\/)/.test(value) || /[\\\s\u0000-\u001f]/.test(value)) return;
   const url = new URL(value, "https://local.invalid");
   if (url.origin === "https://local.invalid" && !url.pathname.startsWith("//")) return value;
+  return undefined;
 }

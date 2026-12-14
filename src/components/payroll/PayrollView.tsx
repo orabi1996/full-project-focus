@@ -2197,7 +2197,6 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                 onChange={(e) => setSeparationType(e.target.value as any)}
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 font-semibold"
               >
-                <option value="">اختر سبب إنهاء الخدمة...</option>
                 <option value="contract_expiration">انتهاء مدة العقد المحدد (مكافأة كاملة)</option>
                 <option value="termination_by_employer">إنهاء من صاحب العمل بموجب م77 (مكافأة كاملة)</option>
                 <option value="resignation">استقالة العامل (م85 - متدرجة حسب مدة الخدمة)</option>
@@ -2450,6 +2449,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                 onChange={(e) => setSepType(e.target.value)}
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
               >
+                <option value="">اختر سبب إنهاء الخدمة...</option>
                 <option value="contract_expiration">انتهاء مدة العقد (مادة 84 - استحقاق كامل)</option>
                 <option value="resignation">استقالة اختيارية (مادة 85 - سلم الاستقالة)</option>
                 <option value="termination">إنهاء خدمات من طرف المنشأة</option>

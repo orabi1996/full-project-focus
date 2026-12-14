@@ -1,3 +1,4 @@
+import { claimTotals, validMoney } from "../../lib/utils/entry-checks";
 import React, { useState, useRef } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useApp } from "../../lib/context/AppContext";
@@ -257,8 +258,12 @@ export const ExpensesView: React.FC = () => {
   };
 
   // Calculations
-  const claimTotalAmount = itemLines.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
-  const claimTotalTax = itemLines.reduce((acc, curr) => acc + (Number(curr.taxAmount) || 0), 0);
+  const totals = claimTotals(itemLines);
+  const claimReady = !!claimTitle.trim() && itemLines.length > 0 && itemLines.every(line => {
+    const category = categories.find(c => c.id === line.categoryId);
+    return category && !!line.itemDate && !!line.merchantName.trim() && validMoney(line.amount)
+      && (!category.requiresReceipt || !!line.receiptFile);
+  });
 
   // Secure Receipt Viewer
   const handleViewReceipt = async (receiptFileId?: string | null, receiptUrl?: string | null) => {
@@ -288,6 +293,7 @@ export const ExpensesView: React.FC = () => {
 
   // Submit Claim Handler
   const handleSubmitClaim = async () => {
+    if (isSubmitting || !claimReady) return;
     if (!claimTitle.trim()) {
       toast.error("يرجى إدخال عنوان أو موضوع مطالبة المصروفات");
       return;
@@ -1508,7 +1514,7 @@ export const ExpensesView: React.FC = () => {
                         <label className="text-[11px] font-bold">المبلغ *</label>
                         <input
                           type="number"
-                          value={line.amount || ""}
+                          min="0.01" step="0.01" value={line.amount || ""}
                           onChange={(e) => handleUpdateItemLine(line.id, "amount", Number(e.target.value))}
                           placeholder="0.00"
                           className="w-full h-9 rounded-xl border border-border/80 bg-card px-2.5 text-xs font-mono font-bold focus:outline-none"
@@ -1556,9 +1562,13 @@ export const ExpensesView: React.FC = () => {
               {/* Live Totals Card */}
               <div className="p-3.5 rounded-2xl bg-primary/5 border border-primary/20 flex items-center justify-between">
                 <div>
-                  <span className="text-[11px] font-bold text-muted-foreground block">إجمالي مبلغ المطالبة:</span>
+                  <span className="text-[11px] font-bold text-muted-foreground block">الإجمالي حسب العملة</span>
                   <span className="text-lg font-black text-primary font-mono font-tabular-nums">
-                    {claimTotalAmount.toLocaleString()} ر.س
+                    {totals.map(total => (
+                      <span key={total.currency} dir="ltr" className="block">
+                        {total.amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {total.currency}
+                      </span>
+                    ))}
                   </span>
                 </div>
                 <div className="text-end">
@@ -1574,7 +1584,7 @@ export const ExpensesView: React.FC = () => {
           <DialogFooter className="mt-3">
             <Button
               size="sm"
-              disabled={isSubmitting || claimTotalAmount <= 0}
+              disabled={isSubmitting || !claimReady}
               onClick={handleSubmitClaim}
               className="rounded-full text-xs classera-btn-primary font-bold px-6 h-9 gap-1.5 shadow-xs"
             >

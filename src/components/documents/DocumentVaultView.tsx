@@ -425,7 +425,8 @@ export const DocumentVaultView: React.FC = () => {
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [isOfficialDocModalOpen, setIsOfficialDocModalOpen] = useState(false);
   const [officialDocType, setOfficialDocType] = useState<DocType>("salary_certificate");
-  const [selectedEmployeeForDoc, setSelectedEmployeeForDoc] = useState(employees[0]?.id || "");
+  const [selectedEmployeeForDoc, setSelectedEmployeeForDoc] = useState("");
+  const [letterQuery, setLetterQuery] = useState("");
   const [isRequestDocModalOpen, setIsRequestDocModalOpen] = useState(false);
   const [selectedDocForPreview, setSelectedDocForPreview] = useState<StoredDocument | null>(null);
   const [sidePrintDoc, setSidePrintDoc] = useState<StoredDocument | null>(null);
@@ -1337,14 +1338,19 @@ export const DocumentVaultView: React.FC = () => {
     });
   };
 
-  const openOfficialGenerator = (type: DocType, empId?: string) => {
+  const openOfficialGenerator = (type: DocType) => {
     setOfficialDocType(type);
-    if (empId) setSelectedEmployeeForDoc(empId);
+    setLetterQuery("");
+    setSelectedEmployeeForDoc("");
     setIsOfficialDocModalOpen(true);
   };
 
   const selectedEmployeeObj =
-    employees.find((e) => e.id === selectedEmployeeForDoc) || employees[0];
+    selectedEmployeeForDoc && employees.find((e) => e.id === selectedEmployeeForDoc);
+  const letterMatches = isOfficialDocModalOpen && !selectedEmployeeObj
+    ? employees.filter(emp => normalizeHrSearch([emp.employeeNo, emp.firstNameAr, emp.lastNameAr,
+        emp.firstNameEn, emp.lastNameEn].join(" ")).includes(normalizeHrSearch(letterQuery)))
+    : [];
 
   return (
     <div className="space-y-6">
@@ -3206,10 +3212,36 @@ export const DocumentVaultView: React.FC = () => {
       </Dialog>
 
       {/* MODAL 6: Official Printable PDF Documents Generator Modal */}
-      {selectedEmployeeObj && (
+      {isOfficialDocModalOpen && !selectedEmployeeObj && (
+        <Dialog open onOpenChange={open => { if (!open) setIsOfficialDocModalOpen(false); }}>
+          <DialogContent dir="rtl" className="max-w-lg">
+            <DialogHeader>
+              <DialogTitle>اختيار الموظف قبل معاينة المستند</DialogTitle>
+              <DialogDescription>تحقق من اسم الموظف ورقمه ثم اختره لفتح المعاينة.</DialogDescription>
+            </DialogHeader>
+            <input aria-label="بحث عن موظف للخطاب" placeholder="اسم الموظف أو رقمه" className="rounded-xl border bg-background p-3 text-sm"
+              value={letterQuery} onChange={event => setLetterQuery(event.target.value)} />
+            <p role="status" className="text-xs text-muted-foreground">
+              {!employees.length ? "لا يوجد موظفون متاحون" : !letterMatches.length ? "لا توجد نتائج مطابقة" :
+                letterMatches.length > 30 ? "تظهر أول ٣٠ نتيجة. اكتب الاسم أو الرقم لتضييق البحث." : "عدد النتائج " + letterMatches.length}
+            </p>
+            <div className="max-h-[45vh] overflow-y-auto divide-y">
+              {letterMatches.slice(0, 30).map(emp => (
+                <button key={emp.id} type="button" className="block w-full p-3 text-start text-sm hover:bg-muted focus:bg-muted"
+                  onClick={() => setSelectedEmployeeForDoc(emp.id)}>
+                  <bdi>{emp.employeeNo}</bdi> — {emp.firstNameAr || emp.firstNameEn} {emp.lastNameAr || emp.lastNameEn}
+                  <span className="block text-xs text-muted-foreground">{emp.departmentName}</span>
+                </button>
+              ))}
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+      {isOfficialDocModalOpen && selectedEmployeeObj && (
         <OfficialDocumentModal
+          key={selectedEmployeeObj.id}
           isOpen={isOfficialDocModalOpen}
-          onClose={() => setIsOfficialDocModalOpen(false)}
+          onClose={() => { setIsOfficialDocModalOpen(false); setSelectedEmployeeForDoc(""); }}
           employee={selectedEmployeeObj}
           documentType={officialDocType}
           companyLegalNameAr={company.legalNameAr}

@@ -1,3 +1,4 @@
+import { absentLetterAmount } from "../utils/letter-eligibility";
 import { supabase } from "../../integrations/supabase/client";
 import type { Database } from "../../integrations/supabase/types";
 import {
@@ -167,6 +168,10 @@ function mapEmployee(
   };
 
   const hydrated = mergeEmployeeWithExtendedFields(empObj);
+  hydrated.missingLetterAmounts = {
+    basic: absentLetterAmount(row.basic_salary),
+    total: absentLetterAmount(row.total_salary) || (Number(row.total_salary) === 0 && totalSalary !== 0),
+  };
   hydrated.completionScore = calculateProfileCompletion(hydrated);
   return hydrated;
 }

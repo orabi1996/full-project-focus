@@ -8,3 +8,8 @@ export function missingLetterPay(type: string, basic: unknown, total: unknown) {
     default: return false;
   }
 }
+
+export function absentLetterAmount(value: unknown) {
+  if (typeof value !== "number" && typeof value !== "string") return true;
+  return String(value).trim() === "" || !Number.isFinite(Number(value)) || Number(value) < 0;
+}

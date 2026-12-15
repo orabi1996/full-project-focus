@@ -17,6 +17,8 @@ async function openAICopilot(page: Page) {
 }
 
 test.describe("مساعد MadarX الذكي ووكيل العمليات (AI Copilot & Operations Agent)", () => {
+  test.describe.configure({ timeout: 60_000 });
+
   test("يفتح شاشة المساعد الذكي في الوضع التجريبي ويعرض أزرار وكيل العمليات الفورية بدون أخطاء JS", async ({
     page,
   }) => {
@@ -132,12 +134,39 @@ test.describe("مساعد MadarX الذكي ووكيل العمليات (AI Copi
 
     const confirmationCard = page.getByTestId("ai-employee-confirmation-card");
     await expect(confirmationCard).toBeVisible();
-    await expect(confirmationCard).toContainText("بطاقة تعيين واعتماد موظف جديد");
-    await expect(confirmationCard).toContainText("عادل");
-    await expect(confirmationCard).toContainText("1022334455");
+    await expect(confirmationCard).toContainText(
+      "مسودة تعيين موظف جديد (مراجعة الموارد البشرية إلزامية)"
+    );
+    await expect(
+      confirmationCard.getByPlaceholder("غير مستخرج — أدخل الاسم الأول")
+    ).toHaveValue("عادل");
+    await expect(
+      confirmationCard.getByPlaceholder("غير مستخرج — أدخل اسم العائلة")
+    ).toHaveValue(/الشمري/);
+    await expect(
+      confirmationCard.getByPlaceholder("غير مستخرج — أدخل رقم الهوية")
+    ).toHaveValue("1022334455");
+    await expect(
+      confirmationCard.getByPlaceholder("غير مستخرج — أدخل رقم الجوال")
+    ).toHaveValue("");
+    await expect(
+      confirmationCard.getByPlaceholder("غير مستخرج — أدخل البريد الإلكتروني")
+    ).toHaveValue("");
+    await expect(
+      confirmationCard.getByTestId("ai-missing-fields-alert")
+    ).toBeVisible();
+    await expect(
+      confirmationCard.getByTestId("ai-hr-review-checkbox")
+    ).toBeVisible();
+    await expect(
+      confirmationCard.getByTestId("ai-hr-review-checkbox")
+    ).not.toBeChecked();
     await expect(
       confirmationCard.getByTestId("ai-confirm-employee-btn")
     ).toBeVisible();
+    await expect(
+      confirmationCard.getByTestId("ai-confirm-employee-btn")
+    ).toBeDisabled();
 
     assertNoErrors();
   });

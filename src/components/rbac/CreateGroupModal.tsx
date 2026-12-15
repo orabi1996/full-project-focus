@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { useApp } from "../../lib/context/AppContext";
+import { canManageModule } from "../../lib/auth/permissions";
 import {
   Dialog,
   DialogContent,
@@ -29,7 +30,7 @@ export const CreateGroupModal: React.FC<CreateGroupModalProps> = ({
   onOpenChange,
   onCreated,
 }) => {
-  const { permissionGroups, createPermissionGroup } = useApp();
+  const { currentRole, permissionGroups, createPermissionGroup } = useApp();
 
   const [nameAr, setNameAr] = useState("");
   const [nameEn, setNameEn] = useState("");
@@ -50,6 +51,10 @@ export const CreateGroupModal: React.FC<CreateGroupModalProps> = ({
   ];
 
   const handleCreate = () => {
+    if (!canManageModule(currentRole, "rbac")) {
+      toast.error("غير مصرح لك بإنشاء مجموعات صلاحيات.");
+      return;
+    }
     if (!nameAr.trim()) {
       toast.error("يرجى إدخال اسم المجموعة بالعربية.");
       return;

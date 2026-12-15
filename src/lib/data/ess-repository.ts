@@ -1,5 +1,4 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
 import { supabase } from "../../integrations/supabase/client";
 import { useAuth } from "../auth/AuthContext";
 import { useBootstrapData } from "../domains/bootstrap/use-bootstrap";
@@ -14,6 +13,18 @@ import type {
 import { PROFILE_CHANGE_FIELDS_CATALOG } from "../domains/ess";
 
 const db = supabase as any;
+
+export interface EssRequestOptions {
+  isDemo?: boolean;
+  role?: string;
+}
+
+function isExplicitDemoMode(isDemo?: boolean): boolean {
+  if (typeof import.meta !== "undefined" && import.meta.env?.PROD) {
+    return false;
+  }
+  return Boolean(isDemo);
+}
 
 // ============================================================================
 // DEMO FALLBACK FIXTURES
@@ -184,126 +195,154 @@ const DEMO_TEAM_MEMBERS: ManagerTeamMember[] = [
 // ============================================================================
 export async function fetchAuthenticatedEmployeeContextServer(
   companyId?: string,
+  options?: EssRequestOptions,
 ): Promise<AuthenticatedEmployeeContext> {
-  try {
-    const { data, error } = await db.rpc("get_authenticated_employee_context", {
-      p_company_id: companyId || null,
-    });
-
-    if (!error && data && data.found) {
-      return {
-        found: true,
-        employee: data.employee as EmployeeSelfProfile,
-        is_manager: Boolean(data.is_manager),
-        direct_reports_count: Number(data.direct_reports_count || 0),
-      };
-    }
-  } catch (err) {
-    console.warn("[EssRepo] RPC get_authenticated_employee_context failed or unavailable:", err);
+  if (isExplicitDemoMode(options?.isDemo)) {
+    const isDemoManager =
+      options?.role === "line_manager" ||
+      options?.role === "hr_manager" ||
+      options?.role === "super_admin";
+    return {
+      found: true,
+      employee: isDemoManager ? DEMO_MANAGER_SELF : DEMO_EMPLOYEE_SELF,
+      is_manager: isDemoManager,
+      direct_reports_count: isDemoManager ? DEMO_TEAM_MEMBERS.length : 0,
+    };
   }
 
-  // Graceful fallback for demo or unlinked environment
+  const { data, error } = await db.rpc("get_authenticated_employee_context", {
+    p_company_id: companyId || null,
+  });
+
+  if (error) {
+    throw new Error(error.message || "تعذر تحميل ملف الخدمة الذاتية من الخادم.");
+  }
+
+  if (!data || !data.found || !data.employee) {
+    return {
+      found: false,
+      employee: null,
+      is_manager: false,
+      direct_reports_count: 0,
+    };
+  }
+
   return {
     found: true,
-    employee: DEMO_EMPLOYEE_SELF,
-    is_manager: false,
-    direct_reports_count: 0,
+    employee: data.employee as EmployeeSelfProfile,
+    is_manager: Boolean(data.is_manager),
+    direct_reports_count: Number(data.direct_reports_count || 0),
   };
 }
 
 export async function fetchMyProfileChangeRequestsServer(
   companyId?: string,
+  options?: EssRequestOptions,
 ): Promise<ProfileChangeRequest[]> {
-  try {
-    let query = db
-      .from("employee_profile_change_requests")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (companyId) {
-      query = query.eq("company_id", companyId);
-    }
-
-    const { data, error } = await query;
-    if (!error && data && data.length > 0) {
-      return data.map((r: any) => ({
-        id: r.id,
-        company_id: r.company_id,
-        employee_id: r.employee_id,
-        request_number: r.request_number,
-        field_name: r.field_name,
-        field_label_ar: r.field_label_ar,
-        field_label_en: r.field_label_en,
-        old_value: r.old_value,
-        requested_value: r.requested_value,
-        reason: r.reason,
-        attachment_file_id: r.attachment_file_id,
-        attachment_name: r.attachment_name,
-        status: r.status,
-        reviewed_by: r.reviewed_by,
-        reviewed_at: r.reviewed_at,
-        review_notes: r.review_notes,
-        created_at: r.created_at,
-        updated_at: r.updated_at,
-      }));
-    }
-  } catch (err) {
-    console.warn("[EssRepo] fetchMyProfileChangeRequests error:", err);
+  if (isExplicitDemoMode(options?.isDemo)) {
+    return [...localDemoRequests];
   }
 
-  return [...localDemoRequests];
+  let query = db
+    .from("employee_profile_change_requests")
+    .select("*")
+    .order("created_at", { ascending: false });
+
+  if (companyId) {
+    query = query.eq("company_id", companyId);
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    throw new Error(error.message || "تعذر تحميل طلبات تعديل البيانات.");
+  }
+
+  return (data ?? []).map((r: any) => ({
+    id: r.id,
+    company_id: r.company_id,
+    employee_id: r.employee_id,
+    request_number: r.request_number,
+    field_name: r.field_name,
+    field_label_ar: r.field_label_ar,
+    field_label_en: r.field_label_en,
+    old_value: r.old_value,
+    requested_value: r.requested_value,
+    reason: r.reason,
+    attachment_file_id: r.attachment_file_id,
+    attachment_name: r.attachment_name,
+    status: r.status,
+    reviewed_by: r.reviewed_by,
+    reviewed_at: r.reviewed_at,
+    review_notes: r.review_notes,
+    created_at: r.created_at,
+    updated_at: r.updated_at,
+  }));
 }
 
 export async function fetchManagerTeamSummaryServer(
   companyId?: string,
+  options?: EssRequestOptions,
 ): Promise<ManagerTeamSummary> {
-  try {
-    const { data, error } = await db.rpc("get_manager_team_summary", {
-      p_company_id: companyId || null,
-    });
+  if (isExplicitDemoMode(options?.isDemo)) {
+    return {
+      is_manager: true,
+      total_team_members: DEMO_TEAM_MEMBERS.length,
+      present_today: DEMO_TEAM_MEMBERS.filter((m) => m.attendance_today?.status === "present").length,
+      on_leave_today: DEMO_TEAM_MEMBERS.filter((m) => m.on_leave).length,
+      absent_today: 1,
+      pending_leaves_count: 2,
+      pending_profile_changes_count: 1,
+    };
+  }
 
-    if (!error && data) {
-      return {
-        is_manager: Boolean(data.is_manager),
-        total_team_members: Number(data.total_team_members || 0),
-        present_today: Number(data.present_today || 0),
-        on_leave_today: Number(data.on_leave_today || 0),
-        absent_today: Number(data.absent_today || 0),
-        pending_leaves_count: Number(data.pending_leaves_count || 0),
-        pending_profile_changes_count: Number(data.pending_profile_changes_count || 0),
-      };
-    }
-  } catch (err) {
-    console.warn("[EssRepo] RPC get_manager_team_summary failed:", err);
+  const { data, error } = await db.rpc("get_manager_team_summary", {
+    p_company_id: companyId || null,
+  });
+
+  if (error) {
+    throw new Error(error.message || "تعذر تحميل ملخص الفريق من الخادم.");
+  }
+
+  if (!data) {
+    return {
+      is_manager: false,
+      total_team_members: 0,
+      present_today: 0,
+      on_leave_today: 0,
+      absent_today: 0,
+      pending_leaves_count: 0,
+      pending_profile_changes_count: 0,
+    };
   }
 
   return {
-    is_manager: true,
-    total_team_members: DEMO_TEAM_MEMBERS.length,
-    present_today: DEMO_TEAM_MEMBERS.filter((m) => m.attendance_today?.status === "present").length,
-    on_leave_today: DEMO_TEAM_MEMBERS.filter((m) => m.on_leave).length,
-    absent_today: 1,
-    pending_leaves_count: 2,
-    pending_profile_changes_count: 1,
+    is_manager: Boolean(data.is_manager),
+    total_team_members: Number(data.total_team_members || 0),
+    present_today: Number(data.present_today || 0),
+    on_leave_today: Number(data.on_leave_today || 0),
+    absent_today: Number(data.absent_today || 0),
+    pending_leaves_count: Number(data.pending_leaves_count || 0),
+    pending_profile_changes_count: Number(data.pending_profile_changes_count || 0),
   };
 }
 
 export async function fetchManagerTeamMembersServer(
   companyId?: string,
+  options?: EssRequestOptions,
 ): Promise<ManagerTeamMember[]> {
-  try {
-    const { data, error } = await db.rpc("get_manager_team_members", {
-      p_company_id: companyId || null,
-    });
-
-    if (!error && Array.isArray(data) && data.length > 0) {
-      return data;
-    }
-  } catch (err) {
-    console.warn("[EssRepo] RPC get_manager_team_members failed:", err);
+  if (isExplicitDemoMode(options?.isDemo)) {
+    return [...DEMO_TEAM_MEMBERS];
   }
 
-  return [...DEMO_TEAM_MEMBERS];
+  const { data, error } = await db.rpc("get_manager_team_members", {
+    p_company_id: companyId || null,
+  });
+
+  if (error) {
+    throw new Error(error.message || "تعذر تحميل قائمة أعضاء الفريق من الخادم.");
+  }
+
+  return Array.isArray(data) ? (data as ManagerTeamMember[]) : [];
 }
 
 export async function submitProfileChangeRequestRecord(params: {
@@ -314,10 +353,34 @@ export async function submitProfileChangeRequestRecord(params: {
   oldValue?: string;
   attachmentFileId?: string;
   attachmentName?: string;
+  isDemo?: boolean;
 }): Promise<{ success: boolean; id?: string; request_number?: string; error?: string }> {
   const fieldDef = PROFILE_CHANGE_FIELDS_CATALOG[params.fieldName];
   const labelAr = fieldDef?.label_ar || params.fieldName;
   const labelEn = fieldDef?.label_en || params.fieldName;
+
+  if (isExplicitDemoMode(params.isDemo)) {
+    const newReq: ProfileChangeRequest = {
+      id: "pcr-" + Math.random().toString(36).substring(2, 9),
+      company_id: params.companyId,
+      employee_id: "emp-05",
+      request_number: `PCR-2026-${String(localDemoRequests.length + 1).padStart(4, "0")}`,
+      field_name: params.fieldName,
+      field_label_ar: labelAr,
+      field_label_en: labelEn,
+      old_value: params.oldValue || null,
+      requested_value: params.requestedValue,
+      reason: params.reason,
+      attachment_file_id: params.attachmentFileId,
+      attachment_name: params.attachmentName,
+      status: "pending",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+
+    localDemoRequests = [newReq, ...localDemoRequests];
+    return { success: true, id: newReq.id, request_number: newReq.request_number };
+  }
 
   try {
     const { data, error } = await db.rpc("submit_profile_change_request", {
@@ -332,37 +395,24 @@ export async function submitProfileChangeRequestRecord(params: {
       p_attachment_name: params.attachmentName || null,
     });
 
-    if (!error && data && data.success) {
+    if (error) {
+      return { success: false, error: error.message || "تعذر تسجيل طلب تعديل البيانات." };
+    }
+
+    if (data && data.success) {
       return { success: true, id: data.id, request_number: data.request_number };
     }
-    if (error) {
-      console.warn("[EssRepo] RPC submit_profile_change_request failed, trying direct table insert:", error.message);
-    }
+
+    return {
+      success: false,
+      error: data?.error || "تعذر تسجيل طلب تعديل البيانات.",
+    };
   } catch (err) {
-    console.warn("[EssRepo] RPC submit_profile_change_request call error:", err);
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "تعذر الاتصال بالخادم لتسجيل الطلب.",
+    };
   }
-
-  // Fallback to table insert or local
-  const newReq: ProfileChangeRequest = {
-    id: "pcr-" + Math.random().toString(36).substring(2, 9),
-    company_id: params.companyId,
-    employee_id: "emp-05",
-    request_number: `PCR-2026-${String(localDemoRequests.length + 1).padStart(4, "0")}`,
-    field_name: params.fieldName,
-    field_label_ar: labelAr,
-    field_label_en: labelEn,
-    old_value: params.oldValue || null,
-    requested_value: params.requestedValue,
-    reason: params.reason,
-    attachment_file_id: params.attachmentFileId,
-    attachment_name: params.attachmentName,
-    status: "pending",
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  };
-
-  localDemoRequests = [newReq, ...localDemoRequests];
-  return { success: true, id: newReq.id, request_number: newReq.request_number };
 }
 
 export async function updateMyDirectProfileFieldsRecord(params: {
@@ -370,7 +420,14 @@ export async function updateMyDirectProfileFieldsRecord(params: {
   phone?: string;
   personalEmail?: string;
   emergencyContact?: any;
+  isDemo?: boolean;
 }): Promise<{ success: boolean; error?: string }> {
+  if (isExplicitDemoMode(params.isDemo)) {
+    if (params.phone) DEMO_EMPLOYEE_SELF.phone = params.phone;
+    if (params.emergencyContact) DEMO_EMPLOYEE_SELF.emergency_contact = params.emergencyContact;
+    return { success: true };
+  }
+
   try {
     const { data, error } = await db.rpc("update_my_direct_profile_fields", {
       p_company_id: params.companyId,
@@ -379,24 +436,46 @@ export async function updateMyDirectProfileFieldsRecord(params: {
       p_emergency_contact: params.emergencyContact || null,
     });
 
-    if (!error && data && data.success) {
+    if (error) {
+      return { success: false, error: error.message || "تعذر تحديث بيانات الاتصال." };
+    }
+
+    if (data && data.success) {
       return { success: true };
     }
+
+    return {
+      success: false,
+      error: data?.error || "تعذر تحديث بيانات الاتصال.",
+    };
   } catch (err) {
-    console.warn("[EssRepo] updateMyDirectProfileFields error:", err);
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "تعذر الاتصال بالخادم لتحديث البيانات.",
+    };
   }
-
-  if (params.phone) DEMO_EMPLOYEE_SELF.phone = params.phone;
-  if (params.emergencyContact) DEMO_EMPLOYEE_SELF.emergency_contact = params.emergencyContact;
-
-  return { success: true };
 }
 
 export async function reviewProfileChangeRequestRecord(params: {
   requestId: string;
   status: "approved" | "rejected";
   reviewNotes?: string;
+  isDemo?: boolean;
 }): Promise<{ success: boolean; error?: string }> {
+  if (isExplicitDemoMode(params.isDemo)) {
+    localDemoRequests = localDemoRequests.map((r) =>
+      r.id === params.requestId
+        ? {
+            ...r,
+            status: params.status,
+            review_notes: params.reviewNotes || null,
+            reviewed_at: new Date().toISOString(),
+          }
+        : r,
+    );
+    return { success: true };
+  }
+
   try {
     const { data, error } = await db.rpc("review_profile_change_request", {
       p_request_id: params.requestId,
@@ -404,78 +483,86 @@ export async function reviewProfileChangeRequestRecord(params: {
       p_review_notes: params.reviewNotes || null,
     });
 
-    if (!error && data && data.success) {
+    if (error) {
+      return { success: false, error: error.message || "تعذر مراجعة طلب تعديل البيانات." };
+    }
+
+    if (data && data.success) {
       return { success: true };
     }
+
+    return {
+      success: false,
+      error: data?.error || "تعذر مراجعة طلب تعديل البيانات.",
+    };
   } catch (err) {
-    console.warn("[EssRepo] reviewProfileChangeRequest error:", err);
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "تعذر الاتصال بالخادم لمراجعة الطلب.",
+    };
   }
-
-  localDemoRequests = localDemoRequests.map((r) =>
-    r.id === params.requestId
-      ? {
-          ...r,
-          status: params.status,
-          review_notes: params.reviewNotes || null,
-          reviewed_at: new Date().toISOString(),
-        }
-      : r,
-  );
-
-  return { success: true };
 }
 
 // ============================================================================
 // REACT QUERY HOOKS
 // ============================================================================
 export function useAuthenticatedEmployeeContext(companyId?: string) {
+  const { isDemo, role } = useAuth();
   const { company } = useBootstrapData();
   const effectiveCompanyId = companyId || company?.id;
 
   return useQuery({
     queryKey: essQueryKeys.profile(effectiveCompanyId),
-    queryFn: () => fetchAuthenticatedEmployeeContextServer(effectiveCompanyId),
+    queryFn: () => fetchAuthenticatedEmployeeContextServer(effectiveCompanyId, { isDemo, role }),
     staleTime: 60 * 1000,
+    retry: isDemo ? false : 1,
   });
 }
 
 export function useMyProfileChangeRequests(companyId?: string) {
+  const { isDemo } = useAuth();
   const { company } = useBootstrapData();
   const effectiveCompanyId = companyId || company?.id;
 
   return useQuery({
     queryKey: essQueryKeys.myProfileChangeRequests(effectiveCompanyId),
-    queryFn: () => fetchMyProfileChangeRequestsServer(effectiveCompanyId),
+    queryFn: () => fetchMyProfileChangeRequestsServer(effectiveCompanyId, { isDemo }),
     staleTime: 30 * 1000,
+    retry: isDemo ? false : 1,
   });
 }
 
 export function useManagerTeamSummary(companyId?: string, enabled = true) {
+  const { isDemo } = useAuth();
   const { company } = useBootstrapData();
   const effectiveCompanyId = companyId || company?.id;
 
   return useQuery({
     queryKey: essQueryKeys.team.summary(effectiveCompanyId),
-    queryFn: () => fetchManagerTeamSummaryServer(effectiveCompanyId),
+    queryFn: () => fetchManagerTeamSummaryServer(effectiveCompanyId, { isDemo }),
     enabled,
     staleTime: 30 * 1000,
+    retry: isDemo ? false : 1,
   });
 }
 
 export function useManagerTeamMembers(companyId?: string, enabled = true) {
+  const { isDemo } = useAuth();
   const { company } = useBootstrapData();
   const effectiveCompanyId = companyId || company?.id;
 
   return useQuery({
     queryKey: essQueryKeys.team.members(effectiveCompanyId),
-    queryFn: () => fetchManagerTeamMembersServer(effectiveCompanyId),
+    queryFn: () => fetchManagerTeamMembersServer(effectiveCompanyId, { isDemo }),
     enabled,
     staleTime: 30 * 1000,
+    retry: isDemo ? false : 1,
   });
 }
 
 export function useSubmitProfileChangeRequest() {
   const queryClient = useQueryClient();
+  const { isDemo } = useAuth();
   const { company } = useBootstrapData();
   const currentCompanyId = company?.id;
 
@@ -490,9 +577,11 @@ export function useSubmitProfileChangeRequest() {
     }) =>
       submitProfileChangeRequestRecord({
         companyId: currentCompanyId || "",
+        isDemo,
         ...params,
       }),
-    onSuccess: () => {
+    onSuccess: (res) => {
+      if (!res.success) return;
       void queryClient.invalidateQueries({
         queryKey: essQueryKeys.myProfileChangeRequests(currentCompanyId),
       });
@@ -505,6 +594,7 @@ export function useSubmitProfileChangeRequest() {
 
 export function useUpdateMyDirectProfileFields() {
   const queryClient = useQueryClient();
+  const { isDemo } = useAuth();
   const { company } = useBootstrapData();
   const currentCompanyId = company?.id;
 
@@ -512,9 +602,11 @@ export function useUpdateMyDirectProfileFields() {
     mutationFn: (params: { phone?: string; personalEmail?: string; emergencyContact?: any }) =>
       updateMyDirectProfileFieldsRecord({
         companyId: currentCompanyId || "",
+        isDemo,
         ...params,
       }),
-    onSuccess: () => {
+    onSuccess: (res) => {
+      if (!res.success) return;
       void queryClient.invalidateQueries({
         queryKey: essQueryKeys.profile(currentCompanyId),
       });
@@ -524,13 +616,18 @@ export function useUpdateMyDirectProfileFields() {
 
 export function useReviewProfileChangeRequest() {
   const queryClient = useQueryClient();
+  const { isDemo } = useAuth();
   const { company } = useBootstrapData();
   const currentCompanyId = company?.id;
 
   return useMutation({
     mutationFn: (params: { requestId: string; status: "approved" | "rejected"; reviewNotes?: string }) =>
-      reviewProfileChangeRequestRecord(params),
-    onSuccess: () => {
+      reviewProfileChangeRequestRecord({
+        ...params,
+        isDemo,
+      }),
+    onSuccess: (res) => {
+      if (!res.success) return;
       void queryClient.invalidateQueries({
         queryKey: essQueryKeys.myProfileChangeRequests(currentCompanyId),
       });

@@ -118,6 +118,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     orgUnits,
     workLocations,
     company,
+    currentUser,
     currentRole,
     language,
     t,
@@ -210,11 +211,22 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     (companyCountry === "SA" || Boolean(activeCountryPolicy));
 
   // Loan Modal State
+  const isSelfOnlyLoanRequester = currentRole === "employee";
   const [isLoanModalOpen, setIsLoanModalOpen] = useState(false);
-  const [loanEmpId, setLoanEmpId] = useState(employees[0]?.id || "");
+  const [loanEmpId, setLoanEmpId] = useState(
+    currentRole === "employee" ? currentUser?.id || "" : employees[0]?.id || "",
+  );
   const [loanAmount, setLoanAmount] = useState(5000);
   const [installmentsCount, setInstallmentsCount] = useState(5);
   const [loanReason, setLoanReason] = useState("");
+
+  useEffect(() => {
+    if (isSelfOnlyLoanRequester) {
+      setLoanEmpId(currentUser?.id || "");
+    } else if (!loanEmpId && employees[0]?.id) {
+      setLoanEmpId(employees[0].id);
+    }
+  }, [isSelfOnlyLoanRequester, currentUser?.id, employees, isLoanModalOpen, loanEmpId]);
 
   // Separation & Offboarding Hooks & State
   const { data: separations = [] } = useEmployeeSeparations();
@@ -624,6 +636,11 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   };
 
   const handleCreateLoan = async () => {
+    const targetEmployeeId = isSelfOnlyLoanRequester ? currentUser?.id || "" : loanEmpId;
+    if (!targetEmployeeId) {
+      toast.error("يرجى تحديد الموظف صاحب الطلب");
+      return;
+    }
     if (!loanReason) {
       toast.error("يرجى كتابة سبب طلب السلفة");
       return;
@@ -635,7 +652,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
         amount: loanAmount,
         installments: installmentsCount,
         reason: loanReason,
-        employeeId: loanEmpId,
+        employeeId: targetEmployeeId,
       });
       setIsLoanModalOpen(false);
       setLoanReason("");
@@ -1970,16 +1987,32 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             <div className="space-y-1.5">
               <label className="font-bold text-foreground">الموظف صاحب الطلب *</label>
               <select
-                value={loanEmpId}
-                onChange={(e) => setLoanEmpId(e.target.value)}
-                className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 font-semibold"
+                value={isSelfOnlyLoanRequester ? currentUser?.id || "" : loanEmpId}
+                onChange={(e) => {
+                  if (!isSelfOnlyLoanRequester) setLoanEmpId(e.target.value);
+                }}
+                disabled={isSelfOnlyLoanRequester}
+                className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 font-semibold disabled:opacity-75 disabled:cursor-not-allowed"
               >
-                {employees.map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.firstNameAr} {emp.lastNameAr} ({emp.employeeNo}) — {emp.jobTitleAr}
-                  </option>
-                ))}
+                {isSelfOnlyLoanRequester ? (
+                  currentUser?.id ? (
+                    <option value={currentUser.id}>
+                      {currentUser.firstNameAr} {currentUser.lastNameAr} ({currentUser.employeeNo}) — {currentUser.jobTitleAr}
+                    </option>
+                  ) : null
+                ) : (
+                  employees.map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.firstNameAr} {emp.lastNameAr} ({emp.employeeNo}) — {emp.jobTitleAr}
+                    </option>
+                  ))
+                )}
               </select>
+              {isSelfOnlyLoanRequester && (
+                <p className="text-[11px] text-muted-foreground">
+                  يتم تقديم طلب السلفة باسم حسابك الوظيفي المسجل فقط.
+                </p>
+              )}
             </div>
 
             <div className="space-y-1.5">

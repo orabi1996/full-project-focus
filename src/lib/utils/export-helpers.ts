@@ -52,26 +52,95 @@ export function escapeSifField(value: string) {
 }
 
 /**
+ * Validates an IBAN using the ISO 13616 Mod-97-10 checksum algorithm.
+ */
+export function isValidIbanMod97(iban: string): boolean {
+  if (typeof iban !== "string") return false;
+  const normalized = iban.replace(/\s+/g, "").toUpperCase();
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(normalized)) {
+    return false;
+  }
+
+  const rearranged = normalized.slice(4) + normalized.slice(0, 4);
+  let remainder = 0;
+  for (let i = 0; i < rearranged.length; i++) {
+    const code = rearranged.charCodeAt(i);
+    if (code >= 48 && code <= 57) {
+      remainder = (remainder * 10 + (code - 48)) % 97;
+    } else if (code >= 65 && code <= 90) {
+      remainder = (remainder * 100 + (code - 55)) % 97;
+    } else {
+      return false;
+    }
+  }
+  return remainder === 1;
+}
+
+/**
  * Generates Saudi Wage Protection System (WPS) SIF file format
  */
-interface WPSRecord {
+export interface WPSRecord {
   employeeId: string;
+  employeeNo?: string;
+  nationalIdOrIqama?: string | null;
   employeeName: string;
   iban: string;
   basicSalary: number;
   housingAllowance: number;
-  otherEarnings: number;
+  otherEarnings?: number;
+  otherAllowances?: number;
+  bonusAmount?: number;
   deductions: number;
   netSalary: number;
 }
 
-interface WPSExportOptions {
+export interface WPSExportOptions {
   establishmentId: string;
   employerBankCode: string;
   fileCreationDate: string;
   fileCreationTime: string;
   salaryYearMonth: string;
   records: WPSRecord[];
+}
+
+function toSafeAmount(value: number | null | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+export function buildWPSSIFContent(options: WPSExportOptions): string {
+  const employerCR = options.establishmentId;
+  const resolvedBankCode = options.employerBankCode;
+  const resolvedPayrollMonth = options.salaryYearMonth;
+  const records = options.records;
+  const totalEmployees = records.length;
+  const totalNet = records.reduce((sum, r) => sum + toSafeAmount(r.netSalary), 0);
+
+  // Header Record: SCR,EmployerCR,BankCode,FileCreationDate,FileCreationTime,TotalSalary,TotalRecords,PayrollMonth
+  const creationDate = options.fileCreationDate.replace(/-/g, "");
+  const creationTime = options.fileCreationTime.replace(/:/g, "").substring(0, 4);
+
+  let sif = `SCR,${employerCR},${resolvedBankCode},${creationDate},${creationTime},${totalNet.toFixed(2)},${totalEmployees},${resolvedPayrollMonth}\n`;
+
+  // Employee Records: EDR,EmployeeIdentifier,IBAN,EmployeeName,Basic,Housing,Other,Deductions,Net
+  records.forEach((r) => {
+    const resolvedIdentifier =
+      (typeof r.nationalIdOrIqama === "string" && r.nationalIdOrIqama.trim()) ||
+      (typeof r.employeeNo === "string" && r.employeeNo.trim()) ||
+      (typeof r.employeeId === "string" && r.employeeId.trim()) ||
+      "";
+    const basicSalary = toSafeAmount(r.basicSalary);
+    const housingAllowance = toSafeAmount(r.housingAllowance);
+    const otherEarnings =
+      toSafeAmount(r.otherEarnings) +
+      toSafeAmount(r.otherAllowances) +
+      toSafeAmount(r.bonusAmount);
+    const deductions = toSafeAmount(r.deductions);
+    const netSalary = toSafeAmount(r.netSalary);
+
+    sif += `EDR,${escapeSifField(resolvedIdentifier)},${escapeSifField(r.iban)},${escapeSifField(r.employeeName)},${basicSalary.toFixed(2)},${housingAllowance.toFixed(2)},${otherEarnings.toFixed(2)},${deductions.toFixed(2)},${netSalary.toFixed(2)}\n`;
+  });
+
+  return sif;
 }
 
 export function generateWPSSIFFile(options: WPSExportOptions): void;
@@ -103,22 +172,8 @@ export function generateWPSSIFFile(
         }
       : employerOrOptions;
   const employerCR = options.establishmentId;
-  const resolvedBankCode = options.employerBankCode;
   const resolvedPayrollMonth = options.salaryYearMonth;
-  const records = options.records;
-  const totalEmployees = records.length;
-  const totalNet = records.reduce((sum, r) => sum + r.netSalary, 0);
-
-  // Header Record: SCR,EmployerCR,BankCode,FileCreationDate,FileCreationTime,TotalSalary,TotalRecords,PayrollMonth
-  const creationDate = options.fileCreationDate.replace(/-/g, "");
-  const creationTime = options.fileCreationTime.replace(/:/g, "").substring(0, 4);
-
-  let sif = `SCR,${employerCR},${resolvedBankCode},${creationDate},${creationTime},${totalNet.toFixed(2)},${totalEmployees},${resolvedPayrollMonth}\n`;
-
-  // Employee Records: EDR,EmployeeId,IBAN,EmployeeName,Basic,Housing,Other,Deductions,Net
-  records.forEach((r) => {
-    sif += `EDR,${escapeSifField(r.employeeId)},${escapeSifField(r.iban)},${escapeSifField(r.employeeName)},${r.basicSalary.toFixed(2)},${r.housingAllowance.toFixed(2)},${r.otherEarnings.toFixed(2)},${r.deductions.toFixed(2)},${r.netSalary.toFixed(2)}\n`;
-  });
+  const sif = buildWPSSIFContent(options);
 
   const blob = new Blob([sif], { type: "text/plain;charset=utf-8;" });
   const link = document.createElement("a");

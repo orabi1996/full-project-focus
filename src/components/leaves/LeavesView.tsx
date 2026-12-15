@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useApp } from "../../lib/context/AppContext";
 import { canManageModule } from "../../lib/auth/permissions";
@@ -38,7 +39,7 @@ import {
   useMyLeaveRequests,
 } from "../../lib/domains/leaves";
 import { useEmployeeDirectory } from "../../lib/domains/employees";
-import { useBootstrapData } from "../../lib/domains/bootstrap/use-bootstrap";
+import { fetchEmployeeDirectoryRecord } from "../../lib/data/hrms-repository";
 import {
   calculateWorkingDaysRecord,
   uploadLeaveAttachmentRecord,
@@ -55,6 +56,7 @@ import type { ServiceRequest, EmployeeDirectoryItem } from "../../types";
 export const LeavesView: React.FC = () => {
   const navigate = useNavigate();
   const {
+    company,
     currentRole,
     currentUser,
     language,
@@ -62,7 +64,7 @@ export const LeavesView: React.FC = () => {
     isSaving,
   } = useApp();
 
-  const { company } = useBootstrapData();
+  const companyName = company?.legalNameAr || "المنشأة";
 
   // Timezone-safe company date boundaries
   const companyTz = company?.timezone;
@@ -143,19 +145,39 @@ export const LeavesView: React.FC = () => {
     {
       search: adjustEmpSearch.trim() || undefined,
       status: "active",
-      pageSize: 50,
+      pageSize: 100,
     },
     { enabled: canManage },
   );
   const filteredAdjustEmployees = directoryData?.items ?? [];
 
+  const { data: allDirectoryEmployees = [] } = useQuery({
+    queryKey: ["leaves", "directory-index", company?.id ?? "all"],
+    enabled: canManage,
+    staleTime: 60 * 1000,
+    queryFn: async () => {
+      const pageSize = 100;
+      const first = await fetchEmployeeDirectoryRecord({ page: 1, pageSize });
+      const items = [...first.items];
+      const totalPages = Math.ceil(first.totalCount / pageSize);
+      for (let page = 2; page <= totalPages; page += 1) {
+        const next = await fetchEmployeeDirectoryRecord({ page, pageSize });
+        items.push(...next.items);
+      }
+      return items;
+    },
+  });
+
   const empMap = useMemo(() => {
     const map = new Map<string, EmployeeDirectoryItem>();
+    allDirectoryEmployees.forEach((emp) => {
+      map.set(emp.id, emp);
+    });
     filteredAdjustEmployees.forEach((emp) => {
       map.set(emp.id, emp);
     });
     return map;
-  }, [filteredAdjustEmployees]);
+  }, [allDirectoryEmployees, filteredAdjustEmployees]);
 
   const filteredCompanyBalances = useMemo(() => {
     if (!companyBalanceSearch.trim()) return companyBalances;
@@ -700,7 +722,7 @@ export const LeavesView: React.FC = () => {
             <div className="flex flex-col items-center justify-center gap-2">
               <p className="text-xs text-muted-foreground font-medium">
                 {leaveTypes.length === 0
-                  ? "لم يتم تعريف أنواع وسياسات الإجازات لشركة «الأندلس» بعد — انتقل إلى تهيئة النظام للبدء."
+                  ? `لم يتم تعريف أنواع وسياسات الإجازات لـ «${companyName}» بعد — انتقل إلى تهيئة النظام للبدء.`
                   : "لا توجد أرصدة إجازات مسجلة لحسابك في هذه السنة."}
               </p>
               {leaveTypes.length === 0 && canManage && (
@@ -980,7 +1002,7 @@ export const LeavesView: React.FC = () => {
                     أرصدة إجازات منسوبي المنشأة ({currentYear})
                   </h2>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
-                    استعراض تفصيلي لأرصدة الموظفين المستحقة، المستخدمة، والمحجوزة لشركة «{company?.legalNameAr || "الأندلس"}»
+                    استعراض تفصيلي لأرصدة الموظفين المستحقة، المستخدمة، والمحجوزة لـ «{companyName}»
                   </p>
                 </div>
                 <div className="relative w-full sm:w-64">
@@ -1095,7 +1117,7 @@ export const LeavesView: React.FC = () => {
                   <CalendarDays className="h-7 w-7" />
                 </div>
                 <p className="font-bold text-foreground text-sm">
-                  لم يتم تعريف أنواع أو سياسات إجازات بعد بشركة «الأندلس»
+                  لم يتم تعريف أنواع أو سياسات إجازات بعد لدى «{companyName}»
                 </p>
                 <p className="text-xs text-muted-foreground max-w-md">
                   يلزم تعريف أنواع الإجازات (اعتيادية، مرضية، دراسية، إلخ) وتحديد رصيد كل نوع لحساب المستحقات للموظفين.

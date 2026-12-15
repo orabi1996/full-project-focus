@@ -46,6 +46,7 @@ export interface AuthenticatedEmployeeContext {
   employee: EmployeeSelfProfile | null;
   is_manager: boolean;
   direct_reports_count: number;
+  error?: string;
 }
 
 export type ProfileChangeFieldRisk = "low" | "high";
@@ -202,4 +203,5 @@ export {
   useSubmitProfileChangeRequest,
   useUpdateMyDirectProfileFields,
   useReviewProfileChangeRequest,
+  type EssRequestOptions,
 } from "../../data/ess-repository";

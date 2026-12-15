@@ -3,7 +3,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { useApp } from "../../lib/context/AppContext";
 import { usePayroll } from "../../lib/domains/payroll";
 import { useCompanyBankAccounts } from "../../lib/data/payroll-repository";
-import { useSocialInsuranceProfiles } from "../../lib/data/country-packs-repository";
+import {
+  useSocialInsuranceProfiles,
+  type SocialInsuranceProfileRow,
+} from "../../lib/data/country-packs-repository";
 import {
   COUNTRY_PACK_CATALOG,
   type CountryCode,
@@ -164,18 +167,20 @@ export const PayrollStatutorySetupPanel: React.FC = () => {
           <div className="flex items-center gap-2">
             <Scale className="h-4 w-4 text-primary" />
             <h3 className="text-sm font-black text-foreground">
-              حزم الأنظمة التشريعية ونسب التأمينات الاجتماعية (5 دول معتمدة)
+              حزم الأنظمة التشريعية ونسب التأمينات الاجتماعية (7 دول معتمدة)
             </h3>
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap">
             {[
-              { code: "all", label: "الكل (5)" },
+              { code: "all", label: "الكل (7)" },
               { code: "SA", label: "🇸🇦 السعودية" },
               { code: "EG", label: "🇪🇬 مصر" },
+              { code: "AE", label: "🇦🇪 الإمارات" },
               { code: "QA", label: "🇶🇦 قطر" },
-              { code: "OM", label: "🇴🇲 عمان" },
+              { code: "KW", label: "🇰🇼 الكويت" },
               { code: "BH", label: "🇧🇭 البحرين" },
+              { code: "OM", label: "🇴🇲 عمان" },
             ].map((item) => (
               <Button
                 key={item.code}
@@ -191,7 +196,7 @@ export const PayrollStatutorySetupPanel: React.FC = () => {
         </div>
 
         {/* Country Packs Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-3">
           {(Object.keys(COUNTRY_PACK_CATALOG) as CountryCode[])
             .filter((c) => selectedCountry === "all" || selectedCountry === c)
             .map((c) => {
@@ -241,7 +246,7 @@ export const PayrollStatutorySetupPanel: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
-              {siProfiles.map((p: any) => (
+              {siProfiles.map((p: SocialInsuranceProfileRow) => (
                 <tr key={p.id} className="hover:bg-muted/20">
                   <td className="py-2.5 px-3 font-mono font-bold text-primary">{p.country_code}</td>
                   <td className="py-2.5 px-3 font-bold text-foreground">{p.name_ar}</td>
@@ -255,13 +260,13 @@ export const PayrollStatutorySetupPanel: React.FC = () => {
                     </Badge>
                   </td>
                   <td className="py-2.5 px-3 text-center font-mono font-bold text-amber-600">
-                    {p.employee_rate_pct}%
+                    {(Number(p.employee_rate ?? 0) * 100).toFixed(2)}%
                   </td>
                   <td className="py-2.5 px-3 text-center font-mono font-bold text-emerald-600">
-                    {p.employer_rate_pct}%
+                    {(Number(p.employer_rate ?? 0) * 100).toFixed(2)}%
                   </td>
                   <td className="py-2.5 px-3 text-center font-mono text-muted-foreground">
-                    {p.wage_ceiling ? p.wage_ceiling.toLocaleString() : "بدون سقف"}
+                    {p.max_wage_basis != null ? Number(p.max_wage_basis).toLocaleString() : "بدون سقف"}
                   </td>
                 </tr>
               ))}

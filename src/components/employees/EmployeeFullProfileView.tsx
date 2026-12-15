@@ -461,10 +461,16 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
       return;
     }
 
-    const basic = Number(formData.basicSalary) || employee.basicSalary;
-    const housing = Number(formData.housingAllowance) || Math.round(basic * 0.25);
-    const transport = Number(formData.transportAllowance) || Math.round(basic * 0.08);
-    const other = Number(formData.otherAllowances) || 0;
+    const basic = formData.basicSalary != null ? Number(formData.basicSalary) : (employee.basicSalary ?? 0);
+    const housing =
+      formData.housingAllowance != null
+        ? Number(formData.housingAllowance)
+        : Math.round(basic * 0.25);
+    const transport =
+      formData.transportAllowance != null
+        ? Number(formData.transportAllowance)
+        : Math.round(basic * 0.08);
+    const other = formData.otherAllowances != null ? Number(formData.otherAllowances) : 0;
     const total = basic + housing + transport + other;
 
     const selectedDept = orgUnits.find((u) => u.id === formData.departmentId);
@@ -592,27 +598,29 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
           {/* Avatar & Key Info */}
           <div className="flex items-center gap-5">
             <div
-              className="relative group cursor-pointer"
-              onClick={() => setIsAvatarModalOpen(true)}
+              className={`relative group ${canEdit ? "cursor-pointer" : ""}`}
+              onClick={canEdit ? () => setIsAvatarModalOpen(true) : undefined}
             >
               {resolvedAvatarUrl || formData.avatarUrl || employee.avatarUrl ? (
                 <img
                   src={resolvedAvatarUrl || formData.avatarUrl || employee.avatarUrl}
                   alt={employee.firstNameAr}
-                  className="h-24 w-24 rounded-full border-4 border-card object-cover shadow-md ring-4 ring-primary/20 group-hover:opacity-80 transition-all"
+                  className={`h-24 w-24 rounded-full border-4 border-card object-cover shadow-md ring-4 ring-primary/20 transition-all ${canEdit ? "group-hover:opacity-80" : ""}`}
                 />
               ) : (
                 <div
-                  className="h-24 w-24 rounded-full border-4 border-card bg-primary/10 text-primary font-black text-2xl flex items-center justify-center shadow-md ring-4 ring-primary/20 group-hover:opacity-80 transition-all select-none"
+                  className={`h-24 w-24 rounded-full border-4 border-card bg-primary/10 text-primary font-black text-2xl flex items-center justify-center shadow-md ring-4 ring-primary/20 transition-all select-none ${canEdit ? "group-hover:opacity-80" : ""}`}
                   aria-label={employee.firstNameAr}
                 >
                   {(employee.firstNameAr || "م").slice(0, 2)}
                 </div>
               )}
-              <div className="absolute inset-0 rounded-full bg-black/40 flex flex-col items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity">
-                <Camera className="h-6 w-6" />
-                <span className="text-[9px] font-bold mt-1">تغيير الصورة</span>
-              </div>
+              {canEdit && (
+                <div className="absolute inset-0 rounded-full bg-black/40 flex flex-col items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity">
+                  <Camera className="h-6 w-6" />
+                  <span className="text-[9px] font-bold mt-1">تغيير الصورة</span>
+                </div>
+              )}
               <div
                 className={`absolute bottom-1 right-1 h-5 w-5 rounded-full border-2 border-card ${
                   employee.status === "active"
@@ -694,33 +702,41 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
           </div>
 
           {/* Quick Photo Upload Trigger Button */}
-          <div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setIsAvatarModalOpen(true)}
-              className="rounded-full text-xs font-bold gap-1.5 border-border/80 hover:bg-secondary h-9 px-3.5"
-            >
-              <Camera className="h-3.5 w-3.5 text-primary" />
-              تغيير الصورة الرمزية
-            </Button>
-          </div>
+          {canEdit && (
+            <div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsAvatarModalOpen(true)}
+                className="rounded-full text-xs font-bold gap-1.5 border-border/80 hover:bg-secondary h-9 px-3.5"
+              >
+                <Camera className="h-3.5 w-3.5 text-primary" />
+                تغيير الصورة الرمزية
+              </Button>
+            </div>
+          )}
         </div>
 
-        {/* 5 KPI Metric Overview Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2 border-t border-border/60">
-          <div className="rounded-2xl border border-border/60 bg-muted/20 p-3.5 text-xs">
-            <span className="text-muted-foreground font-bold">الراتب الأساسي</span>
-            <p className="text-base font-black text-foreground mt-0.5 font-mono">
-              {(Number(formData.basicSalary) || employee.basicSalary).toLocaleString()} ر.س
-            </p>
-          </div>
-          <div className="rounded-2xl border border-border/60 bg-muted/20 p-3.5 text-xs">
-            <span className="text-muted-foreground font-bold">الراتب الإجمالي الشهري</span>
-            <p className="text-base font-black text-primary mt-0.5 font-mono">
-              {(Number(formData.totalSalary) || employee.totalSalary).toLocaleString()} ر.س
-            </p>
-          </div>
+        {/* KPI Metric Overview Cards */}
+        <div
+          className={`grid grid-cols-2 ${canViewPayroll ? "sm:grid-cols-5" : "sm:grid-cols-3"} gap-3 pt-2 border-t border-border/60`}
+        >
+          {canViewPayroll && (
+            <>
+              <div className="rounded-2xl border border-border/60 bg-muted/20 p-3.5 text-xs">
+                <span className="text-muted-foreground font-bold">الراتب الأساسي</span>
+                <p className="text-base font-black text-foreground mt-0.5 font-mono">
+                  {(formData.basicSalary ?? employee.basicSalary ?? 0).toLocaleString()} ر.س
+                </p>
+              </div>
+              <div className="rounded-2xl border border-border/60 bg-muted/20 p-3.5 text-xs">
+                <span className="text-muted-foreground font-bold">الراتب الإجمالي الشهري</span>
+                <p className="text-base font-black text-primary mt-0.5 font-mono">
+                  {(formData.totalSalary ?? employee.totalSalary ?? 0).toLocaleString()} ر.س
+                </p>
+              </div>
+            </>
+          )}
           <div className="rounded-2xl border border-border/60 bg-muted/20 p-3.5 text-xs">
             <span className="text-muted-foreground font-bold">رصيد الإجازات المتاح</span>
             <p className="text-base font-black text-emerald-600 mt-0.5 font-mono">
@@ -1708,7 +1724,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                   />
                 ) : (
                   <p className="font-mono font-black text-foreground bg-muted/20 p-2.5 rounded-2xl text-sm">
-                    {employee.basicSalary.toLocaleString()} ر.س
+                    {(employee.basicSalary ?? 0).toLocaleString()} ر.س
                   </p>
                 )}
               </div>
@@ -1718,7 +1734,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                 <p className="font-mono font-bold text-emerald-600 bg-muted/20 p-2.5 rounded-2xl">
                   +
                   {(
-                    employee.housingAllowance || Math.round(employee.basicSalary * 0.25)
+                    employee.housingAllowance ?? Math.round((employee.basicSalary ?? 0) * 0.25)
                   ).toLocaleString()}{" "}
                   ر.س
                 </p>
@@ -1729,7 +1745,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                 <p className="font-mono font-bold text-emerald-600 bg-muted/20 p-2.5 rounded-2xl">
                   +
                   {(
-                    employee.transportAllowance || Math.round(employee.basicSalary * 0.08)
+                    employee.transportAllowance ?? Math.round((employee.basicSalary ?? 0) * 0.08)
                   ).toLocaleString()}{" "}
                   ر.س
                 </p>
@@ -1740,7 +1756,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                   إجمالي الراتب الشهري (Gross)
                 </label>
                 <p className="font-mono font-black text-primary bg-primary/10 p-2.5 rounded-2xl text-sm">
-                  {employee.totalSalary.toLocaleString()} ر.س
+                  {(employee.totalSalary ?? 0).toLocaleString()} ر.س
                 </p>
               </div>
 
@@ -1849,46 +1865,41 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                     ساري ومطابق لنظام العمل
                   </Badge>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-1">
-                  <div className="bg-card/80 p-3 rounded-2xl border border-border/50">
-                    <span className="text-muted-foreground block text-[10px]">
-                      استقطاع الموظف (9.75%)
-                    </span>
-                    <span className="font-mono font-bold text-destructive text-sm">
-                      -
-                      {(
-                        employee.gosiEmployeeDeduction || Math.round(employee.basicSalary * 0.0975)
-                      ).toLocaleString()}{" "}
-                      ر.س
-                    </span>
-                  </div>
-                  <div className="bg-card/80 p-3 rounded-2xl border border-border/50">
-                    <span className="text-muted-foreground block text-[10px]">
-                      مساهمة المنشأة (11.75%)
-                    </span>
-                    <span className="font-mono font-bold text-emerald-700 text-sm">
-                      +
-                      {(
-                        employee.gosiEmployerContribution ||
-                        Math.round(employee.basicSalary * 0.1175)
-                      ).toLocaleString()}{" "}
-                      ر.س
-                    </span>
-                  </div>
-                  <div className="bg-card/80 p-3 rounded-2xl border border-border/50">
-                    <span className="text-muted-foreground block text-[10px]">
-                      صافي الراتب المحول للحساب
-                    </span>
-                    <span className="font-mono font-black text-primary text-sm">
-                      {(
-                        employee.totalSalary -
-                        (employee.gosiEmployeeDeduction ||
-                          Math.round(employee.basicSalary * 0.0975))
-                      ).toLocaleString()}{" "}
-                      ر.س
-                    </span>
-                  </div>
-                </div>
+                {(() => {
+                  const gosiEmpDeduction =
+                    employee.gosiEmployeeDeduction ?? Math.round((employee.basicSalary ?? 0) * 0.0975);
+                  const gosiEmpContribution =
+                    employee.gosiEmployerContribution ?? Math.round((employee.basicSalary ?? 0) * 0.1175);
+                  const netTransferredSalary = (employee.totalSalary ?? 0) - gosiEmpDeduction;
+                  return (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-1">
+                      <div className="bg-card/80 p-3 rounded-2xl border border-border/50">
+                        <span className="text-muted-foreground block text-[10px]">
+                          {gosiEmpDeduction === 0 ? "استقطاع الموظف (معفى / 0%)" : "استقطاع الموظف (9.75%)"}
+                        </span>
+                        <span className="font-mono font-bold text-destructive text-sm">
+                          {gosiEmpDeduction > 0 ? `-${gosiEmpDeduction.toLocaleString()}` : "0"} ر.س
+                        </span>
+                      </div>
+                      <div className="bg-card/80 p-3 rounded-2xl border border-border/50">
+                        <span className="text-muted-foreground block text-[10px]">
+                          مساهمة المنشأة (11.75%)
+                        </span>
+                        <span className="font-mono font-bold text-emerald-700 text-sm">
+                          {gosiEmpContribution > 0 ? `+${gosiEmpContribution.toLocaleString()}` : "0"} ر.س
+                        </span>
+                      </div>
+                      <div className="bg-card/80 p-3 rounded-2xl border border-border/50">
+                        <span className="text-muted-foreground block text-[10px]">
+                          صافي الراتب المحول للحساب
+                        </span>
+                        <span className="font-mono font-black text-primary text-sm">
+                          {netTransferredSalary.toLocaleString()} ر.س
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -2125,7 +2136,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
       </Tabs>
 
       {/* Avatar Changer Modal */}
-      <Dialog open={isAvatarModalOpen} onOpenChange={setIsAvatarModalOpen}>
+      <Dialog open={canEdit && isAvatarModalOpen} onOpenChange={setIsAvatarModalOpen}>
         <DialogContent className="max-w-md rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">

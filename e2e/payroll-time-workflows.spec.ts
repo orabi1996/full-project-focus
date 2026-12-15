@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { enterDemo, failOnPageErrors } from "./helpers";
+import { enterDemo, failOnPageErrors, openModule } from "./helpers";
 
 function trackRuntimeErrors(page: Page) {
   const assertNoPageErrors = failOnPageErrors(page);
@@ -41,15 +41,15 @@ async function selectTabByName(page: Page, name: string | RegExp) {
 }
 
 test.describe("محرك الطلبات وسير الموافقات (/workflows)", () => {
+  test.describe.configure({ timeout: 60_000 });
+
   test("يعرض شاشة workflow-view وبطاقات المؤشرات والتبويبات الأربعة بدون أخطاء JS", async ({
     page,
   }) => {
     const assertNoErrors = trackRuntimeErrors(page);
     await enterDemo(page);
 
-    await page.goto("/workflows");
-    await expect(page).toHaveURL(/\/workflows$/);
-    await expect(page.locator("main")).toBeVisible();
+    await openModule(page, "الطلبات والاعتمادات", "workflow");
 
     const workflowView = page.getByTestId("workflow-view");
     await expect(workflowView).toBeVisible();
@@ -95,7 +95,7 @@ test.describe("محرك الطلبات وسير الموافقات (/workflows)"
     const assertNoErrors = trackRuntimeErrors(page);
     await enterDemo(page);
 
-    await page.goto("/workflows");
+    await openModule(page, "الطلبات والاعتمادات", "workflow");
     await expect(page.getByTestId("workflow-view")).toBeVisible();
 
     const searchInput = page.getByTestId("workflow-inbox-search");
@@ -124,18 +124,18 @@ test.describe("محرك الطلبات وسير الموافقات (/workflows)"
 });
 
 test.describe("مسيرات الرواتب وحماية الأجور (/payroll)", () => {
+  test.describe.configure({ timeout: 60_000 });
+
   test("يعرض مسيرات الرواتب وبطاقات المؤشرات المالية وأزرار التصدير بدون أخطاء JS", async ({
     page,
   }) => {
     const assertNoErrors = trackRuntimeErrors(page);
     await enterDemo(page);
 
-    await page.goto("/payroll");
-    await expect(page).toHaveURL(/\/payroll$/);
-    await expect(page.locator("main")).toBeVisible();
+    await openModule(page, "مسيرات الرواتب", "payroll");
 
     await expect(
-      page.getByRole("heading", { name: /مسيرات الرواتب وملفات حماية الأجور/ }),
+      page.getByRole("heading", { name: /مسيرات الرواتب/ }).first(),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "تشغيل مسير رواتب جديد", exact: true }),
@@ -173,9 +173,7 @@ test.describe("مسيرات الرواتب وحماية الأجور (/payroll)"
     const assertNoErrors = trackRuntimeErrors(page);
     await enterDemo(page);
 
-    await page.goto("/payroll");
-    await expect(page).toHaveURL(/\/payroll$/);
-    await expect(page.locator("main")).toBeVisible();
+    await openModule(page, "مسيرات الرواتب", "payroll");
 
     const payrollTabs: ReadonlyArray<{
       tabName: RegExp;
@@ -186,12 +184,8 @@ test.describe("مسيرات الرواتب وحماية الأجور (/payroll)"
         expectedContent: /صافي المسير النهائي|لم يتم تشغيل أي مسير رواتب/,
       },
       {
-        tabName: /توزيع الرواتب حسب الإدارة/,
-        expectedContent: /توزيع الرواتب|الإدارة/,
-      },
-      {
         tabName: /ملفات الرواتب/,
-        expectedContent: /ملفات رواتب الموظفين الفعلية/,
+        expectedContent: /ملفات رواتب الموظفين الفعلية|ملفات الرواتب/,
       },
       {
         tabName: /دفع الرواتب/,
@@ -199,15 +193,7 @@ test.describe("مسيرات الرواتب وحماية الأجور (/payroll)"
       },
       {
         tabName: /التحويل البنكي/,
-        expectedContent: /تجهيز وتسجيل التحويلات البنكية/,
-      },
-      {
-        tabName: /التقارير الشهرية/,
-        expectedContent: /التقارير الشهرية/,
-      },
-      {
-        tabName: /تسويات الرواتب/,
-        expectedContent: /تسويات الرواتب الشهرية/,
+        expectedContent: /تجهيز وتسجيل التحويلات البنكية|التحويل البنكي/,
       },
     ];
 

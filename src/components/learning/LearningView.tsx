@@ -76,6 +76,8 @@ import { CreateSkillModal } from "./CreateSkillModal";
 import { EmployeeCertificationModal } from "./EmployeeCertificationModal";
 import { VerifyCertificateModal } from "./VerifyCertificateModal";
 import { supabase } from "../../integrations/supabase/client";
+import { useApp } from "../../lib/context/AppContext";
+import { canManageLearning, canManageModule } from "../../lib/auth/permissions";
 
 interface LearningViewProps {
   companyId?: string;
@@ -84,9 +86,13 @@ interface LearningViewProps {
 export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompanyId }) => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { company, currentUser, currentRole } = useApp();
+  const canManage = canManageModule(currentRole, "learning") && canManageLearning(currentRole);
+  const companyId = propCompanyId || company?.id || "";
   const [activeTab, setActiveTab] = useState("overview");
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
+  const [completionScores, setCompletionScores] = useState<Record<string, string>>({});
 
   // Modals state
   const [isCourseModalOpen, setIsCourseModalOpen] = useState(false);
@@ -99,52 +105,44 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
   const [selectedSession, setSelectedSession] = useState<TrainingSession | null>(null);
   const [selectedCert, setSelectedCert] = useState<EmployeeCertification | null>(null);
 
-  // Tenant & User resolution
-  const [companyId, setCompanyId] = useState<string>(propCompanyId || "");
-  const [currentUserId, setCurrentUserId] = useState<string>("");
+  // Tenant & User resolution (bound to active AppContext company & logged-in user)
+  const [currentUserId, setCurrentUserId] = useState<string>(currentUser?.id || "");
   const [employees, setEmployees] = useState<Array<{ id: string; name: string; employeeNo?: string; departmentName?: string; jobTitle?: string }>>([]);
 
   useEffect(() => {
+    let cancelled = false;
     async function resolveContext() {
       const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
-        setCurrentUserId(user.id);
+      if (!cancelled) {
+        setCurrentUserId(user?.id || currentUser?.id || "");
       }
 
-      let cId = propCompanyId;
-      if (!cId) {
-        const { data } = await (supabase as any)
-          .from("companies")
-          .select("id")
-          .limit(1)
-          .maybeSingle();
-        if (data) cId = data.id;
-      }
+      if (!companyId) return;
 
-      if (cId) {
-        setCompanyId(cId);
-        // Load employees
-        const { data: emps } = await (supabase as any)
-          .from("employees")
-          .select("id, first_name_ar, last_name_ar, employee_no, departments(name_ar)")
-          .eq("company_id", cId)
-          .eq("status", "active")
-          .order("first_name_ar");
+      // Load active employees strictly scoped to active companyId
+      const { data: emps } = await (supabase as any)
+        .from("employees")
+        .select("id, first_name_ar, last_name_ar, employee_no, departments(name_ar)")
+        .eq("company_id", companyId)
+        .eq("status", "active")
+        .order("first_name_ar");
 
-        if (emps) {
-          setEmployees(
-            emps.map((e: any) => ({
-              id: e.id,
-              name: `${e.first_name_ar || ""} ${e.last_name_ar || ""}`.trim(),
-              employeeNo: e.employee_no,
-              departmentName: e.departments?.name_ar,
-            }))
-          );
-        }
+      if (!cancelled && emps) {
+        setEmployees(
+          emps.map((e: any) => ({
+            id: e.id,
+            name: `${e.first_name_ar || ""} ${e.last_name_ar || ""}`.trim(),
+            employeeNo: e.employee_no,
+            departmentName: e.departments?.name_ar,
+          }))
+        );
       }
     }
     resolveContext();
-  }, [propCompanyId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [companyId, currentUser?.id]);
 
   // Queries
   const { data: kpis, isLoading: kpisLoading } = useQuery({
@@ -209,14 +207,18 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
 
   // Attendance update mutation
   const updateAttendanceMutation = useMutation({
-    mutationFn: (vars: { enrollmentId: string; attendanceStatus: string; completionStatus: string; score?: number }) =>
-      recordAttendanceAndCompletion({
+    mutationFn: (vars: { enrollmentId: string; attendanceStatus: string; completionStatus: string; score?: number }) => {
+      if (!canManage) {
+        return Promise.resolve({ success: false, error: "غير مصرح لك بتحديث سجلات الحضور والإكمال." });
+      }
+      return recordAttendanceAndCompletion({
         companyId,
         enrollmentId: vars.enrollmentId,
         attendanceStatus: vars.attendanceStatus,
         completionStatus: vars.completionStatus,
         score: vars.score,
-      }),
+      });
+    },
     onSuccess: (res) => {
       if (res.success) {
         toast.success("تم تحديث حالة الحضور والإكمال بنجاح");
@@ -228,9 +230,42 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
     },
   });
 
+  const handleMarkCompleted = (enrollment: TrainingEnrollment) => {
+    if (!canManage) {
+      toast.error("غير مصرح لك بتحديث سجلات الحضور والإكمال.");
+      return;
+    }
+    const rawInput = (
+      completionScores[enrollment.id] ??
+      (enrollment.score != null ? String(enrollment.score) : "")
+    ).trim();
+
+    let parsedScore: number | undefined;
+    if (rawInput !== "") {
+      const numeric = Number(rawInput);
+      if (!Number.isFinite(numeric) || numeric < 0 || numeric > 100) {
+        toast.error("يرجى إدخال درجة إكمال صحيحة بين 0 و 100");
+        return;
+      }
+      parsedScore = numeric;
+    }
+
+    updateAttendanceMutation.mutate({
+      enrollmentId: enrollment.id,
+      attendanceStatus: "present",
+      completionStatus: "completed",
+      score: parsedScore,
+    });
+  };
+
   // Assign mandatory learning mutation
   const assignMandatoryMutation = useMutation({
-    mutationFn: (ruleId: string) => triggerMandatoryAssignment(companyId, ruleId),
+    mutationFn: (ruleId: string) => {
+      if (!canManage) {
+        return Promise.resolve({ success: false, error: "غير مصرح لك بتشغيل الإسناد التلقائي للتدريب." });
+      }
+      return triggerMandatoryAssignment(companyId, ruleId);
+    },
     onSuccess: (res) => {
       if (res.success) {
         toast.success(`تم إسناد التدريب الإلزامي بنجاح إلى ${res.assignedCount || 0} موظفاً`);
@@ -243,7 +278,12 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
 
   // Expiry check mutation
   const checkExpiryMutation = useMutation({
-    mutationFn: () => triggerCertificationExpiryCheck(companyId),
+    mutationFn: () => {
+      if (!canManage) {
+        return Promise.resolve({ success: false, processedCount: 0 });
+      }
+      return triggerCertificationExpiryCheck(companyId);
+    },
     onSuccess: (res) => {
       if (res.success) {
         toast.success(`تم فحص الشهادات المهنية وإنشاء مهام التجديد (${res.processedCount || 0} شهادة)`);
@@ -290,37 +330,39 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => navigate({ to: "/setup?tab=learning_er_setup" as any })}
-            className="gap-1.5 text-xs font-bold"
-          >
-            <Settings className="h-4 w-4 text-primary" />
-            تهيئة التدريب الإلزامي ودليل المهارات
-          </Button>
+        {canManage && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => navigate({ to: "/setup?tab=learning_er_setup" as any })}
+              className="gap-1.5 text-xs font-bold"
+            >
+              <Settings className="h-4 w-4 text-primary" />
+              تهيئة التدريب الإلزامي ودليل المهارات
+            </Button>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => checkExpiryMutation.mutate()}
-            disabled={checkExpiryMutation.isPending}
-            className="gap-2 text-xs font-bold"
-          >
-            <ShieldCheck className="h-4 w-4 text-emerald-600" />
-            تدقيق صلاحية الشهادات
-          </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => checkExpiryMutation.mutate()}
+              disabled={checkExpiryMutation.isPending}
+              className="gap-2 text-xs font-bold"
+            >
+              <ShieldCheck className="h-4 w-4 text-emerald-600" />
+              تدقيق صلاحية الشهادات
+            </Button>
 
-          <Button
-            size="sm"
-            onClick={() => setIsCourseModalOpen(true)}
-            className="gap-2 text-xs font-bold bg-primary text-primary-foreground shadow-xs"
-          >
-            <Plus className="h-4 w-4" />
-            إضافة دورة تدريبية
-          </Button>
-        </div>
+            <Button
+              size="sm"
+              onClick={() => setIsCourseModalOpen(true)}
+              className="gap-2 text-xs font-bold bg-primary text-primary-foreground shadow-xs"
+            >
+              <Plus className="h-4 w-4" />
+              إضافة دورة تدريبية
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* Main Tabs Hub */}
@@ -504,17 +546,19 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
                               {sess.enrolledCount}/{sess.capacity}
                             </span>
                           </div>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setSelectedSession(sess);
-                              setIsEnrollModalOpen(true);
-                            }}
-                            className="text-xs font-bold"
-                          >
-                            تسجيل
-                          </Button>
+                          {canManage && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setSelectedSession(sess);
+                                setIsEnrollModalOpen(true);
+                              }}
+                              className="text-xs font-bold"
+                            >
+                              تسجيل
+                            </Button>
+                          )}
                         </div>
                       </div>
                     );
@@ -568,17 +612,19 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
                           </div>
                         </div>
 
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            setSelectedCert(cert);
-                            setIsVerifyModalOpen(true);
-                          }}
-                          className="text-xs font-bold"
-                        >
-                          تدقيق
-                        </Button>
+                        {canManage && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setSelectedCert(cert);
+                              setIsVerifyModalOpen(true);
+                            }}
+                            className="text-xs font-bold"
+                          >
+                            تدقيق
+                          </Button>
+                        )}
                       </div>
                     ))
                 )}
@@ -614,14 +660,16 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
               </select>
             </div>
 
-            <Button
-              size="sm"
-              onClick={() => setIsCourseModalOpen(true)}
-              className="gap-2 text-xs font-bold"
-            >
-              <Plus className="h-4 w-4" />
-              إضافة برنامج تدريبي
-            </Button>
+            {canManage && (
+              <Button
+                size="sm"
+                onClick={() => setIsCourseModalOpen(true)}
+                className="gap-2 text-xs font-bold"
+              >
+                <Plus className="h-4 w-4" />
+                إضافة برنامج تدريبي
+              </Button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -676,19 +724,21 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
                       </div>
                     </div>
 
-                    <div className="pt-2 flex items-center justify-between">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => {
-                          setIsSessionModalOpen(true);
-                        }}
-                        className="w-full text-xs font-bold gap-1.5"
-                      >
-                        <Calendar className="h-3.5 w-3.5" />
-                        جدولة جلسة
-                      </Button>
-                    </div>
+                    {canManage && (
+                      <div className="pt-2 flex items-center justify-between">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            setIsSessionModalOpen(true);
+                          }}
+                          className="w-full text-xs font-bold gap-1.5"
+                        >
+                          <Calendar className="h-3.5 w-3.5" />
+                          جدولة جلسة
+                        </Button>
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
               ))
@@ -700,14 +750,16 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
         <TabsContent value="sessions" className="space-y-4 focus:outline-none">
           <div className="flex items-center justify-between">
             <h3 className="text-base font-bold">جدول الجلسات التدريبية المفتوحة والقادمة</h3>
-            <Button
-              size="sm"
-              onClick={() => setIsSessionModalOpen(true)}
-              className="gap-2 text-xs font-bold"
-            >
-              <Plus className="h-4 w-4" />
-              جدولة جلسة جديدة
-            </Button>
+            {canManage && (
+              <Button
+                size="sm"
+                onClick={() => setIsSessionModalOpen(true)}
+                className="gap-2 text-xs font-bold"
+              >
+                <Plus className="h-4 w-4" />
+                جدولة جلسة جديدة
+              </Button>
+            )}
           </div>
 
           <div className="rounded-xl border bg-card overflow-hidden">
@@ -759,17 +811,21 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
                           </Badge>
                         </td>
                         <td className="p-3 text-center">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => {
-                              setSelectedSession(sess);
-                              setIsEnrollModalOpen(true);
-                            }}
-                            className="text-xs font-bold text-primary"
-                          >
-                            تسجيل موظف
-                          </Button>
+                          {canManage ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                setSelectedSession(sess);
+                                setIsEnrollModalOpen(true);
+                              }}
+                              className="text-xs font-bold text-primary"
+                            >
+                              تسجيل موظف
+                            </Button>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground">—</span>
+                          )}
                         </td>
                       </tr>
                     );
@@ -828,47 +884,72 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
                         </Badge>
                       </td>
                       <td className="p-3 text-center">
-                        <Badge
-                          variant={enr.completionStatus === "completed" ? "default" : "secondary"}
-                          className="text-[10px]"
-                        >
-                          {enr.completionStatus === "completed" ? "مكتمل بنجاح" : "قيد الإنجاز"}
-                        </Badge>
+                        <div className="flex flex-col items-center gap-1">
+                          <Badge
+                            variant={enr.completionStatus === "completed" ? "default" : "secondary"}
+                            className="text-[10px]"
+                          >
+                            {enr.completionStatus === "completed" ? "مكتمل بنجاح" : "قيد الإنجاز"}
+                          </Badge>
+                          {enr.score != null && (
+                            <span className="text-[10px] font-mono font-bold text-muted-foreground">
+                              الدرجة: {enr.score}%
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="p-3 text-center">
-                        <div className="flex items-center justify-center gap-1">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-7 text-[10px] gap-1 text-emerald-600 hover:text-emerald-700"
-                            onClick={() =>
-                              updateAttendanceMutation.mutate({
-                                enrollmentId: enr.id,
-                                attendanceStatus: "present",
-                                completionStatus: "completed",
-                                score: 95,
-                              })
-                            }
-                          >
-                            <Check className="h-3 w-3" />
-                            حضر واكتمل
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-7 text-[10px] gap-1 text-rose-600 hover:text-rose-700"
-                            onClick={() =>
-                              updateAttendanceMutation.mutate({
-                                enrollmentId: enr.id,
-                                attendanceStatus: "absent",
-                                completionStatus: "failed",
-                              })
-                            }
-                          >
-                            <XCircle className="h-3 w-3" />
-                            غياب
-                          </Button>
-                        </div>
+                        {canManage ? (
+                          <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                            <Input
+                              type="number"
+                              min={0}
+                              max={100}
+                              step="0.5"
+                              aria-label={`درجة الإكمال للموظف ${enr.employeeName || ""}`}
+                              placeholder="الدرجة %"
+                              value={
+                                completionScores[enr.id] ??
+                                (enr.score != null ? String(enr.score) : "")
+                              }
+                              onChange={(e) =>
+                                setCompletionScores((prev) => ({
+                                  ...prev,
+                                  [enr.id]: e.target.value,
+                                }))
+                              }
+                              className="h-7 w-20 text-[11px] font-mono text-center px-1.5"
+                            />
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-[10px] gap-1 text-emerald-600 hover:text-emerald-700"
+                              onClick={() => handleMarkCompleted(enr)}
+                              disabled={updateAttendanceMutation.isPending}
+                            >
+                              <Check className="h-3 w-3" />
+                              حضر واكتمل
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-[10px] gap-1 text-rose-600 hover:text-rose-700"
+                              onClick={() =>
+                                updateAttendanceMutation.mutate({
+                                  enrollmentId: enr.id,
+                                  attendanceStatus: "absent",
+                                  completionStatus: "failed",
+                                })
+                              }
+                              disabled={updateAttendanceMutation.isPending}
+                            >
+                              <XCircle className="h-3 w-3" />
+                              غياب
+                            </Button>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-muted-foreground">للعرض فقط</span>
+                        )}
                       </td>
                     </tr>
                   ))
@@ -882,14 +963,16 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
         <TabsContent value="skills" className="space-y-4 focus:outline-none">
           <div className="flex items-center justify-between">
             <h3 className="text-base font-bold">دليل المهارات التنظيمية المعتمدة</h3>
-            <Button
-              size="sm"
-              onClick={() => setIsSkillModalOpen(true)}
-              className="gap-2 text-xs font-bold"
-            >
-              <Plus className="h-4 w-4" />
-              إضافة مهارة جديدة
-            </Button>
+            {canManage && (
+              <Button
+                size="sm"
+                onClick={() => setIsSkillModalOpen(true)}
+                className="gap-2 text-xs font-bold"
+              >
+                <Plus className="h-4 w-4" />
+                إضافة مهارة جديدة
+              </Button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -990,14 +1073,16 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
                 التدقيق والاعتماد وتتبع صلاحية التراخيص المهنية
               </p>
             </div>
-            <Button
-              size="sm"
-              onClick={() => setIsCertModalOpen(true)}
-              className="gap-2 text-xs font-bold"
-            >
-              <Plus className="h-4 w-4" />
-              تسجيل شهادة لموظف
-            </Button>
+            {canManage && (
+              <Button
+                size="sm"
+                onClick={() => setIsCertModalOpen(true)}
+                className="gap-2 text-xs font-bold"
+              >
+                <Plus className="h-4 w-4" />
+                تسجيل شهادة لموظف
+              </Button>
+            )}
           </div>
 
           <div className="rounded-xl border bg-card overflow-hidden">
@@ -1065,17 +1150,21 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
                           </Badge>
                         </td>
                         <td className="p-3 text-center">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => {
-                              setSelectedCert(cert);
-                              setIsVerifyModalOpen(true);
-                            }}
-                            className="text-xs font-bold text-primary"
-                          >
-                            تدقيق
-                          </Button>
+                          {canManage ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                setSelectedCert(cert);
+                                setIsVerifyModalOpen(true);
+                              }}
+                              className="text-xs font-bold text-primary"
+                            >
+                              تدقيق
+                            </Button>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground">—</span>
+                          )}
                         </td>
                       </tr>
                     );
@@ -1121,15 +1210,17 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
                     </div>
                   </div>
 
-                  <Button
-                    size="sm"
-                    onClick={() => assignMandatoryMutation.mutate(rule.id)}
-                    disabled={assignMandatoryMutation.isPending}
-                    className="w-full text-xs font-bold gap-2"
-                  >
-                    <CheckCircle2 className="h-4 w-4" />
-                    تشغيل الإسناد التلقائي للمستهدفين
-                  </Button>
+                  {canManage && (
+                    <Button
+                      size="sm"
+                      onClick={() => assignMandatoryMutation.mutate(rule.id)}
+                      disabled={assignMandatoryMutation.isPending}
+                      className="w-full text-xs font-bold gap-2"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      تشغيل الإسناد التلقائي للمستهدفين
+                    </Button>
+                  )}
                 </CardContent>
               </Card>
             ))}
@@ -1138,80 +1229,84 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
       </Tabs>
 
       {/* Modals */}
-      <CreateCourseModal
-        isOpen={isCourseModalOpen}
-        onClose={() => setIsCourseModalOpen(false)}
-        onSuccess={() => {
-          queryClient.invalidateQueries({ queryKey: learningQueryKeys.courses.list(companyId) });
-          queryClient.invalidateQueries({ queryKey: learningQueryKeys.kpis(companyId) });
-        }}
-        companyId={companyId}
-        providers={providers}
-      />
+      {canManage && (
+        <>
+          <CreateCourseModal
+            isOpen={isCourseModalOpen}
+            onClose={() => setIsCourseModalOpen(false)}
+            onSuccess={() => {
+              queryClient.invalidateQueries({ queryKey: learningQueryKeys.courses.list(companyId) });
+              queryClient.invalidateQueries({ queryKey: learningQueryKeys.kpis(companyId) });
+            }}
+            companyId={companyId}
+            providers={providers}
+          />
 
-      <CreateSessionModal
-        isOpen={isSessionModalOpen}
-        onClose={() => setIsSessionModalOpen(false)}
-        onSuccess={() => {
-          queryClient.invalidateQueries({ queryKey: learningQueryKeys.sessions.list(companyId) });
-          queryClient.invalidateQueries({ queryKey: learningQueryKeys.kpis(companyId) });
-        }}
-        companyId={companyId}
-        courses={courses}
-      />
+          <CreateSessionModal
+            isOpen={isSessionModalOpen}
+            onClose={() => setIsSessionModalOpen(false)}
+            onSuccess={() => {
+              queryClient.invalidateQueries({ queryKey: learningQueryKeys.sessions.list(companyId) });
+              queryClient.invalidateQueries({ queryKey: learningQueryKeys.kpis(companyId) });
+            }}
+            companyId={companyId}
+            courses={courses}
+          />
 
-      <EnrollmentModal
-        isOpen={isEnrollModalOpen}
-        onClose={() => {
-          setIsEnrollModalOpen(false);
-          setSelectedSession(null);
-        }}
-        onSuccess={() => {
-          queryClient.invalidateQueries({ queryKey: learningQueryKeys.sessions.list(companyId) });
-          queryClient.invalidateQueries({ queryKey: learningQueryKeys.enrollments.list(companyId) });
-          queryClient.invalidateQueries({ queryKey: learningQueryKeys.kpis(companyId) });
-        }}
-        companyId={companyId}
-        session={selectedSession}
-        employees={employees}
-      />
+          <EnrollmentModal
+            isOpen={isEnrollModalOpen}
+            onClose={() => {
+              setIsEnrollModalOpen(false);
+              setSelectedSession(null);
+            }}
+            onSuccess={() => {
+              queryClient.invalidateQueries({ queryKey: learningQueryKeys.sessions.list(companyId) });
+              queryClient.invalidateQueries({ queryKey: learningQueryKeys.enrollments.list(companyId) });
+              queryClient.invalidateQueries({ queryKey: learningQueryKeys.kpis(companyId) });
+            }}
+            companyId={companyId}
+            session={selectedSession}
+            employees={employees}
+          />
 
-      <CreateSkillModal
-        isOpen={isSkillModalOpen}
-        onClose={() => setIsSkillModalOpen(false)}
-        onSuccess={() => {
-          queryClient.invalidateQueries({ queryKey: learningQueryKeys.skills.list(companyId) });
-          queryClient.invalidateQueries({ queryKey: learningQueryKeys.kpis(companyId) });
-        }}
-        companyId={companyId}
-      />
+          <CreateSkillModal
+            isOpen={isSkillModalOpen}
+            onClose={() => setIsSkillModalOpen(false)}
+            onSuccess={() => {
+              queryClient.invalidateQueries({ queryKey: learningQueryKeys.skills.list(companyId) });
+              queryClient.invalidateQueries({ queryKey: learningQueryKeys.kpis(companyId) });
+            }}
+            companyId={companyId}
+          />
 
-      <EmployeeCertificationModal
-        isOpen={isCertModalOpen}
-        onClose={() => setIsCertModalOpen(false)}
-        onSuccess={() => {
-          queryClient.invalidateQueries({ queryKey: learningQueryKeys.certifications.employeeList(companyId) });
-          queryClient.invalidateQueries({ queryKey: learningQueryKeys.kpis(companyId) });
-        }}
-        companyId={companyId}
-        certificationsCatalog={certCatalog}
-        employees={employees}
-      />
+          <EmployeeCertificationModal
+            isOpen={isCertModalOpen}
+            onClose={() => setIsCertModalOpen(false)}
+            onSuccess={() => {
+              queryClient.invalidateQueries({ queryKey: learningQueryKeys.certifications.employeeList(companyId) });
+              queryClient.invalidateQueries({ queryKey: learningQueryKeys.kpis(companyId) });
+            }}
+            companyId={companyId}
+            certificationsCatalog={certCatalog}
+            employees={employees}
+          />
 
-      <VerifyCertificateModal
-        isOpen={isVerifyModalOpen}
-        onClose={() => {
-          setIsVerifyModalOpen(false);
-          setSelectedCert(null);
-        }}
-        onSuccess={() => {
-          queryClient.invalidateQueries({ queryKey: learningQueryKeys.certifications.employeeList(companyId) });
-          queryClient.invalidateQueries({ queryKey: learningQueryKeys.kpis(companyId) });
-        }}
-        companyId={companyId}
-        cert={selectedCert}
-        currentUserId={currentUserId}
-      />
+          <VerifyCertificateModal
+            isOpen={isVerifyModalOpen}
+            onClose={() => {
+              setIsVerifyModalOpen(false);
+              setSelectedCert(null);
+            }}
+            onSuccess={() => {
+              queryClient.invalidateQueries({ queryKey: learningQueryKeys.certifications.employeeList(companyId) });
+              queryClient.invalidateQueries({ queryKey: learningQueryKeys.kpis(companyId) });
+            }}
+            companyId={companyId}
+            cert={selectedCert}
+            currentUserId={currentUserId}
+          />
+        </>
+      )}
     </div>
   );
 };

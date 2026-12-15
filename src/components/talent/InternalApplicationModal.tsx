@@ -19,6 +19,7 @@ import { Textarea } from "../ui/textarea";
 import { toast } from "sonner";
 import { Send, CheckCircle2, AlertCircle } from "lucide-react";
 import { applyForInternalOpportunity } from "../../lib/data/talent-repository";
+import { useApp } from "../../lib/context/AppContext";
 import type { InternalOpportunity } from "../../lib/domains/talent";
 
 interface InternalApplicationModalProps {
@@ -38,18 +39,25 @@ export const InternalApplicationModal: React.FC<InternalApplicationModalProps> =
   opportunity,
   employeeId,
 }) => {
+  const { company, currentUser } = useApp();
+  const effectiveCompanyId = companyId || company?.id || "";
+  const effectiveEmployeeId = employeeId || currentUser?.id || "";
   const [loading, setLoading] = useState(false);
   const [notes, setNotes] = useState("");
   const [submittedScore, setSubmittedScore] = useState<number | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!effectiveCompanyId || !effectiveEmployeeId) {
+      toast.error("تعذر تحديد المنشأة أو هوية الموظف الحالي لتقديم الطلب.");
+      return;
+    }
     try {
       setLoading(true);
       const res = await applyForInternalOpportunity({
-        companyId,
+        companyId: effectiveCompanyId,
         opportunityId: opportunity.id,
-        employeeId,
+        employeeId: effectiveEmployeeId,
         notes: notes || undefined,
       });
 

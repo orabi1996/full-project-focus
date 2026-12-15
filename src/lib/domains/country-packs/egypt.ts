@@ -43,15 +43,15 @@ export const EGYPT_SOURCES: Record<string, StatutoryRuleMetadata> = {
     notes: "حد الإعفاء الشخصي السنوي 20,000 ج.م والشرائح تصاعدية من 0% حتى 27.5%.",
   },
   laborLaw: {
-    ruleCode: "EG_MOL_LAW_12",
+    ruleCode: "EG_MOL_LAW_14_2025",
     sourceAuthority: "وزارة العمل المصرية (MOL)",
-    sourceTitle: "قانون العمل المصري الموحد رقم 12 لسنة 2003",
-    publicationRef: "الجريدة الرسمية - العدد 14 مكرر بتاريخ 7 أبريل 2003",
+    sourceTitle: "قانون العمل المصري رقم 14 لسنة 2025 (المحدّث لقانون العمل الموحد رقم 12 لسنة 2003)",
+    publicationRef: "الجريدة الرسمية - قانون 12 لسنة 2003 وتعديله بقانون العمل رقم 14 لسنة 2025",
     sourceUrl: "https://www.manpower.gov.eg",
-    effectiveFrom: "2003-07-01",
+    effectiveFrom: "2025-09-01",
     verifiedAt: "2026-01-01T00:00:00Z",
-    ruleVersion: "EG-MOL-2003.1",
-    notes: "ساعات العمل 8 يومياً و48 أسبوعياً، فترة التجربة بحد أقصى 3 أشهر، وإجازة سنوية 21/30 يوماً.",
+    ruleVersion: "EG-MOL-2026.1",
+    notes: "ساعات العمل 8 يومياً و48 أسبوعياً، فترة التجربة بحد أقصى 3 أشهر، إجازة الوضع المدفوعة 120 يوماً (4 أشهر)، وإجازة سنوية 21/30 يوماً.",
   },
 };
 

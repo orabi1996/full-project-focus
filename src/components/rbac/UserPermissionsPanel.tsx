@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from "react";
 import { useApp } from "../../lib/context/AppContext";
+import { canManageModule } from "../../lib/auth/permissions";
 import {
   Users,
   Search,
@@ -11,6 +12,7 @@ import {
   Sliders,
   Check,
   Building2,
+  Lock,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -68,8 +70,15 @@ const DOMAIN_SECTIONS: DomainConfig[] = [
   },
 ];
 
-export const UserPermissionsPanel: React.FC = () => {
+interface UserPermissionsPanelProps {
+  readOnly?: boolean;
+}
+
+export const UserPermissionsPanel: React.FC<UserPermissionsPanelProps> = ({
+  readOnly = false,
+}) => {
   const {
+    currentRole,
     employees,
     orgUnits,
     permissionGroups,
@@ -79,6 +88,8 @@ export const UserPermissionsPanel: React.FC = () => {
     addUsersToGroup,
     removeUserFromGroup,
   } = useApp();
+
+  const isReadOnly = Boolean(readOnly) || !canManageModule(currentRole, "rbac");
 
   const [selectedUserId, setSelectedUserId] = useState<string>(
     employees[0]?.id || "emp-01",
@@ -175,7 +186,7 @@ export const UserPermissionsPanel: React.FC = () => {
   };
 
   const handleToggleGroup = (groupId: string, isMember: boolean) => {
-    if (!selectedEmployee) return;
+    if (isReadOnly || !selectedEmployee) return;
     if (isMember) {
       removeUserFromGroup(groupId, selectedEmployee.id);
     } else {
@@ -187,12 +198,12 @@ export const UserPermissionsPanel: React.FC = () => {
     screenId: string,
     actions: ScreenActionPermissions,
   ) => {
-    if (!selectedEmployee) return;
+    if (isReadOnly || !selectedEmployee) return;
     updateUserScreenPermissions(selectedEmployee.id, screenId, actions);
   };
 
   const handleResetOverrides = () => {
-    if (!selectedEmployee) return;
+    if (isReadOnly || !selectedEmployee) return;
     resetUserScreenPermissions(selectedEmployee.id);
   };
 
@@ -365,7 +376,7 @@ export const UserPermissionsPanel: React.FC = () => {
                   </div>
                 </div>
 
-                {hasAnyOverrides && (
+                {!isReadOnly && hasAnyOverrides && (
                   <Button
                     variant="outline"
                     size="sm"
@@ -383,7 +394,9 @@ export const UserPermissionsPanel: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-black text-foreground flex items-center gap-1.5">
                     <Shield className="h-4 w-4 text-primary" />
-                    المجموعات التي ينتمي إليها الموظف (انقر لتعديل الانضمام):
+                    {isReadOnly
+                      ? "المجموعات التي ينتمي إليها الموظف (للمراجعة فقط):"
+                      : "المجموعات التي ينتمي إليها الموظف (انقر لتعديل الانضمام):"}
                   </span>
                   <Badge variant="secondary" className="text-[10px] font-bold rounded-full px-2">
                     عضو في {userGroups.length} مجموعات
@@ -396,8 +409,11 @@ export const UserPermissionsPanel: React.FC = () => {
                     return (
                       <div
                         key={grp.id}
-                        onClick={() => handleToggleGroup(grp.id, isMember)}
-                        className={`p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between select-none ${
+                        aria-disabled={isReadOnly}
+                        onClick={isReadOnly ? undefined : () => handleToggleGroup(grp.id, isMember)}
+                        className={`p-3 rounded-2xl border transition-all flex items-center justify-between select-none ${
+                          isReadOnly ? "cursor-default" : "cursor-pointer"
+                        } ${
                           isMember
                             ? "border-primary bg-primary/10 shadow-2xs font-bold"
                             : "border-border/70 hover:bg-muted/40 bg-muted/20 opacity-75"
@@ -407,6 +423,7 @@ export const UserPermissionsPanel: React.FC = () => {
                           <input
                             type="checkbox"
                             checked={isMember}
+                            disabled={isReadOnly}
                             onChange={() => {}}
                             className="rounded text-primary focus:ring-primary h-4 w-4 pointer-events-none"
                           />
@@ -485,6 +502,7 @@ export const UserPermissionsPanel: React.FC = () => {
                               key={screen.id}
                               screen={screen}
                               permissions={eff}
+                              readOnly={isReadOnly}
                               onChange={(nextPerm) =>
                                 handleUpdateUserScreen(screen.id, nextPerm)
                               }
@@ -498,27 +516,36 @@ export const UserPermissionsPanel: React.FC = () => {
               </div>
 
               {/* Save Bar */}
-              <div className="sticky bottom-4 z-20 bg-card/95 backdrop-blur-md p-4 rounded-3xl border border-border/80 shadow-lg flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                  <span className="text-xs font-bold text-foreground">
-                    تم تطبيق الصلاحيات للمستخدم ({selectedEmployee.firstNameAr} {selectedEmployee.lastNameAr})
+              {!isReadOnly ? (
+                <div className="sticky bottom-4 z-20 bg-card/95 backdrop-blur-md p-4 rounded-3xl border border-border/80 shadow-lg flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                    <span className="text-xs font-bold text-foreground">
+                      تم تطبيق الصلاحيات للمستخدم ({selectedEmployee.firstNameAr} {selectedEmployee.lastNameAr})
+                    </span>
+                  </div>
+
+                  <Button
+                    onClick={() =>
+                      toast.success(
+                        `تم حفظ وتأكيد صلاحيات المستخدم (${selectedEmployee.firstNameAr}) بنجاح!`,
+                      )
+                    }
+                    size="sm"
+                    className="rounded-full text-xs font-bold gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-6 h-9 shadow-xs"
+                  >
+                    <Check className="h-4 w-4" />
+                    تأكيد وحفظ الصلاحيات
+                  </Button>
+                </div>
+              ) : (
+                <div className="bg-amber-500/10 p-4 rounded-3xl border border-amber-500/30 flex items-center gap-2.5 text-amber-800 dark:text-amber-300">
+                  <Lock className="h-4 w-4 shrink-0" />
+                  <span className="text-xs font-bold">
+                    وضع المراجعة والتدقيق (قراءة فقط): لا يملك دورك الحالي صلاحية تعديل صلاحيات المستخدمين أو حفظ تغييرات عليها.
                   </span>
                 </div>
-
-                <Button
-                  onClick={() =>
-                    toast.success(
-                      `تم حفظ وتأكيد صلاحيات المستخدم (${selectedEmployee.firstNameAr}) بنجاح!`,
-                    )
-                  }
-                  size="sm"
-                  className="rounded-full text-xs font-bold gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-6 h-9 shadow-xs"
-                >
-                  <Check className="h-4 w-4" />
-                  تأكيد وحفظ الصلاحيات
-                </Button>
-              </div>
+              )}
             </div>
           </div>
         )}

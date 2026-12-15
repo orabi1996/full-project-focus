@@ -26,6 +26,7 @@ import {
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useApp } from "../../lib/context/AppContext";
+import { canManageModule } from "../../lib/auth/permissions";
 import {
   fetchOnboardingKpisRecord,
   fetchOnboardingCases,
@@ -64,6 +65,7 @@ import { ManagerOnboardingView } from "./ManagerOnboardingView";
 export const OnboardingView: React.FC = () => {
   const navigate = useNavigate();
   const { company, employees, currentRole } = useApp();
+  const canManageOnboarding = canManageModule(currentRole, "onboarding");
   const companyId = company?.id || employees[0]?.subsidiaryId || "default";
 
   const [activeTab, setActiveTab] = useState<
@@ -164,6 +166,10 @@ export const OnboardingView: React.FC = () => {
   };
 
   const handleTaskStatusToggle = async (task: OnboardingTask) => {
+    if (!canManageOnboarding) {
+      toast.error("ليس لديك صلاحية تحديث مهام التهيئة");
+      return;
+    }
     const nextStatus = task.status === "completed" ? "pending" : "completed";
     try {
       const res = await updateOnboardingTaskStatus(task.id, nextStatus);
@@ -182,6 +188,10 @@ export const OnboardingView: React.FC = () => {
   };
 
   const handleVerifyDocument = async (requirementId: string, status: "verified" | "rejected", reason?: string) => {
+    if (!canManageOnboarding) {
+      toast.error("ليس لديك صلاحية اعتماد أو رفض وثائق التهيئة");
+      return;
+    }
     try {
       const res = await verifyOnboardingDocument(requirementId, status, reason);
       if (!res.ok) {
@@ -201,6 +211,10 @@ export const OnboardingView: React.FC = () => {
   };
 
   const handleCompleteCase = async (c: OnboardingCase) => {
+    if (!canManageOnboarding) {
+      toast.error("ليس لديك صلاحية اعتماد المباشرة وإغلاق ملف التهيئة");
+      return;
+    }
     try {
       const tasks = await fetchOnboardingTasks(c.id);
       const docs = await fetchOnboardingDocumentRequirements(c.id);
@@ -264,13 +278,15 @@ export const OnboardingView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
-          <button
-            onClick={() => navigate({ to: "/setup?tab=onboarding_setup" as any })}
-            className="px-3.5 py-2.5 text-xs font-bold rounded-xl border border-input bg-card hover:bg-muted text-foreground flex items-center gap-2 transition-colors"
-          >
-            <Settings className="h-4 w-4 text-primary" />
-            تهيئة قوالب المباشرة وسياسات التجربة
-          </button>
+          {canManageOnboarding && (
+            <button
+              onClick={() => navigate({ to: "/setup?tab=onboarding_setup" as any })}
+              className="px-3.5 py-2.5 text-xs font-bold rounded-xl border border-input bg-card hover:bg-muted text-foreground flex items-center gap-2 transition-colors"
+            >
+              <Settings className="h-4 w-4 text-primary" />
+              تهيئة قوالب المباشرة وسياسات التجربة
+            </button>
+          )}
 
           <button
             onClick={loadData}
@@ -281,13 +297,15 @@ export const OnboardingView: React.FC = () => {
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
           </button>
 
-          <button
-            onClick={() => setIsCreateModalOpen(true)}
-            className="px-4 py-2.5 text-xs font-bold rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 flex items-center gap-2 shadow-sm transition-all"
-          >
-            <Plus className="h-4 w-4" />
-            بدء تهيئة موظف جديد
-          </button>
+          {canManageOnboarding && (
+            <button
+              onClick={() => setIsCreateModalOpen(true)}
+              className="px-4 py-2.5 text-xs font-bold rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 flex items-center gap-2 shadow-sm transition-all"
+            >
+              <Plus className="h-4 w-4" />
+              بدء تهيئة موظف جديد
+            </button>
+          )}
         </div>
       </div>
 
@@ -485,7 +503,9 @@ export const OnboardingView: React.FC = () => {
 
             {cases.length === 0 ? (
               <div className="p-8 text-center rounded-2xl border border-dashed border-border text-muted-foreground text-sm">
-                لا توجد حالات تهيئة نشطة حالياً. يمكنك بدء أول حالة بالضغط على "بدء تهيئة موظف جديد".
+                {canManageOnboarding
+                  ? 'لا توجد حالات تهيئة نشطة حالياً. يمكنك بدء أول حالة بالضغط على "بدء تهيئة موظف جديد".'
+                  : "لا توجد حالات تهيئة نشطة حالياً."}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -736,14 +756,16 @@ export const OnboardingView: React.FC = () => {
                       مراجعة المتطلبات
                     </button>
 
-                    <button
-                      onClick={() => handleCompleteCase(c)}
-                      disabled={c.readinessStatus !== "ready"}
-                      className="px-4 py-1.5 text-xs font-bold rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors flex items-center gap-1.5"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      اعتماد المباشرة وإنهاء التهيئة
-                    </button>
+                    {canManageOnboarding && (
+                      <button
+                        onClick={() => handleCompleteCase(c)}
+                        disabled={c.readinessStatus !== "ready"}
+                        className="px-4 py-1.5 text-xs font-bold rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors flex items-center gap-1.5"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        اعتماد المباشرة وإنهاء التهيئة
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -826,13 +848,19 @@ export const OnboardingView: React.FC = () => {
                         </td>
                         <td className="p-3.5 text-center">
                           {p.status !== "confirmed" && p.status !== "failed" ? (
-                            <button
-                              onClick={() => setSelectedProbationCase(p)}
-                              className="px-3 py-1.5 text-xs font-bold rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 transition-colors inline-flex items-center gap-1.5 shadow-xs"
-                            >
-                              <Award className="h-3.5 w-3.5" />
-                              اتخاذ القرار
-                            </button>
+                            canManageOnboarding ? (
+                              <button
+                                onClick={() => setSelectedProbationCase(p)}
+                                className="px-3 py-1.5 text-xs font-bold rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 transition-colors inline-flex items-center gap-1.5 shadow-xs"
+                              >
+                                <Award className="h-3.5 w-3.5" />
+                                اتخاذ القرار
+                              </button>
+                            ) : (
+                              <span className="text-muted-foreground font-semibold">
+                                قيد المتابعة
+                              </span>
+                            )
                           ) : (
                             <span className="text-muted-foreground font-semibold">
                               {p.finalDecision === "confirmed" ? "تثبيت معتمد" : "تم إنهاء الخدمة"}
@@ -859,13 +887,15 @@ export const OnboardingView: React.FC = () => {
                 لإدارة قوالب التهيئة ومكتبة المهام المعيارية وسياسات فترة التجربة، انتقل إلى مركز التهيئة والحوكمة.
               </p>
             </div>
-            <button
-              onClick={() => navigate({ to: "/setup?tab=onboarding_setup" as any })}
-              className="px-3.5 py-2 text-xs font-bold rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 flex items-center gap-1.5 shrink-0"
-            >
-              <Settings className="h-3.5 w-3.5" />
-              فتح شاشة تهيئة القوالب وسياسات التجربة
-            </button>
+            {canManageOnboarding && (
+              <button
+                onClick={() => navigate({ to: "/setup?tab=onboarding_setup" as any })}
+                className="px-3.5 py-2 text-xs font-bold rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 flex items-center gap-1.5 shrink-0"
+              >
+                <Settings className="h-3.5 w-3.5" />
+                فتح شاشة تهيئة القوالب وسياسات التجربة
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1015,7 +1045,8 @@ export const OnboardingView: React.FC = () => {
                         <div className="flex items-center gap-3">
                           <button
                             onClick={() => handleTaskStatusToggle(t)}
-                            className={`h-5 w-5 rounded-md border flex items-center justify-center transition-colors ${
+                            disabled={!canManageOnboarding}
+                            className={`h-5 w-5 rounded-md border flex items-center justify-center transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
                               t.status === "completed"
                                 ? "bg-emerald-600 border-emerald-600 text-white"
                                 : "border-input bg-background"
@@ -1069,24 +1100,26 @@ export const OnboardingView: React.FC = () => {
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-2">
-                          {d.status !== "verified" && (
-                            <button
-                              onClick={() => handleVerifyDocument(d.id, "verified")}
-                              className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
-                            >
-                              اعتماد
-                            </button>
-                          )}
-                          {d.status !== "rejected" && (
-                            <button
-                              onClick={() => setRejectingDocId(d.id)}
-                              className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 transition-colors"
-                            >
-                              رفض مع السبب
-                            </button>
-                          )}
-                        </div>
+                        {canManageOnboarding && (
+                          <div className="flex items-center gap-2">
+                            {d.status !== "verified" && (
+                              <button
+                                onClick={() => handleVerifyDocument(d.id, "verified")}
+                                className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
+                              >
+                                اعتماد
+                              </button>
+                            )}
+                            {d.status !== "rejected" && (
+                              <button
+                                onClick={() => setRejectingDocId(d.id)}
+                                className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 transition-colors"
+                              >
+                                رفض مع السبب
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -1101,13 +1134,15 @@ export const OnboardingView: React.FC = () => {
                     إغلاق
                   </button>
 
-                  <button
-                    onClick={() => handleCompleteCase(selectedCaseDetail)}
-                    className="px-5 py-2 text-xs font-bold rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 flex items-center gap-1.5 shadow-sm"
-                  >
-                    <CheckCircle2 className="h-4 w-4" />
-                    إكمال ملف التهيئة والمباشرة
-                  </button>
+                  {canManageOnboarding && (
+                    <button
+                      onClick={() => handleCompleteCase(selectedCaseDetail)}
+                      className="px-5 py-2 text-xs font-bold rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 flex items-center gap-1.5 shadow-sm"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      إكمال ملف التهيئة والمباشرة
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -1116,7 +1151,7 @@ export const OnboardingView: React.FC = () => {
       )}
 
       {/* Rejection Reason Modal */}
-      {rejectingDocId && (
+      {canManageOnboarding && rejectingDocId && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
           <div className="w-full max-w-sm rounded-2xl bg-card border border-border p-5 space-y-4 shadow-2xl">
             <h4 className="text-sm font-bold text-foreground">تسجيل سبب رفض الوثيقة</h4>
@@ -1148,14 +1183,14 @@ export const OnboardingView: React.FC = () => {
 
       {/* Modals */}
       <CreateOnboardingCaseModal
-        isOpen={isCreateModalOpen}
+        isOpen={canManageOnboarding && isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
         onSuccess={loadData}
         templates={templates}
       />
 
       <ProbationDecisionModal
-        isOpen={!!selectedProbationCase}
+        isOpen={canManageOnboarding && !!selectedProbationCase}
         onClose={() => setSelectedProbationCase(null)}
         onSuccess={loadData}
         probationCase={selectedProbationCase}

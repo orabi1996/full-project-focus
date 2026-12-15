@@ -14,7 +14,15 @@ import {
   type EgyptTaxBracketSlice,
   type StatutoryRuleMetadata,
 } from "./egypt";
-import { SAUDI_SOURCES, calculateSaudiSocialInsurance } from "./saudi-arabia";
+import {
+  SAUDI_SOURCES,
+  SAUDI_NITAQAT_2026_THRESHOLDS,
+  calculateSaudiSocialInsurance,
+  getSaudiNitaqatWageWeight,
+  calculateWeightedNitaqatRate,
+  type NitaqatEmployeeInput,
+  type WeightedNitaqatResult,
+} from "./saudi-arabia";
 import { QATAR_SOURCES, calculateQatarSocialInsurance } from "./qatar";
 import { OMAN_SOURCES, calculateOmanSocialInsurance } from "./oman";
 import { BAHRAIN_SOURCES, calculateBahrainSocialInsurance } from "./bahrain";
@@ -64,6 +72,7 @@ export interface CountryPackConfig {
   standardWorkingHoursPerWeek: number;
   ramadanWorkingHoursPerWeek?: number;
   maxProbationMonths: number;
+  maxProbationDays?: number;
   maxProbationDaysStandard: number;
   maxProbationDaysExtended?: number;
   standardNoticeDays: number;
@@ -89,6 +98,7 @@ export const COUNTRY_PACK_CATALOG: Record<CountryCode, CountryPackConfig> = {
     standardWorkingHoursPerDay: 8,
     standardWorkingHoursPerWeek: 48,
     maxProbationMonths: 3,
+    maxProbationDays: 90,
     maxProbationDaysStandard: 90,
     standardNoticeDays: 60,
     statutoryIdNameAr: "الرقم القومي (14 رقماً)",
@@ -111,7 +121,8 @@ export const COUNTRY_PACK_CATALOG: Record<CountryCode, CountryPackConfig> = {
     standardWorkingHoursPerDay: 8,
     standardWorkingHoursPerWeek: 48,
     ramadanWorkingHoursPerWeek: 36,
-    maxProbationMonths: 6, // 90 days extendable to 180 days with written agreement
+    maxProbationMonths: 6, // 2025-2026 Saudi Labor Law amendment: up to 180 days (90 standard + written extension to 180)
+    maxProbationDays: 180,
     maxProbationDaysStandard: 90,
     maxProbationDaysExtended: 180,
     standardNoticeDays: 60,
@@ -136,6 +147,7 @@ export const COUNTRY_PACK_CATALOG: Record<CountryCode, CountryPackConfig> = {
     standardWorkingHoursPerWeek: 48,
     ramadanWorkingHoursPerWeek: 36,
     maxProbationMonths: 6,
+    maxProbationDays: 180,
     maxProbationDaysStandard: 180,
     standardNoticeDays: 30,
     statutoryIdNameAr: "البطاقة الشخصية القطرية QID (11 رقماً)",
@@ -159,6 +171,7 @@ export const COUNTRY_PACK_CATALOG: Record<CountryCode, CountryPackConfig> = {
     standardWorkingHoursPerWeek: 40,
     ramadanWorkingHoursPerWeek: 30,
     maxProbationMonths: 3,
+    maxProbationDays: 90,
     maxProbationDaysStandard: 90,
     standardNoticeDays: 30,
     statutoryIdNameAr: "الرقم المدني العماني",
@@ -182,6 +195,7 @@ export const COUNTRY_PACK_CATALOG: Record<CountryCode, CountryPackConfig> = {
     standardWorkingHoursPerWeek: 48,
     ramadanWorkingHoursPerWeek: 36,
     maxProbationMonths: 3,
+    maxProbationDays: 90,
     maxProbationDaysStandard: 90,
     standardNoticeDays: 30,
     statutoryIdNameAr: "الرقم الشخصي البحريني CPR (9 أرقام)",
@@ -205,6 +219,7 @@ export const COUNTRY_PACK_CATALOG: Record<CountryCode, CountryPackConfig> = {
     standardWorkingHoursPerWeek: 48,
     ramadanWorkingHoursPerWeek: 36,
     maxProbationMonths: 6,
+    maxProbationDays: 180,
     maxProbationDaysStandard: 180,
     standardNoticeDays: 30,
     statutoryIdNameAr: "بطاقة الهوية الإماراتية EID (15 رقماً)",
@@ -228,6 +243,7 @@ export const COUNTRY_PACK_CATALOG: Record<CountryCode, CountryPackConfig> = {
     standardWorkingHoursPerWeek: 48,
     ramadanWorkingHoursPerWeek: 36,
     maxProbationMonths: 3,
+    maxProbationDays: 100,
     maxProbationDaysStandard: 100,
     standardNoticeDays: 90,
     statutoryIdNameAr: "البطاقة المدنية الكويتية (12 رقماً)",
@@ -880,6 +896,7 @@ export interface CountryLeavePolicyConfig {
   maternityLeavePaidDays: number;
   pilgrimageLeaveOnceDays: number;
   sickLeaveMaxDaysPerYear: number;
+  maxProbationDays?: number;
 }
 
 export const COUNTRY_LEAVE_POLICIES: Record<CountryCode, CountryLeavePolicyConfig> = {
@@ -888,18 +905,20 @@ export const COUNTRY_LEAVE_POLICIES: Record<CountryCode, CountryLeavePolicyConfi
     annualLeaveBaseDays: 21,
     annualLeaveSeniorDays: 30,
     seniorityThresholdYears: 10,
-    maternityLeavePaidDays: 90,
+    maternityLeavePaidDays: 120, // Egypt Labor Law 14/2025 (4 months paid maternity leave)
     pilgrimageLeaveOnceDays: 30,
     sickLeaveMaxDaysPerYear: 180,
+    maxProbationDays: 90,
   },
   SA: {
     countryCode: "SA",
     annualLeaveBaseDays: 21,
     annualLeaveSeniorDays: 30,
     seniorityThresholdYears: 5,
-    maternityLeavePaidDays: 70,
+    maternityLeavePaidDays: 84, // 2025-2026 Saudi Labor Law Article 151 amendment (12 weeks paid)
     pilgrimageLeaveOnceDays: 10,
     sickLeaveMaxDaysPerYear: 120,
+    maxProbationDays: 180, // 2025-2026 Saudi Labor Law Article 53 ceiling (180 days)
   },
   QA: {
     countryCode: "QA",
@@ -1713,7 +1732,12 @@ export {
   calculateEgyptPayrollTax,
   calculateEgyptSocialInsurance,
   SAUDI_SOURCES,
+  SAUDI_NITAQAT_2026_THRESHOLDS,
   calculateSaudiSocialInsurance,
+  getSaudiNitaqatWageWeight,
+  calculateWeightedNitaqatRate,
+  type NitaqatEmployeeInput,
+  type WeightedNitaqatResult,
   QATAR_SOURCES,
   calculateQatarSocialInsurance,
   OMAN_SOURCES,

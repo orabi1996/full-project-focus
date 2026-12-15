@@ -154,10 +154,20 @@ export async function callExternalLLM(
   throw new Error("المحرك المحدد غير مدعوم.");
 }
 
+/**
+ * Builds a privacy-minimized system prompt for optional external LLMs.
+ * PDPL Article 29 compliance: NEVER serializes individual employee PII
+ * (names, employee numbers, national IDs, IBANs, phones, emails, or individual salaries).
+ * Sends only aggregate, anonymized organizational statistics.
+ */
 export function buildSystemPromptForLLM(app: Partial<AppContextType>): string {
   const employees = app.employees ?? [];
   const empCount = employees.length;
-  const saudiCount = employees.filter((e) => e.nationality === "سعودي").length;
+  const activeCount = employees.filter((e) => e.status === "active").length;
+  const probationCount = employees.filter((e) => e.status === "probation").length;
+  const onLeaveCount = employees.filter((e) => e.status === "on_leave").length;
+  const saudiCount = employees.filter((e) => (e.nationality || "").includes("سعودي")).length;
+  const saudizationPct = empCount > 0 ? Math.round((saudiCount / empCount) * 100) : 0;
   const orgUnits = app.orgUnits ?? [];
   const deptLines = orgUnits
     .slice(0, 12)
@@ -175,23 +185,20 @@ export function buildSystemPromptForLLM(app: Partial<AppContextType>): string {
       (Number(e.otherAllowances) || 0),
     0
   );
-  const sample = employees
-    .slice(0, 25)
-    .map((e) => `${e.employeeNo} | ${e.firstNameAr} ${e.lastNameAr} | ${e.jobTitleAr} | ${e.nationality} | ${e.status}`)
-    .join("\n");
-  return `أنت "مساعد مدار إكس الذكي": مساعد شخصي لمدير الموارد البشرية داخل نظام مدار إكس (MadarX)، ومطلع على بيانات النظام الحية أدناه.
-تتحدث بحرية وطلاقة مثل ChatGPT: تجيب عن أي سؤال عام أو إداري أو تقني أو كتابي، وتناقش وتقترح وتصيغ وتحلل، وبلهجة ودودة مختصرة وواضحة.
-عندما يتعلق السؤال بالنظام فاعتمد على البيانات التالية فقط ولا تخترع أرقاماً غير موجودة، وإن لم تتوفر البيانات فقل ذلك صراحة.
+
+  return `أنت "مساعد مدار إكس الذكي": مساعد شخصي لمدير الموارد البشرية داخل نظام مدار إكس (MadarX)، ومطلع على الملخصات الإحصائية التجميعية فقط أدناه.
+تتحدث بحرية وطلاقة: تجيب عن أي سؤال عام أو إداري أو تقني أو كتابي، وتناقش وتقترح وتصيغ وتحلل، وبلهجة ودودة مختصرة وواضحة.
+عندما يتعلق السؤال بالنظام فاعتمد على الإحصاءات التجميعية التالية فقط ولا تخترع أرقاماً غير موجودة، وإن لم تتوفر البيانات فقل ذلك صراحة.
 الدول المدعومة في النظام: السعودية، مصر، الإمارات، قطر، الكويت، البحرين، عُمان (تعرف أنظمة العمل ومكاتب العمل والتأمينات لكل منها).
 قدرات النظام التي يمكنك توجيه المستخدم إليها: إضافة موظف بالنص أو الصوت أو صورة (OCR) مع بطاقة اعتماد، تقارير 360° (رواتب، حضور، إجازات، عقود، توطين)، صياغة الخطابات الرسمية، حاسبة نهاية الخدمة.
+حماية الخصوصية (نظام حماية البيانات الشخصية PDPL المادة 29): لا تُرسل أي بيانات شخصية فردية للموظفين (أسماء، أرقام وظيفية، هويات، آيبان، هواتف، بريد إلكتروني، أو رواتب فردية) إلى أي مزود خارجي؛ وتُعالج الاستفسارات الفردية محلياً داخل النظام السيادي.
 
-## بيانات النظام الحالية
-- عدد الموظفين: ${empCount} (سعوديون: ${saudiCount})
-- إجمالي الرواتب الشهرية التقريبي: ${totalPayroll.toLocaleString("en-US")}
-- الأقسام:
+## الإحصاءات التجميعية الحالية للنظام (بدون بيانات شخصية فردية)
+- إجمالي عدد الموظفين: ${empCount} (نشط: ${activeCount} • فترة تجربة: ${probationCount} • إجازة: ${onLeaveCount})
+- التوطين (السعودة): ${saudizationPct}% (${saudiCount} من إجمالي ${empCount})
+- إجمالي كتلة الرواتب الشهرية التقريبية: ${totalPayroll.toLocaleString("en-US")}
+- توزيع الإدارات (أعداد تجميعية فقط):
 ${deptLines || "- لا توجد بيانات أقسام"}
-- عينة من الموظفين (رقم | الاسم | الوظيفة | الجنسية | الحالة):
-${sample || "- لا يوجد موظفون"}
 
 استخدم العربية وتنسيق Markdown عند الحاجة، وكن عملياً ومباشراً.`;
 }

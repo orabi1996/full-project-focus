@@ -559,6 +559,19 @@ export const OrganizationView: React.FC = () => {
   };
 
   // 3. Work Location Handlers
+  const suggestNextLocationCode = () => {
+    const existingCodes = new Set(
+      workLocations.map((loc) => loc.code.trim().toUpperCase()),
+    );
+    let seq = workLocations.length + 1;
+    let candidate = `LOC-${String(seq).padStart(3, "0")}`;
+    while (existingCodes.has(candidate)) {
+      seq += 1;
+      candidate = `LOC-${String(seq).padStart(3, "0")}`;
+    }
+    return candidate;
+  };
+
   const resetLocForm = () => {
     setLocForm({
       nameAr: "",
@@ -582,10 +595,7 @@ export const OrganizationView: React.FC = () => {
       toast.error("يرجى إدخال اسم المقر / الفرع بالعربية");
       return;
     }
-    if (!locForm.code.trim()) {
-      toast.error("يرجى إدخال كود موقع العمل");
-      return;
-    }
+    const resolvedCode = locForm.code.trim() || suggestNextLocationCode();
     const latStr = String(locForm.latitude ?? "").trim();
     const lngStr = String(locForm.longitude ?? "").trim();
     const lat = latStr !== "" ? Number(latStr) : undefined;
@@ -608,7 +618,7 @@ export const OrganizationView: React.FC = () => {
       subsidiaryId: locForm.subsidiaryId || null,
       nameAr: locForm.nameAr.trim(),
       nameEn: locForm.nameEn.trim() || locForm.nameAr.trim(),
-      code: locForm.code.trim(),
+      code: resolvedCode,
       address: locForm.address.trim(),
       city: locForm.city || undefined,
       locationType: locForm.locationType,
@@ -2322,6 +2332,34 @@ export const OrganizationView: React.FC = () => {
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
               />
             </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1.5">
+                <label className="font-bold">كود موقع العمل (Code)</label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={locForm.code}
+                  onChange={(e) => setLocForm({ ...locForm, code: e.target.value })}
+                  placeholder={suggestNextLocationCode()}
+                  className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+                {!isEditLocOpen && (
+                  <p className="text-[10px] text-muted-foreground">
+                    يُولّد تلقائياً ({suggestNextLocationCode()}) عند تركه فارغاً
+                  </p>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-bold">المدينة</label>
+                <input
+                  type="text"
+                  value={locForm.city}
+                  onChange={(e) => setLocForm({ ...locForm, city: e.target.value })}
+                  placeholder="مثال: الرياض"
+                  className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+              </div>
+            </div>
             <div className="space-y-1.5">
               <label className="font-bold">العنوان التفصيلي</label>
               <input
@@ -2334,22 +2372,32 @@ export const OrganizationView: React.FC = () => {
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1.5">
-                <label className="font-bold">خط العرض (Latitude) *</label>
+                <label className="font-bold">خط العرض (Latitude)</label>
                 <input
                   type="number"
                   step="any"
                   value={locForm.latitude}
-                  onChange={(e) => setLocForm({ ...locForm, latitude: parseFloat(e.target.value) })}
+                  onChange={(e) =>
+                    setLocForm({
+                      ...locForm,
+                      latitude: e.target.value === "" ? "" : e.target.value,
+                    })
+                  }
                   className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="font-bold">خط الطول (Longitude) *</label>
+                <label className="font-bold">خط الطول (Longitude)</label>
                 <input
                   type="number"
                   step="any"
                   value={locForm.longitude}
-                  onChange={(e) => setLocForm({ ...locForm, longitude: parseFloat(e.target.value) })}
+                  onChange={(e) =>
+                    setLocForm({
+                      ...locForm,
+                      longitude: e.target.value === "" ? "" : e.target.value,
+                    })
+                  }
                   className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                 />
               </div>

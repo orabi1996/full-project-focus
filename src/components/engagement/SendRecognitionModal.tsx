@@ -24,6 +24,7 @@ import {
   sendEmployeeRecognition,
 } from "../../lib/data/engagement-repository";
 import type { RecognitionCategory, RecognitionBadge } from "../../lib/domains/engagement";
+import { useApp } from "../../lib/context/AppContext";
 
 interface SendRecognitionModalProps {
   isOpen: boolean;
@@ -42,6 +43,9 @@ export const SendRecognitionModal: React.FC<SendRecognitionModalProps> = ({
   senderId,
   employees,
 }) => {
+  const { company, currentUser } = useApp();
+  const effectiveCompanyId = companyId || company?.id || "";
+  const effectiveSenderId = senderId || currentUser?.id || "";
   const [loading, setLoading] = useState(false);
   const [recipientId, setRecipientId] = useState("");
   const [categories, setCategories] = useState<RecognitionCategory[]>([]);
@@ -52,16 +56,16 @@ export const SendRecognitionModal: React.FC<SendRecognitionModalProps> = ({
   const [visibility, setVisibility] = useState<string>("company");
 
   useEffect(() => {
-    if (isOpen && companyId) {
+    if (isOpen && effectiveCompanyId) {
       loadData();
     }
-  }, [isOpen, companyId]);
+  }, [isOpen, effectiveCompanyId]);
 
   const loadData = async () => {
     try {
       const [cats, bdgs] = await Promise.all([
-        fetchRecognitionCategories(companyId),
-        fetchRecognitionBadges(companyId),
+        fetchRecognitionCategories(effectiveCompanyId),
+        fetchRecognitionBadges(effectiveCompanyId),
       ]);
       setCategories(cats);
       setBadges(bdgs);
@@ -74,11 +78,15 @@ export const SendRecognitionModal: React.FC<SendRecognitionModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!effectiveCompanyId || !effectiveSenderId) {
+      toast.error("تعذر تحديد المنشأة أو هوية الموظف المرسل.");
+      return;
+    }
     if (!recipientId) {
       toast.error("يرجى اختيار الزميل المراد تكريمه");
       return;
     }
-    if (recipientId === senderId) {
+    if (recipientId === effectiveSenderId) {
       toast.error("لا يمكن إرسال شكر وتقدير لنفسك");
       return;
     }
@@ -90,8 +98,8 @@ export const SendRecognitionModal: React.FC<SendRecognitionModalProps> = ({
     try {
       setLoading(true);
       await sendEmployeeRecognition(
-        companyId,
-        senderId,
+        effectiveCompanyId,
+        effectiveSenderId,
         recipientId,
         selectedCategory || null,
         selectedBadge || null,
@@ -133,7 +141,7 @@ export const SendRecognitionModal: React.FC<SendRecognitionModalProps> = ({
             >
               <option value="">-- حدد الزميل --</option>
               {employees
-                .filter((e) => e.id !== senderId)
+                .filter((e) => e.id !== effectiveSenderId)
                 .map((e) => (
                   <option key={e.id} value={e.id}>
                     {e.name} {e.employeeNo ? `(${e.employeeNo})` : ""}

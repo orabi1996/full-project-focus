@@ -254,6 +254,12 @@ export const PerformanceView: React.FC = () => {
 
   const handleSubmitReview = async () => {
     if (!selectedAssignment) return;
+    const reviewCycle =
+      cycles.find((c) => c.id === selectedAssignment.cycleId) || activeCycle;
+    const goalsWeight = reviewCycle?.goalsWeightPct ?? 60;
+    const competenciesWeight =
+      reviewCycle?.competenciesWeightPct ?? Math.max(0, 100 - goalsWeight);
+
     const ok = await mutations.submitReview({
       assignmentId: selectedAssignment.id,
       scores: [
@@ -261,14 +267,14 @@ export const PerformanceView: React.FC = () => {
           item_type: "goal",
           item_id: "goals-aggregate",
           score: reviewScoreGoals,
-          weight_pct: 60,
+          weight_pct: goalsWeight,
           comment: "تقييم إنجاز الأهداف والمستهدفات الذكية",
         },
         {
           item_type: "competency",
           item_id: "competencies-aggregate",
           score: reviewScoreCompetencies,
-          weight_pct: 40,
+          weight_pct: competenciesWeight,
           comment: "تقييم الكفاءات السلوكية والقيادية",
         },
       ],
@@ -1434,10 +1440,26 @@ export const PerformanceView: React.FC = () => {
             </DialogDescription>
           </DialogHeader>
 
+          {(() => {
+            const reviewCycle =
+              cycles.find((c) => c.id === selectedAssignment?.cycleId) || activeCycle;
+            const goalsWeight = reviewCycle?.goalsWeightPct ?? 60;
+            const competenciesWeight =
+              reviewCycle?.competenciesWeightPct ?? Math.max(0, 100 - goalsWeight);
+            const totalWeight = goalsWeight + competenciesWeight;
+            const weightedScore =
+              totalWeight > 0
+                ? (
+                    (reviewScoreGoals * goalsWeight +
+                      reviewScoreCompetencies * competenciesWeight) /
+                    totalWeight
+                  ).toFixed(2)
+                : "0.00";
+            return (
           <div className="space-y-3.5 text-xs py-2">
             <div className="space-y-1">
               <label className="font-bold flex justify-between">
-                <span>درجة تحقيق الأهداف (Goals Score):</span>
+                <span>درجة تحقيق الأهداف (Goals Score — {goalsWeight}%):</span>
                 <span className="font-mono text-primary font-black">{reviewScoreGoals} / 5.0</span>
               </label>
               <input
@@ -1453,7 +1475,7 @@ export const PerformanceView: React.FC = () => {
 
             <div className="space-y-1">
               <label className="font-bold flex justify-between">
-                <span>درجة الكفاءات والسلوك (Competency Score):</span>
+                <span>درجة الكفاءات والسلوك (Competency Score — {competenciesWeight}%):</span>
                 <span className="font-mono text-primary font-black">{reviewScoreCompetencies} / 5.0</span>
               </label>
               <input
@@ -1465,6 +1487,11 @@ export const PerformanceView: React.FC = () => {
                 onChange={(e) => setReviewScoreCompetencies(Number(e.target.value))}
                 className="w-full accent-primary"
               />
+            </div>
+
+            <div className="flex items-center justify-between rounded-2xl bg-primary/5 border border-primary/20 px-3 py-2">
+              <span className="font-bold text-foreground">الدرجة الموزونة المتوقعة (أوزان الدورة):</span>
+              <span className="font-mono font-black text-primary">{weightedScore} / 5.0</span>
             </div>
 
             <div className="space-y-1">
@@ -1489,6 +1516,8 @@ export const PerformanceView: React.FC = () => {
               />
             </div>
           </div>
+            );
+          })()}
 
           <DialogFooter className="gap-2">
             <Button variant="ghost" onClick={() => setIsReviewModalOpen(false)} className="rounded-full text-xs font-bold">

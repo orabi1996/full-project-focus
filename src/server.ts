@@ -49,13 +49,14 @@ export default {
     try {
       const url = new URL(request.url);
       if (url.pathname === "/api/cron/run" && request.method === "POST") {
-        const expectedSecret = process.env["CRON_SECRET"];
-        const authHeader = request.headers.get("authorization");
-        const providedSecret =
-          request.headers.get("x-cron-secret") ||
-          (authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : authHeader);
+        const {
+          executeAutomatedDailyAttendanceRollup,
+          executeAutomatedMonthlyLeaveAccrual,
+          isAuthorizedCronRequest,
+          processQueuedBackgroundJobs,
+        } = await import("./lib/business/cron.functions");
 
-        if (!expectedSecret || providedSecret !== expectedSecret) {
+        if (!isAuthorizedCronRequest(request.headers)) {
           return new Response(JSON.stringify({ ok: false, error: "Unauthorized cron trigger" }), {
             status: 401,
             headers: { "content-type": "application/json" },
@@ -70,11 +71,6 @@ export default {
         }
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        const {
-          executeAutomatedDailyAttendanceRollup,
-          executeAutomatedMonthlyLeaveAccrual,
-          processQueuedBackgroundJobs,
-        } = await import("./lib/business/cron.functions");
 
         const task = body.task || "all";
         const report: Record<string, unknown> = {};

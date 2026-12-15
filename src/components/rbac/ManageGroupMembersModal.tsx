@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from "react";
 import { useApp } from "../../lib/context/AppContext";
+import { canManageModule } from "../../lib/auth/permissions";
 import {
   Dialog,
   DialogContent,
@@ -26,7 +27,7 @@ export const ManageGroupMembersModal: React.FC<ManageGroupMembersModalProps> = (
   open,
   onOpenChange,
 }) => {
-  const { employees, orgUnits, updatePermissionGroup } = useApp();
+  const { currentRole, employees, orgUnits, updatePermissionGroup } = useApp();
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
@@ -77,6 +78,10 @@ export const ManageGroupMembersModal: React.FC<ManageGroupMembersModalProps> = (
   };
 
   const handleSave = () => {
+    if (!canManageModule(currentRole, "rbac")) {
+      toast.error("غير مصرح لك بتعديل أعضاء مجموعات الصلاحيات.");
+      return;
+    }
     if (!group) return;
     updatePermissionGroup(group.id, { memberUserIds: selectedIds });
     toast.success(

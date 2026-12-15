@@ -48,6 +48,7 @@ import { toast } from "sonner";
 import { latestEmployeePayroll, employeeLeaveBalances } from "../../lib/utils/ess-records";
 import {
   PROFILE_CHANGE_FIELDS_CATALOG,
+  type ProfileChangeRequest,
   useAuthenticatedEmployeeContext,
   useMyProfileChangeRequests,
   useManagerTeamSummary,
@@ -122,7 +123,7 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
   const [isPunchCorrectionModalOpen, setIsPunchCorrectionModalOpen] = useState(false);
   const [isProfileChangeModalOpen, setIsProfileChangeModalOpen] = useState(false);
   const [isDirectEditModalOpen, setIsDirectEditModalOpen] = useState(false);
-  const [reviewingPcr, setReviewingPcr] = useState<any | null>(null);
+  const [reviewingPcr, setReviewingPcr] = useState<ProfileChangeRequest | null>(null);
   const [reviewNote, setReviewNote] = useState("");
 
   // Certificate State
@@ -147,11 +148,11 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
   const [pcrReason, setPcrReason] = useState("");
 
   // Direct Contact Edit State
-  const [directPhone, setDirectPhone] = useState(currentUser.phone || "0551234567");
-  const [directPersonalEmail, setDirectPersonalEmail] = useState("");
+  const [directPhone, setDirectPhone] = useState(currentUser.phone || "");
+  const [directPersonalEmail, setDirectPersonalEmail] = useState(currentUser.personalEmail || "");
   const [emergencyName, setEmergencyName] = useState(currentUser.emergencyContact?.name || "");
   const [emergencyPhone, setEmergencyPhone] = useState(currentUser.emergencyContact?.phone || "");
-  const [emergencyRelation, setEmergencyRelation] = useState(currentUser.emergencyContact?.relation || "أب");
+  const [emergencyRelation, setEmergencyRelation] = useState(currentUser.emergencyContact?.relation || "");
 
   // Profile resolution (server context preferred, fallback to AppContext currentUser)
   const empProfile = authContext?.employee || {
@@ -168,9 +169,9 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
     job_title_ar: currentUser.jobTitleAr,
     job_title_en: currentUser.jobTitleEn,
     department_id: currentUser.departmentId,
-    department_name: currentUser.departmentName || "تقنية المعلومات",
+    department_name: currentUser.departmentName || "",
     manager_id: currentUser.managerId || null,
-    manager_name: "سارة المنصور",
+    manager_name: currentUser.managerName || "",
     status: currentUser.status,
     hire_date: currentUser.hireDate,
     contract_type: currentUser.contractType || "full_time",
@@ -183,8 +184,8 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
     housing_allowance: currentUser.housingAllowance || 0,
     transport_allowance: currentUser.transportAllowance || 0,
     total_salary: currentUser.totalSalary,
-    bank_iban: currentUser.iban || "SA0380000000608010167519",
-    bank_name: currentUser.bankName || "مصرف الراجحي",
+    bank_iban: currentUser.iban || "",
+    bank_name: currentUser.bankName || "",
     emergency_contact: currentUser.emergencyContact || null,
   };
 
@@ -373,13 +374,19 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
     }
   };
 
-  const handleReviewPcr = async (status: "approved" | "rejected") => {
-    if (!reviewingPcr) return;
+  const handleReviewPcr = async (
+    status: "approved" | "rejected",
+    targetPcr?: ProfileChangeRequest | null,
+    explicitNote?: string
+  ) => {
+    const pcrToReview = targetPcr ?? reviewingPcr;
+    if (!pcrToReview) return;
+    const notes = (explicitNote !== undefined ? explicitNote : reviewNote).trim() || undefined;
     try {
       const res = await reviewPcrMutation.mutateAsync({
-        requestId: reviewingPcr.id,
+        requestId: pcrToReview.id,
         status,
-        reviewNotes: reviewNote.trim() || undefined,
+        reviewNotes: notes,
       });
       if (res.success) {
         toast.success(status === "approved" ? "تم اعتماد طلب التعديل وتحديث السجل" : "تم رفض الطلب");
@@ -387,6 +394,8 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
         setReviewNote("");
         void refetchPcr();
         void refetchTeamSummary();
+      } else {
+        toast.error(res.error || "تعذر تنفيذ الإجراء");
       }
     } catch (err: any) {
       toast.error(err?.message || "فشل تنفيذ الإجراء");
@@ -432,7 +441,7 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
                 <span>•</span>
                 <span className="flex items-center gap-1">
                   <Building2 className="h-3 w-3 text-primary/70" />
-                  {empProfile.department_name}
+                  {empProfile.department_name || "غير محدد"}
                 </span>
                 {empProfile.manager_name && (
                   <>
@@ -639,7 +648,7 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
                 </span>
               </div>
               <span className="text-[10px] text-muted-foreground truncate">
-                المقر: برج العليا (الرياض)
+                المقر: {currentUser.workLocationName || company.city || company.headquartersAddress || company.legalNameAr || "المقر الرئيسي"}
               </span>
             </div>
 
@@ -1127,11 +1136,11 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
                 </div>
                 <div className="py-2 flex justify-between">
                   <span className="text-muted-foreground">الإدارة / القسم:</span>
-                  <span className="font-bold text-foreground">{empProfile.department_name}</span>
+                  <span className="font-bold text-foreground">{empProfile.department_name || "غير محدد"}</span>
                 </div>
                 <div className="py-2 flex justify-between">
                   <span className="text-muted-foreground">المدير المباشر:</span>
-                  <span className="font-bold text-foreground">{empProfile.manager_name}</span>
+                  <span className="font-bold text-foreground">{empProfile.manager_name || "غير محدد"}</span>
                 </div>
                 <div className="py-2 flex justify-between">
                   <span className="text-muted-foreground">تاريخ المباشرة:</span>
@@ -1162,9 +1171,11 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
                 <div className="py-2 flex justify-between">
                   <span className="text-muted-foreground">رقم الهوية الوطنية / الإقامة:</span>
                   <span className="font-mono font-bold text-foreground">
-                    {showSensitiveData
-                      ? empProfile.national_id_or_iqama
-                      : `******${empProfile.national_id_or_iqama.slice(-4)}`}
+                    {empProfile.national_id_or_iqama
+                      ? showSensitiveData
+                        ? empProfile.national_id_or_iqama
+                        : `******${empProfile.national_id_or_iqama.slice(-4)}`
+                      : "غير مسجل"}
                   </span>
                 </div>
                 <div className="py-2 flex justify-between">
@@ -1233,14 +1244,16 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <div className="rounded-2xl border border-border/70 bg-muted/20 p-3 space-y-1">
                   <span className="text-muted-foreground block text-[11px]">اسم البنك:</span>
-                  <span className="font-black text-foreground text-sm">{empProfile.bank_name || "مصرف الراجحي"}</span>
+                  <span className="font-black text-foreground text-sm">{empProfile.bank_name || "غير مسجل"}</span>
                 </div>
                 <div className="rounded-2xl border border-border/70 bg-muted/20 p-3 space-y-1">
                   <span className="text-muted-foreground block text-[11px]">رقم الآيبان (IBAN):</span>
                   <span className="font-mono font-bold text-foreground text-xs">
-                    {showSensitiveData
-                      ? empProfile.bank_iban
-                      : `SA***${(empProfile.bank_iban || "").slice(-6)}`}
+                    {empProfile.bank_iban
+                      ? showSensitiveData
+                        ? empProfile.bank_iban
+                        : `SA***${empProfile.bank_iban.slice(-6)}`
+                      : "غير مسجل"}
                   </span>
                 </div>
                 <div className="rounded-2xl border border-border/70 bg-muted/20 p-3 space-y-1">
@@ -1407,7 +1420,15 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
                 <div className="space-y-3">
                   {profileChangeRequests
                     .filter((p) => p.status === "pending")
-                    .map((pcr) => (
+                    .map((pcr) => {
+                      const pcrEmployee = teamMembers.find((m) => m.id === pcr.employee_id);
+                      const requesterName =
+                        pcrEmployee?.full_name ||
+                        (pcr.employee_id === empProfile.id ? empProfile.full_name : "موظف الفريق");
+                      const requesterNo =
+                        pcrEmployee?.employee_no ||
+                        (pcr.employee_id === empProfile.id ? empProfile.employee_no : "");
+                      return (
                       <div
                         key={pcr.id}
                         className="rounded-3xl border border-border/80 bg-card p-4 sm:p-5 shadow-xs space-y-3"
@@ -1423,7 +1444,8 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
                               </span>
                             </div>
                             <p className="text-xs text-muted-foreground">
-                              الموظف: <strong>عبدالله العتيبي</strong> (EMP-005)
+                              الموظف: <strong>{requesterName}</strong>
+                              {requesterNo ? ` (${requesterNo})` : ""}
                             </p>
                           </div>
 
@@ -1462,10 +1484,8 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
                           </Button>
                           <Button
                             size="sm"
-                            onClick={() => {
-                              setReviewingPcr(pcr);
-                              void handleReviewPcr("approved");
-                            }}
+                            disabled={reviewPcrMutation.isPending}
+                            onClick={() => void handleReviewPcr("approved", pcr, "")}
                             className="rounded-2xl text-xs font-bold h-8 bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
                           >
                             <Check className="h-3.5 w-3.5 ml-1" />
@@ -1473,7 +1493,8 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
                           </Button>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                 </div>
               )}
             </div>
@@ -2228,7 +2249,7 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => void handleReviewPcr("rejected")}
+                onClick={() => void handleReviewPcr("rejected", reviewingPcr)}
                 disabled={reviewPcrMutation.isPending}
                 className="flex-1 rounded-full text-xs font-bold h-10 text-destructive border-destructive/30"
               >
@@ -2236,7 +2257,7 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
               </Button>
               <Button
                 size="sm"
-                onClick={() => void handleReviewPcr("approved")}
+                onClick={() => void handleReviewPcr("approved", reviewingPcr)}
                 disabled={reviewPcrMutation.isPending}
                 className="flex-1 rounded-full text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-10 shadow-xs"
               >

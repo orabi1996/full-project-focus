@@ -40,6 +40,8 @@ import { Input } from "../ui/input";
 import { Badge } from "../ui/badge";
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from "../ui/card";
 import { supabase } from "../../integrations/supabase/client";
+import { useApp } from "../../lib/context/AppContext";
+import { canManageModule } from "../../lib/auth/permissions";
 import { engagementQueryKeys } from "../../lib/query/engagement-query-keys";
 import {
   fetchEngagementKpis,
@@ -84,6 +86,10 @@ interface EngagementViewProps {
 export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propCompanyId }) => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { company, currentUser, currentRole } = useApp();
+  const canManage = canManageModule(currentRole, "engagement");
+  const companyId = propCompanyId || company?.id || "";
+  const currentEmployeeId = currentUser?.id || "";
   const [activeTab, setActiveTab] = useState("overview");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedSurveyId, setSelectedSurveyId] = useState<string>("");
@@ -97,65 +103,52 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
   const [isNominateModalOpen, setIsNominateModalOpen] = useState(false);
   const [isCreateQuestionOpen, setIsCreateQuestionOpen] = useState(false);
 
-  // Context resolution
-  const [companyId, setCompanyId] = useState<string>(propCompanyId || "");
-  const [currentEmployeeId, setCurrentEmployeeId] = useState<string>("");
+  // Context resolution (bound to active AppContext company & logged-in employee)
   const [employees, setEmployees] = useState<Array<{ id: string; name: string; employeeNo?: string }>>([]);
   const [departments, setDepartments] = useState<Array<{ id: string; name: string }>>([]);
 
   useEffect(() => {
+    let cancelled = false;
     async function resolveContext() {
-      let cId = propCompanyId;
-      if (!cId) {
-        const { data } = await (supabase as any)
-          .from("companies")
-          .select("id")
-          .limit(1)
-          .maybeSingle();
-        if (data) cId = data.id;
+      if (!companyId) return;
+
+      // Fetch company employees strictly scoped to active companyId
+      const { data: empData } = await (supabase as any)
+        .from("employees")
+        .select("id, first_name_ar, last_name_ar, employee_number")
+        .eq("company_id", companyId)
+        .limit(200);
+
+      if (!cancelled && empData) {
+        setEmployees(
+          empData.map((e: any) => ({
+            id: e.id,
+            name: `${e.first_name_ar} ${e.last_name_ar}`,
+            employeeNo: e.employee_number,
+          }))
+        );
       }
 
-      if (cId) {
-        setCompanyId(cId);
+      // Fetch departments strictly scoped to active companyId
+      const { data: deptData } = await (supabase as any)
+        .from("departments")
+        .select("id, name_ar")
+        .eq("company_id", companyId);
 
-        // Fetch company employees
-        const { data: empData } = await (supabase as any)
-          .from("employees")
-          .select("id, first_name_ar, last_name_ar, employee_number")
-          .eq("company_id", cId)
-          .limit(200);
-
-        if (empData) {
-          setEmployees(
-            empData.map((e: any) => ({
-              id: e.id,
-              name: `${e.first_name_ar} ${e.last_name_ar}`,
-              employeeNo: e.employee_number,
-            }))
-          );
-          if (empData.length > 0) {
-            setCurrentEmployeeId(empData[0].id);
-          }
-        }
-
-        // Fetch departments
-        const { data: deptData } = await (supabase as any)
-          .from("departments")
-          .select("id, name_ar")
-          .eq("company_id", cId);
-
-        if (deptData) {
-          setDepartments(
-            deptData.map((d: any) => ({
-              id: d.id,
-              name: d.name_ar,
-            }))
-          );
-        }
+      if (!cancelled && deptData) {
+        setDepartments(
+          deptData.map((d: any) => ({
+            id: d.id,
+            name: d.name_ar,
+          }))
+        );
       }
     }
     resolveContext();
-  }, [propCompanyId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [companyId]);
 
   // Queries
   const { data: kpis } = useQuery({
@@ -209,6 +202,10 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
 
   // Launch survey handler
   const handleLaunchSurvey = async (surveyId: string) => {
+    if (!canManage) {
+      toast.error("غير مصرح لك بإطلاق الاستبيانات.");
+      return;
+    }
     try {
       await launchSurveyInstance(companyId, surveyId);
       toast.success("تم إطلاق الاستبيان بنجاح وتوليد رموز المشاركة المشفرة");
@@ -220,6 +217,10 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
 
   // Recalculate analytics handler
   const handleRecalculate = async (surveyId: string) => {
+    if (!canManage) {
+      toast.error("غير مصرح لك بإعادة احتساب مؤشرات الاستبيان.");
+      return;
+    }
     try {
       await recalculateSurveyAnalytics(companyId, surveyId);
       toast.success("تمت إعادة احتساب نتائج ومؤشرات الاستبيان بنجاح");
@@ -255,17 +256,25 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            onClick={() => navigate({ to: "/setup?tab=engagement_setup" as any })}
-            variant="outline"
-            className="gap-2 text-xs font-bold"
-          >
-            <Settings className="h-4 w-4 text-primary" />
-            <span>تهيئة بنك الأسئلة وحملات التقدير</span>
-          </Button>
+          {canManage && (
+            <Button
+              onClick={() => navigate({ to: "/setup?tab=engagement_setup" as any })}
+              variant="outline"
+              className="gap-2 text-xs font-bold"
+            >
+              <Settings className="h-4 w-4 text-primary" />
+              <span>تهيئة بنك الأسئلة وحملات التقدير</span>
+            </Button>
+          )}
 
           <Button
-            onClick={() => setIsSendRecognitionOpen(true)}
+            onClick={() => {
+              if (!currentEmployeeId) {
+                toast.error("تعذر تحديد هوية الموظف الحالي لإرسال التقدير.");
+                return;
+              }
+              setIsSendRecognitionOpen(true);
+            }}
             variant="outline"
             className="gap-2 border-amber-300 text-amber-700 hover:bg-amber-50"
           >
@@ -273,22 +282,26 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
             <span>إرسال شكر وتقدير</span>
           </Button>
 
-          <Button
-            onClick={() => setIsCreateActionPlanOpen(true)}
-            variant="outline"
-            className="gap-2"
-          >
-            <Target className="h-4 w-4" />
-            <span>خطة عمل تحسين</span>
-          </Button>
+          {canManage && (
+            <Button
+              onClick={() => setIsCreateActionPlanOpen(true)}
+              variant="outline"
+              className="gap-2"
+            >
+              <Target className="h-4 w-4" />
+              <span>خطة عمل تحسين</span>
+            </Button>
+          )}
 
-          <Button
-            onClick={() => setIsCreateSurveyOpen(true)}
-            className="gap-2 bg-primary shadow-xs"
-          >
-            <Plus className="h-4 w-4" />
-            <span>إطلاق استبيان جديد</span>
-          </Button>
+          {canManage && (
+            <Button
+              onClick={() => setIsCreateSurveyOpen(true)}
+              className="gap-2 bg-primary shadow-xs"
+            >
+              <Plus className="h-4 w-4" />
+              <span>إطلاق استبيان جديد</span>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -475,6 +488,10 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
                         <Button
                           size="sm"
                           onClick={() => {
+                            if (!currentEmployeeId) {
+                              toast.error("تعذر تحديد هوية الموظف الحالي للمشاركة.");
+                              return;
+                            }
                             setSelectedSurveyId(s.id);
                             setIsTakeSurveyOpen(true);
                           }}
@@ -606,7 +623,7 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
                             </td>
                             <td className="p-3">
                               <div className="flex items-center justify-center gap-1.5">
-                                {s.status === "draft" && (
+                                {canManage && s.status === "draft" && (
                                   <Button
                                     size="sm"
                                     variant="outline"
@@ -622,6 +639,10 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
                                     size="sm"
                                     variant="default"
                                     onClick={() => {
+                                      if (!currentEmployeeId) {
+                                        toast.error("تعذر تحديد هوية الموظف الحالي للمشاركة.");
+                                        return;
+                                      }
                                       setSelectedSurveyId(s.id);
                                       setIsTakeSurveyOpen(true);
                                     }}
@@ -631,15 +652,17 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
                                     <span>مشاركة</span>
                                   </Button>
                                 )}
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={() => handleRecalculate(s.id)}
-                                  className="h-7 text-[11px] gap-1 text-muted-foreground"
-                                  title="إعادة احتساب المؤشرات"
-                                >
-                                  <RefreshCw className="h-3 w-3" />
-                                </Button>
+                                {canManage && (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => handleRecalculate(s.id)}
+                                    className="h-7 text-[11px] gap-1 text-muted-foreground"
+                                    title="إعادة احتساب المؤشرات"
+                                  >
+                                    <RefreshCw className="h-3 w-3" />
+                                  </Button>
+                                )}
                                 <Button
                                   size="sm"
                                   variant="secondary"
@@ -683,7 +706,7 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
                 ))}
               </select>
             </div>
-            {activeSurveyForAnalytics && (
+            {canManage && activeSurveyForAnalytics && (
               <Button
                 size="sm"
                 variant="outline"
@@ -896,13 +919,15 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
                 المبادرات المنبثقة من نتائج الاستبيانات والمكلفة للمدراء التنفيذيين.
               </p>
             </div>
-            <Button
-              onClick={() => setIsCreateActionPlanOpen(true)}
-              className="gap-2 text-xs"
-            >
-              <Plus className="h-4 w-4" />
-              <span>إنشاء خطة جديدة</span>
-            </Button>
+            {canManage && (
+              <Button
+                onClick={() => setIsCreateActionPlanOpen(true)}
+                className="gap-2 text-xs"
+              >
+                <Plus className="h-4 w-4" />
+                <span>إنشاء خطة جديدة</span>
+              </Button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -939,11 +964,13 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
                       <div className="space-y-1.5">
                         {plan.items.map((item) => (
                           <div key={item.id} className="flex items-center justify-between text-xs">
-                            <label className="flex items-center gap-2 cursor-pointer">
+                            <label className={`flex items-center gap-2 ${canManage ? "cursor-pointer" : "cursor-default"}`}>
                               <input
                                 type="checkbox"
                                 checked={item.status === "completed"}
+                                disabled={!canManage}
                                 onChange={async (e) => {
+                                  if (!canManage) return;
                                   try {
                                     await toggleActionItemStatus(
                                       item.id,
@@ -978,27 +1005,29 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
                   )}
 
                   {/* Status update actions */}
-                  <div className="flex items-center justify-end gap-2 pt-2 border-t">
-                    {plan.status !== "completed" && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={async () => {
-                          try {
-                            await updateEngagementActionPlan(plan.id, { status: "completed" });
-                            toast.success("تم تحديث حالة الخطة إلى مكتملة");
-                            refreshAll();
-                          } catch (err: any) {
-                            toast.error(err.message);
-                          }
-                        }}
-                        className="h-7 text-xs text-emerald-700 hover:bg-emerald-50"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        <span>تأكيد الإنجاز</span>
-                      </Button>
-                    )}
-                  </div>
+                  {canManage && (
+                    <div className="flex items-center justify-end gap-2 pt-2 border-t">
+                      {plan.status !== "completed" && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={async () => {
+                            try {
+                              await updateEngagementActionPlan(plan.id, { status: "completed" });
+                              toast.success("تم تحديث حالة الخطة إلى مكتملة");
+                              refreshAll();
+                            } catch (err: any) {
+                              toast.error(err.message);
+                            }
+                          }}
+                          className="h-7 text-xs text-emerald-700 hover:bg-emerald-50"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>تأكيد الإنجاز</span>
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </Card>
               );
             })}
@@ -1022,7 +1051,13 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
               </p>
             </div>
             <Button
-              onClick={() => setIsSendRecognitionOpen(true)}
+              onClick={() => {
+                if (!currentEmployeeId) {
+                  toast.error("تعذر تحديد هوية الموظف الحالي لإرسال التقدير.");
+                  return;
+                }
+                setIsSendRecognitionOpen(true);
+              }}
               className="gap-2 bg-amber-600 hover:bg-amber-700 text-white text-xs"
             >
               <Heart className="h-4 w-4 fill-white" />
@@ -1083,7 +1118,13 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
               </p>
             </div>
             <Button
-              onClick={() => setIsNominateModalOpen(true)}
+              onClick={() => {
+                if (!currentEmployeeId) {
+                  toast.error("تعذر تحديد هوية الموظف الحالي لتقديم الترشيح.");
+                  return;
+                }
+                setIsNominateModalOpen(true);
+              }}
               className="gap-2 text-xs"
             >
               <Award className="h-4 w-4" />
@@ -1124,7 +1165,13 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
                   <Button
                     size="sm"
                     variant="secondary"
-                    onClick={() => setIsNominateModalOpen(true)}
+                    onClick={() => {
+                      if (!currentEmployeeId) {
+                        toast.error("تعذر تحديد هوية الموظف الحالي لتقديم الترشيح.");
+                        return;
+                      }
+                      setIsNominateModalOpen(true);
+                    }}
                     className="h-7 text-xs gap-1"
                   >
                     <Plus className="h-3 w-3" />
@@ -1152,13 +1199,15 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
                 قاعدة الأسئلة المعيارية المصنفة حسب محاور تجربة الموظف.
               </p>
             </div>
-            <Button
-              onClick={() => setIsCreateQuestionOpen(true)}
-              className="gap-2 text-xs"
-            >
-              <Plus className="h-4 w-4" />
-              <span>إضافة سؤال لبنك الأسئلة</span>
-            </Button>
+            {canManage && (
+              <Button
+                onClick={() => setIsCreateQuestionOpen(true)}
+                className="gap-2 text-xs"
+              >
+                <Plus className="h-4 w-4" />
+                <span>إضافة سؤال لبنك الأسئلة</span>
+              </Button>
+            )}
           </div>
 
           <Card>
@@ -1225,7 +1274,7 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
       {/* ==================================================================== */}
       {/* MODALS HOOKUP                                                        */}
       {/* ==================================================================== */}
-      {isCreateSurveyOpen && (
+      {canManage && isCreateSurveyOpen && (
         <CreateSurveyModal
           isOpen={isCreateSurveyOpen}
           onClose={() => setIsCreateSurveyOpen(false)}
@@ -1234,7 +1283,7 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
         />
       )}
 
-      {isTakeSurveyOpen && activeSurveyForAnalytics && (
+      {isTakeSurveyOpen && activeSurveyForAnalytics && currentEmployeeId && (
         <TakeSurveyModal
           isOpen={isTakeSurveyOpen}
           onClose={() => setIsTakeSurveyOpen(false)}
@@ -1246,7 +1295,7 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
         />
       )}
 
-      {isSendRecognitionOpen && (
+      {isSendRecognitionOpen && currentEmployeeId && (
         <SendRecognitionModal
           isOpen={isSendRecognitionOpen}
           onClose={() => setIsSendRecognitionOpen(false)}
@@ -1257,7 +1306,7 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
         />
       )}
 
-      {isCreateActionPlanOpen && (
+      {canManage && isCreateActionPlanOpen && (
         <CreateActionPlanModal
           isOpen={isCreateActionPlanOpen}
           onClose={() => setIsCreateActionPlanOpen(false)}
@@ -1269,7 +1318,7 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
         />
       )}
 
-      {isNominateModalOpen && (
+      {isNominateModalOpen && currentEmployeeId && (
         <NominateCampaignModal
           isOpen={isNominateModalOpen}
           onClose={() => setIsNominateModalOpen(false)}
@@ -1281,7 +1330,7 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
         />
       )}
 
-      {isCreateQuestionOpen && (
+      {canManage && isCreateQuestionOpen && (
         <CreateQuestionModal
           isOpen={isCreateQuestionOpen}
           onClose={() => setIsCreateQuestionOpen(false)}

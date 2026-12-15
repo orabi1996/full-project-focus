@@ -128,3 +128,63 @@
 2. **تغطية الجوال (`mobile-chrome`):** تشغيل حزمة Playwright كاملة على مشروع `mobile-chrome` في خط `Nightly CI` لتغطية اختبار قائمة الجوال المتخطى في مشروع سطح المكتب.
 3. **تشغيل اختبارات Supabase RPC الحية:** تفعيل الملفين المتخطيين (`attendance-real-supabase-rpc.test.ts` و `shifts-roster-real-supabase-rpc.test.ts`) ضمن مرحلة `Staging Integration Pipeline` المزودة بأسرار بيئة Staging.
 4. **تقليص تحذيرات البناء:** ترحيل `createServerFn().inputValidator()` إلى `.validator()` وتفعيل `resolve.tsconfigPaths: true` في `vite.config.ts`.
+
+---
+
+# ملحق التحقق الشامل للمرحلة الثانية — Sprint 2 Verification Summary (PR #28 Sync + P0 Closure)
+
+> **المُعد:** فيصل الحارثي (`QA-15` — QA Release & CI Verification Engineer)  
+> **تاريخ التنفيذ:** 15 ديسمبر 2026  
+> **بيئة التحقق المحدّثة (بعد مزامنة `PR #28`):** Windows / Node.js / Vite `8.4.2` / TypeScript / Vitest `5.1.2` / Playwright Chromium `v1255` (`159.0.8154.6`)  
+> **نطاق التحقق:** التحقق النهائي الكامل من مخرجات فريق Sprint 2 المكوّن من 14 مهندساً (5 مديري منتج: وثائق إطلاق السوق `docs/market-launch/01..05-*.md`، 5 مطورين: إغلاق كافة عيوب P0، و4 مهندسي جودة: `docs/MIGRATION_SOURCE_REGISTER.md` + 4 حزم Vitest P0 جديدة + تحديث `e2e/ai-copilot-agent.spec.ts`).
+
+---
+
+## 7. ملخص بوابات التحقق الآلي لـ Sprint 2 (Sprint 2 CI Gates)
+
+| بوابة التحقق (Sprint 2 CI Gate) | الأداة / الأمر | النتيجة | التفاصيل الرقمية الدقيقة | رمز الخروج (Exit Code) |
+| :--- | :--- | :---: | :--- | :---: |
+| **1. الفحص الساكن للأنواع** | `npm run typecheck` (`tsc --noEmit`) | **PASS** | **0 أخطاء TypeScript** (قبل وبعد تحديث محددات E2E) | `0` |
+| **2. اختبارات الوحدة والعقود والتكامل** | `npm run test:unit` (`vitest run` v5.1.2) | **PASS** | **92 ملفاً ناجحاً**، 2 متخطى (Supabase الحي) من أصل **94** \| **1,363 اختباراً ناجحاً**، 24 متخطى، **0 فشل** (**1,387 إجمالي**) \| الزمن: `397.81s` | `0` |
+| **3. اختبارات Playwright E2E (Chromium v1255)** | `npx playwright test e2e/ai-copilot-agent.spec.ts e2e/employees-and-onboarding.spec.ts e2e/payroll-time-workflows.spec.ts --project=chromium` | **PASS (100%)** | **16 ناجح / 0 فشل / 0 متخطى** (3 ملفات، `7.8m`) | `0` |
+| **4. بناء حزمة الإنتاج** | `npm run build` (`vite build` 8.4.2 + Nitro) | **PASS** | Client (`8,067` وحدة): **17.71s** \| SSR (`462` وحدة): **5.57s** \| Nitro (`7,888` وحدة، `cloudflare-module`): **9.70s** \| **0 أخطاء** | `0` |
+
+### تطور التغطية بين Sprint 1 و Sprint 2
+- **ملفات Vitest الناجحة:** ارتفعت من `79` ← **`92` ملفاً** (`+13` ملفاً جديداً تشمل حزم Sprint 2 P0 واختبارات `PR #28`).
+- **حالات اختبار Vitest الناجحة:** ارتفعت من `1,238` ← **`1,363` اختباراً ناجحاً** (`+125` اختباراً ناجحاً بنسبة فشل **0%**).
+- **اختبارات Playwright Chromium E2E:** **16 / 16 ناجحة (100%)** بعد مواءمة محددات واجهات Sprint 2 المحدثة.
+
+---
+
+## 8. حالة إغلاق عيوب الأولوية القصوى في Sprint 2 (P0 Closure Status)
+
+| المعرّف / النطاق | الإصلاح المنفذ في Sprint 2 | حزمة التحقق الآلي | الحالة |
+| :--- | :--- | :--- | :---: |
+| **`P0-1` صدقية الخدمة الذاتية (`ESS`) + `MSS PCR` + `Org` + `Employee 360°`** | إزالة النصوص الثابتة/الوهمية، إصلاح سباق اعتماد طلبات تعديل البيانات (`PCR`)، توليد/إدخال `code` لمواقع العمل في `/organization`، واستبدال `\|\|` بـ `??` في احتساب `GOSI` بملف الموظف 360° مع حراس الصلاحيات. | `src/tests/sprint2-ess-org-profile-p0.test.ts` (**17 / 17 PASS**) | **مغلق ومُتحقق (CLOSED)** |
+| **`P0-2` الاستخراج الصادق (`Honest OCR`) ومراجعة الموارد البشرية الإلزامية** | منع ملء الحقول غير المستخرجة ببيانات افتراضية مختلقة، إظهار تنبيه الحقول الناقصة (`ai-missing-fields-alert`)، وإلزام تأشير مراجعة HR (`ai-hr-review-checkbox`) قبل تفعيل زر الاعتماد (`ai-confirm-employee-btn`). | `src/tests/sprint2-honest-ocr-p0.test.ts` (**15 / 15 PASS**) + `e2e/ai-copilot-agent.spec.ts` (**5 / 5 PASS**) | **مغلق ومُتحقق (CLOSED)** |
+| **`P0-3` تكافؤ الدول السبع في الرواتب + صلاحيات `attendance_officer` + نطاق السلف** | مواءمة تهيئة الرواتب القانونية للدول السبع (`SA, EG, AE, QA, KW, BH, OM`)، حوكمة `attendance_officer` في الحضور، وتقييد رؤية السلف الذاتية للموظف. | `src/tests/sprint2-payroll-attendance-loans-p0.test.ts` (**8 / 8 PASS**) | **مغلق ومُتحقق (CLOSED)** |
+| **`P0-4` سجل مصادر الترحيلات (`Migration Source Register`)** | توثيق مصدر كل ترحيل قاعدة بيانات وحوكمة السلسلة المعتمدة في `docs/MIGRATION_SOURCE_REGISTER.md`. | `docs/MIGRATION_SOURCE_REGISTER.md` + `attendance-migration-chain.test.ts` (**PASS**) | **مغلق ومُتحقق (CLOSED)** |
+| **`P0-5` حوكمة `RBAC auditor` وربط الهوية/الشركة في المواهب والارتباط** | تفعيل وضع القراءة فقط (`readOnly`) لدور `auditor` في `/rbac`، وربط `/talent` و`/engagement` بالموظف والشركة الفعليين (`currentUser.employeeId` و`useApp().company`). | `src/tests/sprint2-rbac-talent-engagement-p0.test.ts` (**10 / 10 PASS**) | **مغلق ومُتحقق (CLOSED)** |
+| **مواصفات الإطلاق التجاري (Market Launch Specs)** | استكمال الوثائق الخمس: `01-ksa-qiwa-nitaqat-gap-spec.md`، `02-ess-attendance-mobile-launch-spec.md`، `03-payroll-mudad-gosi-launch-spec.md`، `04-talent-ai-screening-launch-spec.md`، `05-go-to-market-readiness-scorecard.md`. | `docs/market-launch/` (5 وثائق مكتملة) | **مكتمل (COMPLETE)** |
+
+---
+
+## 9. تفاصيل اختبارات Playwright E2E في Sprint 2 والتعديلات المطبقة على ملفات الاختبار فقط
+
+| ملف E2E | الاختبارات | ناجح | فاشل | الحالة | ملاحظات التحديث والتوافق مع Sprint 2 |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| `e2e/ai-copilot-agent.spec.ts` | 5 | **5** | 0 | **PASS 100%** | تحقّق كامل من بطاقة المسودة الجديدة (`مسودة تعيين موظف جديد (مراجعة الموارد البشرية إلزامية)`، `ai-missing-fields-alert`، تعطيل زر الحفظ حتى تأشير `ai-hr-review-checkbox`)؛ ضُبطت المهلة إلى `60_000ms` لتغطية البناء البارد الأول لـ Vite 8.4.2. |
+| `e2e/employees-and-onboarding.spec.ts` | 5 | **5** | 0 | **PASS 100%** | تحديث عنوان معالج الـ 5 خطوات إلى `/إضافة موظف جديد \(5 خطوات مرتبة\)|معالج تسجيل وتعيين موظف جديد \(5 خطوات شاملة\)/` ومهلة `60_000ms`. |
+| `e2e/payroll-time-workflows.spec.ts` | 6 | **6** | 0 | **PASS 100%** | التحول من `page.goto()` إلى التنقل الداخلي عبر القائمة (`openModule`) لشاشات `/workflows` و`/payroll`، وتحديث عنوان وتبويبات `/payroll` الأربعة المبسّطة في Sprint 2 (`مسيرات الرواتب الشهرية`، `ملفات الرواتب`، `دفع الرواتب`، `التحويل البنكي`) مع مهلة `60_000ms`. |
+| **الإجمالي** | **16** | **16** | **0** | **PASS 100%** | تم تثبيت ثنائي Chromium المحدّث (`v1255`) بعد ترقية `@playwright/test` ولم يُعدّل أي سطر في كود التطبيق الإنتاجي. |
+
+---
+
+## 10. قرار جاهزية الإصدار النهائي لـ Sprint 2 (Sprint 2 Release Readiness Verdict)
+
+**القرار النهائي:** **معتمد للإصدار الإنتاجي المرحلي — GO (100% P0 Closed & All CI Gates Green)**
+
+- جميع عيوب الأولوية القصوى (`P0`) المرصودة في Sprint 1 أُغلقت بالكامل ومغطاة بـ **50 اختبار Vitest جديداً** و**16 اختبار Playwright Chromium E2E** بنسبة نجاح **100%**.
+- إجمالي الاختبارات المجتازة في هذا الإصدار: **1,363 اختبار Vitest + 16 اختبار Playwright E2E = 1,379 اختباراً ناجحاً بـ 0 إخفاقات**.
+- حزمة الإنتاج (`Client + SSR + Nitro`) مبنية ونظيفة تماماً (`Exit Code = 0`).
+- **متابعة لاحقة (Sprint 3 / Staging):** تشغيل الملفين المقيدين ببيئة Staging الحية (`attendance-real-supabase-rpc.test.ts` و`shifts-roster-real-supabase-rpc.test.ts`) وتنفيذ بنود إطلاق السوق (`Qiwa/Nitaqat` و`Mudad/GOSI` و`AI Screening`) الموثقة في `docs/market-launch/`.

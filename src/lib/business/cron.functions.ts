@@ -3,6 +3,41 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { assertRole } from "./guards";
 import { recomputeDay } from "./attendance.functions";
 
+/**
+ * Constant-time UTF-8 byte comparison for verifying CRON_SECRET without
+ * leaking secret length or prefix timing across Node.js and Cloudflare Workers.
+ */
+export function verifyCronSecret(
+  expectedSecret: string | undefined | null,
+  providedSecret: string | undefined | null,
+): boolean {
+  if (!expectedSecret || !providedSecret) return false;
+  const encoder = new TextEncoder();
+  const expectedBytes = encoder.encode(expectedSecret);
+  const providedBytes = encoder.encode(providedSecret);
+  const maxLen = Math.max(expectedBytes.length, providedBytes.length);
+  let diff = expectedBytes.length ^ providedBytes.length;
+  for (let i = 0; i < maxLen; i += 1) {
+    diff |= (expectedBytes[i] ?? 0) ^ (providedBytes[i] ?? 0);
+  }
+  return diff === 0;
+}
+
+/**
+ * Extracts and validates the CRON_SECRET from request headers (`x-cron-secret`
+ * or `Authorization: Bearer <secret>`) using constant-time verification.
+ */
+export function isAuthorizedCronRequest(
+  headers: Pick<Headers, "get">,
+  expectedSecret = process.env["CRON_SECRET"],
+): boolean {
+  const authHeader = headers.get("authorization");
+  const providedSecret =
+    headers.get("x-cron-secret") ||
+    (authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : authHeader);
+  return verifyCronSecret(expectedSecret, providedSecret);
+}
+
 export interface CronAccrualResult {
   ok: boolean;
   companyId: string;

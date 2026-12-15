@@ -24,6 +24,7 @@ import {
 } from "../../lib/data/engagement-repository";
 import type { SurveyInstance, SurveyQuestionSnapshot, SurveyAnswer } from "../../lib/domains/engagement";
 import { sanitizeAnonymousComment } from "../../lib/domains/engagement";
+import { useApp } from "../../lib/context/AppContext";
 
 interface TakeSurveyModalProps {
   isOpen: boolean;
@@ -44,6 +45,9 @@ export const TakeSurveyModal: React.FC<TakeSurveyModalProps> = ({
   participantTokenOrEmpId,
   isAnonymous = true,
 }) => {
+  const { company, currentUser } = useApp();
+  const effectiveCompanyId = companyId || company?.id || "";
+  const effectiveParticipantId = participantTokenOrEmpId || currentUser?.id || "";
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [survey, setSurvey] = useState<SurveyInstance | null>(null);
@@ -84,6 +88,10 @@ export const TakeSurveyModal: React.FC<TakeSurveyModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!survey || !survey.questions) return;
+    if (!effectiveCompanyId || !effectiveParticipantId) {
+      toast.error("تعذر تحديد المنشأة أو هوية المشارك لإرسال الاستبيان.");
+      return;
+    }
 
     // Check required questions
     for (const q of survey.questions) {
@@ -123,15 +131,15 @@ export const TakeSurveyModal: React.FC<TakeSurveyModalProps> = ({
       });
 
       await submitSurveyResponse(
-        companyId,
+        effectiveCompanyId,
         surveyId,
-        participantTokenOrEmpId,
+        effectiveParticipantId,
         formattedAnswers,
         false
       );
 
       // Trigger automatic recalculation of analytics snapshot
-      await recalculateSurveyAnalytics(companyId, surveyId).catch((err) =>
+      await recalculateSurveyAnalytics(effectiveCompanyId, surveyId).catch((err) =>
         console.warn("Recalculate analytics non-blocking error:", err)
       );
 

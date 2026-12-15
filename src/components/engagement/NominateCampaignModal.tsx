@@ -20,6 +20,7 @@ import { Textarea } from "../ui/textarea";
 import { toast } from "sonner";
 import { Award, Sparkles } from "lucide-react";
 import { nominateCampaignCandidate } from "../../lib/data/engagement-repository";
+import { useApp } from "../../lib/context/AppContext";
 import type { RecognitionCampaign } from "../../lib/domains/engagement";
 
 interface NominateCampaignModalProps {
@@ -43,6 +44,9 @@ export const NominateCampaignModal: React.FC<NominateCampaignModalProps> = ({
   employees,
   defaultCampaignId,
 }) => {
+  const { company, currentUser } = useApp();
+  const effectiveCompanyId = companyId || company?.id || "";
+  const effectiveNominatorId = nominatorId || currentUser?.id || "";
   const [loading, setLoading] = useState(false);
   const [campaignId, setCampaignId] = useState(defaultCampaignId || campaigns[0]?.id || "");
   const [nomineeId, setNomineeId] = useState("");
@@ -51,6 +55,10 @@ export const NominateCampaignModal: React.FC<NominateCampaignModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!effectiveCompanyId || !effectiveNominatorId) {
+      toast.error("تعذر تحديد المنشأة أو هوية الموظف المرشِّح.");
+      return;
+    }
     if (!campaignId) {
       toast.error("يرجى اختيار الحملة التكريمية");
       return;
@@ -59,7 +67,7 @@ export const NominateCampaignModal: React.FC<NominateCampaignModalProps> = ({
       toast.error("يرجى اختيار الموظف المرشح للجائزة");
       return;
     }
-    if (nomineeId === nominatorId) {
+    if (nomineeId === effectiveNominatorId) {
       toast.error("لا يمكن ترشيح نفسك للجائزة");
       return;
     }
@@ -71,10 +79,10 @@ export const NominateCampaignModal: React.FC<NominateCampaignModalProps> = ({
     try {
       setLoading(true);
       await nominateCampaignCandidate(
-        companyId,
+        effectiveCompanyId,
         campaignId,
         nomineeId,
-        nominatorId,
+        effectiveNominatorId,
         reason,
         evidenceUrl || undefined
       );
@@ -132,7 +140,7 @@ export const NominateCampaignModal: React.FC<NominateCampaignModalProps> = ({
             >
               <option value="">-- حدد الموظف --</option>
               {employees
-                .filter((e) => e.id !== nominatorId)
+                .filter((e) => e.id !== effectiveNominatorId)
                 .map((e) => (
                   <option key={e.id} value={e.id}>
                     {e.name} {e.employeeNo ? `(${e.employeeNo})` : ""}

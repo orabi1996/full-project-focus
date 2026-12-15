@@ -171,7 +171,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
   const [applicantPhone, setApplicantPhone] = useState("");
   const [applicantNationalId, setApplicantNationalId] = useState("");
   const [applicantSource, setApplicantSource] = useState("website");
-  const [applicantConsent, setApplicantConsent] = useState(true);
+  const [applicantConsent, setApplicantConsent] = useState(false);
   const [cvFile, setCvFile] = useState<File | null>(null);
   const cvInputRef = React.useRef<HTMLInputElement>(null);
 
@@ -352,6 +352,10 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
       toast.error("يرجى إدخال البريد الإلكتروني للمرشح");
       return;
     }
+    if (!applicantConsent) {
+      toast.error("يجب الموافقة الصريحة على معالجة البيانات وفق نظام حماية البيانات الشخصية (PDPL) قبل إرسال الطلب");
+      return;
+    }
     const res = await domain.applyCandidate(
       {
         jobId: applicantJobId,
@@ -371,6 +375,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
       setApplicantEmail("");
       setApplicantPhone("");
       setApplicantNationalId("");
+      setApplicantConsent(false);
       setCvFile(null);
       if (cvInputRef.current) cvInputRef.current.value = "";
     }
@@ -2292,7 +2297,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
                 className="h-4 w-4 rounded border-border/80 text-primary"
               />
               <label htmlFor="consentCheck" className="text-[11px] text-muted-foreground">
-                الموافقة على معالجة البيانات وفق نظام حماية البيانات الشخصية
+                الموافقة الصريحة على معالجة البيانات وفق نظام حماية البيانات الشخصية (PDPL) *
               </label>
             </div>
           </div>
@@ -2300,6 +2305,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
           <DialogFooter className="mt-3">
             <Button
               size="sm"
+              disabled={!applicantConsent}
               onClick={handleApplyCandidate}
               className="rounded-full text-xs bg-primary text-primary-foreground font-bold px-5 h-9"
             >
@@ -2796,9 +2802,9 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
                     onChange={(e) => setOnboardWorkType(e.target.value as WorkType)}
                     className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs"
                   >
-                    <option value="full_time">حضوري في المقر</option>
-                    <option value="part_time">عن بُعد</option>
-                    <option value="contract">هجين</option>
+                    <option value="on_site">حضوري في المقر</option>
+                    <option value="remote">عن بُعد</option>
+                    <option value="hybrid">هجين</option>
                   </select>
                 </div>
               </div>

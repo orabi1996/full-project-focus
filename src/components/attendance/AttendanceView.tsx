@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useApp } from "../../lib/context/AppContext";
+import { canManageModule } from "../../lib/auth/permissions";
 import { exportToCSV } from "../../lib/utils/export-helpers";
 import { BiometricTerminalPanel } from "./BiometricTerminalPanel";
 import { BiometricDevicesPanel } from "./BiometricDevicesPanel";
@@ -71,12 +72,7 @@ export const AttendanceView: React.FC = () => {
   const attendanceMutations = useAttendanceMutations();
   const effectiveRecords = liveAttendanceRecords;
 
-  const canManageAttendance = [
-    "super_admin",
-    "hr_manager",
-    "department_manager",
-    "operations_manager",
-  ].includes(currentRole);
+  const canManageAttendance = canManageModule(currentRole, "attendance");
 
   const [activeTab, setActiveTab] = useState<
     "timesheet" | "biometric" | "overtime" | "corrections" | "exceptions" | "periods" | "policies"
@@ -163,7 +159,7 @@ export const AttendanceView: React.FC = () => {
   ).length;
 
   const handleProcessAttendance = async () => {
-    if (isProcessingAttendance) return;
+    if (!canManageAttendance || isProcessingAttendance) return;
     setIsProcessingAttendance(true);
     try {
       const today = new Date();
@@ -250,6 +246,7 @@ export const AttendanceView: React.FC = () => {
   };
 
   const handleCreateOvertime = async () => {
+    if (!canManageAttendance) return;
     if (!selectedOtEmployee) {
       toast.error("يرجى اختيار الموظف المكلف بالعمل الإضافي أولاً");
       return;
@@ -290,7 +287,7 @@ export const AttendanceView: React.FC = () => {
   };
 
   const handleApproveCorrection = async (id: string) => {
-    if (activeActionId) return;
+    if (!canManageAttendance || activeActionId) return;
     setActiveActionId(id);
     try {
       await attendanceMutations.approveAttendanceCorrection(id);
@@ -300,7 +297,7 @@ export const AttendanceView: React.FC = () => {
   };
 
   const handleRejectCorrection = async (id: string) => {
-    if (activeActionId) return;
+    if (!canManageAttendance || activeActionId) return;
     setActiveActionId(id);
     try {
       await attendanceMutations.rejectAttendanceCorrection(id);
@@ -310,7 +307,7 @@ export const AttendanceView: React.FC = () => {
   };
 
   const handleApproveOvertime = async (id: string) => {
-    if (activeActionId) return;
+    if (!canManageAttendance || activeActionId) return;
     setActiveActionId(id);
     try {
       await attendanceMutations.approveOvertimeRequest(id);
@@ -320,7 +317,7 @@ export const AttendanceView: React.FC = () => {
   };
 
   const handleRejectOvertime = async (id: string) => {
-    if (activeActionId) return;
+    if (!canManageAttendance || activeActionId) return;
     setActiveActionId(id);
     try {
       await attendanceMutations.rejectOvertimeRequest(id);
@@ -341,14 +338,16 @@ export const AttendanceView: React.FC = () => {
               لم يتم إعداد سياسة الحضور والانصراف للمنشأة بعد. يرجى ضبط قواعد وسياسات الدوام من شاشة تهيئة النظام لتفعيل احتساب التأخير وساعات العمل تلقائياً.
             </div>
           </div>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => navigate({ to: "/setup?tab=attendance_policy" as any })}
-            className="rounded-full text-xs font-bold shrink-0 border-amber-400 text-amber-800 dark:text-amber-200 hover:bg-amber-500/20"
-          >
-            الانتقال لتهيئة سياسة الدوام
-          </Button>
+          {canManageAttendance && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => navigate({ to: "/setup?tab=attendance_policy" as any })}
+              className="rounded-full text-xs font-bold shrink-0 border-amber-400 text-amber-800 dark:text-amber-200 hover:bg-amber-500/20"
+            >
+              الانتقال لتهيئة سياسة الدوام
+            </Button>
+          )}
         </div>
       )}
 
@@ -496,10 +495,12 @@ export const AttendanceView: React.FC = () => {
             <Clock className="h-3.5 w-3.5" />
             سجل الدوام والتايم شيت
           </TabsTrigger>
-          <TabsTrigger value="biometric" className="rounded-xl text-xs font-bold gap-1.5 py-2">
-            <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-            أجهزة البصمة والاعتماد
-          </TabsTrigger>
+          {canManageAttendance && (
+            <TabsTrigger value="biometric" className="rounded-xl text-xs font-bold gap-1.5 py-2">
+              <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+              أجهزة البصمة والاعتماد
+            </TabsTrigger>
+          )}
           <TabsTrigger value="overtime" className="rounded-xl text-xs font-bold gap-1.5 py-2">
             <Clock className="h-3.5 w-3.5 text-amber-500" />
             الساعات والإضافي (م107)
@@ -618,16 +619,18 @@ export const AttendanceView: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2">
-                <Button
-                  onClick={handleProcessAttendance}
-                  disabled={isProcessingAttendance}
-                  variant="secondary"
-                  size="sm"
-                  className="rounded-full h-9 text-xs font-bold gap-1.5 bg-secondary text-secondary-foreground hover:bg-secondary/80 px-4"
-                >
-                  <Compass className={`h-3.5 w-3.5 text-primary ${isProcessingAttendance ? "animate-spin" : ""}`} />
-                  {isProcessingAttendance ? "جاري المعالجة..." : "معالجة البصمات الشهرية"}
-                </Button>
+                {canManageAttendance && (
+                  <Button
+                    onClick={handleProcessAttendance}
+                    disabled={isProcessingAttendance}
+                    variant="secondary"
+                    size="sm"
+                    className="rounded-full h-9 text-xs font-bold gap-1.5 bg-secondary text-secondary-foreground hover:bg-secondary/80 px-4"
+                  >
+                    <Compass className={`h-3.5 w-3.5 text-primary ${isProcessingAttendance ? "animate-spin" : ""}`} />
+                    {isProcessingAttendance ? "جاري المعالجة..." : "معالجة البصمات الشهرية"}
+                  </Button>
+                )}
                 <Button
                   onClick={handleExportAttendance}
                   variant="outline"
@@ -774,16 +777,18 @@ export const AttendanceView: React.FC = () => {
                             <p className="text-xs text-muted-foreground max-w-md">
                               يتم تسجيل الحركات تلقائياً فور قيام الموظفين بالحضور عبر التطبيق الذكي بموقع العمل أو عبر أجهزة البصمة المربوطة.
                             </p>
-                            <div className="flex items-center gap-2 mt-2">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => navigate({ to: "/setup" })}
-                                className="rounded-full text-xs font-bold gap-2 cursor-pointer border-amber-300 text-amber-700 bg-amber-500/10 hover:bg-amber-500/20"
-                              >
-                                انتقل إلى شاشة تهيئة النظام لضبط المواقع والورديات
-                              </Button>
-                            </div>
+                            {canManageAttendance && (
+                              <div className="flex items-center gap-2 mt-2">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => navigate({ to: "/setup" })}
+                                  className="rounded-full text-xs font-bold gap-2 cursor-pointer border-amber-300 text-amber-700 bg-amber-500/10 hover:bg-amber-500/20"
+                                >
+                                  انتقل إلى شاشة تهيئة النظام لضبط المواقع والورديات
+                                </Button>
+                              </div>
+                            )}
                           </div>
                         ) : (
                           "لا توجد سجلات حضور تطابق معايير الفلترة المحددة"
@@ -1085,23 +1090,33 @@ export const AttendanceView: React.FC = () => {
                 </p>
               </div>
             </div>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => navigate({ to: "/setup?tab=attendance_policy" as any })}
-              className="h-8 text-[11px] font-bold rounded-xl gap-1.5 border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 shrink-0"
-            >
-              <Settings className="h-3.5 w-3.5" />
-              فتح شاشة تهيئة سياسة الحضور
-            </Button>
+            {canManageAttendance && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => navigate({ to: "/setup?tab=attendance_policy" as any })}
+                className="h-8 text-[11px] font-bold rounded-xl gap-1.5 border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 shrink-0"
+              >
+                <Settings className="h-3.5 w-3.5" />
+                فتح شاشة تهيئة سياسة الحضور
+              </Button>
+            )}
           </div>
           <AttendancePoliciesPanel canManage={canManageAttendance} />
         </TabsContent>
 
         {/* TAB: Biometric devices, punches & settlement */}
         <TabsContent value="biometric" className="space-y-4">
-          <BiometricDevicesPanel />
-          <BiometricTerminalPanel />
+          {canManageAttendance ? (
+            <>
+              <BiometricDevicesPanel />
+              <BiometricTerminalPanel />
+            </>
+          ) : (
+            <div className="rounded-2xl border border-border/60 bg-card p-6 text-center text-xs text-muted-foreground font-bold">
+              صلاحية إدارة أجهزة البصمة واعتماد التسوية مقتصرة على مشرفي الحضور والموارد البشرية.
+            </div>
+          )}
         </TabsContent>
       </Tabs>
 

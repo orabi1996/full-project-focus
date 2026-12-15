@@ -1,4 +1,6 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useCallback } from "react";
+import { useApp } from "../../lib/context/AppContext";
+import { canManageCompensation, canManageModule } from "../../lib/auth/permissions";
 import { useBootstrapData } from "../../lib/domains/bootstrap/use-bootstrap";
 import {
   useCompensationKPIs,
@@ -17,6 +19,10 @@ import {
   RANGE_STATUS_LABELS_AR,
   REASON_LABELS_AR,
   REVIEW_CYCLE_STATUS_LABELS_AR,
+  calculateCompaRatio,
+  evaluateSalaryRangePosition,
+  type EmployeeCompensationPackage,
+  type SalaryRange,
 } from "../../lib/domains/compensation";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -47,9 +53,12 @@ import { BenefitEnrollmentModal } from "./BenefitEnrollmentModal";
 import { TotalRewardsStatementModal } from "./TotalRewardsStatementModal";
 
 export function CompensationView() {
+  const { currentRole, currentUser } = useApp();
   const { company, employees = [] } = useBootstrapData();
   const navigate = useNavigate();
   const companyId = company?.id || "";
+  const canManageComp =
+    canManageModule(currentRole, "compensation") && canManageCompensation(currentRole);
 
   const [activeTab, setActiveTab] = useState<string>("overview");
   const [searchQuery, setSearchQuery] = useState("");
@@ -78,6 +87,99 @@ export function CompensationView() {
   const finalizeCycleMutation = useFinalizeCompensationReview();
   const generateStatementMutation = useGenerateTotalRewardsStatement();
 
+  // Grade-aware salary range lookup (binds Compa-Ratio to employee's actual grade)
+  const salaryRangeByGradeId = useMemo(() => {
+    const map = new Map<string, SalaryRange>();
+    for (const range of salaryRanges) {
+      if (!range.pay_grade_id) continue;
+      const existing = map.get(range.pay_grade_id);
+      if (!existing || (existing.status !== "active" && range.status === "active")) {
+        map.set(range.pay_grade_id, range);
+      }
+    }
+    return map;
+  }, [salaryRanges]);
+
+  const salaryRangeByGradeCode = useMemo(() => {
+    const map = new Map<string, SalaryRange>();
+    for (const range of salaryRanges) {
+      const code = range.pay_grade?.code?.trim().toUpperCase();
+      if (!code) continue;
+      const existing = map.get(code);
+      if (!existing || (existing.status !== "active" && range.status === "active")) {
+        map.set(code, range);
+      }
+    }
+    return map;
+  }, [salaryRanges]);
+
+  const activePackageByEmployeeId = useMemo(() => {
+    const map = new Map<string, EmployeeCompensationPackage>();
+    for (const pkg of packages) {
+      const existing = map.get(pkg.employee_id);
+      if (
+        !existing ||
+        (existing.status !== "active" && pkg.status === "active") ||
+        (existing.status === pkg.status && pkg.package_version > existing.package_version)
+      ) {
+        map.set(pkg.employee_id, pkg);
+      }
+    }
+    return map;
+  }, [packages]);
+
+  const employeeGradeById = useMemo(() => {
+    const map = new Map<string, { gradeId?: string; gradeCode?: string }>();
+    for (const rawEmp of employees) {
+      const e = rawEmp as unknown as Record<string, unknown>;
+      const id = String(e.id || "");
+      if (!id) continue;
+      const gradeId =
+        typeof e.payGradeId === "string"
+          ? e.payGradeId
+          : typeof e.pay_grade_id === "string"
+            ? e.pay_grade_id
+            : typeof e.gradeId === "string"
+              ? e.gradeId
+              : undefined;
+      const gradeCode =
+        typeof e.gradeCode === "string"
+          ? e.gradeCode
+          : typeof e.grade === "string"
+            ? e.grade
+            : undefined;
+      if (gradeId || gradeCode) {
+        map.set(id, { gradeId, gradeCode });
+      }
+    }
+    return map;
+  }, [employees]);
+
+  const resolveEmployeeSalaryRange = useCallback(
+    (employeeId: string, explicitPayGradeId?: string | null): SalaryRange | null => {
+      if (explicitPayGradeId) {
+        const direct = salaryRangeByGradeId.get(explicitPayGradeId);
+        if (direct) return direct;
+      }
+      const activePkgGradeId = activePackageByEmployeeId.get(employeeId)?.pay_grade_id;
+      if (activePkgGradeId) {
+        const fromPkg = salaryRangeByGradeId.get(activePkgGradeId);
+        if (fromPkg) return fromPkg;
+      }
+      const empGrade = employeeGradeById.get(employeeId);
+      if (empGrade?.gradeId) {
+        const fromEmpId = salaryRangeByGradeId.get(empGrade.gradeId);
+        if (fromEmpId) return fromEmpId;
+      }
+      if (empGrade?.gradeCode) {
+        const fromEmpCode = salaryRangeByGradeCode.get(empGrade.gradeCode.trim().toUpperCase());
+        if (fromEmpCode) return fromEmpCode;
+      }
+      return null;
+    },
+    [salaryRangeByGradeId, salaryRangeByGradeCode, activePackageByEmployeeId, employeeGradeById],
+  );
+
   // Employee list mapped for selectors
   const formattedEmployees = useMemo(() => {
     return employees.map((e: any) => ({
@@ -88,7 +190,15 @@ export function CompensationView() {
     }));
   }, [employees]);
 
+  const visibleStatementEmployees = useMemo(() => {
+    if (!canManageComp && currentRole === "employee" && currentUser?.id) {
+      return formattedEmployees.filter((emp) => emp.id === currentUser.id);
+    }
+    return formattedEmployees.slice(0, 12);
+  }, [canManageComp, currentRole, currentUser?.id, formattedEmployees]);
+
   const handleApproveChange = async (requestId: string) => {
+    if (!canManageComp) return;
     try {
       await approveChangeMutation.mutateAsync({
         companyId,
@@ -102,6 +212,7 @@ export function CompensationView() {
   };
 
   const handleFinalizeCycle = async (cycleId: string) => {
+    if (!canManageComp) return;
     try {
       await finalizeCycleMutation.mutateAsync({
         companyId,
@@ -146,55 +257,57 @@ export function CompensationView() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => navigate({ to: "/setup?tab=compensation_setup" as any })}
-            className="gap-1.5 border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
-          >
-            <Settings className="h-4 w-4" />
-            تهيئة سلالم الرواتب والمزايا
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setStructureModalOpen(true)}
-            className="gap-1.5"
-          >
-            <Layers className="h-4 w-4" />
-            هيكل ونطاقات الرواتب
-          </Button>
+        {canManageComp && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => navigate({ to: "/setup?tab=compensation_setup" as any })}
+              className="gap-1.5 border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
+            >
+              <Settings className="h-4 w-4" />
+              تهيئة سلالم الرواتب والمزايا
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setStructureModalOpen(true)}
+              className="gap-1.5"
+            >
+              <Layers className="h-4 w-4" />
+              هيكل ونطاقات الرواتب
+            </Button>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setReviewCycleModalOpen(true)}
-            className="gap-1.5"
-          >
-            <Calendar className="h-4 w-4" />
-            إطلاق دورة مراجعة
-          </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setReviewCycleModalOpen(true)}
+              className="gap-1.5"
+            >
+              <Calendar className="h-4 w-4" />
+              إطلاق دورة مراجعة
+            </Button>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setBenefitEnrollmentModalOpen(true)}
-            className="gap-1.5"
-          >
-            <Gift className="h-4 w-4" />
-            تسجيل مزايا
-          </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setBenefitEnrollmentModalOpen(true)}
+              className="gap-1.5"
+            >
+              <Gift className="h-4 w-4" />
+              تسجيل مزايا
+            </Button>
 
-          <Button
-            size="sm"
-            onClick={() => setSalaryChangeModalOpen(true)}
-            className="gap-1.5 shadow-sm"
-          >
-            <Plus className="h-4 w-4" />
-            طلب تعديل راتب
-          </Button>
-        </div>
+            <Button
+              size="sm"
+              onClick={() => setSalaryChangeModalOpen(true)}
+              className="gap-1.5 shadow-sm"
+            >
+              <Plus className="h-4 w-4" />
+              طلب تعديل راتب
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* KPI Stats Bar (8 Cards) */}
@@ -331,9 +444,11 @@ export function CompensationView() {
                 إتاحة مراجعات الأداء السنوية لربط نتائج التقييم بمصفوفة الاستحقاق (Merit Matrix) واحتساب التوصيات بناءً على نسبة Compa-Ratio والميزانية المرصودة لكل إدارة.
               </p>
               <div className="flex gap-2 pt-2">
-                <Button size="sm" onClick={() => setReviewCycleModalOpen(true)}>
-                  إطلاق دورة مراجعة جديدة
-                </Button>
+                {canManageComp && (
+                  <Button size="sm" onClick={() => setReviewCycleModalOpen(true)}>
+                    إطلاق دورة مراجعة جديدة
+                  </Button>
+                )}
                 <Button size="sm" variant="outline" onClick={() => setActiveTab("change_requests")}>
                   استعراض الطلبات المعلقة
                 </Button>
@@ -356,25 +471,29 @@ export function CompensationView() {
                 </p>
               </div>
             </div>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => navigate({ to: "/setup?tab=compensation_setup" as any })}
-              className="h-8 text-[11px] font-bold rounded-xl gap-1.5 border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 shrink-0"
-            >
-              <Settings className="h-3.5 w-3.5" />
-              فتح شاشة تهيئة سلالم الرواتب
-            </Button>
+            {canManageComp && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => navigate({ to: "/setup?tab=compensation_setup" as any })}
+                className="h-8 text-[11px] font-bold rounded-xl gap-1.5 border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 shrink-0"
+              >
+                <Settings className="h-3.5 w-3.5" />
+                فتح شاشة تهيئة سلالم الرواتب
+              </Button>
+            )}
           </div>
           <div className="flex justify-between items-center">
             <div>
               <h3 className="font-bold text-base">نطاقات الرواتب وهيكل الدرجات الوظيفية</h3>
               <p className="text-xs text-muted-foreground">الحد الأدنى ونقطة المنتصف والحد الأقصى لكل درجة وظيفية</p>
             </div>
-            <Button size="sm" onClick={() => setStructureModalOpen(true)} className="gap-1.5">
-              <Plus className="h-4 w-4" />
-              إضافة نطاق جديد
-            </Button>
+            {canManageComp && (
+              <Button size="sm" onClick={() => setStructureModalOpen(true)} className="gap-1.5">
+                <Plus className="h-4 w-4" />
+                إضافة نطاق جديد
+              </Button>
+            )}
           </div>
 
           <div className="rounded-xl border bg-card overflow-hidden">
@@ -449,10 +568,12 @@ export function CompensationView() {
                 className="pr-9 text-sm"
               />
             </div>
-            <Button size="sm" onClick={() => setSalaryChangeModalOpen(true)} className="gap-1.5">
-              <Plus className="h-4 w-4" />
-              طلب تعديل راتب موظف
-            </Button>
+            {canManageComp && (
+              <Button size="sm" onClick={() => setSalaryChangeModalOpen(true)} className="gap-1.5">
+                <Plus className="h-4 w-4" />
+                طلب تعديل راتب موظف
+              </Button>
+            )}
           </div>
 
           <div className="rounded-xl border bg-card overflow-hidden">
@@ -486,7 +607,24 @@ export function CompensationView() {
                             (p.employee_number && p.employee_number.includes(searchQuery))
                           : true
                       )
-                      .map((pkg) => (
+                      .map((pkg) => {
+                        const matchedRange = resolveEmployeeSalaryRange(pkg.employee_id, pkg.pay_grade_id);
+                        const computedCompaRatio =
+                          pkg.compa_ratio ??
+                          (matchedRange
+                            ? calculateCompaRatio(pkg.basic_salary, matchedRange.midpoint_salary)
+                            : null);
+                        const computedRangeStatus =
+                          pkg.range_status && pkg.range_status !== "not_applicable"
+                            ? pkg.range_status
+                            : matchedRange
+                              ? evaluateSalaryRangePosition(
+                                  pkg.basic_salary,
+                                  matchedRange.minimum_salary,
+                                  matchedRange.maximum_salary,
+                                )
+                              : "not_applicable";
+                        return (
                         <tr key={pkg.id} className="hover:bg-muted/20">
                           <td className="p-3.5">
                             <span className="font-bold text-foreground block">
@@ -506,15 +644,15 @@ export function CompensationView() {
                             {pkg.total_gross_salary.toLocaleString()} {pkg.currency}
                           </td>
                           <td className="p-3.5 font-mono font-bold text-primary">
-                            {pkg.compa_ratio ? `${pkg.compa_ratio}%` : "100%"}
+                            {computedCompaRatio !== null ? `${computedCompaRatio}%` : "—"}
                           </td>
                           <td className="p-3.5">
                             <span
                               className={`text-xs px-2 py-0.5 rounded border font-semibold ${
-                                RANGE_STATUS_LABELS_AR[pkg.range_status]?.color || ""
+                                RANGE_STATUS_LABELS_AR[computedRangeStatus]?.color || ""
                               }`}
                             >
-                              {RANGE_STATUS_LABELS_AR[pkg.range_status]?.label || "ضمن النطاق"}
+                              {RANGE_STATUS_LABELS_AR[computedRangeStatus]?.label || "غير محدد"}
                             </span>
                           </td>
                           <td className="p-3.5 text-xs font-mono text-muted-foreground">
@@ -549,7 +687,8 @@ export function CompensationView() {
                             </Button>
                           </td>
                         </tr>
-                      ))
+                        );
+                      })
                   )}
                 </tbody>
               </table>
@@ -564,10 +703,12 @@ export function CompensationView() {
               <h3 className="font-bold text-base">طلبات تعديل وزيادة الرواتب (Change Requests)</h3>
               <p className="text-xs text-muted-foreground">مراجعة وتدقيق واعتماد زيادات الرواتب الخاضعة للحوكمة</p>
             </div>
-            <Button size="sm" onClick={() => setSalaryChangeModalOpen(true)} className="gap-1.5">
-              <Plus className="h-4 w-4" />
-              طلب جديد
-            </Button>
+            {canManageComp && (
+              <Button size="sm" onClick={() => setSalaryChangeModalOpen(true)} className="gap-1.5">
+                <Plus className="h-4 w-4" />
+                طلب جديد
+              </Button>
+            )}
           </div>
 
           <div className="rounded-xl border bg-card overflow-hidden">
@@ -594,7 +735,14 @@ export function CompensationView() {
                       </td>
                     </tr>
                   ) : (
-                    changeRequests.map((req) => (
+                    changeRequests.map((req) => {
+                      const matchedRange = resolveEmployeeSalaryRange(req.employee_id);
+                      const computedProposedCompa =
+                        req.proposed_compa_ratio ??
+                        (matchedRange
+                          ? calculateCompaRatio(req.proposed_basic, matchedRange.midpoint_salary)
+                          : null);
+                      return (
                       <tr key={req.id} className="hover:bg-muted/20">
                         <td className="p-3.5 font-mono text-xs font-bold text-primary">
                           {req.request_number}
@@ -615,7 +763,7 @@ export function CompensationView() {
                           +{req.increase_percentage}%
                         </td>
                         <td className="p-3.5 font-mono text-xs">
-                          {req.proposed_compa_ratio ? `${req.proposed_compa_ratio}%` : "100%"}
+                          {computedProposedCompa !== null ? `${computedProposedCompa}%` : "—"}
                         </td>
                         <td className="p-3.5">
                           <span
@@ -635,7 +783,7 @@ export function CompensationView() {
                           </span>
                         </td>
                         <td className="p-3.5">
-                          {req.status === "submitted" && (
+                          {canManageComp && req.status === "submitted" && (
                             <Button
                               size="sm"
                               onClick={() => handleApproveChange(req.id)}
@@ -647,7 +795,8 @@ export function CompensationView() {
                           )}
                         </td>
                       </tr>
-                    ))
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -662,10 +811,12 @@ export function CompensationView() {
               <h3 className="font-bold text-base">دورات مراجعة الرواتب السنوية (Merit Review Cycles)</h3>
               <p className="text-xs text-muted-foreground">تخطيط الميزانيات واعتماد الزيادات السنوية وتطبيقها آلياً</p>
             </div>
-            <Button size="sm" onClick={() => setReviewCycleModalOpen(true)} className="gap-1.5">
-              <Plus className="h-4 w-4" />
-              إطلاق دورة مراجعة
-            </Button>
+            {canManageComp && (
+              <Button size="sm" onClick={() => setReviewCycleModalOpen(true)} className="gap-1.5">
+                <Plus className="h-4 w-4" />
+                إطلاق دورة مراجعة
+              </Button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -707,7 +858,7 @@ export function CompensationView() {
                     </div>
                   </div>
 
-                  {cycle.status === "open" && (
+                  {canManageComp && cycle.status === "open" && (
                     <div className="pt-2 border-t">
                       <Button
                         size="sm"
@@ -732,10 +883,12 @@ export function CompensationView() {
               <h3 className="font-bold text-base">كتالوج المزايا والتأمين الطبي (Benefits Catalog)</h3>
               <p className="text-xs text-muted-foreground">خطط الرعاية الصحية والمزايا العينية والتسجيلات المعتمدة</p>
             </div>
-            <Button size="sm" onClick={() => setBenefitEnrollmentModalOpen(true)} className="gap-1.5">
-              <Plus className="h-4 w-4" />
-              تسجيل موظف جديد
-            </Button>
+            {canManageComp && (
+              <Button size="sm" onClick={() => setBenefitEnrollmentModalOpen(true)} className="gap-1.5">
+                <Plus className="h-4 w-4" />
+                تسجيل موظف جديد
+              </Button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -787,7 +940,7 @@ export function CompensationView() {
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-2">
-              {formattedEmployees.slice(0, 12).map((emp) => (
+              {visibleStatementEmployees.map((emp) => (
                 <div
                   key={emp.id}
                   className="p-3 rounded-lg border bg-secondary/20 hover:bg-secondary/40 flex items-center justify-between transition-colors"
@@ -819,34 +972,38 @@ export function CompensationView() {
       </Tabs>
 
       {/* Modals */}
-      <CreateSalaryChangeModal
-        open={salaryChangeModalOpen}
-        onOpenChange={setSalaryChangeModalOpen}
-        companyId={companyId}
-        employees={formattedEmployees}
-      />
+      {canManageComp && (
+        <>
+          <CreateSalaryChangeModal
+            open={salaryChangeModalOpen}
+            onOpenChange={setSalaryChangeModalOpen}
+            companyId={companyId}
+            employees={formattedEmployees}
+          />
 
-      <CreateStructureModal
-        open={structureModalOpen}
-        onOpenChange={setStructureModalOpen}
-        companyId={companyId}
-        onSuccess={refetchRanges}
-      />
+          <CreateStructureModal
+            open={structureModalOpen}
+            onOpenChange={setStructureModalOpen}
+            companyId={companyId}
+            onSuccess={refetchRanges}
+          />
 
-      <ReviewCycleModal
-        open={reviewCycleModalOpen}
-        onOpenChange={setReviewCycleModalOpen}
-        companyId={companyId}
-        onSuccess={refetchCycles}
-      />
+          <ReviewCycleModal
+            open={reviewCycleModalOpen}
+            onOpenChange={setReviewCycleModalOpen}
+            companyId={companyId}
+            onSuccess={refetchCycles}
+          />
 
-      <BenefitEnrollmentModal
-        open={benefitEnrollmentModalOpen}
-        onOpenChange={setBenefitEnrollmentModalOpen}
-        companyId={companyId}
-        employees={formattedEmployees}
-        onSuccess={() => {}}
-      />
+          <BenefitEnrollmentModal
+            open={benefitEnrollmentModalOpen}
+            onOpenChange={setBenefitEnrollmentModalOpen}
+            companyId={companyId}
+            employees={formattedEmployees}
+            onSuccess={() => {}}
+          />
+        </>
+      )}
 
       {selectedStatementEmp && (
         <TotalRewardsStatementModal

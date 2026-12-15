@@ -79,6 +79,15 @@ export const RbacView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {!canManage && (
+            <Badge
+              variant="outline"
+              className="rounded-full px-3 py-1 font-bold text-xs gap-1.5 border-amber-500/40 text-amber-700 dark:text-amber-400 bg-amber-500/10"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              وضع القراءة والمراجعة فقط
+            </Badge>
+          )}
           {canManage && (
             <Button
               variant="outline"
@@ -225,8 +234,8 @@ export const RbacView: React.FC = () => {
       {/* ========================================================= */}
       {/* 4. Tab Content */}
       {/* ========================================================= */}
-      {activeTab === "groups" && <GroupPermissionsPanel />}
-      {activeTab === "users" && <UserPermissionsPanel />}
+      {activeTab === "groups" && <GroupPermissionsPanel readOnly={!canManage} />}
+      {activeTab === "users" && <UserPermissionsPanel readOnly={!canManage} />}
       {activeTab === "matrix" && <GlobalRbacMatrixPanel />}
 
       {/* Audit Trail Tab */}

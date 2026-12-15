@@ -82,6 +82,8 @@ import { InternalApplicationModal } from "./InternalApplicationModal";
 import { CreateDevelopmentActionModal } from "./CreateDevelopmentActionModal";
 import { MentoringModal } from "./MentoringModal";
 import { supabase } from "../../integrations/supabase/client";
+import { useApp } from "../../lib/context/AppContext";
+import { canManageModule, canManageTalent } from "../../lib/auth/permissions";
 
 interface TalentViewProps {
   companyId?: string;
@@ -90,6 +92,14 @@ interface TalentViewProps {
 export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId }) => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { company, currentUser, currentRole } = useApp();
+  const canManage = canManageModule(currentRole, "talent") && canManageTalent(currentRole);
+  const companyId = propCompanyId || company?.id || "";
+  const currentEmployeeId = currentUser?.id || "";
+  const currentEmployeeName =
+    `${currentUser?.firstNameAr ?? ""} ${currentUser?.lastNameAr ?? ""}`.trim() ||
+    currentUser?.firstNameEn ||
+    "الموظف الحالي";
   const [activeTab, setActiveTab] = useState("overview");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCycleId, setSelectedCycleId] = useState<string>("");
@@ -126,8 +136,7 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
     missingSkills: any[];
   } | null>(null);
 
-  // Tenant & User resolution
-  const [companyId, setCompanyId] = useState<string>(propCompanyId || "");
+  // Tenant & User resolution (bound to active AppContext company & logged-in user)
   const [currentUserId, setCurrentUserId] = useState<string>("");
   const [employees, setEmployees] = useState<
     Array<{ id: string; name: string; employeeNo: string; departmentName?: string; jobTitle?: string; jobPositionId?: string }>
@@ -136,68 +145,60 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
   const [positions, setPositions] = useState<Array<{ id: string; title: string }>>([]);
 
   useEffect(() => {
+    let cancelled = false;
     async function resolveContext() {
       const {
         data: { user },
       } = await supabase.auth.getUser();
-      if (user) {
+      if (!cancelled && user) {
         setCurrentUserId(user.id);
       }
 
-      let cId = propCompanyId;
-      if (!cId) {
-        const { data } = await (supabase as any)
-          .from("companies")
-          .select("id")
-          .limit(1)
-          .maybeSingle();
-        if (data) cId = data.id;
+      if (!companyId) return;
+
+      // Fetch employees strictly scoped to active companyId
+      const { data: empData } = await (supabase as any)
+        .from("employees")
+        .select("id, first_name_ar, last_name_ar, employee_number, department_id, job_position_id, job_title_ar")
+        .eq("company_id", companyId)
+        .order("first_name_ar", { ascending: true })
+        .limit(100);
+
+      if (!cancelled && empData) {
+        setEmployees(
+          empData.map((e: any) => ({
+            id: e.id,
+            name: `${e.first_name_ar} ${e.last_name_ar}`,
+            employeeNo: e.employee_number || "EMP",
+            jobTitle: e.job_title_ar,
+            jobPositionId: e.job_position_id,
+          }))
+        );
       }
 
-      if (cId) {
-        setCompanyId(cId);
+      // Fetch departments strictly scoped to active companyId
+      const { data: deptData } = await (supabase as any)
+        .from("departments")
+        .select("id, name_ar")
+        .eq("company_id", companyId);
+      if (!cancelled && deptData) {
+        setDepartments(deptData.map((d: any) => ({ id: d.id, name: d.name_ar })));
+      }
 
-        // Fetch employees
-        const { data: empData } = await (supabase as any)
-          .from("employees")
-          .select("id, first_name_ar, last_name_ar, employee_number, department_id, job_position_id, job_title_ar")
-          .eq("company_id", cId)
-          .order("first_name_ar", { ascending: true })
-          .limit(100);
-
-        if (empData) {
-          setEmployees(
-            empData.map((e: any) => ({
-              id: e.id,
-              name: `${e.first_name_ar} ${e.last_name_ar}`,
-              employeeNo: e.employee_number || "EMP",
-              jobTitle: e.job_title_ar,
-              jobPositionId: e.job_position_id,
-            }))
-          );
-        }
-
-        // Fetch departments
-        const { data: deptData } = await (supabase as any)
-          .from("departments")
-          .select("id, name_ar")
-          .eq("company_id", cId);
-        if (deptData) {
-          setDepartments(deptData.map((d: any) => ({ id: d.id, name: d.name_ar })));
-        }
-
-        // Fetch job positions
-        const { data: posData } = await (supabase as any)
-          .from("job_positions")
-          .select("id, title_ar")
-          .eq("company_id", cId);
-        if (posData) {
-          setPositions(posData.map((p: any) => ({ id: p.id, title: p.title_ar })));
-        }
+      // Fetch job positions strictly scoped to active companyId
+      const { data: posData } = await (supabase as any)
+        .from("job_positions")
+        .select("id, title_ar")
+        .eq("company_id", companyId);
+      if (!cancelled && posData) {
+        setPositions(posData.map((p: any) => ({ id: p.id, title: p.title_ar })));
       }
     }
     resolveContext();
-  }, [propCompanyId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [companyId]);
 
   // React Query Hooks
   const { data: kpis, refetch: refetchKpis } = useQuery({
@@ -322,6 +323,10 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
 
   // Handle internal candidate selection & movement initiation
   const handleSelectCandidate = async (appId: string, candidateName: string) => {
+    if (!canManage) {
+      toast.error("غير مصرح لك باعتماد المرشحين وإصدار قرارات النقل الداخلي.");
+      return;
+    }
     if (!confirm(`هل أنت متأكد من ترشيح واختيار المرشح (${candidateName}) وشغل الفرصة وتوليد قرار نقل/ترقية فوري؟`)) {
       return;
     }
@@ -332,7 +337,7 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
         applicationId: appId,
         movementType: "promotion",
         effectiveDate: new Date().toISOString().split("T")[0],
-        initiatorId: currentUserId,
+        initiatorId: currentUserId || currentEmployeeId,
       });
 
       if (!res.success) {
@@ -377,65 +382,70 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
         </div>
 
         {/* Global Quick Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => navigate({ to: "/setup?tab=performance_talent_setup" as any })}
-            className="gap-1.5 text-xs font-bold"
-          >
-            <Settings className="h-4 w-4 text-primary" />
-            تهيئة المسارات وأطر الكفاءات
-          </Button>
+        {canManage && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => navigate({ to: "/setup?tab=performance_talent_setup" as any })}
+              className="gap-1.5 text-xs font-bold"
+            >
+              <Settings className="h-4 w-4 text-primary" />
+              تهيئة المسارات وأطر الكفاءات
+            </Button>
 
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setIsPathModalOpen(true)}
-            className="gap-1.5 text-xs"
-          >
-            <GitFork className="h-4 w-4" />
-            تصميم مسار
-          </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setIsPathModalOpen(true)}
+              className="gap-1.5 text-xs"
+            >
+              <GitFork className="h-4 w-4" />
+              تصميم مسار
+            </Button>
 
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              if (employees.length > 0) {
-                setAssessmentModalConfig({
-                  employeeId: employees[0].id,
-                  employeeName: employees[0].name,
-                  isCalibration: true,
-                });
-                setIsAssessmentModalOpen(true);
-              }
-            }}
-            className="gap-1.5 text-xs"
-          >
-            <Grid className="h-4 w-4" />
-            معايرة 9-Box
-          </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                if (currentEmployeeId) {
+                  setAssessmentModalConfig({
+                    employeeId: currentEmployeeId,
+                    employeeName: currentEmployeeName,
+                    isCalibration: true,
+                  });
+                  setIsAssessmentModalOpen(true);
+                } else {
+                  setActiveTab("nine_box");
+                  toast.info("يرجى اختيار موظف من مصفوفة 9-Box للمعايرة");
+                }
+              }}
+              className="gap-1.5 text-xs"
+            >
+              <Grid className="h-4 w-4" />
+              معايرة 9-Box
+            </Button>
 
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setIsPoolModalOpen(true)}
-            className="gap-1.5 text-xs"
-          >
-            <Layers className="h-4 w-4" />
-            مجمع مواهب
-          </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setIsPoolModalOpen(true)}
+              className="gap-1.5 text-xs"
+            >
+              <Layers className="h-4 w-4" />
+              مجمع مواهب
+            </Button>
 
-          <Button
-            size="sm"
-            onClick={() => setIsOppModalOpen(true)}
-            className="gap-1.5 text-xs shadow-xs"
-          >
-            <Plus className="h-4 w-4" />
-            نشر فرصة داخلية
-          </Button>
-        </div>
+            <Button
+              size="sm"
+              onClick={() => setIsOppModalOpen(true)}
+              className="gap-1.5 text-xs shadow-xs"
+            >
+              <Plus className="h-4 w-4" />
+              نشر فرصة داخلية
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* Main Tabs Navigation */}
@@ -601,19 +611,21 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
                         >
                           خطر الشغور: {cr.vacancyRisk}
                         </Badge>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            const plan = successionPlans.find((p) => p.jobPositionId === cr.jobPositionId);
-                            if (plan) {
-                              setTargetPlan({ id: plan.id, roleTitle: cr.positionTitleAr || "" });
-                              setIsNominateModalOpen(true);
-                            }
-                          }}
-                        >
-                          ترشيح خليفة
-                        </Button>
+                        {canManage && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              const plan = successionPlans.find((p) => p.jobPositionId === cr.jobPositionId);
+                              if (plan) {
+                                setTargetPlan({ id: plan.id, roleTitle: cr.positionTitleAr || "" });
+                                setIsNominateModalOpen(true);
+                              }
+                            }}
+                          >
+                            ترشيح خليفة
+                          </Button>
+                        )}
                       </div>
                     </div>
                   ))
@@ -697,18 +709,22 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
                         </Button>
                       </td>
                       <td className="p-3 text-center">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            setTargetEmployee({ id: emp.id, name: emp.name });
-                            setIsAspirationModalOpen(true);
-                          }}
-                          className="gap-1 text-[11px]"
-                        >
-                          <Compass className="h-3.5 w-3.5 text-blue-500" />
-                          الطموحات المهنية
-                        </Button>
+                        {(canManage || emp.id === currentEmployeeId) ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                              setTargetEmployee({ id: emp.id, name: emp.name });
+                              setIsAspirationModalOpen(true);
+                            }}
+                            className="gap-1 text-[11px]"
+                          >
+                            <Compass className="h-3.5 w-3.5 text-blue-500" />
+                            الطموحات المهنية
+                          </Button>
+                        ) : (
+                          <span className="text-[11px] text-muted-foreground">—</span>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -780,10 +796,12 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
                 المسارات الرأسية والأفقية والقيادية ومعايير الانتقال المعتمدة
               </p>
             </div>
-            <Button size="sm" onClick={() => setIsPathModalOpen(true)} className="gap-1.5 text-xs">
-              <Plus className="h-4 w-4" />
-              تصميم مسار جديد
-            </Button>
+            {canManage && (
+              <Button size="sm" onClick={() => setIsPathModalOpen(true)} className="gap-1.5 text-xs">
+                <Plus className="h-4 w-4" />
+                تصميم مسار جديد
+              </Button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -906,17 +924,21 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
                       {items.slice(0, 3).map((it) => (
                         <div
                           key={it.id}
-                          className="text-[11px] bg-background/80 px-2 py-0.5 rounded flex items-center justify-between cursor-pointer hover:bg-background"
-                          onClick={() => {
-                            setAssessmentModalConfig({
-                              employeeId: it.employeeId,
-                              employeeName: it.employeeName || "",
-                              initialPerf: it.calibratedPerformanceRating || it.performanceRating,
-                              initialPot: it.calibratedPotentialRating || it.potentialRating,
-                              isCalibration: true,
-                            });
-                            setIsAssessmentModalOpen(true);
-                          }}
+                          className={`text-[11px] bg-background/80 px-2 py-0.5 rounded flex items-center justify-between ${canManage ? "cursor-pointer hover:bg-background" : ""}`}
+                          onClick={
+                            canManage
+                              ? () => {
+                                  setAssessmentModalConfig({
+                                    employeeId: it.employeeId,
+                                    employeeName: it.employeeName || "",
+                                    initialPerf: it.calibratedPerformanceRating || it.performanceRating,
+                                    initialPot: it.calibratedPotentialRating || it.potentialRating,
+                                    isCalibration: true,
+                                  });
+                                  setIsAssessmentModalOpen(true);
+                                }
+                              : undefined
+                          }
                         >
                           <span className="truncate">{it.employeeName}</span>
                           <span className="text-[9px] text-muted-foreground font-mono">
@@ -961,17 +983,21 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
                       {items.slice(0, 3).map((it) => (
                         <div
                           key={it.id}
-                          className="text-[11px] bg-background/80 px-2 py-0.5 rounded flex items-center justify-between cursor-pointer hover:bg-background"
-                          onClick={() => {
-                            setAssessmentModalConfig({
-                              employeeId: it.employeeId,
-                              employeeName: it.employeeName || "",
-                              initialPerf: it.calibratedPerformanceRating || it.performanceRating,
-                              initialPot: it.calibratedPotentialRating || it.potentialRating,
-                              isCalibration: true,
-                            });
-                            setIsAssessmentModalOpen(true);
-                          }}
+                          className={`text-[11px] bg-background/80 px-2 py-0.5 rounded flex items-center justify-between ${canManage ? "cursor-pointer hover:bg-background" : ""}`}
+                          onClick={
+                            canManage
+                              ? () => {
+                                  setAssessmentModalConfig({
+                                    employeeId: it.employeeId,
+                                    employeeName: it.employeeName || "",
+                                    initialPerf: it.calibratedPerformanceRating || it.performanceRating,
+                                    initialPot: it.calibratedPotentialRating || it.potentialRating,
+                                    isCalibration: true,
+                                  });
+                                  setIsAssessmentModalOpen(true);
+                                }
+                              : undefined
+                          }
                         >
                           <span className="truncate">{it.employeeName}</span>
                           <span className="text-[9px] text-muted-foreground font-mono">
@@ -1016,17 +1042,21 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
                       {items.slice(0, 3).map((it) => (
                         <div
                           key={it.id}
-                          className="text-[11px] bg-background/80 px-2 py-0.5 rounded flex items-center justify-between cursor-pointer hover:bg-background"
-                          onClick={() => {
-                            setAssessmentModalConfig({
-                              employeeId: it.employeeId,
-                              employeeName: it.employeeName || "",
-                              initialPerf: it.calibratedPerformanceRating || it.performanceRating,
-                              initialPot: it.calibratedPotentialRating || it.potentialRating,
-                              isCalibration: true,
-                            });
-                            setIsAssessmentModalOpen(true);
-                          }}
+                          className={`text-[11px] bg-background/80 px-2 py-0.5 rounded flex items-center justify-between ${canManage ? "cursor-pointer hover:bg-background" : ""}`}
+                          onClick={
+                            canManage
+                              ? () => {
+                                  setAssessmentModalConfig({
+                                    employeeId: it.employeeId,
+                                    employeeName: it.employeeName || "",
+                                    initialPerf: it.calibratedPerformanceRating || it.performanceRating,
+                                    initialPot: it.calibratedPotentialRating || it.potentialRating,
+                                    isCalibration: true,
+                                  });
+                                  setIsAssessmentModalOpen(true);
+                                }
+                              : undefined
+                          }
                         >
                           <span className="truncate">{it.employeeName}</span>
                           <span className="text-[9px] text-muted-foreground font-mono">
@@ -1058,10 +1088,12 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
                 إدارة برامج القيادات الواعدة والمواهب التقنية الحرجة
               </p>
             </div>
-            <Button size="sm" onClick={() => setIsPoolModalOpen(true)} className="gap-1.5 text-xs">
-              <Plus className="h-4 w-4" />
-              إنشاء مجمع جديد
-            </Button>
+            {canManage && (
+              <Button size="sm" onClick={() => setIsPoolModalOpen(true)} className="gap-1.5 text-xs">
+                <Plus className="h-4 w-4" />
+                إنشاء مجمع جديد
+              </Button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1125,18 +1157,20 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
                       <Badge variant="outline" className="font-mono text-xs">
                         جاهز فوراً: {plan.readyNowCount}
                       </Badge>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setTargetPlan({ id: plan.id, roleTitle: plan.positionTitleAr || "" });
-                          setIsNominateModalOpen(true);
-                        }}
-                        className="gap-1 text-xs"
-                      >
-                        <Plus className="h-3 w-3" />
-                        ترشيح خليفة
-                      </Button>
+                      {canManage && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setTargetPlan({ id: plan.id, roleTitle: plan.positionTitleAr || "" });
+                            setIsNominateModalOpen(true);
+                          }}
+                          className="gap-1 text-xs"
+                        >
+                          <Plus className="h-3 w-3" />
+                          ترشيح خليفة
+                        </Button>
+                      )}
                     </div>
                   </div>
                 </CardHeader>
@@ -1209,10 +1243,12 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
                 ربط الموظفين بالفرص والتكليفات الداخلية ونقل الكفاءات دون فقدان الحقيقة التاريخية
               </p>
             </div>
-            <Button size="sm" onClick={() => setIsOppModalOpen(true)} className="gap-1.5 text-xs">
-              <Plus className="h-4 w-4" />
-              نشر فرصة جديدة
-            </Button>
+            {canManage && (
+              <Button size="sm" onClick={() => setIsOppModalOpen(true)} className="gap-1.5 text-xs">
+                <Plus className="h-4 w-4" />
+                نشر فرصة جديدة
+              </Button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1241,6 +1277,10 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
                       <Button
                         size="sm"
                         onClick={() => {
+                          if (!currentEmployeeId) {
+                            toast.error("تعذر تحديد هوية الموظف الحالي لتقديم الطلب.");
+                            return;
+                          }
                           setTargetOpp(opp);
                           setIsApplyModalOpen(true);
                         }}
@@ -1287,14 +1327,18 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
                         <td className="p-3 text-muted-foreground">{app.status}</td>
                         <td className="p-3 text-center">
                           {app.status !== "selected" ? (
-                            <Button
-                              size="sm"
-                              onClick={() => handleSelectCandidate(app.id, app.employeeName || "")}
-                              className="text-[11px] gap-1"
-                            >
-                              <CheckCircle2 className="h-3 w-3" />
-                              تعيين ونقل وظيفي
-                            </Button>
+                            canManage ? (
+                              <Button
+                                size="sm"
+                                onClick={() => handleSelectCandidate(app.id, app.employeeName || "")}
+                                className="text-[11px] gap-1"
+                              >
+                                <CheckCircle2 className="h-3 w-3" />
+                                تعيين ونقل وظيفي
+                              </Button>
+                            ) : (
+                              <span className="text-[11px] text-muted-foreground">قيد المراجعة</span>
+                            )
                           ) : (
                             <Badge variant="outline" className="bg-emerald-500/10 text-emerald-700 border-emerald-300">
                               تم التعيين والربط بحركة وظيفية
@@ -1327,10 +1371,12 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
                 توثيق علاقات التوجيه وجلسات الحوار المهني بين الموظف والمدير
               </p>
             </div>
-            <Button size="sm" onClick={() => setIsMentoringModalOpen(true)} className="gap-1.5 text-xs">
-              <Plus className="h-4 w-4" />
-              تفعيل شراكة توجيه
-            </Button>
+            {canManage && (
+              <Button size="sm" onClick={() => setIsMentoringModalOpen(true)} className="gap-1.5 text-xs">
+                <Plus className="h-4 w-4" />
+                تفعيل شراكة توجيه
+              </Button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1390,15 +1436,17 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
       </Tabs>
 
       {/* Modals Rendering */}
-      <CreateCareerPathModal
-        isOpen={isPathModalOpen}
-        onClose={() => setIsPathModalOpen(false)}
-        onSuccess={() => {
-          refetchPaths();
-          refetchKpis();
-        }}
-        companyId={companyId}
-      />
+      {canManage && (
+        <CreateCareerPathModal
+          isOpen={isPathModalOpen}
+          onClose={() => setIsPathModalOpen(false)}
+          onSuccess={() => {
+            refetchPaths();
+            refetchKpis();
+          }}
+          companyId={companyId}
+        />
+      )}
 
       {targetEmployee && (
         <CareerAspirationsModal
@@ -1416,7 +1464,7 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
         />
       )}
 
-      {assessmentModalConfig && (
+      {canManage && assessmentModalConfig && (
         <TalentAssessmentModal
           isOpen={isAssessmentModalOpen}
           onClose={() => {
@@ -1437,17 +1485,19 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
         />
       )}
 
-      <CreateTalentPoolModal
-        isOpen={isPoolModalOpen}
-        onClose={() => setIsPoolModalOpen(false)}
-        onSuccess={() => {
-          refetchPools();
-          refetchKpis();
-        }}
-        companyId={companyId}
-      />
+      {canManage && (
+        <CreateTalentPoolModal
+          isOpen={isPoolModalOpen}
+          onClose={() => setIsPoolModalOpen(false)}
+          onSuccess={() => {
+            refetchPools();
+            refetchKpis();
+          }}
+          companyId={companyId}
+        />
+      )}
 
-      {targetPlan && (
+      {canManage && targetPlan && (
         <NominateSuccessorModal
           isOpen={isNominateModalOpen}
           onClose={() => {
@@ -1465,18 +1515,20 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
         />
       )}
 
-      <CreateInternalOpportunityModal
-        isOpen={isOppModalOpen}
-        onClose={() => setIsOppModalOpen(false)}
-        onSuccess={() => {
-          refetchOpps();
-          refetchKpis();
-        }}
-        companyId={companyId}
-        departments={departments}
-      />
+      {canManage && (
+        <CreateInternalOpportunityModal
+          isOpen={isOppModalOpen}
+          onClose={() => setIsOppModalOpen(false)}
+          onSuccess={() => {
+            refetchOpps();
+            refetchKpis();
+          }}
+          companyId={companyId}
+          departments={departments}
+        />
+      )}
 
-      {targetOpp && (
+      {targetOpp && currentEmployeeId && (
         <InternalApplicationModal
           isOpen={isApplyModalOpen}
           onClose={() => {
@@ -1490,20 +1542,22 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
           }}
           companyId={companyId}
           opportunity={targetOpp}
-          employeeId={employees[0]?.id || ""}
+          employeeId={currentEmployeeId}
         />
       )}
 
-      <MentoringModal
-        isOpen={isMentoringModalOpen}
-        onClose={() => setIsMentoringModalOpen(false)}
-        onSuccess={() => {
-          refetchMentoring();
-          refetchKpis();
-        }}
-        companyId={companyId}
-        employees={employees}
-      />
+      {canManage && (
+        <MentoringModal
+          isOpen={isMentoringModalOpen}
+          onClose={() => setIsMentoringModalOpen(false)}
+          onSuccess={() => {
+            refetchMentoring();
+            refetchKpis();
+          }}
+          companyId={companyId}
+          employees={employees}
+        />
+      )}
     </div>
   );
 };

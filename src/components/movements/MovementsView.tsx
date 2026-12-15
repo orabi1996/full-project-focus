@@ -59,6 +59,8 @@ import { CreateMovementModal } from "./CreateMovementModal";
 import { TemporaryAssignmentModal } from "./TemporaryAssignmentModal";
 import { ReturnFromAssignmentModal } from "./ReturnFromAssignmentModal";
 import { supabase } from "../../integrations/supabase/client";
+import { useApp } from "../../lib/context/AppContext";
+import { canManageModule } from "../../lib/auth/permissions";
 
 interface MovementsViewProps {
   companyId?: string;
@@ -105,6 +107,8 @@ const MOVEMENT_TYPE_AR: Record<MovementType, string> = {
 
 export const MovementsView: React.FC<MovementsViewProps> = ({ companyId: propCompanyId }) => {
   const queryClient = useQueryClient();
+  const { currentRole } = useApp();
+  const canManageMovements = canManageModule(currentRole, "movements");
   const [activeTab, setActiveTab] = useState("overview");
   const [searchTerm, setSearchTerm] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
@@ -270,6 +274,10 @@ export const MovementsView: React.FC<MovementsViewProps> = ({ companyId: propCom
 
   // Bulk execution handler
   const handleExecuteBulk = async () => {
+    if (!canManageMovements) {
+      toast.error("ليس لديك صلاحية تنفيذ الحركات الجماعية");
+      return;
+    }
     if (selectedBulkEmpIds.length === 0) {
       toast.error("يرجى اختيار موظف واحد على الأقل");
       return;
@@ -333,34 +341,36 @@ export const MovementsView: React.FC<MovementsViewProps> = ({ companyId: propCom
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <Button
-            variant="outline"
-            onClick={() => activateDueMutation.mutate()}
-            disabled={activateDueMutation.isPending}
-            className="rounded-2xl text-xs font-bold gap-1.5 border-purple-200 text-purple-700 hover:bg-purple-50 dark:hover:bg-purple-950/20"
-          >
-            <PlayCircle className="h-4 w-4" />
-            تفعيل الحركات المستحقة
-          </Button>
+        {canManageMovements && (
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <Button
+              variant="outline"
+              onClick={() => activateDueMutation.mutate()}
+              disabled={activateDueMutation.isPending}
+              className="rounded-2xl text-xs font-bold gap-1.5 border-purple-200 text-purple-700 hover:bg-purple-50 dark:hover:bg-purple-950/20"
+            >
+              <PlayCircle className="h-4 w-4" />
+              تفعيل الحركات المستحقة
+            </Button>
 
-          <Button
-            variant="outline"
-            onClick={() => setIsTempModalOpen(true)}
-            className="rounded-2xl text-xs font-bold gap-1.5 border-amber-200 text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/20"
-          >
-            <CalendarClock className="h-4 w-4" />
-            تكليف / إعارة مؤقتة
-          </Button>
+            <Button
+              variant="outline"
+              onClick={() => setIsTempModalOpen(true)}
+              className="rounded-2xl text-xs font-bold gap-1.5 border-amber-200 text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/20"
+            >
+              <CalendarClock className="h-4 w-4" />
+              تكليف / إعارة مؤقتة
+            </Button>
 
-          <Button
-            onClick={() => setIsCreateModalOpen(true)}
-            className="rounded-2xl text-xs font-bold gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm"
-          >
-            <Plus className="h-4 w-4" />
-            طلب حركة وظيفية
-          </Button>
-        </div>
+            <Button
+              onClick={() => setIsCreateModalOpen(true)}
+              className="rounded-2xl text-xs font-bold gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm"
+            >
+              <Plus className="h-4 w-4" />
+              طلب حركة وظيفية
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* Primary KPI Stats Summary Bar */}
@@ -445,9 +455,11 @@ export const MovementsView: React.FC<MovementsViewProps> = ({ companyId: propCom
           <TabsTrigger value="history" className="rounded-full text-xs font-bold py-2 px-4">
             السجل الزمني لكافة الحركات
           </TabsTrigger>
-          <TabsTrigger value="bulk" className="rounded-full text-xs font-bold py-2 px-4">
-            التنقلات الجماعية (Bulk)
-          </TabsTrigger>
+          {canManageMovements && (
+            <TabsTrigger value="bulk" className="rounded-full text-xs font-bold py-2 px-4">
+              التنقلات الجماعية (Bulk)
+            </TabsTrigger>
+          )}
         </TabsList>
 
         {/* TAB 1: OVERVIEW */}
@@ -508,13 +520,15 @@ export const MovementsView: React.FC<MovementsViewProps> = ({ companyId: propCom
                         </div>
                         <div className="flex items-center gap-2">
                           <span className="text-muted-foreground font-mono text-[11px]">سريان: {mov.effectiveDate}</span>
-                          <Button
-                            size="sm"
-                            onClick={() => approveMutation.mutate(mov.id)}
-                            className="h-7 text-[11px] rounded-lg font-bold bg-emerald-600 hover:bg-emerald-700 text-white"
-                          >
-                            اعتماد
-                          </Button>
+                          {canManageMovements && (
+                            <Button
+                              size="sm"
+                              onClick={() => approveMutation.mutate(mov.id)}
+                              className="h-7 text-[11px] rounded-lg font-bold bg-emerald-600 hover:bg-emerald-700 text-white"
+                            >
+                              اعتماد
+                            </Button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -620,27 +634,31 @@ export const MovementsView: React.FC<MovementsViewProps> = ({ companyId: propCom
                         </td>
                         <td className="py-3 px-3 max-w-xs truncate text-muted-foreground">{mov.reason}</td>
                         <td className="py-3 px-3 text-center">
-                          <div className="flex items-center justify-center gap-1.5">
-                            <Button
-                              size="sm"
-                              onClick={() => approveMutation.mutate(mov.id)}
-                              disabled={approveMutation.isPending}
-                              className="h-8 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                              اعتماد
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => cancelMutation.mutate(mov.id)}
-                              disabled={cancelMutation.isPending}
-                              className="h-8 text-xs font-bold rounded-xl text-rose-600 border-rose-200 hover:bg-rose-50"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                              إلغاء
-                            </Button>
-                          </div>
+                          {canManageMovements ? (
+                            <div className="flex items-center justify-center gap-1.5">
+                              <Button
+                                size="sm"
+                                onClick={() => approveMutation.mutate(mov.id)}
+                                disabled={approveMutation.isPending}
+                                className="h-8 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                                اعتماد
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => cancelMutation.mutate(mov.id)}
+                                disabled={cancelMutation.isPending}
+                                className="h-8 text-xs font-bold rounded-xl text-rose-600 border-rose-200 hover:bg-rose-50"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                                إلغاء
+                              </Button>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground">بانتظار الاعتماد</span>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -662,15 +680,17 @@ export const MovementsView: React.FC<MovementsViewProps> = ({ companyId: propCom
                 </p>
               </div>
 
-              <Button
-                variant="outline"
-                onClick={() => activateDueMutation.mutate()}
-                disabled={activateDueMutation.isPending}
-                className="rounded-2xl text-xs font-bold gap-1.5"
-              >
-                <PlayCircle className="h-4 w-4 text-purple-600" />
-                فحص وتفعيل الحركات المستحقة
-              </Button>
+              {canManageMovements && (
+                <Button
+                  variant="outline"
+                  onClick={() => activateDueMutation.mutate()}
+                  disabled={activateDueMutation.isPending}
+                  className="rounded-2xl text-xs font-bold gap-1.5"
+                >
+                  <PlayCircle className="h-4 w-4 text-purple-600" />
+                  فحص وتفعيل الحركات المستحقة
+                </Button>
+              )}
             </div>
 
             {scheduledMovements.length === 0 ? (
@@ -715,14 +735,18 @@ export const MovementsView: React.FC<MovementsViewProps> = ({ companyId: propCom
                           </Badge>
                         </td>
                         <td className="py-3 px-3 text-center">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => cancelMutation.mutate(mov.id)}
-                            className="h-7 text-xs text-rose-600 hover:bg-rose-50 rounded-lg"
-                          >
-                            إلغاء الجدولة
-                          </Button>
+                          {canManageMovements ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => cancelMutation.mutate(mov.id)}
+                              className="h-7 text-xs text-rose-600 hover:bg-rose-50 rounded-lg"
+                            >
+                              إلغاء الجدولة
+                            </Button>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground">—</span>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -805,13 +829,15 @@ export const MovementsView: React.FC<MovementsViewProps> = ({ companyId: propCom
                 </p>
               </div>
 
-              <Button
-                onClick={() => setIsTempModalOpen(true)}
-                className="rounded-2xl text-xs font-bold gap-1.5 bg-amber-600 hover:bg-amber-700 text-white"
-              >
-                <Plus className="h-4 w-4" />
-                تكليف جديد
-              </Button>
+              {canManageMovements && (
+                <Button
+                  onClick={() => setIsTempModalOpen(true)}
+                  className="rounded-2xl text-xs font-bold gap-1.5 bg-amber-600 hover:bg-amber-700 text-white"
+                >
+                  <Plus className="h-4 w-4" />
+                  تكليف جديد
+                </Button>
+              )}
             </div>
 
             {tempAssignments.length === 0 ? (
@@ -851,7 +877,7 @@ export const MovementsView: React.FC<MovementsViewProps> = ({ companyId: propCom
                         <td className="py-3 px-3 text-muted-foreground">{t.homeDepartmentName || "التعيين المحفوظ"}</td>
                         <td className="py-3 px-3 font-semibold text-foreground">{t.tempDepartmentName || "الإدارة المؤقتة"}</td>
                         <td className="py-3 px-3 font-mono text-[11px]">
-                          {t.startDate} $\rightarrow$ {t.expectedEndDate}
+                          {t.startDate} ← {t.expectedEndDate}
                         </td>
                         <td className="py-3 px-3">
                           {t.status === "active" ? (
@@ -866,14 +892,18 @@ export const MovementsView: React.FC<MovementsViewProps> = ({ companyId: propCom
                         </td>
                         <td className="py-3 px-3 text-center">
                           {t.status === "active" ? (
-                            <Button
-                              size="sm"
-                              onClick={() => setSelectedReturnAssignment(t)}
-                              className="h-8 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
-                            >
-                              <RotateCcw className="h-3.5 w-3.5" />
-                              إنهاء واستعادة
-                            </Button>
+                            canManageMovements ? (
+                              <Button
+                                size="sm"
+                                onClick={() => setSelectedReturnAssignment(t)}
+                                className="h-8 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                                إنهاء واستعادة
+                              </Button>
+                            ) : (
+                              <span className="text-[11px] text-muted-foreground">تكليف نشط</span>
+                            )
                           ) : (
                             <span className="text-[11px] text-muted-foreground">تمت العودة بنجاح</span>
                           )}
@@ -965,6 +995,7 @@ export const MovementsView: React.FC<MovementsViewProps> = ({ companyId: propCom
         </TabsContent>
 
         {/* TAB 7: BULK MOVEMENTS STUDIO */}
+        {canManageMovements && (
         <TabsContent value="bulk" className="space-y-4">
           <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-5">
             <div>
@@ -1077,11 +1108,12 @@ export const MovementsView: React.FC<MovementsViewProps> = ({ companyId: propCom
             </div>
           </div>
         </TabsContent>
+        )}
       </Tabs>
 
       {/* Modals */}
       <CreateMovementModal
-        isOpen={isCreateModalOpen}
+        isOpen={canManageMovements && isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
         onSuccess={() => {
           refetchMovements();
@@ -1096,7 +1128,7 @@ export const MovementsView: React.FC<MovementsViewProps> = ({ companyId: propCom
       />
 
       <TemporaryAssignmentModal
-        isOpen={isTempModalOpen}
+        isOpen={canManageMovements && isTempModalOpen}
         onClose={() => setIsTempModalOpen(false)}
         onSuccess={() => {
           refetchTemp();
@@ -1110,7 +1142,7 @@ export const MovementsView: React.FC<MovementsViewProps> = ({ companyId: propCom
       />
 
       <ReturnFromAssignmentModal
-        isOpen={!!selectedReturnAssignment}
+        isOpen={canManageMovements && !!selectedReturnAssignment}
         onClose={() => setSelectedReturnAssignment(null)}
         onSuccess={() => {
           setSelectedReturnAssignment(null);

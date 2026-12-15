@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from "react";
 import { useApp } from "../../lib/context/AppContext";
+import { canManageModule } from "../../lib/auth/permissions";
 import {
   Shield,
   Users,
@@ -17,6 +18,7 @@ import {
   Briefcase,
   Sliders,
   Check,
+  Lock,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -86,13 +88,22 @@ const DOMAIN_SECTIONS: DomainConfig[] = [
   },
 ];
 
-export const GroupPermissionsPanel: React.FC = () => {
+interface GroupPermissionsPanelProps {
+  readOnly?: boolean;
+}
+
+export const GroupPermissionsPanel: React.FC<GroupPermissionsPanelProps> = ({
+  readOnly = false,
+}) => {
   const {
+    currentRole,
     permissionGroups,
     updatePermissionGroup,
     deletePermissionGroup,
     employees,
   } = useApp();
+
+  const isReadOnly = Boolean(readOnly) || !canManageModule(currentRole, "rbac");
 
   const [selectedGroupId, setSelectedGroupId] = useState<string>(
     permissionGroups[0]?.id || "grp-superadmin",
@@ -123,7 +134,7 @@ export const GroupPermissionsPanel: React.FC = () => {
     screenId: string,
     nextPerm: ScreenActionPermissions,
   ) => {
-    if (!selectedGroup) return;
+    if (isReadOnly || !selectedGroup) return;
     const currentScreens = selectedGroup.screens || {};
     const updatedScreens = {
       ...currentScreens,
@@ -134,7 +145,7 @@ export const GroupPermissionsPanel: React.FC = () => {
 
   // Bulk Domain Toggle
   const handleToggleDomain = (domain: DomainConfig, enable: boolean) => {
-    if (!selectedGroup) return;
+    if (isReadOnly || !selectedGroup) return;
     const currentScreens = { ...(selectedGroup.screens || {}) };
     domain.screenIds.forEach((sId) => {
       currentScreens[sId] = enable
@@ -151,7 +162,7 @@ export const GroupPermissionsPanel: React.FC = () => {
 
   // Global Bulk Actions
   const handleSetAllFullAccess = () => {
-    if (!selectedGroup) return;
+    if (isReadOnly || !selectedGroup) return;
     const newScreens: Record<string, ScreenActionPermissions> = {};
     for (const s of ALL_SYSTEM_SCREENS) {
       newScreens[s.id] = {
@@ -167,7 +178,7 @@ export const GroupPermissionsPanel: React.FC = () => {
   };
 
   const handleSetAllReadOnly = () => {
-    if (!selectedGroup) return;
+    if (isReadOnly || !selectedGroup) return;
     const newScreens: Record<string, ScreenActionPermissions> = {};
     for (const s of ALL_SYSTEM_SCREENS) {
       newScreens[s.id] = {
@@ -183,7 +194,7 @@ export const GroupPermissionsPanel: React.FC = () => {
   };
 
   const handleClearAllPermissions = () => {
-    if (!selectedGroup) return;
+    if (isReadOnly || !selectedGroup) return;
     const newScreens: Record<string, ScreenActionPermissions> = {};
     for (const s of ALL_SYSTEM_SCREENS) {
       newScreens[s.id] = {
@@ -199,7 +210,7 @@ export const GroupPermissionsPanel: React.FC = () => {
   };
 
   const handleDeleteGroup = () => {
-    if (!selectedGroup) return;
+    if (isReadOnly || !selectedGroup) return;
     if (selectedGroup.isSystem) {
       toast.error("لا يمكن حذف مجموعة أساسية مدمجة في النظام.");
       return;
@@ -249,14 +260,24 @@ export const GroupPermissionsPanel: React.FC = () => {
             </p>
           </div>
 
-          <Button
-            onClick={() => setIsCreateModalOpen(true)}
-            size="sm"
-            className="rounded-full text-xs font-bold gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs h-9 px-4 self-start sm:self-center"
-          >
-            <Plus className="h-4 w-4" />
-            إنشاء مجموعة جديدة
-          </Button>
+          {!isReadOnly ? (
+            <Button
+              onClick={() => setIsCreateModalOpen(true)}
+              size="sm"
+              className="rounded-full text-xs font-bold gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs h-9 px-4 self-start sm:self-center"
+            >
+              <Plus className="h-4 w-4" />
+              إنشاء مجموعة جديدة
+            </Button>
+          ) : (
+            <Badge
+              variant="outline"
+              className="rounded-full px-3 py-1 font-bold text-xs gap-1.5 border-amber-500/40 text-amber-700 bg-amber-500/10 self-start sm:self-center"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              استعراض للمراجعة فقط (Read-Only)
+            </Badge>
+          )}
         </div>
 
         {/* Groups Cards Grid */}
@@ -372,12 +393,14 @@ export const GroupPermissionsPanel: React.FC = () => {
                   </span>
                   <select
                     value={selectedGroup.dataScope || "all"}
-                    onChange={(e) =>
+                    disabled={isReadOnly}
+                    onChange={(e) => {
+                      if (isReadOnly) return;
                       updatePermissionGroup(selectedGroup.id, {
                         dataScope: e.target.value as DataScope,
-                      })
-                    }
-                    className="bg-transparent text-xs font-black text-primary focus:outline-none cursor-pointer"
+                      });
+                    }}
+                    className={`bg-transparent text-xs font-black text-primary focus:outline-none ${isReadOnly ? "cursor-default opacity-80" : "cursor-pointer"}`}
                   >
                     <option value="all">كامل سجلات المنشأة (All Records)</option>
                     <option value="subsidiary">الشركة التابعة الحالية فقط</option>
@@ -387,7 +410,7 @@ export const GroupPermissionsPanel: React.FC = () => {
                   </select>
                 </div>
 
-                {!selectedGroup.isSystem && (
+                {!isReadOnly && !selectedGroup.isSystem && (
                   <Button
                     variant="outline"
                     size="sm"
@@ -445,14 +468,16 @@ export const GroupPermissionsPanel: React.FC = () => {
               </div>
 
               {/* Add/Edit Members Button */}
-              <Button
-                onClick={() => setIsMembersModalOpen(true)}
-                size="sm"
-                className="rounded-full text-xs font-bold gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs h-9 px-4 shrink-0 self-start sm:self-center"
-              >
-                <Users className="h-4 w-4" />
-                إدارة وتعيين المستخدمين (+/-)
-              </Button>
+              {!isReadOnly && (
+                <Button
+                  onClick={() => setIsMembersModalOpen(true)}
+                  size="sm"
+                  className="rounded-full text-xs font-bold gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs h-9 px-4 shrink-0 self-start sm:self-center"
+                >
+                  <Users className="h-4 w-4" />
+                  إدارة وتعيين المستخدمين (+/-)
+                </Button>
+              )}
             </div>
           </div>
 
@@ -474,32 +499,34 @@ export const GroupPermissionsPanel: React.FC = () => {
               </div>
 
               {/* Bulk Buttons */}
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleSetAllFullAccess}
-                  className="rounded-full text-xs font-bold h-8 px-3 border-emerald-500/30 text-emerald-700 hover:bg-emerald-500/10"
-                >
-                  كامل الصلاحيات للكل
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleSetAllReadOnly}
-                  className="rounded-full text-xs font-bold h-8 px-3 border-sky-500/30 text-sky-700 hover:bg-sky-500/10"
-                >
-                  قراءة فقط للكل
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleClearAllPermissions}
-                  className="rounded-full text-xs font-bold h-8 px-3 border-destructive/30 text-destructive hover:bg-destructive/10"
-                >
-                  تعطيل الكل
-                </Button>
-              </div>
+              {!isReadOnly && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleSetAllFullAccess}
+                    className="rounded-full text-xs font-bold h-8 px-3 border-emerald-500/30 text-emerald-700 hover:bg-emerald-500/10"
+                  >
+                    كامل الصلاحيات للكل
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleSetAllReadOnly}
+                    className="rounded-full text-xs font-bold h-8 px-3 border-sky-500/30 text-sky-700 hover:bg-sky-500/10"
+                  >
+                    قراءة فقط للكل
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleClearAllPermissions}
+                    className="rounded-full text-xs font-bold h-8 px-3 border-destructive/30 text-destructive hover:bg-destructive/10"
+                  >
+                    تعطيل الكل
+                  </Button>
+                </div>
+              )}
             </div>
 
             {/* Domain Groups Container */}
@@ -532,23 +559,25 @@ export const GroupPermissionsPanel: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 self-end sm:self-center">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleDomain(domain, true)}
-                          className="text-[11px] font-bold text-emerald-700 hover:underline px-2 py-1"
-                        >
-                          تفعيل كامل شاشات القطاع
-                        </button>
-                        <span className="text-border">·</span>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleDomain(domain, false)}
-                          className="text-[11px] font-bold text-muted-foreground hover:text-destructive hover:underline px-2 py-1"
-                        >
-                          تعطيل القطاع
-                        </button>
-                      </div>
+                      {!isReadOnly && (
+                        <div className="flex items-center gap-2 self-end sm:self-center">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleDomain(domain, true)}
+                            className="text-[11px] font-bold text-emerald-700 hover:underline px-2 py-1"
+                          >
+                            تفعيل كامل شاشات القطاع
+                          </button>
+                          <span className="text-border">·</span>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleDomain(domain, false)}
+                            className="text-[11px] font-bold text-muted-foreground hover:text-destructive hover:underline px-2 py-1"
+                          >
+                            تعطيل القطاع
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     {/* Domain Screen Rows */}
@@ -567,6 +596,7 @@ export const GroupPermissionsPanel: React.FC = () => {
                             key={screen.id}
                             screen={screen}
                             permissions={perm}
+                            readOnly={isReadOnly}
                             onChange={(nextPerm) =>
                               handleUpdateScreenPermission(screen.id, nextPerm)
                             }
@@ -580,48 +610,61 @@ export const GroupPermissionsPanel: React.FC = () => {
             </div>
 
             {/* Bottom Save Bar */}
-            <div className="sticky bottom-4 z-20 bg-card/95 backdrop-blur-md p-4 rounded-3xl border border-border/80 shadow-lg flex flex-col sm:flex-row items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                <div>
-                  <span className="text-xs font-black text-foreground block">
-                    مصفوفة صلاحيات ({selectedGroup.nameAr})
-                  </span>
-                  <span className="text-[11px] text-muted-foreground font-medium">
-                    يتم الحفظ التلقائي وتأكيد سريان الصلاحيات فوراً في قاعدة البيانات
-                  </span>
+            {!isReadOnly ? (
+              <div className="sticky bottom-4 z-20 bg-card/95 backdrop-blur-md p-4 rounded-3xl border border-border/80 shadow-lg flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                  <div>
+                    <span className="text-xs font-black text-foreground block">
+                      مصفوفة صلاحيات ({selectedGroup.nameAr})
+                    </span>
+                    <span className="text-[11px] text-muted-foreground font-medium">
+                      يتم الحفظ التلقائي وتأكيد سريان الصلاحيات فوراً في قاعدة البيانات
+                    </span>
+                  </div>
                 </div>
-              </div>
 
-              <Button
-                onClick={() =>
-                  toast.success(
-                    `تم تأكيد وحفظ كافة صلاحيات مجموعة (${selectedGroup.nameAr}) بنجاح!`,
-                  )
-                }
-                size="sm"
-                className="rounded-full text-xs font-bold gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-6 h-10 shadow-xs"
-              >
-                <Check className="h-4 w-4" />
-                تأكيد واعتماد الصلاحيات
-              </Button>
-            </div>
+                <Button
+                  onClick={() =>
+                    toast.success(
+                      `تم تأكيد وحفظ كافة صلاحيات مجموعة (${selectedGroup.nameAr}) بنجاح!`,
+                    )
+                  }
+                  size="sm"
+                  className="rounded-full text-xs font-bold gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-6 h-10 shadow-xs"
+                >
+                  <Check className="h-4 w-4" />
+                  تأكيد واعتماد الصلاحيات
+                </Button>
+              </div>
+            ) : (
+              <div className="bg-amber-500/10 p-4 rounded-3xl border border-amber-500/30 flex items-center gap-2.5 text-amber-800 dark:text-amber-300">
+                <Lock className="h-4 w-4 shrink-0" />
+                <span className="text-xs font-bold">
+                  وضع المراجعة والتدقيق (قراءة فقط): لا يملك دورك الحالي صلاحية تعديل مجموعات الصلاحيات أو حفظ تغييرات عليها.
+                </span>
+              </div>
+            )}
           </div>
         </div>
       )}
 
       {/* Modals */}
-      <CreateGroupModal
-        open={isCreateModalOpen}
-        onOpenChange={setIsCreateModalOpen}
-        onCreated={(newGrp) => setSelectedGroupId(newGrp.id)}
-      />
+      {!isReadOnly && (
+        <>
+          <CreateGroupModal
+            open={isCreateModalOpen}
+            onOpenChange={setIsCreateModalOpen}
+            onCreated={(newGrp) => setSelectedGroupId(newGrp.id)}
+          />
 
-      <ManageGroupMembersModal
-        group={selectedGroup}
-        open={isMembersModalOpen}
-        onOpenChange={setIsMembersModalOpen}
-      />
+          <ManageGroupMembersModal
+            group={selectedGroup}
+            open={isMembersModalOpen}
+            onOpenChange={setIsMembersModalOpen}
+          />
+        </>
+      )}
     </div>
   );
 };

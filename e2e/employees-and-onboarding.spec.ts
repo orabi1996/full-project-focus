@@ -171,6 +171,8 @@ async function selectRadixTab(page: Page, name: string | RegExp) {
 }
 
 test.describe("الموارد البشرية الأساسية: لوحة القيادة والموظفين والتهيئة والتنقلات", () => {
+  test.describe.configure({ timeout: 60_000 });
+
   test("الدخول التجريبي يعرض لوحة القيادة والمؤشرات التنفيذية بدون أخطاء (US-CORE-006 / US-CORE-007)", async ({
     page,
   }) => {
@@ -278,7 +280,9 @@ test.describe("الموارد البشرية الأساسية: لوحة القي
     await page.getByRole("button", { name: "إضافة موظف جديد", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText("معالج تسجيل وتعيين موظف جديد (5 خطوات شاملة)");
+    await expect(dialog).toContainText(
+      /إضافة موظف جديد \(5 خطوات مرتبة\)|معالج تسجيل وتعيين موظف جديد \(5 خطوات شاملة\)/,
+    );
     await expect(dialog).toContainText("الخطوة 1 من 5");
 
     // Step 1: Arabic name input triggers automatic English transliteration & live preview

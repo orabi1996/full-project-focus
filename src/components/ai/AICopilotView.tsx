@@ -50,7 +50,13 @@ import {
 } from "lucide-react";
 import { useApp } from "../../lib/context/AppContext";
 import { useCreateEmployee } from "../../lib/domains/employees";
-import { performEmployeeOCR, type ExtractedEmployeeDraft } from "../../lib/ai/ocr-employee-extractor";
+import {
+  performEmployeeOCR,
+  getMissingRequiredEmployeeFields,
+  EMPLOYEE_FIELD_LABELS_AR,
+  type ExtractedEmployeeDraft,
+  type ExtractableEmployeeField,
+} from "../../lib/ai/ocr-employee-extractor";
 import {
   useAIConversations,
   useCreateAIConversation,
@@ -72,6 +78,531 @@ import { toast } from "sonner";
 
 type ActiveTab = "chat" | "reports_analyzer" | "insights" | "governance";
 
+
+// ============================================================================
+// HONEST HR-REVIEWED EMPLOYEE CONFIRMATION CARD (ZERO FABRICATED DATA)
+// ============================================================================
+
+function EmployeeConfirmationCard({
+  draft,
+  messageId,
+  onConfirmEmployee,
+  isEmployeeConfirmed,
+  isCreatingEmployee,
+  onNavigateToEmployees,
+}: {
+  draft: ExtractedEmployeeDraft;
+  messageId?: string;
+  onConfirmEmployee?: (reviewedDraft: ExtractedEmployeeDraft, msgId: string) => void;
+  isEmployeeConfirmed?: boolean;
+  isCreatingEmployee?: boolean;
+  onNavigateToEmployees?: () => void;
+}) {
+  const [editedDraft, setEditedDraft] = useState<ExtractedEmployeeDraft>(() => ({
+    ...draft,
+    extractedFields: Array.isArray(draft.extractedFields) ? draft.extractedFields : [],
+    fieldConfidence: draft.fieldConfidence ?? ({} as Record<ExtractableEmployeeField, number>),
+    missingRequiredFields: Array.isArray(draft.missingRequiredFields)
+      ? draft.missingRequiredFields
+      : getMissingRequiredEmployeeFields(draft),
+    requiresHumanReview: true,
+  }));
+  const [isHrReviewed, setIsHrReviewed] = useState<boolean>(false);
+
+  const missingRequired = useMemo(
+    () => getMissingRequiredEmployeeFields(editedDraft),
+    [editedDraft]
+  );
+
+  const computedTotalSalary =
+    (Number(editedDraft.basicSalary) || 0) +
+    (Number(editedDraft.housingAllowance) || 0) +
+    (Number(editedDraft.transportAllowance) || 0) +
+    (Number(editedDraft.otherAllowances) || 0);
+
+  const extractedCount = editedDraft.extractedFields?.length ?? 0;
+  const overallConfidencePct = Math.round(
+    Math.min(1, Math.max(0, Number(draft.confidenceScore) || 0)) * 100
+  );
+
+  const renderConfidenceBadge = (
+    field: ExtractableEmployeeField,
+    isRequired: boolean,
+    isMissingNow: boolean
+  ) => {
+    const conf = editedDraft.fieldConfidence?.[field] ?? 0;
+    if (conf > 0) {
+      return (
+        <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+          ثقة {Math.round(conf * 100)}%
+        </span>
+      );
+    }
+    if (isRequired && isMissingNow) {
+      return (
+        <span className="px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 text-[10px] font-bold">
+          غير مستخرج • مطلوب
+        </span>
+      );
+    }
+    return (
+      <span className="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[10px] font-medium">
+        غير مستخرج
+      </span>
+    );
+  };
+
+  const updateField = <K extends keyof ExtractedEmployeeDraft>(
+    key: K,
+    value: ExtractedEmployeeDraft[K]
+  ) => {
+    setEditedDraft((prev) => ({
+      ...prev,
+      [key]: value,
+    }));
+  };
+
+  const handleConfirmClick = () => {
+    if (!onConfirmEmployee || missingRequired.length > 0 || !isHrReviewed) return;
+    onConfirmEmployee(
+      {
+        ...editedDraft,
+        totalSalary: computedTotalSalary,
+        missingRequiredFields: missingRequired,
+        requiresHumanReview: true,
+      },
+      messageId || ""
+    );
+  };
+
+  const canConfirm = !isCreatingEmployee && missingRequired.length === 0 && isHrReviewed;
+
+  return (
+    <div
+      data-testid="ai-employee-confirmation-card"
+      className="my-3.5 rounded-2xl border-2 border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 shadow-md overflow-hidden animate-in fade-in duration-200"
+    >
+      <div className="bg-gradient-to-r from-emerald-600/15 via-teal-600/10 to-indigo-600/10 dark:bg-emerald-950/70 border-b border-emerald-200 dark:border-emerald-800 p-3 px-4 flex items-center justify-between flex-wrap gap-2">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-xs">
+            <UserPlus className="w-4 h-4" />
+          </div>
+          <div>
+            <span className="text-xs font-bold text-emerald-950 dark:text-emerald-200 block">
+              مسودة تعيين موظف جديد (مراجعة الموارد البشرية إلزامية)
+            </span>
+            <span className="text-[10px] text-slate-600 dark:text-slate-400">
+              تم استخراج {extractedCount} حقل من المصدر • نسبة الثقة التقديرية {overallConfidencePct}% • لا يتم الحفظ تلقائياً
+            </span>
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className="px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 text-[11px] font-bold">
+            مسودة قيد المراجعة
+          </span>
+          {editedDraft.nationality && (
+            <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold">
+              {editedDraft.nationality}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="p-4 space-y-3.5">
+        {/* Missing Required Fields Alert */}
+        {missingRequired.length > 0 && !isEmployeeConfirmed && (
+          <div
+            data-testid="ai-missing-fields-alert"
+            className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-xs text-amber-900 dark:text-amber-200 space-y-1.5"
+          >
+            <div className="font-bold flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                يوجد {missingRequired.length} حقول إلزامية غير مستخرجة — يرجى مراجعتها واستكمالها يدوياً قبل إنشاء السجل:
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5 pr-5">
+              {missingRequired.map((fieldKey) => (
+                <span
+                  key={fieldKey}
+                  className="px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-200 text-[11px] font-bold border border-rose-200 dark:border-rose-800"
+                >
+                  {EMPLOYEE_FIELD_LABELS_AR[fieldKey]}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Editable Extracted Fields Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+          {/* First Name Ar */}
+          <div
+            className={`p-2.5 rounded-xl border ${
+              !editedDraft.firstNameAr.trim()
+                ? "bg-rose-50/50 dark:bg-rose-950/20 border-rose-300 dark:border-rose-800"
+                : "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1 mb-1">
+              <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                الاسم الأول (عربي) *
+              </label>
+              {renderConfidenceBadge("firstNameAr", true, !editedDraft.firstNameAr.trim())}
+            </div>
+            <input
+              type="text"
+              disabled={isEmployeeConfirmed}
+              value={editedDraft.firstNameAr}
+              onChange={(e) => updateField("firstNameAr", e.target.value)}
+              placeholder="غير مستخرج — أدخل الاسم الأول"
+              className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-70"
+            />
+          </div>
+
+          {/* Last Name Ar */}
+          <div
+            className={`p-2.5 rounded-xl border ${
+              !editedDraft.lastNameAr.trim()
+                ? "bg-rose-50/50 dark:bg-rose-950/20 border-rose-300 dark:border-rose-800"
+                : "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1 mb-1">
+              <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                اسم العائلة (عربي) *
+              </label>
+              {renderConfidenceBadge("lastNameAr", true, !editedDraft.lastNameAr.trim())}
+            </div>
+            <input
+              type="text"
+              disabled={isEmployeeConfirmed}
+              value={editedDraft.lastNameAr}
+              onChange={(e) => updateField("lastNameAr", e.target.value)}
+              placeholder="غير مستخرج — أدخل اسم العائلة"
+              className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-70"
+            />
+          </div>
+
+          {/* National ID / Iqama */}
+          <div
+            className={`p-2.5 rounded-xl border ${
+              !editedDraft.nationalIdOrIqama.trim()
+                ? "bg-rose-50/50 dark:bg-rose-950/20 border-rose-300 dark:border-rose-800"
+                : "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1 mb-1">
+              <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                الهوية الوطنية / الإقامة *
+              </label>
+              {renderConfidenceBadge("nationalIdOrIqama", true, !editedDraft.nationalIdOrIqama.trim())}
+            </div>
+            <input
+              type="text"
+              disabled={isEmployeeConfirmed}
+              value={editedDraft.nationalIdOrIqama}
+              onChange={(e) => updateField("nationalIdOrIqama", e.target.value)}
+              placeholder="غير مستخرج — أدخل رقم الهوية"
+              className="w-full font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-70"
+            />
+          </div>
+
+          {/* Job Title Ar */}
+          <div
+            className={`p-2.5 rounded-xl border ${
+              !editedDraft.jobTitleAr.trim()
+                ? "bg-rose-50/50 dark:bg-rose-950/20 border-rose-300 dark:border-rose-800"
+                : "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1 mb-1">
+              <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                المسمى الوظيفي *
+              </label>
+              {renderConfidenceBadge("jobTitleAr", true, !editedDraft.jobTitleAr.trim())}
+            </div>
+            <input
+              type="text"
+              disabled={isEmployeeConfirmed}
+              value={editedDraft.jobTitleAr}
+              onChange={(e) => updateField("jobTitleAr", e.target.value)}
+              placeholder="غير مستخرج — أدخل المسمى الوظيفي"
+              className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-70"
+            />
+          </div>
+
+          {/* Phone */}
+          <div
+            className={`p-2.5 rounded-xl border ${
+              !editedDraft.phone.trim()
+                ? "bg-rose-50/50 dark:bg-rose-950/20 border-rose-300 dark:border-rose-800"
+                : "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1 mb-1">
+              <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                رقم الجوال *
+              </label>
+              {renderConfidenceBadge("phone", true, !editedDraft.phone.trim())}
+            </div>
+            <input
+              type="tel"
+              disabled={isEmployeeConfirmed}
+              value={editedDraft.phone}
+              onChange={(e) => updateField("phone", e.target.value)}
+              placeholder="غير مستخرج — أدخل رقم الجوال"
+              className="w-full font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-70"
+            />
+          </div>
+
+          {/* Email */}
+          <div
+            className={`p-2.5 rounded-xl border ${
+              !editedDraft.email.trim()
+                ? "bg-rose-50/50 dark:bg-rose-950/20 border-rose-300 dark:border-rose-800"
+                : "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1 mb-1">
+              <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                البريد الإلكتروني *
+              </label>
+              {renderConfidenceBadge("email", true, !editedDraft.email.trim())}
+            </div>
+            <input
+              type="email"
+              disabled={isEmployeeConfirmed}
+              value={editedDraft.email}
+              onChange={(e) => updateField("email", e.target.value)}
+              placeholder="غير مستخرج — أدخل البريد الإلكتروني"
+              className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-70"
+            />
+          </div>
+
+          {/* Department */}
+          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
+            <div className="flex items-center justify-between gap-1 mb-1">
+              <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                الإدارة / القسم
+              </label>
+              {renderConfidenceBadge("departmentName", false, !editedDraft.departmentName.trim())}
+            </div>
+            <input
+              type="text"
+              disabled={isEmployeeConfirmed}
+              value={editedDraft.departmentName}
+              onChange={(e) => updateField("departmentName", e.target.value)}
+              placeholder="غير مستخرج (اختياري)"
+              className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-70"
+            />
+          </div>
+
+          {/* Nationality */}
+          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
+            <div className="flex items-center justify-between gap-1 mb-1">
+              <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                الجنسية
+              </label>
+              {renderConfidenceBadge("nationality", false, !editedDraft.nationality.trim())}
+            </div>
+            <input
+              type="text"
+              disabled={isEmployeeConfirmed}
+              value={editedDraft.nationality}
+              onChange={(e) => updateField("nationality", e.target.value)}
+              placeholder="غير مستخرج (اختياري)"
+              className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-70"
+            />
+          </div>
+        </div>
+
+        {/* Compensation & Dates */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+          <div
+            className={`p-2.5 rounded-xl border ${
+              editedDraft.basicSalary <= 0
+                ? "bg-rose-50/50 dark:bg-rose-950/20 border-rose-300 dark:border-rose-800"
+                : "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-1 mb-1">
+              <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                الراتب الأساسي *
+              </label>
+              {renderConfidenceBadge("basicSalary", true, editedDraft.basicSalary <= 0)}
+            </div>
+            <input
+              type="number"
+              min={0}
+              disabled={isEmployeeConfirmed}
+              value={editedDraft.basicSalary || ""}
+              onChange={(e) => updateField("basicSalary", Math.max(0, Number(e.target.value) || 0))}
+              placeholder="0"
+              className="w-full font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-70"
+            />
+          </div>
+
+          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
+            <div className="flex items-center justify-between gap-1 mb-1">
+              <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                بدل السكن
+              </label>
+              {renderConfidenceBadge("housingAllowance", false, editedDraft.housingAllowance <= 0)}
+            </div>
+            <input
+              type="number"
+              min={0}
+              disabled={isEmployeeConfirmed}
+              value={editedDraft.housingAllowance || ""}
+              onChange={(e) => updateField("housingAllowance", Math.max(0, Number(e.target.value) || 0))}
+              placeholder="0"
+              className="w-full font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-70"
+            />
+          </div>
+
+          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
+            <div className="flex items-center justify-between gap-1 mb-1">
+              <label className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                بدل النقل
+              </label>
+              {renderConfidenceBadge("transportAllowance", false, editedDraft.transportAllowance <= 0)}
+            </div>
+            <input
+              type="number"
+              min={0}
+              disabled={isEmployeeConfirmed}
+              value={editedDraft.transportAllowance || ""}
+              onChange={(e) => updateField("transportAllowance", Math.max(0, Number(e.target.value) || 0))}
+              placeholder="0"
+              className="w-full font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-70"
+            />
+          </div>
+
+          <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 flex flex-col justify-between">
+            <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 block">
+              إجمالي الحزمة
+            </span>
+            <span className="font-bold text-emerald-800 dark:text-emerald-300 font-mono text-sm">
+              {computedTotalSalary.toLocaleString()} ر.س
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+          <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-[10px] text-slate-500">تاريخ المباشرة</label>
+              {renderConfidenceBadge("hireDate", false, !editedDraft.hireDate)}
+            </div>
+            <input
+              type="date"
+              disabled={isEmployeeConfirmed}
+              value={editedDraft.hireDate}
+              onChange={(e) => updateField("hireDate", e.target.value)}
+              className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-[11px] text-slate-800 dark:text-slate-200 disabled:opacity-70"
+            />
+          </div>
+          <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-[10px] text-slate-500">تاريخ الميلاد</label>
+              {renderConfidenceBadge("birthDate", false, !editedDraft.birthDate)}
+            </div>
+            <input
+              type="date"
+              disabled={isEmployeeConfirmed}
+              value={editedDraft.birthDate}
+              onChange={(e) => updateField("birthDate", e.target.value)}
+              className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-[11px] text-slate-800 dark:text-slate-200 disabled:opacity-70"
+            />
+          </div>
+          <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-[10px] text-slate-500">الرقم الوظيفي</label>
+              {renderConfidenceBadge("employeeNo", false, !editedDraft.employeeNo)}
+            </div>
+            <input
+              type="text"
+              disabled={isEmployeeConfirmed}
+              value={editedDraft.employeeNo}
+              onChange={(e) => updateField("employeeNo", e.target.value)}
+              placeholder="يُخصص عند الاعتماد"
+              className="w-full font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-[11px] text-slate-800 dark:text-slate-200 disabled:opacity-70"
+            />
+          </div>
+        </div>
+
+        {/* Mandatory HR Human-in-the-Loop Review Confirmation */}
+        {!isEmployeeConfirmed && (
+          <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-indigo-50/60 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/70 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              data-testid="ai-hr-review-checkbox"
+              checked={isHrReviewed}
+              onChange={(e) => setIsHrReviewed(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-indigo-400 text-indigo-600 focus:ring-indigo-500"
+            />
+            <span className="text-xs font-semibold text-indigo-950 dark:text-indigo-200 leading-relaxed">
+              أقرّ بمراجعة وتدقيق جميع الحقول المستخرجة أعلاه واستكمال الحقول الإلزامية الناقصة قبل اعتماد إنشاء سجل الموظف في النظام.
+            </span>
+          </label>
+        )}
+
+        {/* Direct Confirmation Action */}
+        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between flex-wrap gap-2">
+          {isEmployeeConfirmed ? (
+            <div className="w-full p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 flex items-center justify-between text-xs text-emerald-700 dark:text-emerald-300 font-bold">
+              <span className="flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                تم اعتماد وإضافة الموظف بنجاح في قاعدة البيانات بعد مراجعة الموارد البشرية!
+              </span>
+              {onNavigateToEmployees && (
+                <button
+                  type="button"
+                  onClick={onNavigateToEmployees}
+                  className="text-xs text-emerald-800 dark:text-emerald-200 underline hover:opacity-80"
+                >
+                  عرض في دليل الموظفين
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                data-testid="ai-confirm-employee-btn"
+                disabled={!canConfirm}
+                onClick={handleConfirmClick}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-sm"
+              >
+                {isCreatingEmployee ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    جاري الإضافة للنظام...
+                  </>
+                ) : (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    اعتماد وإضافة الموظف للنظام الآن
+                  </>
+                )}
+              </button>
+              {onNavigateToEmployees && (
+                <button
+                  type="button"
+                  onClick={onNavigateToEmployees}
+                  className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-semibold transition"
+                >
+                  معاينة دليل الموظفين
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 // ============================================================================
 // RICH CHAT MESSAGE RENDERER (DOCUMENTS, LETTERS, MATH, EOSB, MARKDOWN)
@@ -343,141 +874,16 @@ function ChatMessageRenderer({
         </div>
       )}
 
-      {/* Interactive Employee Creation Confirmation Card */}
+      {/* Interactive HR-Reviewed Employee Creation Confirmation Card */}
       {employeeDraft && (
-        <div
-          data-testid="ai-employee-confirmation-card"
-          className="my-3.5 rounded-2xl border-2 border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 shadow-md overflow-hidden animate-in fade-in duration-200"
-        >
-          <div className="bg-gradient-to-r from-emerald-600/15 via-teal-600/10 to-indigo-600/10 dark:bg-emerald-950/70 border-b border-emerald-200 dark:border-emerald-800 p-3 px-4 flex items-center justify-between flex-wrap gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-xs">
-                <UserPlus className="w-4 h-4" />
-              </div>
-              <div>
-                <span className="text-xs font-bold text-emerald-950 dark:text-emerald-200 block">
-                  بطاقة تعيين واعتماد موظف جديد
-                </span>
-                <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                  تم الاستخراج والتدقيق الذكي بنسبة ثقة {Math.round((employeeDraft.confidenceScore || 0.85) * 100)}%
-                </span>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold">
-                {employeeDraft.nationality}
-              </span>
-            </div>
-          </div>
-
-          <div className="p-4 space-y-3.5">
-            {/* Top employee badge */}
-            <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
-              <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-indigo-700 to-indigo-500 text-white font-bold flex items-center justify-center text-sm shadow-xs shrink-0">
-                {employeeDraft.firstNameAr?.[0] || "م"}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h4 className="font-bold text-slate-900 dark:text-white text-sm">
-                    {employeeDraft.firstNameAr} {employeeDraft.lastNameAr}
-                  </h4>
-                  <span className="text-xs text-slate-400">
-                    ({employeeDraft.firstNameEn} {employeeDraft.lastNameEn})
-                  </span>
-                </div>
-                <p className="text-xs text-indigo-600 dark:text-indigo-400 font-semibold mt-0.5">
-                  {employeeDraft.jobTitleAr} • {employeeDraft.departmentName}
-                </p>
-              </div>
-              <div className="text-left shrink-0">
-                <span className="text-[10px] text-slate-400 block">الرقم المقترح</span>
-                <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-300">
-                  {employeeDraft.employeeNo}
-                </span>
-              </div>
-            </div>
-
-            {/* Structured Financial and Legal Metrics */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
-                <span className="text-[10px] text-slate-400 block">الهوية / الإقامة</span>
-                <span className="font-mono font-bold text-slate-900 dark:text-slate-100">{employeeDraft.nationalIdOrIqama}</span>
-              </div>
-              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
-                <span className="text-[10px] text-slate-400 block">الراتب الأساسي</span>
-                <span className="font-bold text-slate-900 dark:text-slate-100">{Number(employeeDraft.basicSalary || 0).toLocaleString()} ر.س</span>
-              </div>
-              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
-                <span className="text-[10px] text-slate-400 block">بدل السكن والنقل</span>
-                <span className="font-bold text-slate-900 dark:text-slate-100">{(Number(employeeDraft.housingAllowance || 0) + Number(employeeDraft.transportAllowance || 0)).toLocaleString()} ر.س</span>
-              </div>
-              <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60">
-                <span className="text-[10px] text-emerald-700 dark:text-emerald-400 block">إجمالي الراتب</span>
-                <span className="font-bold text-emerald-800 dark:text-emerald-300 font-mono">
-                  {(Number(employeeDraft.basicSalary || 0) + Number(employeeDraft.housingAllowance || 0) + Number(employeeDraft.transportAllowance || 0) + Number(employeeDraft.otherAllowances || 0)).toLocaleString()} ر.س
-                </span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-slate-500 dark:text-slate-400 pt-1">
-              <div>📞 الجوال: <span className="font-medium text-slate-800 dark:text-slate-200">{employeeDraft.phone}</span></div>
-              <div>📧 الإيميل: <span className="font-medium text-slate-800 dark:text-slate-200 truncate">{employeeDraft.email}</span></div>
-              <div>📅 المباشرة: <span className="font-medium text-slate-800 dark:text-slate-200">{employeeDraft.hireDate}</span></div>
-            </div>
-
-            {/* Direct Confirmation Action */}
-            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between flex-wrap gap-2">
-              {isEmployeeConfirmed ? (
-                <div className="w-full p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 flex items-center justify-between text-xs text-emerald-700 dark:text-emerald-300 font-bold">
-                  <span className="flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                    تم اعتماد وإضافة الموظف بنجاح في قاعدة البيانات وسجلاته نشطة!
-                  </span>
-                  {onNavigateToEmployees && (
-                    <button
-                      type="button"
-                      onClick={onNavigateToEmployees}
-                      className="text-xs text-emerald-800 dark:text-emerald-200 underline hover:opacity-80"
-                    >
-                      عرض في دليل الموظفين
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    data-testid="ai-confirm-employee-btn"
-                    disabled={isCreatingEmployee}
-                    onClick={() => onConfirmEmployee && onConfirmEmployee(employeeDraft!, messageId || "")}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-sm"
-                  >
-                    {isCreatingEmployee ? (
-                      <>
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                        جاري الإضافة للنظام...
-                      </>
-                    ) : (
-                      <>
-                        <Check className="w-3.5 h-3.5" />
-                        اعتماد وإضافة الموظف للنظام الآن
-                      </>
-                    )}
-                  </button>
-                  {onNavigateToEmployees && (
-                    <button
-                      type="button"
-                      onClick={onNavigateToEmployees}
-                      className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-semibold transition"
-                    >
-                      معاينة دليل الموظفين
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-        </div>
+        <EmployeeConfirmationCard
+          draft={employeeDraft}
+          messageId={messageId}
+          onConfirmEmployee={onConfirmEmployee}
+          isEmployeeConfirmed={isEmployeeConfirmed}
+          isCreatingEmployee={isCreatingEmployee}
+          onNavigateToEmployees={onNavigateToEmployees}
+        />
       )}
 
       {afterDoc && renderMarkdownSection(afterDoc)}
@@ -506,6 +912,7 @@ export function AICopilotView() {
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isScanningOcr, setIsScanningOcr] = useState<boolean>(false);
+  const [ocrError, setOcrError] = useState<string | null>(null);
   const [ocrProgress, setOcrProgress] = useState<{ pct: number; text: string }>({
     pct: 0,
     text: "",
@@ -793,13 +1200,14 @@ export function AICopilotView() {
   };
 
   // --------------------------------------------------------------------------
-  // OCR Document & Image Employee Extractor
+  // OCR Document & Image Employee Extractor (Honest Failure Handling)
   // --------------------------------------------------------------------------
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = "";
 
+    setOcrError(null);
     setIsScanningOcr(true);
     setOcrProgress({ pct: 15, text: "جاري قراءة ملف الصورة واستخراج النصوص ضوئياً..." });
 
@@ -808,18 +1216,35 @@ export function AICopilotView() {
         setOcrProgress({ pct, text });
       });
 
+      if (!res.success || !res.extractedDraft || res.extractedDraft.extractedFields.length === 0) {
+        const failureMsg =
+          res.error ||
+          "تعذر استخراج بيانات موظف مقروءة من الصورة. لم يتم إنشاء أي بيانات افتراضية — يرجى رفع صورة أوضح أو إدخال البيانات يدوياً.";
+        setOcrError(failureMsg);
+        toast.error(failureMsg);
+        return;
+      }
+
       const draft = res.extractedDraft;
-      const promptContent = `📷 [مسح ضوئي ذكي لمستند: ${file.name}]
-أضف موظف جديد مستخرج من الصورة:
-الاسم: ${draft.firstNameAr} ${draft.lastNameAr}
-المسمى: ${draft.jobTitleAr}
-الهوية: ${draft.nationalIdOrIqama}
-القسم: ${draft.departmentName}
-الراتب الأساسي: ${draft.basicSalary}
-بدل السكن: ${draft.housingAllowance}
-بدل النقل: ${draft.transportAllowance}
-الجنسية: ${draft.nationality}
-الجوال: ${draft.phone}`;
+      const extractedLines: string[] = [];
+      if (draft.firstNameAr || draft.lastNameAr) {
+        extractedLines.push(`الاسم: ${`${draft.firstNameAr} ${draft.lastNameAr}`.trim()}`);
+      }
+      if (draft.jobTitleAr) extractedLines.push(`المسمى: ${draft.jobTitleAr}`);
+      if (draft.nationalIdOrIqama) extractedLines.push(`الهوية: ${draft.nationalIdOrIqama}`);
+      if (draft.departmentName) extractedLines.push(`القسم: ${draft.departmentName}`);
+      if (draft.basicSalary > 0) extractedLines.push(`الراتب الأساسي: ${draft.basicSalary}`);
+      if (draft.housingAllowance > 0) extractedLines.push(`بدل السكن: ${draft.housingAllowance}`);
+      if (draft.transportAllowance > 0) extractedLines.push(`بدل النقل: ${draft.transportAllowance}`);
+      if (draft.nationality) extractedLines.push(`الجنسية: ${draft.nationality}`);
+      if (draft.phone) extractedLines.push(`الجوال: ${draft.phone}`);
+      if (draft.email) extractedLines.push(`البريد الإلكتروني: ${draft.email}`);
+      if (draft.birthDate) extractedLines.push(`تاريخ الميلاد: ${draft.birthDate}`);
+      if (draft.hireDate) extractedLines.push(`تاريخ المباشرة: ${draft.hireDate}`);
+
+      const promptContent = `📷 [مسح ضوئي لمستند: ${file.name}]
+أضف موظف جديد مستخرج من الصورة للمراجعة قبل الاعتماد:
+${extractedLines.join("\n")}`;
 
       sendMessageMutation.mutate({
         conversationId: selectedConversationId,
@@ -829,13 +1254,27 @@ export function AICopilotView() {
           actionType: "create_employee_confirmation",
           employeeDraft: draft,
           ocrFilename: file.name,
+          requiresHumanReview: true,
         },
       });
 
-      toast.success("تم مسح المستند ضوئياً واستخراج بيانات الموظف بنجاح!");
-    } catch (err: any) {
+      if (draft.missingRequiredFields.length > 0) {
+        toast.info(
+          `تم استخراج ${draft.extractedFields.length} حقل من المستند. يوجد ${draft.missingRequiredFields.length} حقول إلزامية ناقصة تتطلب مراجعة واستكمال الموارد البشرية قبل الحفظ.`
+        );
+      } else {
+        toast.success(
+          `تم استخراج ${draft.extractedFields.length} حقل من المستند بنجاح — يرجى مراجعة البطاقة والاعتماد الصريح قبل الحفظ.`
+        );
+      }
+    } catch (err: unknown) {
       console.error("OCR extraction failed:", err);
-      toast.error("تعذر إتمام المسح الضوئي، يمكنك كتابة بيانات الموظف نصياً وسيقوم المساعد بهيكلتها.");
+      const failureMsg =
+        err instanceof Error && err.message
+          ? `فشل المسح الضوئي للصورة: ${err.message}`
+          : "تعذر إتمام المسح الضوئي للصورة. لم يتم إنشاء أي بيانات افتراضية — يرجى المحاولة بصورة أوضح أو إدخال البيانات يدوياً.";
+      setOcrError(failureMsg);
+      toast.error(failureMsg);
     } finally {
       setIsScanningOcr(false);
       setOcrProgress({ pct: 0, text: "" });
@@ -843,56 +1282,68 @@ export function AICopilotView() {
   };
 
   // --------------------------------------------------------------------------
-  // Direct Employee Creation Confirmation Action
+  // Direct Employee Creation Confirmation Action (Mandatory HR Review Enforced)
   // --------------------------------------------------------------------------
   const handleConfirmCreateEmployee = async (
     draft: ExtractedEmployeeDraft,
     messageId: string
   ) => {
+    const missingRequired = getMissingRequiredEmployeeFields(draft);
+    if (missingRequired.length > 0) {
+      const labels = missingRequired.map((f) => EMPLOYEE_FIELD_LABELS_AR[f]).join("، ");
+      toast.error(`لا يمكن إنشاء سجل الموظف قبل استكمال الحقول الإلزامية الناقصة: ${labels}`);
+      return;
+    }
+
     setIsCreatingEmployee(true);
     try {
       const deptId =
         (app.orgUnits ?? []).find(
-          (d) => d.id === draft.departmentId || d.nameAr === draft.departmentName
+          (d) =>
+            (draft.departmentId && d.id === draft.departmentId) ||
+            (draft.departmentName && d.nameAr === draft.departmentName)
         )?.id ||
+        draft.departmentId ||
         app.orgUnits?.[0]?.id ||
-        "dept-hr";
+        "";
 
-      const subsidiaryId = app.subsidiaries?.[0]?.id || "sub-main";
-      const workLocId = app.workLocations?.[0]?.id || "loc-hq";
+      const subsidiaryId = app.subsidiaries?.[0]?.id || "";
+      const workLocId = app.workLocations?.[0]?.id || "";
+      const assignedEmployeeNo =
+        draft.employeeNo.trim() || `EMP-${Date.now().toString().slice(-6)}`;
 
       const employeePayload = {
-        employeeNo: draft.employeeNo,
-        firstNameAr: draft.firstNameAr,
-        lastNameAr: draft.lastNameAr,
-        firstNameEn: draft.firstNameEn,
-        lastNameEn: draft.lastNameEn,
-        email: draft.email,
-        phone: draft.phone,
-        nationalIdOrIqama: draft.nationalIdOrIqama,
-        nationality: draft.nationality,
-        gender: draft.gender,
-        birthDate: draft.birthDate,
-        maritalStatus: draft.maritalStatus,
+        employeeNo: assignedEmployeeNo,
+        firstNameAr: draft.firstNameAr.trim(),
+        lastNameAr: draft.lastNameAr.trim(),
+        firstNameEn: draft.firstNameEn.trim(),
+        lastNameEn: draft.lastNameEn.trim(),
+        email: draft.email.trim(),
+        phone: draft.phone.trim(),
+        nationalIdOrIqama: draft.nationalIdOrIqama.trim(),
+        nationality: draft.nationality.trim(),
+        gender: draft.gender ?? undefined,
+        birthDate: draft.birthDate.trim(),
+        maritalStatus: draft.maritalStatus ?? undefined,
         subsidiaryId,
         departmentId: deptId,
-        jobTitleAr: draft.jobTitleAr,
-        jobTitleEn: draft.jobTitleEn,
+        jobTitleAr: draft.jobTitleAr.trim(),
+        jobTitleEn: draft.jobTitleEn.trim(),
         workLocationId: workLocId,
-        hireDate: draft.hireDate,
+        hireDate: draft.hireDate.trim() || new Date().toISOString().slice(0, 10),
         contractType: draft.contractType,
         status: draft.status,
-        basicSalary: draft.basicSalary,
-        housingAllowance: draft.housingAllowance,
-        transportAllowance: draft.transportAllowance,
-        otherAllowances: draft.otherAllowances,
+        basicSalary: Number(draft.basicSalary) || 0,
+        housingAllowance: Number(draft.housingAllowance) || 0,
+        transportAllowance: Number(draft.transportAllowance) || 0,
+        otherAllowances: Number(draft.otherAllowances) || 0,
         totalSalary:
-          draft.basicSalary +
-          draft.housingAllowance +
-          draft.transportAllowance +
-          (draft.otherAllowances || 0),
-        bankName: "مصرف الراجحي",
-        iban: `SA${Math.floor(1000000000000000000000 + Math.random() * 9000000000000000000000)}`,
+          (Number(draft.basicSalary) || 0) +
+          (Number(draft.housingAllowance) || 0) +
+          (Number(draft.transportAllowance) || 0) +
+          (Number(draft.otherAllowances) || 0),
+        bankName: "",
+        iban: "",
       };
 
       const created = await createEmployeeWithResult(employeePayload);
@@ -900,10 +1351,10 @@ export function AICopilotView() {
         setConfirmedEmployeeDrafts((prev) => ({
           ...prev,
           [messageId]: true,
-          [draft.employeeNo]: true,
+          [assignedEmployeeNo]: true,
         }));
         toast.success(
-          `🎉 تم اعتماد وإضافة الموظف ${draft.firstNameAr} ${draft.lastNameAr} إلى قاعدة بيانات المنظومة بنجاح!`
+          `🎉 تم اعتماد وإضافة الموظف ${employeePayload.firstNameAr} ${employeePayload.lastNameAr} إلى قاعدة بيانات المنظومة بنجاح!`
         );
       }
     } catch (err: any) {
@@ -1626,6 +2077,26 @@ export function AICopilotView() {
                     style={{ width: `${ocrProgress.pct}%` }}
                   />
                 </div>
+              </div>
+            )}
+
+            {/* Honest OCR Failure Banner (No Fabricated Fallback Card) */}
+            {ocrError && !isScanningOcr && (
+              <div
+                data-testid="ai-ocr-error-banner"
+                className="px-4 py-2.5 bg-rose-50 dark:bg-rose-950/60 border-t border-rose-200 dark:border-rose-900 flex items-center justify-between gap-3 text-xs text-rose-800 dark:text-rose-200 animate-in fade-in"
+              >
+                <div className="flex items-center gap-2 font-semibold">
+                  <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>{ocrError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOcrError(null)}
+                  className="text-[11px] bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 px-2.5 py-1 rounded-lg font-bold hover:bg-rose-100 transition shrink-0"
+                >
+                  إغلاق
+                </button>
               </div>
             )}
 

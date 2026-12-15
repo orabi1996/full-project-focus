@@ -66,7 +66,9 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
   const [currentDocType, setCurrentDocType] = useState<DocType>(initialDocType);
   const [destinationEntity, setDestinationEntity] = useState(initialDestination);
 
-  const missingPay = missingLetterPay(currentDocType, employee.basicSalary, employee.totalSalary);
+  const letterBasic = employee.missingLetterAmounts?.basic ? undefined : employee.basicSalary;
+  const letterTotal = employee.missingLetterAmounts?.total ? undefined : employee.totalSalary;
+  const missingPay = missingLetterPay(currentDocType, letterBasic, letterTotal);
   const currentDate = new Date().toLocaleDateString("ar-SA", {
     year: "numeric",
     month: "long",
@@ -303,7 +305,7 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
                 <tbody>
                   <tr className="font-mono font-bold">
                     <td className="py-2.5 border-l border-slate-300">
-                      {employee.basicSalary?.toLocaleString() ?? "—"} ر.س
+                      {letterBasic?.toLocaleString() ?? "—"} ر.س
                     </td>
                     <td className="py-2.5 border-l border-slate-300">
                       {employee.housingAllowance != null ? employee.housingAllowance.toLocaleString() : "—"} ر.س
@@ -312,7 +314,7 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
                       {employee.transportAllowance != null ? employee.transportAllowance.toLocaleString() : "—"} ر.س
                     </td>
                     <td className="py-2.5 font-black bg-slate-50 text-slate-900">
-                      {employee.totalSalary?.toLocaleString() ?? "—"} ر.س
+                      {letterTotal?.toLocaleString() ?? "—"} ر.س
                     </td>
                   </tr>
                 </tbody>
@@ -359,7 +361,7 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
               </div>
 
               <p>
-                وتؤكد الشركة التزامها بتحويل الراتب الشهري البالغ ({employee.totalSalary?.toLocaleString() ?? "—"} ر.س) بانتظام فور تزويدنا برقم الحساب البنكي والآيبان (IBAN) المعتمد.
+                وتؤكد الشركة التزامها بتحويل الراتب الشهري البالغ ({letterTotal?.toLocaleString() ?? "—"} ر.س) بانتظام فور تزويدنا برقم الحساب البنكي والآيبان (IBAN) المعتمد.
               </p>
             </div>
           )}
@@ -372,7 +374,7 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
                 This is to certify that Mr./Ms. <strong>{employee.firstNameEn} {employee.lastNameEn}</strong>, holding {employee.nationality} Nationality, Passport No: <strong>{employee.passportNo || "N/A"}</strong> and National/Iqama ID: <strong>{employee.nationalIdOrIqama}</strong>, is currently employed with MadarX Enterprise Workforce Platform as a full-time <strong>{employee.jobTitleEn || employee.jobTitleAr}</strong>.
               </p>
               <p>
-                The employee has been with our company since <strong>{employee.hireDate}</strong> and receives a total monthly salary of <strong>SAR {employee.totalSalary?.toLocaleString() ?? "—"}</strong>.
+                The employee has been with our company since <strong>{employee.hireDate}</strong> and receives a total monthly salary of <strong>SAR {letterTotal?.toLocaleString() ?? "—"}</strong>.
               </p>
               <p>
                 We confirm that the employee has been granted annual leave and will resume work immediately following their trip. The company guarantees that the employee will return to their position in Saudi Arabia upon completion of their approved travel period.
@@ -432,8 +434,8 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
                 </p>
                 <p>
                   2. <strong>الأجر والمزايا:</strong> يتقاضى الطرف الثاني أجراً أساسياً قدره (
-                  {employee.basicSalary?.toLocaleString() ?? "—"} ر.س) بالإضافة للبدلات المتفق عليها بإجمالي
-                  ({employee.totalSalary?.toLocaleString() ?? "—"} ر.س) شهرياً يحول عبر نظام حماية الأجور
+                  {letterBasic?.toLocaleString() ?? "—"} ر.س) بالإضافة للبدلات المتفق عليها بإجمالي
+                  ({letterTotal?.toLocaleString() ?? "—"} ر.س) شهرياً يحول عبر نظام حماية الأجور
                   WPS.
                 </p>
                 <p>

@@ -323,7 +323,7 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
     : null;
 
   return (
-    <div className="focus-dashboard w-full space-y-6 pb-12">
+    <div className="focus-dashboard min-w-0 w-full space-y-6">
       <header className="overflow-hidden rounded-3xl border border-border bg-card shadow-sm">
         <div className="flex flex-col justify-between gap-6 bg-linear-to-br from-primary/10 via-transparent to-transparent p-5 sm:p-8 xl:flex-row xl:items-end">
           <div className="min-w-0 space-y-3">
@@ -462,7 +462,7 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
           </p>
         )}
       {/* 2. 6-Column High-Impact KPI Metric Grid */}
-      <div className="grid grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-6 gap-4">
+      <div className="dashboard-metrics grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-6 gap-4">
         {/* Metric 1: Total Employees */}
         <div
           hidden={hiddenMetrics.includes("employees")}

@@ -88,7 +88,7 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
           : "Your account has no employee profile in this company. Contact HR.";
 
     return (
-      <section className="mx-auto my-8 max-w-lg rounded-2xl border bg-card p-6 text-center">
+      <section className="w-full rounded-2xl border bg-card p-4 text-center sm:text-start">
         <h1 className="text-xl font-bold">{ar ? "الخدمة الذاتية" : "Employee self-service"}</h1>
         <p role={profileError ? "alert" : "status"} className="mt-3 text-sm text-muted-foreground">
           {message}
@@ -421,7 +421,7 @@ function EssLoadedView({
   };
 
   return (
-    <div className="w-full max-w-6xl mx-auto px-3 sm:px-6 py-4 pb-28 sm:pb-12 space-y-5 animate-in fade-in duration-200">
+    <div className="w-full min-w-0 space-y-5 animate-in fade-in duration-200">
       {/* ========================================================================= */}
       {/* 1. TOP HEADER & PERSONA BANNER */}
       {/* ========================================================================= */}
@@ -1612,7 +1612,7 @@ function EssLoadedView({
       {/* ========================================================================= */}
       {/* 3. MOBILE BOTTOM NAVIGATION (Native-feel fixed bar on small viewports) */}
       {/* ========================================================================= */}
-      <div className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-card/95 backdrop-blur-md border-t border-border/80 px-2 py-1.5 shadow-2xl safe-area-pb">
+      <div className="sm:hidden sticky bottom-0 z-20 bg-card/95 backdrop-blur-md border-t border-border/80 px-2 py-1.5 shadow-2xl safe-area-pb">
         <div className="grid grid-cols-4 gap-1">
           {viewMode === "ess" ? (
             <>

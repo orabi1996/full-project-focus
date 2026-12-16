@@ -26,6 +26,9 @@ export const IMPORT_COLUMNS = [
   { key: "work_email", ar: "البريد الوظيفي", required: false },
   { key: "personal_email", ar: "البريد الشخصي", required: false },
   { key: "marital_status", ar: "الحالة الاجتماعية", required: false },
+  { key: "housing_allowance", ar: "بدل السكن", required: false },
+  { key: "transport_allowance", ar: "بدل النقل", required: false },
+  { key: "other_allowances", ar: "بدلات أخرى", required: false },
 ] as const;
 
 export function templateHeaders() {
@@ -116,6 +119,16 @@ export function validateImportRows(
     const hireDate = parseDate(raw.hire_date);
     const basic = num(raw.basic_salary);
     const total = num(raw.total_salary);
+    const amounts: Record<string, number> = {};
+    for (const field of ["housing_allowance", "transport_allowance", "other_allowances"]) {
+      if (!str(raw[field])) continue;
+      const amount = num(raw[field]);
+      if (amount === null || amount < 0) problems.push("البدلات يجب أن تكون أرقامًا غير سالبة");
+      else amounts[field] = amount;
+    }
+    const calculated = Math.round(((basic ?? 0) + Object.values(amounts).reduce((a,b) => a + b, 0)) * 100) / 100;
+    if (Object.keys(amounts).length && total !== null && Math.abs(calculated - total) > 0.001)
+      problems.push("الإجمالي لا يساوي الأساسي والبدلات");
     const nid = str(raw.national_id_or_iqama);
     const email = str(raw.email);
     const iban = str(raw.iban).toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -164,7 +177,8 @@ export function validateImportRows(
         hire_date: hireDate,
         contract_type: CONTRACT[contract] ?? "indefinite",
         basic_salary: basic,
-        total_salary: total ?? basic,
+        ...amounts,
+        total_salary: total ?? calculated,
         iban: iban || null,
         bank_name: str(raw.bank_name) || null,
         status: "active",

@@ -1,5 +1,14 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Banknote, RefreshCw, Send, ListChecks, AlertTriangle } from "lucide-react";
+import {
+  Banknote,
+  RefreshCw,
+  Send,
+  ListChecks,
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Download,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -10,6 +19,66 @@ import {
   listRunPaymentsServer,
   prepareRunPaymentsServer,
 } from "../../lib/business/payments.functions";
+
+export type PayrollTabKey = "runs" | "salaryFiles" | "payments" | "bank";
+
+export interface PayrollPaymentsPanelProps {
+  initialRunId?: string;
+  activeRunLabel?: string;
+  activeRunStatus?: string;
+  onNavigateTab?: (tab: PayrollTabKey) => void;
+  onOpenBankWps?: () => void;
+}
+
+const RUN_STATUS_META: Record<string, { label: string; className: string }> = {
+  paid: {
+    label: "تم الصرف بنجاح",
+    className: "bg-purple-500/10 text-purple-700 border-purple-200 dark:text-purple-300 dark:border-purple-800",
+  },
+  locked: {
+    label: "مغلق ومؤكد",
+    className: "bg-emerald-500/10 text-emerald-700 border-emerald-200 dark:text-emerald-300 dark:border-emerald-800",
+  },
+  confirmed_locked: {
+    label: "مغلق ومؤكد",
+    className: "bg-emerald-500/10 text-emerald-700 border-emerald-200 dark:text-emerald-300 dark:border-emerald-800",
+  },
+  approved: {
+    label: "معتمد وجاهز للصرف",
+    className: "bg-blue-500/10 text-blue-700 border-blue-200 dark:text-blue-300 dark:border-blue-800",
+  },
+  calculated: {
+    label: "تم الاحتساب بنجاح",
+    className: "bg-cyan-500/10 text-cyan-700 border-cyan-200 dark:text-cyan-300 dark:border-cyan-800",
+  },
+  under_review: {
+    label: "جاهز للمراجعة",
+    className: "bg-amber-500/10 text-amber-700 border-amber-200 dark:text-amber-300 dark:border-amber-800",
+  },
+  ready_for_review: {
+    label: "جاهز للمراجعة",
+    className: "bg-amber-500/10 text-amber-700 border-amber-200 dark:text-amber-300 dark:border-amber-800",
+  },
+  draft: {
+    label: "مسودة عمل",
+    className: "bg-amber-500/10 text-amber-700 border-amber-200 dark:text-amber-300 dark:border-amber-800",
+  },
+};
+
+function getRunStatusMeta(status?: string) {
+  if (!status) {
+    return {
+      label: "مسير نشط",
+      className: "bg-primary/10 text-primary border-primary/20",
+    };
+  }
+  return (
+    RUN_STATUS_META[status] ?? {
+      label: status,
+      className: "bg-muted text-muted-foreground border-border",
+    }
+  );
+}
 
 interface PaymentRow {
   id: string;
@@ -36,10 +105,25 @@ interface AccountRow {
 
 const money = (value: number) => `${Math.round(value).toLocaleString("ar-EG")} ر.س`;
 
-export const PayrollPaymentsPanel: React.FC<{ initialRunId?: string }> = ({ initialRunId }) => {
+export const PayrollPaymentsPanel: React.FC<PayrollPaymentsPanelProps> = ({
+  initialRunId,
+  activeRunLabel,
+  activeRunStatus,
+  onNavigateTab,
+  onOpenBankWps,
+}) => {
   const [runs, setRuns] = useState<{ runId: string; label: string; status: string }[]>([]);
   const [runId, setRunId] = useState<string | undefined>(initialRunId);
-  const period = runs.find((run) => run.runId === runId)?.label;
+  const selectedRun = runs.find((run) => run.runId === runId);
+  const period = selectedRun?.label ?? activeRunLabel;
+  const runStatus = selectedRun?.status ?? activeRunStatus;
+  const statusMeta = getRunStatusMeta(runStatus);
+  const isRunReadyForPayment =
+    !runStatus ||
+    runStatus === "approved" ||
+    runStatus === "locked" ||
+    runStatus === "confirmed_locked" ||
+    runStatus === "paid";
   const [payments, setPayments] = useState<PaymentRow[]>([]);
   const [accounts, setAccounts] = useState<AccountRow[]>([]);
   const [accountId, setAccountId] = useState("");
@@ -139,14 +223,91 @@ export const PayrollPaymentsPanel: React.FC<{ initialRunId?: string }> = ({ init
 
   if (!runId) {
     return (
-      <div className="rounded-2xl border border-border/60 bg-card p-8 text-center text-sm text-muted-foreground">
-        لا يوجد مسيّر رواتب محتسب بعد — شغّل المسيّر أو نفّذ التسوية الشهرية أولًا.
+      <div
+        dir="rtl"
+        className="rounded-2xl border border-border/60 bg-card p-8 text-center flex flex-col items-center justify-center gap-3"
+      >
+        <p className="text-sm text-muted-foreground">
+          لا يوجد مسيّر رواتب محتسب بعد — شغّل المسيّر أو نفّذ التسوية الشهرية أولًا.
+        </p>
+        {onNavigateTab && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => onNavigateTab?.("runs")}
+            className="rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
+          >
+            <ArrowRight className="h-3.5 w-3.5" />
+            الانتقال لمسيرات الرواتب لإنشاء أو قفل مسير
+          </Button>
+        )}
       </div>
     );
   }
 
   return (
     <div className="space-y-4">
+      <div
+        data-testid="payroll-stage-context-bar"
+        dir="rtl"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/20 bg-primary/5 px-4 py-3"
+      >
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <Badge variant="default" className="rounded-full font-bold px-2.5 py-0.5">
+            المرحلة 5/5: اعتماد الدفع والصرف
+          </Badge>
+          <span className="font-bold text-foreground">
+            مسير {period ?? "الشهر الحالي"}
+          </span>
+          <Badge
+            variant="outline"
+            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${statusMeta.className}`}
+          >
+            {statusMeta.label}
+          </Badge>
+        </div>
+        {(onNavigateTab || onOpenBankWps) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {onNavigateTab && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => onNavigateTab("runs")}
+                className="rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
+              >
+                <ArrowRight className="h-3.5 w-3.5" />
+                العودة للمسير
+              </Button>
+            )}
+            {onOpenBankWps && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={onOpenBankWps}
+                className="rounded-xl text-xs font-bold gap-1.5 border-primary/30 text-primary hover:bg-primary/10 cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" />
+                تصدير ملف البنك WPS
+              </Button>
+            )}
+            {onNavigateTab && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => onNavigateTab("bank")}
+                className="rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
+              >
+                الانتقال للتحويل البنكي
+                <ArrowLeft className="h-3.5 w-3.5" />
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+
       <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -281,7 +442,21 @@ export const PayrollPaymentsPanel: React.FC<{ initialRunId?: string }> = ({ init
             {payments.length === 0 && (
               <tr>
                 <td colSpan={6} className="p-6 text-center text-muted-foreground">
-                  لا توجد دفعات — اضغط «تجهيز الدفعات».
+                  <div className="flex flex-col items-center justify-center gap-3">
+                    <span>لا توجد دفعات — اضغط «تجهيز الدفعات».</span>
+                    {!isRunReadyForPayment && onNavigateTab && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => onNavigateTab?.("runs")}
+                        className="rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
+                      >
+                        <ArrowRight className="h-3.5 w-3.5" />
+                        الانتقال لمسيرات الرواتب لإنشاء أو قفل مسير
+                      </Button>
+                    )}
+                  </div>
                 </td>
               </tr>
             )}

@@ -27,6 +27,9 @@ import { AppLogo } from "../common/AppLogo";
 import { PayrollPaymentsPanel } from "./PayrollPaymentsPanel";
 import { LoansTreasuryPanel } from "./LoansTreasuryPanel";
 import { BankTransferPanel } from "./BankTransferPanel";
+import { PayrollLifecycleStepper } from "./PayrollLifecycleStepper";
+import { PayrollRunWizardChrome } from "./PayrollRunWizardChrome";
+import { SaudiBankWpsExportModal } from "./SaudiBankWpsExportModal";
 import {
   Wallet,
   DollarSign,
@@ -65,6 +68,7 @@ import {
   SlidersHorizontal,
   ChevronDown,
   ChevronUp,
+  Landmark,
 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { Button } from "../ui/button";
@@ -438,6 +442,68 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   const [isReopenModalOpen, setIsReopenModalOpen] = useState(false);
   const [reopenReason, setReopenReason] = useState("");
   const [isReopeningRun, setIsReopeningRun] = useState(false);
+  const [isBankWpsModalOpen, setIsBankWpsModalOpen] = useState(false);
+
+  const primaryBankAccount = bankAccounts.find((a) => a.isPrimary) || bankAccounts[0];
+  const companyEstablishmentId = (
+    company.crNumber ||
+    company.taxNumber ||
+    company.unifiedNumber ||
+    company.laborOfficeNumber ||
+    ""
+  ).trim();
+  const companyEmployerBankCode = (
+    primaryBankAccount?.bankCode ||
+    primaryBankAccount?.swiftCode ||
+    ""
+  ).trim();
+  const activeRunLabel = selectedRun
+    ? `${String(selectedRun.periodMonth).padStart(2, "0")}/${selectedRun.periodYear} — ${selectedRun.payrollGroupName}`
+    : undefined;
+  const selectedRunGroupLabel =
+    runGroupId === "all"
+      ? "جميع موظفي المنشأة"
+      : payrollGroups.find((g) => g.id === runGroupId)?.nameAr || "مجموعة محددة";
+  const selectedRunBranchLabel =
+    runBranchId === "all"
+      ? "جميع الفروع"
+      : workLocations.find((loc) => loc.id === runBranchId)?.nameAr;
+
+  const isSelectedRunApprovalReady = selectedRun
+    ? ["calculated", "under_review"].includes(selectedRun.status) ||
+      ["ready_for_review", "pending_approval"].includes(selectedRun.status)
+    : false;
+  const isSelectedRunLockReady = selectedRun
+    ? selectedRun.status === "approved"
+    : false;
+
+  const handleApproveSelectedRun = async () => {
+    if (!selectedRun || !isSelectedRunApprovalReady) return;
+    if (blockingExceptions.length > 0 || article93Blockers.length > 0) {
+      toast.error("لا يمكن اعتماد المسير مع وجود استثناءات مانعة للاعتماد");
+      return;
+    }
+    setIsApprovingRun(true);
+    try {
+      await approvePayrollRun(selectedRun.id);
+    } finally {
+      setIsApprovingRun(false);
+    }
+  };
+
+  const handleLockSelectedRun = async () => {
+    if (!selectedRun || !isSelectedRunLockReady) return;
+    if (blockingExceptions.length > 0 || article93Blockers.length > 0) {
+      toast.error("لا يمكن قفل المسير مع وجود استثناءات مانعة للاعتماد");
+      return;
+    }
+    setIsLockingRun(true);
+    try {
+      await lockAndConfirmPayrollRun(selectedRun.id);
+    } finally {
+      setIsLockingRun(false);
+    }
+  };
 
   // Available job categories derived from employee records
   const availableJobCategories = useMemo(() => {
@@ -846,6 +912,8 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             <Button
               onClick={() => {
                 setRunGroupId(payrollGroups[0]?.id || "all");
+                setRunWizardStep(1);
+                setRunPreview(null);
                 setIsRunModalOpen(true);
               }}
               size="sm"
@@ -967,7 +1035,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                   </p>
                 </div>
 
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {payrollRuns.length > 1 && (
                     <select
                       aria-label="اختيار مسير الرواتب"
@@ -991,48 +1059,17 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                     <Download className="h-3.5 w-3.5" />
                     تحميل ملف حماية الأجور (SIF)
                   </Button>
-                  {canApprovePayroll && ["calculated", "under_review"].includes(selectedRun.status) && (
+                  {canManagePayroll && (selectedRun.countryCode || companyCountry || "SA") === "SA" && (
                     <Button
-                      onClick={async () => {
-                        if (blockingExceptions.length > 0) {
-                          toast.error("لا يمكن اعتماد المسير مع وجود استثناءات مانعة للاعتماد");
-                          return;
-                        }
-                        setIsApprovingRun(true);
-                        try {
-                          await payrollMutations.approvePayrollRun(selectedRun.id);
-                        } finally {
-                          setIsApprovingRun(false);
-                        }
-                      }}
-                      disabled={isApprovingRun || blockingExceptions.length > 0}
+                      type="button"
+                      onClick={() => setIsBankWpsModalOpen(true)}
+                      variant="outline"
                       size="sm"
-                      className="rounded-full text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white gap-1.5 h-9 px-4 cursor-pointer"
+                      data-testid="open-saudi-bank-wps-btn"
+                      className="rounded-full text-xs font-bold gap-1.5 border-emerald-500/35 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 h-9 cursor-pointer"
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      {isApprovingRun ? "جاري الاعتماد..." : "اعتماد المسير"}
-                    </Button>
-                  )}
-                  {canApprovePayroll && selectedRun.status === "approved" && (
-                    <Button
-                      onClick={async () => {
-                        if (blockingExceptions.length > 0) {
-                          toast.error("لا يمكن قفل المسير مع وجود استثناءات مانعة للاعتماد");
-                          return;
-                        }
-                        setIsLockingRun(true);
-                        try {
-                          await lockAndConfirmPayrollRun(selectedRun.id);
-                        } finally {
-                          setIsLockingRun(false);
-                        }
-                      }}
-                      disabled={isLockingRun || blockingExceptions.length > 0}
-                      size="sm"
-                      className="rounded-full text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 h-9 px-4 cursor-pointer"
-                    >
-                      <Lock className="h-3.5 w-3.5" />
-                      {isLockingRun ? "جاري القفل..." : "قفل المسير وتثبيت السلف"}
+                      <Landmark className="h-3.5 w-3.5" />
+                      بنوك السعودية (7 WPS)
                     </Button>
                   )}
                   {canApprovePayroll && ["locked", "confirmed_locked"].includes(selectedRun.status) && (
@@ -1049,18 +1086,25 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                       إعادة فتح المسير
                     </Button>
                   )}
-                  {canManagePayroll && ["locked", "confirmed_locked"].includes(selectedRun.status) && (
-                    <Button
-                      onClick={() => setActiveTab("payments")}
-                      size="sm"
-                      className="rounded-full text-xs font-bold bg-purple-600 hover:bg-purple-700 text-white gap-1.5 h-9 px-4 cursor-pointer"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      الانتقال إلى دفع الرواتب
-                    </Button>
-                  )}
                 </div>
               </div>
+
+              {/* 5-Stage Guided Payroll Lifecycle Pipeline */}
+              <PayrollLifecycleStepper
+                status={selectedRun.status}
+                blockingExceptionsCount={blockingExceptions.length}
+                article93BlockersCount={article93Blockers.length}
+                warningExceptionsCount={warningExceptions.length}
+                canApprovePayroll={canApprovePayroll}
+                canManagePayroll={canManagePayroll}
+                isApproving={isApprovingRun}
+                isLocking={isLockingRun}
+                onApprove={handleApproveSelectedRun}
+                onLock={handleLockSelectedRun}
+                onGoToPayments={() => setActiveTab("payments")}
+                onOpenBankWps={() => setIsBankWpsModalOpen(true)}
+                onGoToBankTransfer={() => setActiveTab("bank")}
+              />
 
               {/* Exceptions Alert Banner */}
               {blockingExceptions.length > 0 && (
@@ -1260,7 +1304,20 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               <div className="rounded-2xl border border-dashed border-primary/30 bg-primary/5 p-4 text-sm">
                 <p className="font-bold text-foreground">اكتمل تجهيز شاشة المسير وإجراءاته.</p>
                 <p className="mt-1 text-xs text-muted-foreground">تفاصيل الموظفين والرواتب والقسائم والتوزيع الإداري متاحة في قسم التقارير.</p>
-                <a href="/reports?tab=payroll" className="mt-3 inline-flex items-center rounded-lg border border-border px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">فتح تقارير الرواتب</a>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <a href="/reports?tab=payroll" className="inline-flex items-center rounded-lg border border-border px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">فتح تقارير الرواتب</a>
+                  {canManagePayroll && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setActiveTab("payments")}
+                      className="h-8 rounded-lg text-xs font-semibold cursor-pointer"
+                    >
+                      شاشة دفع الرواتب
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
           ) : (
@@ -1296,16 +1353,34 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
 
         {/* Tab: Real salary files per employee */}
         <TabsContent value="salaryFiles" className="space-y-4 pt-4">
-          <SalaryFilesPanel />
+          <SalaryFilesPanel
+            initialRunId={selectedRun?.id}
+            activeRunLabel={activeRunLabel}
+            activeRunStatus={selectedRun?.status}
+            onNavigateTab={(tab) => setActiveTab(tab)}
+            onOpenBankWps={() => setIsBankWpsModalOpen(true)}
+          />
         </TabsContent>
 
         <TabsContent value="bank" className="space-y-4 pt-4">
-          <BankTransferPanel />
+          <BankTransferPanel
+            initialRunId={selectedRun?.id}
+            activeRunLabel={activeRunLabel}
+            activeRunStatus={selectedRun?.status}
+            onNavigateTab={(tab) => setActiveTab(tab)}
+            onOpenBankWps={() => setIsBankWpsModalOpen(true)}
+          />
         </TabsContent>
 
         {/* Tab: Monthly salary disbursement */}
         <TabsContent value="payments" className="space-y-4 pt-4">
-          <PayrollPaymentsPanel initialRunId={selectedRun?.id} />
+          <PayrollPaymentsPanel
+            initialRunId={selectedRun?.id}
+            activeRunLabel={activeRunLabel}
+            activeRunStatus={selectedRun?.status}
+            onNavigateTab={(tab) => setActiveTab(tab)}
+            onOpenBankWps={() => setIsBankWpsModalOpen(true)}
+          />
         </TabsContent>
 
 
@@ -1644,17 +1719,20 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             <DialogDescription className="text-xs font-medium text-muted-foreground mt-1">
               اختر دورة الرواتب والموظفين المطلوبين، ثم راجع المعاينة قبل الإنشاء. خيارات الفترة والفلاتر المتقدمة اختيارية.
             </DialogDescription>
-            <div className="grid grid-cols-3 gap-2 pt-2" aria-label="خطوات إنشاء المسير">
-              {[
-                { step: 1, label: "دورة الرواتب" },
-                { step: 2, label: "اختيار الموظفين" },
-                { step: 3, label: "المراجعة والإنشاء" },
-              ].map(({ step, label }) => (
-                <div key={step} className={`rounded-xl border px-3 py-2 text-center text-[11px] ${runWizardStep === step ? "border-primary bg-primary/10 text-primary font-bold" : "border-border/60 text-muted-foreground"}`}>
-                  <span className="me-1">{step}.</span>{label}
-                </div>
-              ))}
-            </div>
+            <PayrollRunWizardChrome
+              currentStep={runWizardStep}
+              onStepSelect={setRunWizardStep}
+              disabled={isRunningPayroll}
+              periodMonth={runMonth}
+              periodYear={runYear}
+              countryLabel={countryPack?.nameAr || company.country || "المملكة العربية السعودية"}
+              currencyCode={countryPack?.currencyCode || company.currency || "SAR"}
+              groupLabel={selectedRunGroupLabel}
+              branchLabel={selectedRunBranchLabel}
+              selectedEmployeesCount={selectedRunStats.count}
+              totalEligibleCount={eligibleRunEmployees.length}
+              className="pt-2"
+            />
           </DialogHeader>
 
           {runWizardStep === 1 && (
@@ -2764,6 +2842,17 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* MODAL 9: Saudi 7-Bank WPS & Mudad Export Modal */}
+      <SaudiBankWpsExportModal
+        open={isBankWpsModalOpen}
+        onOpenChange={setIsBankWpsModalOpen}
+        run={selectedRun}
+        details={selectedRunDetails}
+        employees={employees}
+        establishmentId={companyEstablishmentId}
+        employerBankCode={companyEmployerBankCode}
+      />
     </div>
   );
 };

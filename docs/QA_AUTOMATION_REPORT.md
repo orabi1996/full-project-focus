@@ -304,3 +304,39 @@
 **القرار النهائي:** **معتمد مشروطاً بإغلاق تحديثين شكليين — CONDITIONAL GO (Sync `MIGRATION_SOURCE_REGISTER.md` + `truthful-workflow-contract.test.ts` → 100% Green CI across 1,478 passing tests)**
 - جميع قدرات Sprint 5 الأربعة مبنية ومترجمة وتجتاز اختبارات المسارات الأربعة بنسبة **100% (`67/67`)** مع بناء إنتاجي نظيف وحجم `IconSymbol` مستقر عند `23.90 kB`.
 - **تحديث الإغلاق النهائي (Verified GO):** تم تطبيق التعديلين الصغيرين الموضحين في القسم 15 وإعادة تشغيل الاختبارين مع جميع حزم Sprint 5 الأربع (`6/6 files — 82/82 passed`)، وبذلك أصبحت بوابة Vitest الكاملة **`100 passed / 0 failed` (`1,478 passed / 0 failed`)** والإصدار معتمداً بالكامل: **`GO — 100% Green Across All 4 CI Gates`**.
+
+---
+
+# ملحق التحقق الشامل للمرحلة السادسة — Sprint 6 — Payroll Flow Redesign Verification
+
+> **المُعد:** فيصل الحارثي (`QA-15` — QA Release & CI Gate Lead)  
+> **تاريخ التنفيذ:** 16 ديسمبر 2026  
+> **بيئة التحقق:** Windows / Node.js / Vite `8.4.2` / TypeScript / ESLint / Vitest `5.1.2` / Nitro (`cloudflare-module`, التوافق `2026-12-16`)  
+> **نطاق التحقق:** التحقق الشامل من بوابات التكامل المستمر (`Typecheck` ← `ESLint` ← `Full Vitest Suite` ← `Production Build & Chunk Health`) بعد إعادة تصميم تدفق مسير الرواتب في Sprint 6 (`PayrollLifecycleStepper`، `PayrollRunWizardChrome`، `SaudiBankWpsExportModal`، وتسليمات التبويبات الموجهة عبر `SalaryFilesPanel` و`PayrollPaymentsPanel` و`BankTransferPanel` و`PayrollView`).
+
+---
+
+## 17. ملخص بوابات التحقق الآلي لـ Sprint 6 (Sprint 6 CI Gates)
+
+| بوابة التحقق (Sprint 6 CI Gate) | الأداة / الأمر | النتيجة | التفاصيل الرقمية الدقيقة | رمز الخروج (Exit Code) |
+| :--- | :--- | :---: | :--- | :---: |
+| **1. الفحص الساكن للأنواع** | `npm run typecheck` (`tsc --noEmit`) | **PASS** | **0 أخطاء TypeScript** في كامل المستودع (الزمن: `1m26s`) | `0` |
+| **2. فحص جودة الكود (ESLint)** | `npm run lint` (`eslint .`) | **PASS** | **0 errors** \| `1,766 warnings` غير معطلة (`+0` تحذيرات جديدة عن Sprint 5) (الزمن: `1m57s`) | `0` |
+| **3. اختبارات الوحدة والعقود والتكامل** | `npm run test:unit` (`vitest run` v5.1.2) | **PASS (100%)** | **101 ملفاً ناجحاً**، 2 متخطى (Supabase الحي) من أصل **103** \| **1,508 اختباراً ناجحاً**، 24 متخطى، **0 فشل** (**1,532 إجمالي**) \| الزمن: `256.37s` (`4m20s`) | `0` |
+| **4. بناء حزمة الإنتاج وصحة الحزم** | `npm run build` (`vite build` 8.4.2 + Nitro) | **PASS** | Client (`3,537` وحدة): **8.77s** \| SSR (`472` وحدة): **4.59s** \| Nitro (`3,350` وحدة): **3.68s** \| الإجمالي: **31s** \| **0 أخطاء** | `0` |
+
+### تفاصيل حزمة Sprint 6 الجديدة وصحة حزم الإنتاج
+- **`src/tests/sprint6-payroll-flow-ux.test.ts`:** **30 / 30 PASS** (`403ms`) — تغطية كاملة لـ:
+  - شريط المراحل الخمس لدورة حياة المسير (`PayrollLifecycleStepper` وحارس المادة 93 وموانع الاعتماد).
+  - إطار معالج إنشاء المسير من 3 خطوات (`PayrollRunWizardChrome`).
+  - نافذة تصدير قوالب `WPS` للبنوك السعودية السبعة والتحقق من تكافؤ مُدد (`SaudiBankWpsExportModal`).
+  - التدفقات الموجهة بين التبويبات (`SalaryFilesPanel`، `PayrollPaymentsPanel`، `BankTransferPanel`) وتكامل `PayrollView` دون انحدار.
+- **0 انحدارات عبر جميع الحزم الـ 100 السابقة** (`+1` ملف اختبار و`+30` حالة اختبار ناجحة مقارنة بـ Sprint 5).
+- **صحة حزم البناء (`Chunk Health`):**
+  - **`IconSymbol` (العميل):** `23.91 kB` raw / `9.07 kB` gzip (`IconSymbol-CMIbCouh.js`) — مستقر تماماً دون تضخم (`~24 kB`).
+  - **`IconSymbol` (الخادم / Nitro):** `9.17 kB` SSR / `10.99 kB` Nitro (`4.15 kB` gzip)، مع بقاء حزمة `phosphor-icons` عند `0 kB`.
+  - **`PayrollView` (العميل):** `206.13 kB` raw / `46.07 kB` gzip (`PayrollView-BZdvG3jX.js`).
+- **نظافة شجرة العمل:** تم استرجاع نهايات الأسطر في `src/routeTree.gen.ts` بعد البناء عبر `git checkout -- src/routeTree.gen.ts`.
+
+### قرار الجاهزية النهائي لـ Sprint 6
+**القرار النهائي:** **معتمد بالكامل للإصدار — GO (100% Green Across All 4 CI Gates | 0 Regressions | 1,508 Passing Tests)**

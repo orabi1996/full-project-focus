@@ -1,14 +1,83 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Upload, FileSpreadsheet, RefreshCw, Download, BadgeCheck } from "lucide-react";
+import {
+  Upload,
+  FileSpreadsheet,
+  RefreshCw,
+  Download,
+  BadgeCheck,
+  ArrowLeft,
+  ArrowRight,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { exportToCSV } from "../../lib/utils/export-helpers";
+import { listPayrollReconciliationServer } from "../../lib/business/reconciliation.functions";
 import {
   listSalaryProfilesServer,
   upsertSalaryProfilesServer,
   type SalaryProfileRowInput,
 } from "../../lib/business/salary.functions";
+
+export type PayrollTabKey = "runs" | "salaryFiles" | "payments" | "bank";
+
+export interface SalaryFilesPanelProps {
+  initialRunId?: string;
+  activeRunLabel?: string;
+  activeRunStatus?: string;
+  onNavigateTab?: (tab: PayrollTabKey) => void;
+  onOpenBankWps?: () => void;
+}
+
+const RUN_STATUS_META: Record<string, { label: string; className: string }> = {
+  paid: {
+    label: "تم الصرف بنجاح",
+    className: "bg-purple-500/10 text-purple-700 border-purple-200 dark:text-purple-300 dark:border-purple-800",
+  },
+  locked: {
+    label: "مغلق ومؤكد",
+    className: "bg-emerald-500/10 text-emerald-700 border-emerald-200 dark:text-emerald-300 dark:border-emerald-800",
+  },
+  confirmed_locked: {
+    label: "مغلق ومؤكد",
+    className: "bg-emerald-500/10 text-emerald-700 border-emerald-200 dark:text-emerald-300 dark:border-emerald-800",
+  },
+  approved: {
+    label: "معتمد وجاهز للصرف",
+    className: "bg-blue-500/10 text-blue-700 border-blue-200 dark:text-blue-300 dark:border-blue-800",
+  },
+  calculated: {
+    label: "تم الاحتساب بنجاح",
+    className: "bg-cyan-500/10 text-cyan-700 border-cyan-200 dark:text-cyan-300 dark:border-cyan-800",
+  },
+  under_review: {
+    label: "جاهز للمراجعة",
+    className: "bg-amber-500/10 text-amber-700 border-amber-200 dark:text-amber-300 dark:border-amber-800",
+  },
+  ready_for_review: {
+    label: "جاهز للمراجعة",
+    className: "bg-amber-500/10 text-amber-700 border-amber-200 dark:text-amber-300 dark:border-amber-800",
+  },
+  draft: {
+    label: "مسودة عمل",
+    className: "bg-amber-500/10 text-amber-700 border-amber-200 dark:text-amber-300 dark:border-amber-800",
+  },
+};
+
+function getRunStatusMeta(status?: string) {
+  if (!status) {
+    return {
+      label: "مسير نشط",
+      className: "bg-primary/10 text-primary border-primary/20",
+    };
+  }
+  return (
+    RUN_STATUS_META[status] ?? {
+      label: status,
+      className: "bg-muted text-muted-foreground border-border",
+    }
+  );
+}
 
 interface SalaryRow {
   employeeId: string;
@@ -69,8 +138,19 @@ function parseCsv(text: string): SalaryProfileRowInput[] {
   });
 }
 
-export const SalaryFilesPanel: React.FC = () => {
+export const SalaryFilesPanel: React.FC<SalaryFilesPanelProps> = ({
+  initialRunId,
+  activeRunLabel,
+  activeRunStatus,
+  onNavigateTab,
+  onOpenBankWps,
+}) => {
   const [rows, setRows] = useState<SalaryRow[]>([]);
+  const [activeRun, setActiveRun] = useState<{
+    runId: string;
+    label: string;
+    status: string;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -90,6 +170,38 @@ export const SalaryFilesPanel: React.FC = () => {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const result = await listPayrollReconciliationServer();
+        if (cancelled) return;
+        const months = Array.isArray(result?.months) ? result.months : [];
+        const matched =
+          (initialRunId ? months.find((m) => m.runId === initialRunId) : null) ?? months[0];
+        if (matched) {
+          setActiveRun({
+            runId: matched.runId,
+            label: matched.label,
+            status: matched.status,
+          });
+        } else {
+          setActiveRun(null);
+        }
+      } catch {
+        // Keep panel usable in offline/demo mode without duplicate error toasts.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [initialRunId]);
+
+  const resolvedRunLabel = activeRunLabel ?? activeRun?.label;
+  const resolvedRunStatus = activeRunStatus ?? activeRun?.status;
+  const hasActiveRun = Boolean(resolvedRunLabel || initialRunId || activeRun?.runId);
+  const statusMeta = getRunStatusMeta(resolvedRunStatus);
 
   const handleFile = async (file: File) => {
     setBusy(true);
@@ -119,6 +231,89 @@ export const SalaryFilesPanel: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      {hasActiveRun ? (
+        <div
+          data-testid="payroll-stage-context-bar"
+          dir="rtl"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/20 bg-primary/5 px-4 py-3"
+        >
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <Badge variant="default" className="rounded-full font-bold px-2.5 py-0.5">
+              المرحلة 4/5: ملفات الرواتب وWPS
+            </Badge>
+            <span className="font-bold text-foreground">
+              مسير {resolvedRunLabel ?? "الفترة النشطة"}
+            </span>
+            <Badge
+              variant="outline"
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${statusMeta.className}`}
+            >
+              {statusMeta.label}
+            </Badge>
+          </div>
+          {(onNavigateTab || onOpenBankWps) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {onNavigateTab && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onNavigateTab("runs")}
+                  className="rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
+                >
+                  <ArrowRight className="h-3.5 w-3.5" />
+                  العودة للمسير
+                </Button>
+              )}
+              {onOpenBankWps && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={onOpenBankWps}
+                  className="rounded-xl text-xs font-bold gap-1.5 border-primary/30 text-primary hover:bg-primary/10 cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  تصدير ملف البنك WPS
+                </Button>
+              )}
+              {onNavigateTab && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => onNavigateTab("payments")}
+                  className="rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
+                >
+                  الانتقال لدفع الرواتب
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      ) : (
+        onNavigateTab && (
+          <div
+            dir="rtl"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/60 bg-muted/20 px-4 py-3 text-xs"
+          >
+            <span className="text-muted-foreground font-medium">
+              لا يوجد مسيّر رواتب محتسب بعد — يمكنك رفع ملفات الرواتب أو الانتقال لإنشاء مسير شهري.
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => onNavigateTab?.("runs")}
+              className="rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
+            >
+              <ArrowRight className="h-3.5 w-3.5" />
+              الانتقال لمسيرات الرواتب لإنشاء أو قفل مسير
+            </Button>
+          </div>
+        )
+      )}
+
       <div className="rounded-2xl border border-border/60 bg-card p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -232,7 +427,21 @@ export const SalaryFilesPanel: React.FC = () => {
             {rows.length === 0 && (
               <tr>
                 <td colSpan={8} className="p-6 text-center text-muted-foreground">
-                  لا توجد ملفات رواتب مرفوعة بعد
+                  <div className="flex flex-col items-center justify-center gap-3">
+                    <span>لا توجد ملفات رواتب مرفوعة بعد</span>
+                    {!hasActiveRun && onNavigateTab && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => onNavigateTab?.("runs")}
+                        className="rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
+                      >
+                        <ArrowRight className="h-3.5 w-3.5" />
+                        الانتقال لمسيرات الرواتب لإنشاء أو قفل مسير
+                      </Button>
+                    )}
+                  </div>
                 </td>
               </tr>
             )}

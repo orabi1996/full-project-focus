@@ -8,7 +8,7 @@ import { Upload, Download, CheckCircle2, AlertTriangle, Loader2 } from "lucide-r
 import { Button } from "../ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "../ui/card";
 import { importEmployeesFromExcel } from "../../lib/business/employee-import.functions";
-import { templateHeaders, normalizeRowKeys, validateImportRows, type ImportRowInput } from "../../lib/business/employee-import-rules";
+import { IMPORT_COLUMNS, templateHeaders, normalizeRowKeys, validateImportRows, type ImportRowInput } from "../../lib/business/employee-import-rules";
 
 export function EmployeeExcelImport() {
   const { company } = useApp();
@@ -30,6 +30,9 @@ export function EmployeeExcelImport() {
     const wb = XLSX.utils.book_new();
     wb.Workbook = { Views: [{ RTL: true }] } as any;
     XLSX.utils.book_append_sheet(wb, ws, "الموظفين");
+    const guide = XLSX.utils.aoa_to_sheet([["عنوان العمود", "المفتاح", "الإدخال"], ...IMPORT_COLUMNS.map(c => [c.ar, c.key, c.required ? "مطلوب" : "اختياري"])]);
+    guide["!cols"] = [{wch: 30}, {wch: 28}, {wch: 20}];
+    XLSX.utils.book_append_sheet(wb, guide, "دليل الحقول");
     XLSX.writeFile(wb, "نموذج_استيراد_الموظفين.xlsx");
   }
 
@@ -44,7 +47,8 @@ export function EmployeeExcelImport() {
       const wb = XLSX.read(await file.arrayBuffer(), { cellDates: false, raw: true });
       const sheet = wb.Sheets[wb.SheetNames[0]];
       const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
-      const mapped = json.map(normalizeRowKeys).filter((r) => Object.values(r).some((v) => String(v).trim() !== ""));
+      const mapped = json.filter(row => Object.values(row).some(v => String(v).trim() !== ""))
+        .map(row => ({ ...normalizeRowKeys(row), __sheetRow: Number(row.__rowNum__) + 1 }));
       if (mapped.length > 2000) {
         setParseError("الحد الأقصى ٢٠٠٠ موظف في الملف الواحد");
         return;
@@ -58,6 +62,7 @@ export function EmployeeExcelImport() {
   }
 
   async function submit() {
+    if (busy || !rows.length || !company.id || preview.errors.length) return;
     setBusy(true);
     try {
       const response = await importFn({ data: { rows, companyId: company.id } });
@@ -89,7 +94,7 @@ export function EmployeeExcelImport() {
           <CardDescription>الأعمدة المعلّمة بنجمة مطلوبة. يمكنك إدخال الاسم الأول والعائلة معًا بدل الاسم الكامل. استخدم اسم القسم المطابق بالمنشأة.</CardDescription>
         </CardHeader>
         <CardContent>
-          <p className="text-xs leading-6 mb-3">استخدم الورقة الأولى فقط، حتى ٢٠٠٠ موظف. احفظ الأرقام التعريفية والجوال كنص، والتواريخ بصيغة YYYY-MM-DD. إجمالي الراتب يُحسب من الأساسي والبدلات عند تركه فارغًا.</p>
+          <p className="text-xs leading-6 mb-3">النموذج يضم {IMPORT_COLUMNS.length} عمودًا ودليلًا للحقول. استخدم الورقة الأولى فقط، حتى ٢٠٠٠ موظف. احفظ الأرقام التعريفية والجوال كنص، والتواريخ بصيغة YYYY-MM-DD. إجمالي الراتب يُحسب من الأساسي والبدلات عند تركه فارغًا.</p>
           <Button variant="outline" onClick={downloadTemplate} className="gap-2">
             <Download className="h-4 w-4" /> تحميل نموذج الإكسل
           </Button>
@@ -118,7 +123,7 @@ export function EmployeeExcelImport() {
               </div>
               {preview.errors.length > 0 && (
                 <div className="max-h-48 overflow-auto rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs space-y-1">
-                  {preview.errors.slice(0, 100).map((e) => (
+                  {preview.errors.map((e) => (
                     <div key={e.row}>صف {e.row}: {e.message}</div>
                   ))}
                 </div>
@@ -151,12 +156,12 @@ export function EmployeeExcelImport() {
           )}
 
           {result && (
-            <div className="rounded-lg border border-border p-4 space-y-2">
+            <div className="rounded-lg border border-border p-4 space-y-2 max-h-72 overflow-auto">
               <div className="flex items-center gap-2 font-bold">
                 {result.inserted > 0 ? <CheckCircle2 className="h-5 w-5 text-primary" /> : <AlertTriangle className="h-5 w-5 text-destructive" />}
                 تمت إضافة {result.inserted} موظف، ولم يُضف {result.failed}.
               </div>
-              {result.errors.slice(0, 50).map((e, i) => (
+              {result.errors.map((e, i) => (
                 <div key={i} className="text-xs text-destructive">{e.row ? `صف ${e.row}: ` : ""}{e.message}</div>
               ))}
             </div>

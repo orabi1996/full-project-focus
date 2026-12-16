@@ -2112,13 +2112,13 @@ export const EmployeesView: React.FC = () => {
                   <div className="space-y-1">
                     <label className="font-bold text-foreground flex items-center justify-between">
                       <span>الرقم الوظيفي</span>
-                      <span className="text-[10px] text-primary font-semibold">قابل للتخصيص</span>
+                      <span className="text-[10px] text-primary font-semibold">يُنشأ تلقائيًا عند الحفظ</span>
                     </label>
                     <input
                       type="text"
                       value={newEmp.employeeNo}
-                      onChange={(e) => setNewEmp({ ...newEmp, employeeNo: e.target.value })}
-                      placeholder="تلقائي أو أدخل رقماً (مثال: EMP-1050)"
+                      readOnly aria-label="الرقم الوظيفي التلقائي"
+                      placeholder="رقم يحدده النظام عند إنشاء الموظف"
                       className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
                   </div>

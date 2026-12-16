@@ -47,6 +47,7 @@ import {
   getDefaultDashboardFilters,
   getCompanyToday,
 } from "../../lib/domains/dashboard";
+import { calculateWeightedNitaqatRate } from "../../lib/domains/country-packs";
 import type {
   DashboardFilters,
   DashboardPeriodPreset,
@@ -117,6 +118,7 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
     language,
     currentUser,
     company,
+    employees,
     orgUnits,
     auditLogs,
     punchInOut,
@@ -184,6 +186,21 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
 
   const saudizationRate =
     activeCount > 0 ? ((saudiCount / activeCount) * 100).toFixed(1) : "0";
+
+  // 2026 MHRSD Weighted Nitaqat metric (4,000+ SAR = 1.0, 3,000–3,999 SAR = 0.5, <3,000 SAR = 0.0)
+  const weightedNitaqat = useMemo(() => {
+    const employedActive = employees.filter((e) =>
+      ["active", "probation", "on_leave"].includes(e.status),
+    );
+    return calculateWeightedNitaqatRate(
+      employedActive.map((e) => ({
+        nationality: e.nationality,
+        basicSalary: e.basicSalary,
+        housingAllowance: e.housingAllowance,
+        totalSalary: e.totalSalary,
+      })),
+    );
+  }, [employees]);
 
   // Real pie data: Never mutate 0 to 1
   const saudizationPieData = useMemo(() => {
@@ -545,6 +562,14 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
               ? `${saudiCount} مواطن • ${nonSaudiCount} مقيم`
               : "نسبة السعوديين"}
           </p>
+          {headcount?.available && weightedNitaqat.totalEmployees > 0 && (
+            <p
+              className="mt-1 text-[10px] font-bold text-primary font-mono truncate"
+              title="نسبة التوطين الموزونة وفق أوزان نطاقات 2026: أجر ≥ 4,000 ر.س = 1.0 | 3,000–3,999 ر.س = 0.5 | أقل من 3,000 ر.س = 0.0"
+            >
+              نطاقات الموزون 2026: {weightedNitaqat.weightedRate.toFixed(1)}%
+            </p>
+          )}
         </div>
 
         {/* Metric 4: Urgent Approvals */}
@@ -1109,6 +1134,26 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
                     <span className="font-bold text-foreground font-mono">
                       {unknownNationalityCount}
                     </span>
+                  </div>
+                )}
+                {weightedNitaqat.totalEmployees > 0 && (
+                  <div
+                    className="rounded-xl bg-primary/5 border border-primary/20 p-2.5 space-y-1.5 mt-2"
+                    title="أوزان نطاقات المطور 2026: أجر ≥ 4,000 ر.س = 1.0 | 3,000–3,999 ر.س = 0.5 | أقل من 3,000 ر.س = 0.0"
+                  >
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-foreground">التوطين الموزون (نطاقات 2026):</span>
+                      <span className="font-black font-mono text-primary">
+                        {weightedNitaqat.weightedRate.toFixed(1)}% ({weightedNitaqat.weightedSaudiCount}/{weightedNitaqat.totalEmployees})
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground font-mono">
+                      <span>وزن 1.0 (≥4,000 ر.س): {weightedNitaqat.fullWeightSaudiCount}</span>
+                      <span>•</span>
+                      <span>وزن 0.5 (3,000–3,999): {weightedNitaqat.halfWeightSaudiCount}</span>
+                      <span>•</span>
+                      <span>وزن 0.0 (&lt;3,000): {weightedNitaqat.zeroWeightSaudiCount}</span>
+                    </div>
                   </div>
                 )}
                 <div className="rounded-xl bg-muted/50 border border-border/50 p-2.5 text-[11px] text-muted-foreground flex items-center justify-between mt-2">

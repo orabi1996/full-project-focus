@@ -1,4 +1,5 @@
-import type { DataScope } from "../../types";
+import type { DataScope, UserRole } from "../../types";
+import { canAccessModule, canManageModule } from "./permissions";
 
 export interface ScreenModuleConfig {
   id: string;
@@ -393,6 +394,82 @@ export const ALL_SYSTEM_SCREENS: readonly ScreenModuleConfig[] = [
   },
 ];
 
+/**
+ * Auxiliary administrative & operational modules registered in `permissions.ts`
+ * (`moduleAccess`) beyond the 29 core navigation screens in `ALL_SYSTEM_SCREENS`.
+ */
+export const AUXILIARY_ADMIN_SCREENS: readonly ScreenModuleConfig[] = [
+  {
+    id: "data_update",
+    code: "M30",
+    category: "core",
+    categoryNameAr: "شؤون الموظفين",
+    categoryNameEn: "Bulk Data Update",
+    nameAr: "تحديث البيانات واستيراد الموظفين (Excel)",
+    nameEn: "Data Update & Bulk Employee Import",
+    descriptionAr: "استيراد وتحديث سجلات الموظفين دفعة واحدة من ملفات Excel مع التحقق التلقائي.",
+    iconName: "upload_file",
+  },
+  {
+    id: "setup",
+    code: "M31",
+    category: "governance",
+    categoryNameAr: "التهيئة والإعدادات",
+    categoryNameEn: "System Setup",
+    nameAr: "تهيئة النظام وإعدادات المنشأة",
+    nameEn: "System Setup & Tenant Configuration",
+    descriptionAr: "تهيئة بيانات المنشأة، السياسات، المستخدمين، والربط الأساسي للنظام.",
+    iconName: "settings",
+  },
+  {
+    id: "probation",
+    code: "M32",
+    category: "talent",
+    categoryNameAr: "المواهب والنمو",
+    categoryNameEn: "Probation Management",
+    nameAr: "متابعة وتقييم فترة التجربة",
+    nameEn: "Probation Tracking & Confirmation",
+    descriptionAr: "مراجعة أداء الموظفين الجدد خلال فترة التجربة واعتماد التثبيت أو التمديد.",
+    iconName: "fact_check",
+  },
+];
+
+/** Complete catalog of all 32 active modules synchronized with `moduleAccess` in `permissions.ts`. */
+export const ALL_REGISTERED_SYSTEM_SCREENS: readonly ScreenModuleConfig[] = [
+  ...ALL_SYSTEM_SCREENS,
+  ...AUXILIARY_ADMIN_SCREENS,
+];
+
+export function getSystemScreenById(moduleId: string): ScreenModuleConfig | undefined {
+  const normalized = moduleId.replace(/-/g, "_");
+  return ALL_REGISTERED_SYSTEM_SCREENS.find(
+    (screen) => screen.id === moduleId || screen.id === normalized,
+  );
+}
+
+/**
+ * Builds canonical screen permissions for any `UserRole` directly from the
+ * single source of truth in `permissions.ts` (`canAccessModule` / `canManageModule`).
+ */
+export function buildDefaultScreenPermissionsForRole(
+  role: UserRole,
+  screens: readonly ScreenModuleConfig[] = ALL_REGISTERED_SYSTEM_SCREENS,
+): Record<string, ScreenActionPermissions> {
+  const map: Record<string, ScreenActionPermissions> = {};
+  for (const screen of screens) {
+    const canView = canAccessModule(role, screen.id);
+    const canManage = canManageModule(role, screen.id);
+    map[screen.id] = {
+      view: canView,
+      create: canManage,
+      edit: canManage,
+      delete: canManage && role === "super_admin",
+      approveExport: canManage || (canView && role === "auditor"),
+    };
+  }
+  return map;
+}
+
 // Helper to build full CRUD permissions for all screens
 export function createFullAccessScreenMap(): Record<string, ScreenActionPermissions> {
   const map: Record<string, ScreenActionPermissions> = {};
@@ -436,7 +513,12 @@ export const INITIAL_ENTERPRISE_GROUPS: PermissionGroup[] = [
     color: "#4f46e5", // Indigo
     dataScope: "all",
     memberUserIds: ["emp-01", "emp-04"],
-    screens: createFullAccessScreenMap(),
+    screens: {
+      ...createFullAccessScreenMap(),
+      data_update: { view: true, create: true, edit: true, delete: true, approveExport: true },
+      setup: { view: true, create: true, edit: true, delete: true, approveExport: true },
+      probation: { view: true, create: true, edit: true, delete: true, approveExport: true },
+    },
   },
   {
     id: "grp-hrmanager",
@@ -480,6 +562,9 @@ export const INITIAL_ENTERPRISE_GROUPS: PermissionGroup[] = [
       compensation: { view: true, create: true, edit: true, delete: true, approveExport: true },
       country_packs: { view: true, create: true, edit: true, delete: false, approveExport: true },
       ai_copilot: { view: true, create: true, edit: true, delete: false, approveExport: true },
+      data_update: { view: true, create: true, edit: true, delete: false, approveExport: true },
+      setup: { view: true, create: true, edit: true, delete: false, approveExport: true },
+      probation: { view: true, create: true, edit: true, delete: false, approveExport: true },
     },
   },
   {
@@ -524,6 +609,9 @@ export const INITIAL_ENTERPRISE_GROUPS: PermissionGroup[] = [
       compensation: { view: true, create: true, edit: true, delete: true, approveExport: true },
       country_packs: { view: true, create: true, edit: true, delete: false, approveExport: true },
       ai_copilot: { view: true, create: true, edit: false, delete: false, approveExport: false },
+      data_update: { view: false, create: false, edit: false, delete: false, approveExport: false },
+      setup: { view: false, create: false, edit: false, delete: false, approveExport: false },
+      probation: { view: false, create: false, edit: false, delete: false, approveExport: false },
     },
   },
   {
@@ -565,8 +653,11 @@ export const INITIAL_ENTERPRISE_GROUPS: PermissionGroup[] = [
       engagement: { view: true, create: true, edit: true, delete: false, approveExport: true },
       employee_relations: { view: true, create: true, edit: false, delete: false, approveExport: false },
       compensation: { view: true, create: true, edit: false, delete: false, approveExport: false },
-      country_packs: { view: true, create: false, edit: false, delete: false, approveExport: false },
+      country_packs: { view: false, create: false, edit: false, delete: false, approveExport: false },
       ai_copilot: { view: true, create: true, edit: false, delete: false, approveExport: false },
+      data_update: { view: false, create: false, edit: false, delete: false, approveExport: false },
+      setup: { view: false, create: false, edit: false, delete: false, approveExport: false },
+      probation: { view: true, create: false, edit: true, delete: false, approveExport: false },
     },
   },
   {
@@ -610,6 +701,9 @@ export const INITIAL_ENTERPRISE_GROUPS: PermissionGroup[] = [
       compensation: { view: false, create: false, edit: false, delete: false, approveExport: false },
       country_packs: { view: false, create: false, edit: false, delete: false, approveExport: false },
       ai_copilot: { view: true, create: true, edit: false, delete: false, approveExport: false },
+      data_update: { view: false, create: false, edit: false, delete: false, approveExport: false },
+      setup: { view: false, create: false, edit: false, delete: false, approveExport: false },
+      probation: { view: false, create: false, edit: false, delete: false, approveExport: false },
     },
   },
   {
@@ -625,14 +719,14 @@ export const INITIAL_ENTERPRISE_GROUPS: PermissionGroup[] = [
     memberUserIds: ["emp-09", "emp-10", "emp-11", "emp-12"],
     screens: {
       dashboard: { view: true, create: false, edit: false, delete: false, approveExport: false },
-      organization: { view: true, create: false, edit: false, delete: false, approveExport: false },
+      organization: { view: false, create: false, edit: false, delete: false, approveExport: false },
       employees: { view: false, create: false, edit: false, delete: false, approveExport: false },
       documents: { view: true, create: false, edit: false, delete: false, approveExport: true },
       rbac: { view: false, create: false, edit: false, delete: false, approveExport: false },
       workflow: { view: true, create: true, edit: false, delete: false, approveExport: false },
       leaves: { view: true, create: true, edit: false, delete: false, approveExport: false },
       attendance: { view: true, create: true, edit: false, delete: false, approveExport: false },
-      shifts: { view: true, create: false, edit: false, delete: false, approveExport: false },
+      shifts: { view: false, create: false, edit: false, delete: false, approveExport: false },
       payroll: { view: false, create: false, edit: false, delete: false, approveExport: false },
       loans: { view: true, create: true, edit: false, delete: false, approveExport: false },
       expenses: { view: true, create: true, edit: false, delete: false, approveExport: false },
@@ -653,6 +747,9 @@ export const INITIAL_ENTERPRISE_GROUPS: PermissionGroup[] = [
       compensation: { view: true, create: false, edit: false, delete: false, approveExport: false },
       country_packs: { view: false, create: false, edit: false, delete: false, approveExport: false },
       ai_copilot: { view: true, create: true, edit: false, delete: false, approveExport: false },
+      data_update: { view: false, create: false, edit: false, delete: false, approveExport: false },
+      setup: { view: false, create: false, edit: false, delete: false, approveExport: false },
+      probation: { view: false, create: false, edit: false, delete: false, approveExport: false },
     },
   },
 ];

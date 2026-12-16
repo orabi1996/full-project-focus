@@ -10,7 +10,7 @@ const ReportsView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/reports")({
   head: () => ({
-    meta: [{ title: "التقارير ومولد الاستعلامات | Focus HRMS" }],
+    meta: [{ title: "التقارير ومولد الاستعلامات | MadarX HRMS" }],
   }),
   component: ReportsRoute,
 });

@@ -10,7 +10,7 @@ const PayrollView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/payroll/")({
   head: () => ({
-    meta: [{ title: "مسيرات الرواتب الشهرية | Focus HRMS" }],
+    meta: [{ title: "مسيرات الرواتب الشهرية | MadarX HRMS" }],
   }),
   component: PayrollRoute,
 });

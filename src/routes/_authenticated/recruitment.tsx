@@ -10,7 +10,7 @@ const RecruitmentView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/recruitment")({
   head: () => ({
-    meta: [{ title: "استقطاب المواهب وتتبع المتقدمين ATS | Focus HRMS" }],
+    meta: [{ title: "استقطاب المواهب وتتبع المتقدمين ATS | MadarX HRMS" }],
   }),
   component: RecruitmentRoute,
 });

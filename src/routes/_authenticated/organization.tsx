@@ -10,7 +10,7 @@ const OrganizationView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/organization")({
   head: () => ({
-    meta: [{ title: "المنشأة والهيكل التنظيمي | Focus HRMS" }],
+    meta: [{ title: "المنشأة والهيكل التنظيمي | MadarX HRMS" }],
   }),
   component: OrganizationRoute,
 });

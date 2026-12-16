@@ -10,7 +10,7 @@ const EmployeesView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/employees/")({
   head: () => ({
-    meta: [{ title: "سجل وملفات الموظفين | Focus HRMS" }],
+    meta: [{ title: "سجل وملفات الموظفين | MadarX HRMS" }],
   }),
   component: EmployeesRoute,
 });

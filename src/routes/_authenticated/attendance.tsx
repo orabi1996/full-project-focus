@@ -10,7 +10,7 @@ const AttendanceView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/attendance")({
   head: () => ({
-    meta: [{ title: "الحضور والانصراف والبصمة | Focus HRMS" }],
+    meta: [{ title: "الحضور والانصراف والبصمة | MadarX HRMS" }],
   }),
   component: AttendanceRoute,
 });

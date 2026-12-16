@@ -10,7 +10,7 @@ const ShiftsView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/shifts")({
   head: () => ({
-    meta: [{ title: "إدارة ورديات ودوامات العمل | Focus HRMS" }],
+    meta: [{ title: "إدارة ورديات ودوامات العمل | MadarX HRMS" }],
   }),
   component: ShiftsRoute,
 });

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Calendar,
   CheckCircle2,
@@ -6,12 +6,11 @@ import {
   FileText,
   Upload,
   ShieldCheck,
-  User,
-  Briefcase,
   AlertTriangle,
-  ChevronDown,
   Sparkles,
   Laptop,
+  Loader2,
+  ExternalLink,
 } from "lucide-react";
 import { toast } from "sonner";
 import type {
@@ -21,9 +20,21 @@ import type {
   OnboardingAcknowledgement,
 } from "../../lib/domains/onboarding";
 import {
+  fetchOnboardingDocumentRequirements,
+  fetchOnboardingAcknowledgements,
   updateOnboardingTaskStatus,
   acknowledgeOnboardingPolicy,
 } from "../../lib/data/onboarding-repository";
+import {
+  uploadSecureFile,
+  isStorageInDemoMode,
+  rollbackUploadedFile,
+} from "../../lib/storage/storage-service";
+import { supabase } from "../../integrations/supabase/client";
+
+const MAX_ONBOARDING_DOC_BYTES = 10 * 1024 * 1024; // 10 MB
+const ALLOWED_ONBOARDING_MIMES = new Set(["application/pdf", "image/jpeg", "image/png"]);
+const ALLOWED_ONBOARDING_EXTS = new Set([".pdf", ".jpg", ".jpeg", ".png"]);
 
 interface EmployeeOnboardingViewProps {
   onboardingCase: OnboardingCase;
@@ -41,8 +52,69 @@ export const EmployeeOnboardingView: React.FC<EmployeeOnboardingViewProps> = ({
   onRefresh,
 }) => {
   const [activeTab, setActiveTab] = useState<"journey" | "docs" | "policies" | "assets">("journey");
-  const [signatureText, setSignatureText] = useState("");
+  const [signaturesByPolicy, setSignaturesByPolicy] = useState<Record<string, string>>({});
   const [submittingAck, setSubmittingAck] = useState(false);
+
+  // Authoritative myCase documents & acknowledgements state
+  const [localDocuments, setLocalDocuments] = useState<OnboardingDocumentRequirement[]>(documents);
+  const [localAcknowledgements, setLocalAcknowledgements] = useState<OnboardingAcknowledgement[]>(acknowledgements);
+  const [loadingCaseData, setLoadingCaseData] = useState(false);
+
+  // Real document upload state
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [activeUploadDoc, setActiveUploadDoc] = useState<OnboardingDocumentRequirement | null>(null);
+  const [uploadingDocId, setUploadingDocId] = useState<string | null>(null);
+  const [demoUploadedPreviews, setDemoUploadedPreviews] = useState<
+    Record<string, { fileName: string; previewUrl: string }>
+  >({});
+  const demoPreviewsRef = useRef(demoUploadedPreviews);
+  demoPreviewsRef.current = demoUploadedPreviews;
+
+  const loadMyCaseData = useCallback(async () => {
+    if (!onboardingCase?.id) return;
+    setLoadingCaseData(true);
+    try {
+      const [fetchedDocs, fetchedAcks] = await Promise.all([
+        fetchOnboardingDocumentRequirements(onboardingCase.id),
+        fetchOnboardingAcknowledgements(onboardingCase.id),
+      ]);
+      setLocalDocuments(fetchedDocs);
+      setLocalAcknowledgements(fetchedAcks);
+    } catch {
+      // Preserve existing state / prop fallback if query fails
+    } finally {
+      setLoadingCaseData(false);
+    }
+  }, [onboardingCase?.id]);
+
+  useEffect(() => {
+    void loadMyCaseData();
+  }, [loadMyCaseData]);
+
+  useEffect(() => {
+    if (documents.length > 0) {
+      setLocalDocuments(documents);
+    }
+  }, [documents]);
+
+  useEffect(() => {
+    if (acknowledgements.length > 0) {
+      setLocalAcknowledgements(acknowledgements);
+    }
+  }, [acknowledgements]);
+
+  // Revoke any demo object URLs only on unmount
+  useEffect(() => {
+    return () => {
+      Object.values(demoPreviewsRef.current).forEach((entry) => {
+        try {
+          URL.revokeObjectURL(entry.previewUrl);
+        } catch {
+          // ignore
+        }
+      });
+    };
+  }, []);
 
   const employeeTasks = tasks.filter((t) => t.ownerRole === "employee");
   const completedEmployeeTasks = employeeTasks.filter((t) => t.status === "completed").length;
@@ -66,8 +138,122 @@ export const EmployeeOnboardingView: React.FC<EmployeeOnboardingViewProps> = ({
     }
   };
 
+  const handleTriggerDocumentUpload = (doc: OnboardingDocumentRequirement) => {
+    if (uploadingDocId) return;
+    setActiveUploadDoc(doc);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+      fileInputRef.current.click();
+    }
+  };
+
+  const handleDocumentFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const targetDoc = activeUploadDoc;
+    if (!file || !targetDoc) return;
+
+    const extIndex = file.name.lastIndexOf(".");
+    const ext = extIndex !== -1 ? file.name.slice(extIndex).toLowerCase() : "";
+
+    if (file.size <= 0) {
+      toast.error("الملف المحدد فارغ. يرجى اختيار ملف صالح.");
+      return;
+    }
+    if (file.size > MAX_ONBOARDING_DOC_BYTES) {
+      toast.error("حجم الملف يتجاوز الحد الأقصى المسموح به (10 ميجابايت).");
+      return;
+    }
+    if (!ALLOWED_ONBOARDING_EXTS.has(ext) || (file.type && !ALLOWED_ONBOARDING_MIMES.has(file.type))) {
+      toast.error("صيغة الملف غير مدعومة. يرجى رفع ملف PDF أو صورة بصيغة JPG أو PNG فقط.");
+      return;
+    }
+
+    setUploadingDocId(targetDoc.id);
+    const cleanExt = ext.replace(".", "") || "pdf";
+    const objectPath = `${onboardingCase.companyId || "org"}/${onboardingCase.employeeId}/onboarding/${targetDoc.docType}-${Date.now()}.${cleanExt}`;
+
+    try {
+      const uploadedFile = await uploadSecureFile({
+        bucket: "employee-documents",
+        objectPath,
+        file,
+        originalFilename: file.name,
+        contentType: file.type || (cleanExt === "pdf" ? "application/pdf" : "image/jpeg"),
+        entityType: "onboarding_document",
+        entityId: targetDoc.id,
+        employeeId: onboardingCase.employeeId,
+        companyId: onboardingCase.companyId,
+        metadata: {
+          caseId: onboardingCase.id,
+          docType: targetDoc.docType,
+        },
+      });
+
+      if (isStorageInDemoMode()) {
+        const previewUrl = URL.createObjectURL(file);
+        setDemoUploadedPreviews((prev) => {
+          const existing = prev[targetDoc.id];
+          if (existing?.previewUrl) {
+            try {
+              URL.revokeObjectURL(existing.previewUrl);
+            } catch {
+              // ignore
+            }
+          }
+          return {
+            ...prev,
+            [targetDoc.id]: { fileName: file.name, previewUrl },
+          };
+        });
+        setLocalDocuments((prev) =>
+          prev.map((doc) =>
+            doc.id === targetDoc.id
+              ? { ...doc, status: "uploaded", fileId: uploadedFile.id, rejectionReason: undefined }
+              : doc
+          )
+        );
+        toast.success(`تم رفع المستند "${targetDoc.nameAr}" بنجاح (معاينة وضع العرض التجريبي)`);
+        onRefresh();
+        return;
+      }
+
+      const db = supabase as any;
+      const { error: updateError } = await db
+        .from("onboarding_document_requirements")
+        .update({
+          status: "uploaded",
+          file_id: uploadedFile.id,
+          rejection_reason: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", targetDoc.id);
+
+      if (updateError) {
+        await rollbackUploadedFile({
+          fileId: uploadedFile.id,
+          bucket: "employee-documents",
+          objectPath,
+          reason: "onboarding_document_requirement_update_failed",
+        });
+        throw new Error(`تعذر ربط الملف المرفوع بملف التهيئة: ${updateError.message}`);
+      }
+
+      toast.success(`تم رفع "${targetDoc.nameAr}" بنجاح وإرساله لمراجعة الموارد البشرية`);
+      await loadMyCaseData();
+      onRefresh();
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "تعذر رفع المستند، يرجى المحاولة مرة أخرى";
+      toast.error(message);
+    } finally {
+      setUploadingDocId(null);
+      setActiveUploadDoc(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
   const handleAcknowledge = async (policyCode: string, titleAr: string, titleEn: string) => {
-    if (!signatureText.trim()) {
+    const signature = (signaturesByPolicy[policyCode] || "").trim();
+    if (!signature) {
       toast.error("يرجى كتابة اسمك الثلاثي كإقرار وتوقيع إلكتروني");
       return;
     }
@@ -80,14 +266,15 @@ export const EmployeeOnboardingView: React.FC<EmployeeOnboardingViewProps> = ({
         policyCode,
         policyTitleAr: titleAr,
         policyTitleEn: titleEn,
-        signatureText: signatureText.trim(),
+        signatureText: signature,
       });
       if (!res.ok) {
         toast.error(res.error || "تعذر حفظ الإقرار");
         return;
       }
       toast.success(`تم تسجيل الإقرار الرقمي على ${titleAr} بنجاح`);
-      setSignatureText("");
+      setSignaturesByPolicy((prev) => ({ ...prev, [policyCode]: "" }));
+      await loadMyCaseData();
       onRefresh();
     } catch (err: any) {
       toast.error(err.message || "حدث خطأ غير متوقع");
@@ -96,7 +283,7 @@ export const EmployeeOnboardingView: React.FC<EmployeeOnboardingViewProps> = ({
     }
   };
 
-  const isAck = (code: string) => acknowledgements.some((a) => a.policyCode === code);
+  const isAck = (code: string) => localAcknowledgements.some((a) => a.policyCode === code);
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
@@ -161,7 +348,7 @@ export const EmployeeOnboardingView: React.FC<EmployeeOnboardingViewProps> = ({
               : "text-muted-foreground hover:bg-muted"
           }`}
         >
-          الوثائق والمستندات ({documents.length})
+          الوثائق والمستندات ({localDocuments.length})
         </button>
         <button
           onClick={() => setActiveTab("policies")}
@@ -171,7 +358,7 @@ export const EmployeeOnboardingView: React.FC<EmployeeOnboardingViewProps> = ({
               : "text-muted-foreground hover:bg-muted"
           }`}
         >
-          الإقرارات والسياسات ({acknowledgements.length}/3)
+          الإقرارات والسياسات ({localAcknowledgements.length}/3)
         </button>
         <button
           onClick={() => setActiveTab("assets")}
@@ -271,69 +458,121 @@ export const EmployeeOnboardingView: React.FC<EmployeeOnboardingViewProps> = ({
       {/* Tab: Documents */}
       {activeTab === "docs" && (
         <div className="space-y-4">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+            onChange={handleDocumentFileSelected}
+            className="hidden"
+            aria-label="رفع مستند التهيئة"
+            data-testid="onboarding-doc-file-input"
+          />
+
           <div className="text-xs text-muted-foreground">
-            المستندات المطلوبة لاعتماد ملفك الوظيفي وإصدار بطاقة العمل:
+            المستندات المطلوبة لاعتماد ملفك الوظيفي وإصدار بطاقة العمل (الصيغ المقبولة: PDF, JPG, PNG بحد أقصى 10 ميجابايت):
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {documents.map((d) => (
-              <div
-                key={d.id}
-                className="p-5 rounded-2xl bg-card border border-border shadow-xs space-y-3"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <FileText className="h-4 w-4 text-primary" />
-                      <h4 className="text-sm font-bold text-foreground">{d.nameAr}</h4>
+
+          {loadingCaseData && localDocuments.length === 0 ? (
+            <div className="p-8 text-center rounded-2xl border border-border text-muted-foreground text-xs flex items-center justify-center gap-2">
+              <Loader2 className="h-4 w-4 animate-spin text-primary" />
+              جاري تحميل قائمة المستندات المطلوبة...
+            </div>
+          ) : localDocuments.length === 0 ? (
+            <div className="p-8 text-center rounded-2xl border border-dashed border-border text-muted-foreground text-sm">
+              لا توجد مستندات إضافية مطلوبة لملف تهيئتك حالياً.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {localDocuments.map((d) => {
+                const isUploading = uploadingDocId === d.id;
+                const demoPreview = demoUploadedPreviews[d.id];
+                return (
+                  <div
+                    key={d.id}
+                    className="p-5 rounded-2xl bg-card border border-border shadow-xs space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <FileText className="h-4 w-4 text-primary" />
+                          <h4 className="text-sm font-bold text-foreground">{d.nameAr}</h4>
+                        </div>
+                        <span className="text-[11px] text-muted-foreground block">{d.nameEn}</span>
+                      </div>
+                      {d.isMandatory && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-400 text-[10px] font-bold">
+                          إلزامي
+                        </span>
+                      )}
                     </div>
-                    <span className="text-[11px] text-muted-foreground block">{d.nameEn}</span>
-                  </div>
-                  {d.isMandatory && (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-400 text-[10px] font-bold">
-                      إلزامي
-                    </span>
-                  )}
-                </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-border">
-                  <div className="text-xs">
-                    {d.status === "verified" && (
-                      <span className="text-emerald-600 font-bold flex items-center gap-1">
-                        <CheckCircle2 className="h-3.5 w-3.5" /> معتمد رسمياً
-                      </span>
+                    {demoPreview && (
+                      <div className="flex items-center justify-between gap-2 rounded-xl bg-muted/40 border border-border/60 px-3 py-1.5 text-[11px]">
+                        <span className="truncate font-mono text-muted-foreground">
+                          {demoPreview.fileName}
+                        </span>
+                        <a
+                          href={demoPreview.previewUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-primary font-bold inline-flex items-center gap-1 shrink-0 hover:underline"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                          معاينة
+                        </a>
+                      </div>
                     )}
-                    {d.status === "uploaded" && (
-                      <span className="text-sky-600 font-bold flex items-center gap-1">
-                        <Clock className="h-3.5 w-3.5" /> قيد مراجعة الموارد البشرية
-                      </span>
-                    )}
-                    {d.status === "rejected" && (
-                      <span className="text-rose-600 font-bold flex items-center gap-1">
-                        <AlertTriangle className="h-3.5 w-3.5" /> مرفوض: {d.rejectionReason}
-                      </span>
-                    )}
-                    {d.status === "pending" && (
-                      <span className="text-muted-foreground flex items-center gap-1">
-                        بانتظار الرفع
-                      </span>
-                    )}
-                  </div>
 
-                  {d.status !== "verified" && (
-                    <button
-                      onClick={() => {
-                        toast.info("يرجى اختيار ملف الوثيقة من جهازك بصيغة PDF أو صورة واضحة");
-                      }}
-                      className="px-3 py-1.5 text-xs font-bold rounded-xl border border-input hover:bg-muted text-foreground flex items-center gap-1.5 transition-colors"
-                    >
-                      <Upload className="h-3.5 w-3.5" />
-                      {d.status === "uploaded" ? "استبدال" : "رفع المستند"}
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
+                    <div className="flex items-center justify-between pt-2 border-t border-border">
+                      <div className="text-xs">
+                        {d.status === "verified" && (
+                          <span className="text-emerald-600 font-bold flex items-center gap-1">
+                            <CheckCircle2 className="h-3.5 w-3.5" /> معتمد رسمياً
+                          </span>
+                        )}
+                        {d.status === "uploaded" && (
+                          <span className="text-sky-600 font-bold flex items-center gap-1">
+                            <Clock className="h-3.5 w-3.5" /> قيد مراجعة الموارد البشرية
+                          </span>
+                        )}
+                        {d.status === "rejected" && (
+                          <span className="text-rose-600 font-bold flex items-center gap-1">
+                            <AlertTriangle className="h-3.5 w-3.5" /> مرفوض: {d.rejectionReason}
+                          </span>
+                        )}
+                        {d.status === "pending" && (
+                          <span className="text-muted-foreground flex items-center gap-1">
+                            بانتظار الرفع
+                          </span>
+                        )}
+                      </div>
+
+                      {d.status !== "verified" && (
+                        <button
+                          type="button"
+                          disabled={uploadingDocId !== null}
+                          onClick={() => handleTriggerDocumentUpload(d)}
+                          data-testid={`onboarding-upload-doc-${d.id}`}
+                          className="px-3 py-1.5 text-xs font-bold rounded-xl border border-input hover:bg-muted text-foreground flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                        >
+                          {isUploading ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Upload className="h-3.5 w-3.5" />
+                          )}
+                          {isUploading
+                            ? "جاري الرفع..."
+                            : d.status === "uploaded"
+                            ? "استبدال"
+                            : "رفع المستند"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -394,13 +633,16 @@ export const EmployeeOnboardingView: React.FC<EmployeeOnboardingViewProps> = ({
                     <input
                       type="text"
                       placeholder="اكتب اسمك الكامل كتوقيع إلكتروني ملزم..."
-                      value={signatureText}
-                      onChange={(e) => setSignatureText(e.target.value)}
+                      value={signaturesByPolicy[pol.code] || ""}
+                      onChange={(e) =>
+                        setSignaturesByPolicy((prev) => ({ ...prev, [pol.code]: e.target.value }))
+                      }
                       className="w-full sm:flex-1 h-9 px-3 text-xs rounded-xl border border-input bg-background text-foreground focus:ring-2 focus:ring-primary focus:outline-hidden"
                     />
                     <button
+                      type="button"
                       onClick={() => handleAcknowledge(pol.code, pol.titleAr, pol.titleEn)}
-                      disabled={submittingAck || !signatureText.trim()}
+                      disabled={submittingAck || !(signaturesByPolicy[pol.code] || "").trim()}
                       className="w-full sm:w-auto px-4 py-2 text-xs font-bold rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50"
                     >
                       إقرار وتوقيع

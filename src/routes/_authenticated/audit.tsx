@@ -10,7 +10,7 @@ const AuditView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/audit")({
   head: () => ({
-    meta: [{ title: "سجل التدقيق والعمليات الأمنية | Focus HRMS" }],
+    meta: [{ title: "سجل التدقيق والعمليات الأمنية | MadarX HRMS" }],
   }),
   component: AuditRoute,
 });

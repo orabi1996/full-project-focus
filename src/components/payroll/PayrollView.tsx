@@ -6,6 +6,10 @@ import { COUNTRY_PACK_CATALOG, payrollCountry, isNationalOf, formatPayrollMoney,
 import React, { useEffect, useState, useMemo, useRef } from "react";
 import { useApp } from "../../lib/context/AppContext";
 import { generateWPSSIFFile } from "../../lib/utils/export-helpers";
+import {
+  computePayrollVariance,
+  evaluateArticle93DeductionCap,
+} from "../../lib/utils/payroll-calculator";
 import type { EmployeePayrollDetail, FinalSettlementRecord } from "../../types";
 import type { SeparationType, SettlementCalculationPreview } from "../../lib/business/settlement.functions";
 import { useAuth } from "../../lib/auth/AuthContext";
@@ -59,6 +63,8 @@ import {
   Briefcase,
   Clock,
   SlidersHorizontal,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { Button } from "../ui/button";
@@ -260,8 +266,22 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   const [settlementCalcError, setSettlementCalcError] = useState<string | null>(null);
 
   const selectedRun = payrollRuns.find((r) => r.id === selectedRunId) || payrollRuns[0];
+  const [isVarianceExpanded, setIsVarianceExpanded] = useState(false);
+
+  const previousRun = useMemo(() => {
+    if (!selectedRun || payrollRuns.length < 2) return null;
+    const sorted = [...payrollRuns].sort((a, b) => {
+      const periodDiff = (b.periodYear * 12 + b.periodMonth) - (a.periodYear * 12 + a.periodMonth);
+      return periodDiff !== 0 ? periodDiff : b.id.localeCompare(a.id);
+    });
+    const idx = sorted.findIndex((r) => r.id === selectedRun.id);
+    if (idx >= 0 && idx + 1 < sorted.length) return sorted[idx + 1];
+    return sorted.find((r) => r.id !== selectedRun.id) || null;
+  }, [payrollRuns, selectedRun]);
+
   const money = (amount: number) => formatPayrollMoney(amount, selectedRun?.currency || company.currency || countryPack?.currencyCode || "SAR");
   const runEmployeesQuery = usePayrollRunEmployees(selectedRun?.id);
+  const previousRunEmployeesQuery = usePayrollRunEmployees(previousRun?.id);
   const exceptionsQuery = usePayrollExceptions(selectedRun?.id);
   const exceptions = exceptionsQuery.data || [];
   const blockingExceptions = exceptions.filter((e) => e.severity === "blocking" && !e.isResolved);
@@ -304,6 +324,56 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     }
     return [];
   }, [selectedRun, isLive, runEmployeesQuery.data]);
+
+  const previousRunDetails = useMemo(() => {
+    if (!previousRun || !isLive || !previousRunEmployeesQuery.data) return [];
+    return previousRunEmployeesQuery.data.map((re) => ({
+      employeeId: re.employeeId,
+      employeeNo: re.employeeNo,
+      employeeName: re.employeeName,
+      netSalary: re.netSalary,
+      grossSalary: re.grossSalary,
+    }));
+  }, [previousRun, isLive, previousRunEmployeesQuery.data]);
+
+  const payrollVariance = useMemo(() => {
+    if (!selectedRun || !previousRun) return null;
+    const computed = computePayrollVariance(selectedRunDetails, previousRunDetails, 10);
+    // Fall back gracefully to run-level aggregates when employee detail rows are still empty
+    const hasDetails = selectedRunDetails.length > 0 && previousRunDetails.length > 0;
+    if (hasDetails) return computed;
+    const currentTotalNet = Number(selectedRun.totalNetSalary ?? 0);
+    const previousTotalNet = Number(previousRun.totalNetSalary ?? 0);
+    const totalNetDelta = Number((currentTotalNet - previousTotalNet).toFixed(2));
+    const totalNetDeltaPercent =
+      previousTotalNet > 0
+        ? Number(((totalNetDelta / previousTotalNet) * 100).toFixed(2))
+        : currentTotalNet === 0
+          ? 0
+          : null;
+    const currentHeadcount = Number(selectedRun.totalEmployees ?? 0);
+    const previousHeadcount = Number(previousRun.totalEmployees ?? 0);
+    return {
+      ...computed,
+      currentTotalNet,
+      previousTotalNet,
+      totalNetDelta,
+      totalNetDeltaPercent,
+      currentHeadcount,
+      previousHeadcount,
+      headcountDelta: currentHeadcount - previousHeadcount,
+    };
+  }, [selectedRun, previousRun, selectedRunDetails, previousRunDetails]);
+
+  const article93Blockers = useMemo(() => {
+    if (companyCountry && companyCountry !== "SA") return [];
+    return selectedRunDetails
+      .map((detail) => ({
+        detail,
+        check: evaluateArticle93DeductionCap(detail.grossSalary, detail.totalDeductions),
+      }))
+      .filter((entry) => entry.check.exceedsStatutoryCap);
+  }, [companyCountry, selectedRunDetails]);
 
   // Authoritative server calculation preview effect for Final Settlement
   useEffect(() => {
@@ -1015,6 +1085,175 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                     <span className="font-bold">تنبيهات احتساب المسير ({warningExceptions.length}):</span>
                     <span className="mr-1">{warningExceptions[0]?.messageAr}</span>
                   </div>
+                </div>
+              )}
+
+              {/* Saudi Labor Law Article 93 Pre-Approval Compliance Check */}
+              {article93Blockers.length > 0 && (
+                <div className="rounded-2xl border border-destructive/40 bg-destructive/10 p-3.5 flex items-start gap-2.5 text-xs text-destructive">
+                  <ShieldCheck className="h-5 w-5 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <span className="font-black block">
+                      فحص الامتثال قبل الاعتماد — مخالفة المادة 93 (تجاوز سقف الاستقطاع 50%) ({article93Blockers.length})
+                    </span>
+                    <ul className="list-disc list-inside space-y-0.5 font-medium">
+                      {article93Blockers.slice(0, 5).map(({ detail, check }) => (
+                        <li key={detail.id}>
+                          <span className="font-bold">{detail.employeeName} ({detail.employeeNo}):</span> {check.messageAr}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              )}
+
+              {/* Collapsible Monthly Payroll Variance Summary Card (2+ runs) */}
+              {payrollRuns.length >= 2 && previousRun && payrollVariance && (
+                <div className="rounded-2xl border border-border/80 bg-muted/20 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setIsVarianceExpanded((prev) => !prev)}
+                    className="w-full p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-right hover:bg-muted/40 transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <div className="h-9 w-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                        <TrendingUp className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <span className="text-xs font-black text-foreground block">
+                          تحليل التباين الشهري مقارنة بالمسير السابق (Payroll Variance)
+                        </span>
+                        <span className="text-[11px] text-muted-foreground font-medium">
+                          مقارنة مسير {selectedRun.periodMonth}/{selectedRun.periodYear} بمسير {previousRun.periodMonth}/{previousRun.periodYear}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <Badge
+                        variant="outline"
+                        className={`rounded-full font-mono font-bold px-2.5 py-0.5 ${
+                          payrollVariance.totalNetDelta > 0
+                            ? "border-emerald-300 bg-emerald-500/10 text-emerald-700"
+                            : payrollVariance.totalNetDelta < 0
+                              ? "border-rose-300 bg-rose-500/10 text-rose-700"
+                              : "border-border bg-muted text-muted-foreground"
+                        }`}
+                      >
+                        صافي الفارق: {payrollVariance.totalNetDelta >= 0 ? "+" : ""}
+                        {money(payrollVariance.totalNetDelta)}
+                        {payrollVariance.totalNetDeltaPercent !== null
+                          ? ` (${payrollVariance.totalNetDeltaPercent >= 0 ? "+" : ""}${payrollVariance.totalNetDeltaPercent}%)`
+                          : ""}
+                      </Badge>
+                      <Badge variant="outline" className="rounded-full font-mono font-bold px-2.5 py-0.5">
+                        تغير العدد: {payrollVariance.headcountDelta >= 0 ? "+" : ""}
+                        {payrollVariance.headcountDelta} موظف
+                      </Badge>
+                      <Badge
+                        variant="outline"
+                        className={`rounded-full font-bold px-2.5 py-0.5 ${
+                          payrollVariance.flaggedEmployees.length > 0
+                            ? "border-amber-300 bg-amber-500/10 text-amber-700"
+                            : "border-emerald-300 bg-emerald-500/10 text-emerald-700"
+                        }`}
+                      >
+                        تذبذب ≥ 10%: {payrollVariance.flaggedEmployees.length} موظف
+                      </Badge>
+                      <span className="text-muted-foreground mr-1">
+                        {isVarianceExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                      </span>
+                    </div>
+                  </button>
+
+                  {isVarianceExpanded && (
+                    <div className="border-t border-border/60 p-4 space-y-3 bg-card/70">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                        <div className="p-3 rounded-xl border border-border/60 bg-background">
+                          <span className="text-muted-foreground block">صافي المسير الحالي</span>
+                          <span className="font-mono font-black text-sm text-foreground mt-0.5 block">
+                            {money(payrollVariance.currentTotalNet)}
+                          </span>
+                        </div>
+                        <div className="p-3 rounded-xl border border-border/60 bg-background">
+                          <span className="text-muted-foreground block">صافي المسير السابق</span>
+                          <span className="font-mono font-black text-sm text-foreground mt-0.5 block">
+                            {money(payrollVariance.previousTotalNet)}
+                          </span>
+                        </div>
+                        <div className="p-3 rounded-xl border border-border/60 bg-background">
+                          <span className="text-muted-foreground block">عدد الموظفين (الحالي / السابق)</span>
+                          <span className="font-mono font-black text-sm text-foreground mt-0.5 block">
+                            {payrollVariance.currentHeadcount} / {payrollVariance.previousHeadcount}
+                          </span>
+                        </div>
+                      </div>
+
+                      {payrollVariance.flaggedEmployees.length > 0 ? (
+                        <div className="overflow-x-auto rounded-xl border border-border/60">
+                          <table className="w-full text-xs text-right">
+                            <thead className="bg-muted/50 text-muted-foreground font-bold border-b border-border/60">
+                              <tr>
+                                <th className="py-2 px-3">الموظف</th>
+                                <th className="py-2 px-3 font-mono">الصافي السابق</th>
+                                <th className="py-2 px-3 font-mono">الصافي الحالي</th>
+                                <th className="py-2 px-3 font-mono">الفارق</th>
+                                <th className="py-2 px-3 font-mono">نسبة التغير</th>
+                                <th className="py-2 px-3 text-center">التصنيف</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-border/50">
+                              {payrollVariance.flaggedEmployees.map((emp) => (
+                                <tr key={emp.employeeId} className="hover:bg-muted/20">
+                                  <td className="py-2 px-3 font-bold text-foreground">
+                                    {emp.employeeName}
+                                    {emp.employeeNo ? (
+                                      <span className="text-[10px] text-muted-foreground font-mono mr-1">
+                                        ({emp.employeeNo})
+                                      </span>
+                                    ) : null}
+                                  </td>
+                                  <td className="py-2 px-3 font-mono text-muted-foreground">
+                                    {money(emp.previousNet)}
+                                  </td>
+                                  <td className="py-2 px-3 font-mono font-bold text-foreground">
+                                    {money(emp.currentNet)}
+                                  </td>
+                                  <td
+                                    className={`py-2 px-3 font-mono font-bold ${
+                                      emp.deltaAmount >= 0 ? "text-emerald-600" : "text-rose-600"
+                                    }`}
+                                  >
+                                    {emp.deltaAmount >= 0 ? "+" : ""}
+                                    {money(emp.deltaAmount)}
+                                  </td>
+                                  <td className="py-2 px-3 font-mono font-bold">
+                                    {emp.deltaPercent >= 0 ? "+" : ""}
+                                    {emp.deltaPercent}%
+                                  </td>
+                                  <td className="py-2 px-3 text-center">
+                                    <Badge variant="outline" className="text-[10px] rounded-full">
+                                      {emp.changeType === "new_hire"
+                                        ? "انضمام جديد"
+                                        : emp.changeType === "exited"
+                                          ? "خروج / انتهاء"
+                                          : emp.changeType === "increase"
+                                            ? "زيادة ≥ 10%"
+                                            : "انخفاض ≥ 10%"}
+                                    </Badge>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <p className="text-xs text-muted-foreground text-center py-2">
+                          لا توجد تغيّرات فردية في صافي الرواتب بنسبة 10% فأكثر بين المسيرين.
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 

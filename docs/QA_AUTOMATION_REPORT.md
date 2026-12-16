@@ -188,3 +188,65 @@
 - إجمالي الاختبارات المجتازة في هذا الإصدار: **1,363 اختبار Vitest + 16 اختبار Playwright E2E = 1,379 اختباراً ناجحاً بـ 0 إخفاقات**.
 - حزمة الإنتاج (`Client + SSR + Nitro`) مبنية ونظيفة تماماً (`Exit Code = 0`).
 - **متابعة لاحقة (Sprint 3 / Staging):** تشغيل الملفين المقيدين ببيئة Staging الحية (`attendance-real-supabase-rpc.test.ts` و`shifts-roster-real-supabase-rpc.test.ts`) وتنفيذ بنود إطلاق السوق (`Qiwa/Nitaqat` و`Mudad/GOSI` و`AI Screening`) الموثقة في `docs/market-launch/`.
+
+---
+
+# ملحق التحقق الشامل للمرحلة الرابعة — Sprint 4 Verification & Bundle Optimization Summary
+
+> **المُعد:** فيصل الحارثي (`QA-15` — QA Release & CI Verification Engineer)  
+> **تاريخ التنفيذ:** 16 ديسمبر 2026  
+> **بيئة التحقق:** Windows / Node.js / Vite `8.4.2` / TypeScript / ESLint / Vitest `5.1.2` / Nitro (`cloudflare-module`)  
+> **نطاق التحقق:** التحقق النهائي الكامل لخط أنابيب الجودة (`Typecheck` ← `ESLint` ← `Vitest` ← `Production Build & Bundle Measurement`) لمخرجات فريق Sprint 4 المكوّن من 14 مهندساً (5 وثائق `docs/pilot-pack/01..05-*.md`، تحسينات الأداء والهوية و`IconSymbol` والامتثال السعودي و`Dual-Track GOSI 2026` و`Bulk Upsert` وتوحيد `RBAC`، و4 حزم اختبارات آلية جديدة بـ 48 اختباراً).
+
+---
+
+## 11. ملخص بوابات التحقق الآلي لـ Sprint 4 (Sprint 4 CI Gates)
+
+| بوابة التحقق (Sprint 4 CI Gate) | الأداة / الأمر | النتيجة | التفاصيل الرقمية الدقيقة | رمز الخروج (Exit Code) |
+| :--- | :--- | :---: | :--- | :---: |
+| **1. الفحص الساكن للأنواع** | `npm run typecheck` (`tsc --noEmit`) | **PASS** | **0 أخطاء TypeScript** (الزمن: `2m3s`) | `0` |
+| **2. فحص جودة الكود (ESLint)** | `npm run lint` (`eslint .`) | **PASS** | **0 errors** \| `1,754 warnings` غير معطلة (الزمن: `2m30s`) | `0` |
+| **3. اختبارات الوحدة والعقود والتكامل** | `npm run test:unit` (`vitest run` v5.1.2) | **PASS** | **96 ملفاً ناجحاً**، 2 متخطى (Supabase الحي) من أصل **98** \| **1,411 اختباراً ناجحاً**، 24 متخطى، **0 فشل** (**1,435 إجمالي**) \| الزمن: `334.84s` | `0` |
+| **4. بناء حزمة الإنتاج وقياس الأداء** | `npm run build` (`vite build` 8.4.2 + Nitro) | **PASS** | Client (`3,526` وحدة): **8.50s** \| SSR (`462` وحدة): **5.70s** \| Nitro (`3,347` وحدة): **4.85s** \| الإجمالي: **36s** \| **0 أخطاء** | `0` |
+
+### الحزم الآلية الأربع الجديدة في Sprint 4 (**48 / 48 PASS — 100%**)
+- `src/tests/sprint4-core-hr-perf-brand.test.ts`: **16 / 16 PASS** (قاعدة قوى م37 للعقود غير السعودية، لوحة نطاقات الموزونة 2026، تقليم `IconSymbol`، نطاق مراقبة `AppMotion` داخل `<main>`، وعناوين المسارات الـ 23 بعلامة `MadarX HRMS`).
+- `src/tests/sprint4-golden-payroll-7countries.test.ts`: **13 / 13 PASS** (حالات الرواتب الذهبية العشر `GTC-01..10` للدول السبع، مسار `Dual-Track GOSI 2026`، مانع المادة 93 بنسبة 50%، وبطاقة التباين الشهري).
+- `src/tests/sprint4-data-update-onboarding.test.ts`: **10 / 10 PASS** (الاستيراد/التحديث الجماعي `Bulk Upsert` في `/data-update` وتصدير الصفوف المرفوضة إلى Excel، والرفع الفعلي لملفات `EmployeeOnboardingView` عبر Storage).
+- `src/tests/sprint4-rbac-and-pilot-pack.test.ts`: **9 / 9 PASS** (المصدر الموحد لصلاحيات `RBAC` ووثائق حزمة التجربة الميدانية الخمس في `docs/pilot-pack/`).
+
+---
+
+## 12. قياس أثر تحسين حزمة الإنتاج — قبل وبعد إصلاح `IconSymbol` (`P1-3`)
+
+| المؤشر القياسي (Bundle & Build Metric) | قبل التحسين (Sprint 2) | بعد التحسين (Sprint 4) | نسبة التحسن (Delta) |
+| :--- | :---: | :---: | :---: |
+| **حجم ملف `IconSymbol` (العميل — Raw)** | `5,928.44 kB` (`IconSymbol-Bn15i1eR.js`) | **`23.86 kB`** (`IconSymbol-BOgP_V5K.js`) | **`-99.60%` (`-5,904.58 kB`)** |
+| **حجم ملف `IconSymbol` (العميل — Gzip)** | `1,288.54 kB` | **`9.05 kB`** | **`-99.30%` (`-1,279.49 kB`)** |
+| **حجم `phosphor-icons__react` (الخادم — Nitro)** | `6,401.08 kB` (`1,135.56 kB` gzip) | **`0 kB` (أُزيل بالكامل)** (`IconSymbol` SSR: `10.99 kB`) | **`-100%` (`-6,401.08 kB`)** |
+| **أكبر حزمة عميل (Largest Client JS Chunk)** | `5,928.44 kB` (`IconSymbol`) | **`649.36 kB`** (`index-B-XetrWX.js`) | **`-89.05%`** |
+| **أكبر حزمة خادم (Largest Server Chunk)** | `6,401.08 kB` (`phosphor-icons`) | **`892.43 kB`** (`recharts+[...].mjs`) | **`-86.06%`** |
+| **عدد وحدات العميل المحوّلة (Client Modules)** | `8,067` وحدة | **`3,526` وحدة** | **`-56.29%`** |
+| **عدد وحدات Nitro المحوّلة (Nitro Modules)** | `7,888` وحدة | **`3,347` وحدة** | **`-57.57%`** |
+| **زمن بناء العميل (`client build`)** | `17.71s` | **`8.50s`** | **`-52.0%` أسرع** |
+| **زمن بناء Nitro (`nitro build`)** | `9.70s` | **`4.85s`** | **`-50.0%` أسرع** |
+| **الزمن الإجمالي للبناء (`npm run build`)** | `52s` | **`36s`** | **`-30.8%` أسرع** |
+
+### أكبر 5 حزم عميل حالياً (`.output/public/assets/*.js` — الإجمالي الكلي `5,492.81 kB`)
+1. `index-B-XetrWX.js`: `649.36 kB`
+2. `xlsx-cZ7Uy3Ap.js`: `476.90 kB`
+3. `AreaChart-BOYmWVpQ.js`: `447.03 kB`
+4. `AppContext-Ci_Gbi1W.js`: `375.36 kB`
+5. `registry-BQn7Srsm.js`: `221.46 kB`
+
+*(ملاحظة بارزة: إجمالي جميع حزم JS للعميل بالكامل `5.49 MB` أصبح أصغر من حجم حزمة `IconSymbol` القديمة وحدها `5.93 MB`!)*
+
+---
+
+## 13. قرار الجاهزية النهائي للمرحلة الرابعة (Sprint 4 Pilot Readiness Verdict)
+
+**القرار النهائي:** **معتمد بالكامل للإطلاق التجريبي الميداني — GO FOR MULTI-TENANT PILOT**
+
+- **0 أخطاء TypeScript** (`tsc --noEmit` = `0`)، **0 أخطاء ESLint** (`eslint .` = `0`)، **1,411 اختبار Vitest ناجحاً بـ 0 فشل**، وبناء إنتاج نظيف أسرع بنسبة **30.8%** مع خفض حزمة الأيقونات بنسبة **99.6%**.
+- جميع وثائق حزمة التشغيل التجريبي (`docs/pilot-pack/01..05-*.md`) ومصفوفة الاختبارات الذهبية (`GTC-01..10`) وامتثال `PDPL` وقواعد `Qiwa / Nitaqat / Dual-Track GOSI 2026` مكتملة ومتحقق منها آلياً.
+- **ملاحظات تحسين مستقبلية غير معطلة:** تقليص تحذيرات `ESLint` المتبقية (`1,754 warnings` معظمها `@typescript-eslint/no-explicit-any` و`react-hooks/set-state-in-effect`) وتشغيل اختباري `real-supabase-rpc` المتخطيين (24 اختباراً) فور تفعيل بيئة Staging السحابية.

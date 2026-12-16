@@ -1,6 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { calculateEmployeePayroll } from "../utils/payroll-calculator";
+import {
+  calculateEmployeePayroll,
+  evaluateArticle93DeductionCap,
+  type Article93DeductionCheckResult,
+} from "../utils/payroll-calculator";
 import { assertRole, round2 as roundMoney } from "./guards";
 import { readPayrollRows, readPayrollEmployeeRows } from "./payroll-data";
 import { allocatePayrollLoans } from "./payroll-loans";
@@ -165,6 +169,13 @@ export async function computePayrollRun(supabase: any, data: RunPayrollInput, pr
   const allocations = allocatePayrollLoans(loanRows, pack.decimalPrecision);
   const runId = crypto.randomUUID();
   const details: Record<string, unknown>[] = [];
+  const article93Violations: Array<
+    Article93DeductionCheckResult & {
+      employeeId: string;
+      employeeNo: string;
+      employeeName: string;
+    }
+  > = [];
   for (const employee of employees) {
     try {
       const salary = employeePeriodSalary(period, employee,
@@ -226,6 +237,17 @@ export async function computePayrollRun(supabase: any, data: RunPayrollInput, pr
       if (!Number.isFinite(gross) || !Number.isFinite(deductions) || deductions > gross) {
         throw new Error("الاستقطاعات تتجاوز المستحقات أو توجد قيم غير صالحة؛ راجع الموظف قبل الاحتساب");
       }
+      if (country === "SA") {
+        const article93Check = evaluateArticle93DeductionCap(gross, deductions);
+        if (article93Check.exceedsStatutoryCap) {
+          article93Violations.push({
+            ...article93Check,
+            employeeId: employee.id,
+            employeeNo: String(employee.employee_no || ""),
+            employeeName: String(employee.full_name || employee.employee_no || employee.id),
+          });
+        }
+      }
       details.push({
         payroll_run_id: runId, employee_id: employee.id,
         basic_salary: salary.earned[0], housing_allowance: salary.earned[1],
@@ -251,7 +273,11 @@ export async function computePayrollRun(supabase: any, data: RunPayrollInput, pr
     totalNet: round2(details.reduce((sum, row) => sum + Number(row.net_salary), 0)),
     totalDeductions: round2(details.reduce((sum, row) => sum + Number(row.total_deductions), 0)),
     totalEmployerGosi: round2(details.reduce((sum, row) => sum + Number(row.gosi_employer), 0)),
-    totalTax: round2(details.reduce((sum, row) => sum + Number(row.income_tax), 0)) };
+    totalTax: round2(details.reduce((sum, row) => sum + Number(row.income_tax), 0)),
+    complianceChecks: {
+      article93Violations,
+      hasBlockingComplianceViolations: article93Violations.length > 0,
+    } };
   if (previewOnly) return { runId: "", ...summary };
   const { data: saved, error } = await supabase.rpc("save_payroll_run_atomic", {
     p_run: { id: runId, company_id: companyId, payroll_group_id: groupId,
@@ -310,6 +336,37 @@ export const updatePayrollRunStatusServer = createServerFn({ method: "POST" })
 
     if (data.status === "paid") {
       throw new Error("سجّل تأكيد التحويل ومرجع البنك من شاشة دفعات الرواتب");
+    }
+
+    if (data.status === "approved") {
+      const { data: runMeta } = await supabase
+        .from("payroll_runs")
+        .select("country_code")
+        .eq("id", data.runId)
+        .maybeSingle();
+      const isSaudiRun = !runMeta?.country_code || String(runMeta.country_code).toUpperCase() === "SA";
+      if (isSaudiRun) {
+        const { data: runRows } = await supabase
+          .from("payroll_run_employees")
+          .select("employee_id, employee_no, employee_name_ar, gross_salary, total_deductions")
+          .eq("payroll_run_id", data.runId);
+        const blockingViolations = (runRows ?? [])
+          .map((row: any) => ({
+            row,
+            check: evaluateArticle93DeductionCap(
+              Number(row.gross_salary ?? 0),
+              Number(row.total_deductions ?? 0),
+            ),
+          }))
+          .filter((item: any) => item.check.exceedsStatutoryCap);
+        if (blockingViolations.length > 0) {
+          const first = blockingViolations[0];
+          const empLabel = first.row.employee_name_ar || first.row.employee_no || first.row.employee_id;
+          throw new Error(
+            `تعذر اعتماد المسير لوجود ${blockingViolations.length} مخالفة للمادة 93 من نظام العمل السعودي — ${empLabel}: ${first.check.messageAr}`,
+          );
+        }
+      }
     }
 
     const rpcName = data.status === "draft"

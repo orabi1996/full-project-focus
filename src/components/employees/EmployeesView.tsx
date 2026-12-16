@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useApp } from "../../lib/context/AppContext";
 import { exportToCSV } from "../../lib/utils/export-helpers";
 import {
@@ -352,6 +352,39 @@ export const EmployeesView: React.FC = () => {
 
   const [newEmp, setNewEmp] = useState(createEmptyNewEmp());
 
+  // Saudi Labor Law Article 37 (Qiwa): Non-Saudi contracts must be fixed-term (cannot be indefinite)
+  const isNonSaudiNewEmp = Boolean(
+    newEmp.nationality.trim() && !isSaudiNationality(newEmp.nationality.trim()),
+  );
+
+  const computeFixedTermOneYearEndDate = (startDateStr?: string): string => {
+    if (!startDateStr) return "";
+    const parsed = new Date(startDateStr);
+    if (Number.isNaN(parsed.getTime())) return "";
+    parsed.setFullYear(parsed.getFullYear() + 1);
+    return parsed.toISOString().slice(0, 10);
+  };
+
+  useEffect(() => {
+    if (isNonSaudiNewEmp && newEmp.contractDurationType === "indefinite") {
+      const defaultEndDate =
+        newEmp.contractEndDate ||
+        computeFixedTermOneYearEndDate(newEmp.contractStartDate || newEmp.hireDate);
+      setNewEmp((prev) => ({
+        ...prev,
+        contractDurationType: "fixed_term",
+        contractAutoRenew: true,
+        contractEndDate: prev.contractEndDate || defaultEndDate,
+      }));
+    }
+  }, [
+    isNonSaudiNewEmp,
+    newEmp.contractDurationType,
+    newEmp.contractStartDate,
+    newEmp.hireDate,
+    newEmp.contractEndDate,
+  ]);
+
   // Real-time Live Profile Completion Score for the Onboarding Wizard (UX Gamification)
   const wizardLiveScore = useMemo(() => {
     let score = 0;
@@ -545,6 +578,13 @@ export const EmployeesView: React.FC = () => {
     if (!newEmp.email) {
       toast.error("يرجى إدخال البريد الإلكتروني في خطوة بيانات التواصل");
       setWizardStep(2);
+      return;
+    }
+    if (isNonSaudiNewEmp && newEmp.contractDurationType === "indefinite") {
+      toast.error(
+        "وفق المادة 37 من نظام العمل السعودي ومنصة قوى، يجب أن يكون عقد الموظف غير السعودي محدد المدة.",
+      );
+      setWizardStep(4);
       return;
     }
 
@@ -3380,7 +3420,15 @@ export const EmployeesView: React.FC = () => {
                       نظام أجير: لا يستحق إجازات سنوية
                     </Badge>
                   )}
-                  {newEmp.contractDurationType === "indefinite" && (
+                  {isNonSaudiNewEmp && (
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] font-bold bg-emerald-500/10 text-emerald-700 border-emerald-400"
+                    >
+                      المادة 37 (نظام العمل / قوى): عقد غير السعودي محدد المدة نظاماً (سنة متجددة تلقائياً)
+                    </Badge>
+                  )}
+                  {newEmp.contractDurationType === "indefinite" && !isNonSaudiNewEmp && (
                     <Badge
                       variant="outline"
                       className="text-[10px] font-bold bg-blue-500/10 text-blue-700 border-blue-400"
@@ -3394,14 +3442,34 @@ export const EmployeesView: React.FC = () => {
                   <div className="space-y-1.5">
                     <label className="font-bold text-foreground">نوع العقد (حسب التهيئة) *</label>
                     <select
-                      value={newEmp.contractDurationType}
+                      value={
+                        isNonSaudiNewEmp && newEmp.contractDurationType === "indefinite"
+                          ? "fixed_term"
+                          : newEmp.contractDurationType
+                      }
                       onChange={(e) => {
-                        const dur = e.target.value as
+                        const rawDur = e.target.value as
                           | "fixed_term"
                           | "indefinite"
                           | "ajeer"
                           | "part_time"
                           | "seasonal";
+                        if (isNonSaudiNewEmp && rawDur === "indefinite") {
+                          toast.warning(
+                            "وفق المادة 37 من نظام العمل السعودي ومنصة قوى، عقود غير السعوديين محددة المدة نظاماً وتم ضبطها على عقد محدد المدة متجدد تلقائياً.",
+                          );
+                        }
+                        const dur =
+                          isNonSaudiNewEmp && rawDur === "indefinite" ? "fixed_term" : rawDur;
+                        const resolvedEndDate =
+                          dur === "indefinite"
+                            ? ""
+                            : newEmp.contractEndDate ||
+                              (isNonSaudiNewEmp
+                                ? computeFixedTermOneYearEndDate(
+                                    newEmp.contractStartDate || newEmp.hireDate,
+                                  )
+                                : "");
                         setNewEmp({
                           ...newEmp,
                           contractDurationType: dur,
@@ -3411,7 +3479,13 @@ export const EmployeesView: React.FC = () => {
                               : dur === "part_time"
                                 ? "part_time"
                                 : "full_time",
-                          contractEndDate: dur === "indefinite" ? "" : newEmp.contractEndDate,
+                          contractEndDate: resolvedEndDate,
+                          contractAutoRenew:
+                            dur === "indefinite"
+                              ? false
+                              : isNonSaudiNewEmp
+                                ? true
+                                : newEmp.contractAutoRenew,
                           contractAnnualLeaveDays:
                             dur === "ajeer" ? 0 : newEmp.contractAnnualLeaveDays || 21,
                           annualLeavePolicy:
@@ -3423,7 +3497,11 @@ export const EmployeesView: React.FC = () => {
                       className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     >
                       <option value="fixed_term">عقد محدد المدة</option>
-                      <option value="indefinite">عقد غير محدد المدة</option>
+                      <option value="indefinite" disabled={isNonSaudiNewEmp}>
+                        {isNonSaudiNewEmp
+                          ? "عقد غير محدد المدة (محظور لغير السعوديين — المادة 37)"
+                          : "عقد غير محدد المدة"}
+                      </option>
                       <option value="ajeer">عقد أجير (Ajeer)</option>
                     </select>
                   </div>

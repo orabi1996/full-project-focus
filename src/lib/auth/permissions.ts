@@ -78,10 +78,18 @@ export const moduleAccess: Record<string, UserRole[]> = {
   engagement: allRoles,
   employee_relations: allRoles,
   compensation: allRoles,
-  country_packs: allRoles,
+  country_packs: [
+    "super_admin",
+    "hr_manager",
+    "payroll_officer",
+    "finance_officer",
+    "auditor",
+  ],
   ai_copilot: allRoles,
   data_update: ["super_admin", "hr_manager"],
 };
+
+export const REGISTERED_MODULE_IDS = Object.keys(moduleAccess) as readonly string[];
 
 export const moduleManageAccess: Record<string, UserRole[]> = {
   setup: ["super_admin", "hr_manager"],

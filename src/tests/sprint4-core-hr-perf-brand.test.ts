@@ -325,9 +325,9 @@ describe("Sprint 4 Verification: Core HR Compliance, Performance & Brand Integri
   });
 
   // ===========================================================================
-  // 5. src/routes/_authenticated/ — Brand Consistency (Zero Legacy "Focus HRMS")
+  // 5. src/routes/_authenticated/ — Dual Brand Consistency (Focus HRMS — MadarX ERP)
   // ===========================================================================
-  describe('5. src/routes/_authenticated/ — Zero Legacy "Focus HRMS" Titles', () => {
+  describe('5. src/routes/_authenticated/ — Official "Focus HRMS — MadarX ERP" Titles', () => {
     const authRoutesDir = resolve(process.cwd(), "src/routes/_authenticated");
     const routeFiles = collectFilesRecursively(authRoutesDir, ".tsx");
 
@@ -335,20 +335,24 @@ describe("Sprint 4 Verification: Core HR Compliance, Performance & Brand Integri
       expect(routeFiles.length).toBeGreaterThanOrEqual(30);
     });
 
-    it('contains zero occurrences of legacy "Focus HRMS" branding across every authenticated route', () => {
-      const offenders: string[] = [];
+    it('brands every authenticated route document title with "Focus HRMS" as the HR product', () => {
+      const missingProductTitles: string[] = [];
 
       for (const filePath of routeFiles) {
         const content = readFileSync(filePath, "utf8");
-        if (/focus\s*hrms/i.test(content)) {
-          offenders.push(relative(process.cwd(), filePath));
+        const titleMatches = [...content.matchAll(/title:\s*["'`]([^"'`]+)["'`]/g)];
+        if (
+          titleMatches.length === 0 ||
+          titleMatches.some((match) => !match[1]?.includes("Focus HRMS"))
+        ) {
+          missingProductTitles.push(relative(process.cwd(), filePath));
         }
       }
 
-      expect(offenders).toEqual([]);
+      expect(missingProductTitles).toEqual([]);
     });
 
-    it("brands every authenticated route document title with MadarX", () => {
+    it('brands every authenticated route document title with "MadarX ERP" as the parent ERP suite', () => {
       const missingBrandTitles: string[] = [];
 
       for (const filePath of routeFiles) {
@@ -356,7 +360,7 @@ describe("Sprint 4 Verification: Core HR Compliance, Performance & Brand Integri
         const titleMatches = [...content.matchAll(/title:\s*["'`]([^"'`]+)["'`]/g)];
         if (
           titleMatches.length === 0 ||
-          titleMatches.some((match) => !match[1]?.includes("MadarX"))
+          titleMatches.some((match) => !match[1]?.includes("MadarX ERP"))
         ) {
           missingBrandTitles.push(relative(process.cwd(), filePath));
         }

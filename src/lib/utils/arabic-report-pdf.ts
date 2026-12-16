@@ -1,5 +1,3 @@
-import { getActiveBrandLogoPath } from "../../components/common/app-logo.constants";
-
 export interface ReportSection {
   title: string;
   columns: string[];
@@ -56,7 +54,7 @@ export function openArabicReportPdf(options: ArabicReportOptions) {
     .join("");
 
   win.document.write(`<!doctype html>
-<html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(options.title)} | MadarX - منظومة العمل المتكاملة</title>
+<html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(options.title)} | Focus HRMS — MadarX ERP</title>
 <style>
   *{box-sizing:border-box}
   body{font-family:"Segoe UI",Tahoma,Arial,sans-serif;margin:22px;color:#0f172a}
@@ -85,14 +83,17 @@ export function openArabicReportPdf(options: ArabicReportOptions) {
     <div class="sub">${esc(options.subtitle ?? "")} — صدر في ${new Date().toLocaleString("ar-SA")}</div>
   </div>
   <div class="rep-brand">
-    <img src="${window.location.origin}${getActiveBrandLogoPath()}" class="rep-logo" alt="MadarX" onerror="this.style.display='none'" />
+    <div style="text-align:left;line-height:1.25">
+      <div style="font-size:15px;font-weight:900;color:#0f172a;letter-spacing:-0.02em">Focus <span style="color:#0066ff">HRMS</span></div>
+      <div style="font-size:9px;font-weight:700;color:#64748b">مدار إكس ERP • MadarX ERP</div>
+    </div>
   </div>
 </div>
 ${cardsHtml ? `<div class="cards">${cardsHtml}</div>` : ""}
 ${sectionsHtml}
 <div class="foot">
-  <span>${esc(options.footer ?? "تقرير آلي معتمد مستخرج من منصة مدار إكس لإدارة رأس المال البشري (MadarX Enterprise Workforce Platform).")}</span>
-  <span>MadarX Enterprise © ${new Date().getFullYear()}</span>
+  <span>${esc(options.footer ?? "تقرير آلي معتمد مستخرج من نظام Focus HRMS لإدارة رأس المال البشري — إحدى منظومات مدار إكس ERP (MadarX ERP).")}</span>
+  <span>Focus HRMS • MadarX ERP © ${new Date().getFullYear()}</span>
 </div>
 <script>window.onload=()=>{window.focus();window.print();}</script>
 </body></html>`);

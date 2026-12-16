@@ -10,7 +10,7 @@ const EngagementView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/engagement")({
   head: () => ({
-    meta: [{ title: "الارتباط المؤسسي والنبض والتقدير | MadarX" }],
+    meta: [{ title: "الارتباط المؤسسي والنبض والتقدير | Focus HRMS — MadarX ERP" }],
   }),
   component: EngagementRoute,
 });

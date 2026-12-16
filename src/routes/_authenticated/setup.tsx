@@ -10,7 +10,7 @@ const SetupDashboard = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/setup")({
   head: () => ({
-    meta: [{ title: "تهيئة النظام — شركة الأندلس | MadarX HRMS" }],
+    meta: [{ title: "تهيئة النظام — شركة الأندلس | Focus HRMS — MadarX ERP" }],
   }),
   component: SetupRoute,
 });

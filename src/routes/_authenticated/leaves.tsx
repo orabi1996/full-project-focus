@@ -10,7 +10,7 @@ const LeavesView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/leaves")({
   head: () => ({
-    meta: [{ title: "إدارة الإجازات والعطلات | MadarX HRMS" }],
+    meta: [{ title: "إدارة الإجازات والعطلات | Focus HRMS — MadarX ERP" }],
   }),
   component: LeavesRoute,
 });

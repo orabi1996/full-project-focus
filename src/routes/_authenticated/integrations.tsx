@@ -10,7 +10,7 @@ const IntegrationsView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/integrations")({
   head: () => ({
-    meta: [{ title: "مركز التكامل والقيود المحاسبية | MadarX HRMS" }],
+    meta: [{ title: "مركز التكامل والقيود المحاسبية | Focus HRMS — MadarX ERP" }],
   }),
   component: IntegrationsRoute,
 });

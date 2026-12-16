@@ -1,7 +1,7 @@
 {
-  "name": "MadarX HRMS — مدار إكس للموارد البشرية",
-  "short_name": "MadarX",
-  "description": "منظومة مدار إكس (MadarX) لإدارة رأس المال البشري والخدمات الذاتية للموظفين والمديرين والحضور الجغرافي",
+  "name": "Focus HRMS — نظام الموارد البشرية من مدار إكس ERP",
+  "short_name": "Focus HRMS",
+  "description": "نظام Focus HRMS لإدارة رأس المال البشري والخدمات الذاتية للموظفين والمديرين والحضور الجغرافي — إحدى منظومات مدار إكس ERP (MadarX ERP)",
   "start_url": "/ess",
   "scope": "/",
   "display": "standalone",

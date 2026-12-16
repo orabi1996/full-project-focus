@@ -10,7 +10,7 @@ const EssMobileView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/ess")({
   head: () => ({
-    meta: [{ title: "بوابة الخدمة الذاتية للموظف (ESS) | MadarX HRMS" }],
+    meta: [{ title: "بوابة الخدمة الذاتية للموظف (ESS) | Focus HRMS — MadarX ERP" }],
   }),
   component: EssRoute,
 });

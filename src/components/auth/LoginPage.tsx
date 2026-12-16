@@ -457,10 +457,10 @@ export function LoginPage() {
           <div className="bg-white/90 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-slate-200/90 flex items-center gap-2 shadow-xs">
             <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
             <span className="text-xs font-black tracking-wide text-slate-800">
-              منظومة الموارد البشرية المؤسسية
+              Focus HRMS — إدارة الموارد البشرية
             </span>
             <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-50 text-[#0066FF] font-bold border border-blue-100">
-              MadarX v2026
+              MadarX ERP • v2026
             </span>
           </div>
         </div>
@@ -509,7 +509,7 @@ export function LoginPage() {
             <div className="space-y-3">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-100/60 border border-blue-200 text-xs font-bold text-[#0066FF]">
                 <ShieldCheck className="h-3.5 w-3.5 text-[#0066FF]" />
-                <span>منظومة مدار إكس لإدارة رأس المال البشري وحوكمة المنشآت</span>
+                <span>نظام Focus HRMS لإدارة رأس المال البشري — إحدى منظومات مدار إكس ERP</span>
               </div>
               <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight leading-snug">
                 كفاءة تشغيلية متقدمة وحوكمة متكاملة لإدارة الكوادر والمؤسسات
@@ -548,7 +548,7 @@ export function LoginPage() {
           <div className="relative z-10 pt-6 mt-4 border-t border-slate-200/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[11px] text-slate-500">
             <span>مصمم لدعم متطلبات الموارد البشرية، وتخضع إعدادات الامتثال لاعتماد المنشأة</span>
             <span className="font-mono font-bold text-[#0066FF] text-xs shrink-0">
-              MadarX Enterprise
+              Focus HRMS • MadarX ERP
             </span>
           </div>
         </div>
@@ -1063,13 +1063,13 @@ export function LoginPage() {
       {/* Footer Note */}
       <footer className="w-full max-w-6xl mx-auto text-center py-3 text-[11px] text-slate-500 relative z-10 flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-slate-200/60 mt-4">
         <div className="flex items-center gap-2">
-          <img src="/madarx-logo.png" alt="MadarX" className="h-6 w-auto object-contain" />
-          <span className="font-bold text-slate-700">MadarX™ Enterprise Platform</span>
+          <img src="/madarx-logo.png" alt="MadarX ERP" className="h-6 w-auto object-contain" />
+          <span className="font-bold text-slate-700">Focus HRMS</span>
           <span className="text-slate-300">|</span>
-          <span>جميع الحقوق محفوظة لمنظومة مدار إكس © {new Date().getFullYear()}</span>
+          <span>إحدى منظومات مدار إكس ERP (MadarX ERP) © {new Date().getFullYear()}</span>
         </div>
         <span className="text-[10px] text-slate-400 font-medium">
-          منظومة العمل المتكاملة لإدارة رأس المال البشري والرواتب وحماية الأجور
+          نظام Focus HRMS لإدارة رأس المال البشري والرواتب وحماية الأجور — مدار إكس ERP
         </span>
       </footer>
 

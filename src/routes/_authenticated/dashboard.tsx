@@ -10,7 +10,7 @@ const DashboardView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
-    meta: [{ title: "لوحة المؤشرات | MadarX HRMS" }],
+    meta: [{ title: "لوحة المؤشرات | Focus HRMS — MadarX ERP" }],
   }),
   component: DashboardRoute,
 });

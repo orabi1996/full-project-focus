@@ -16,7 +16,7 @@ const CountryPacksView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/country-packs")({
   head: () => ({
-    meta: [{ title: "حزم الدول والامتثال القانوني والتأمينات | MadarX" }],
+    meta: [{ title: "حزم الدول والامتثال القانوني والتأمينات | Focus HRMS — MadarX ERP" }],
   }),
   component: CountryPacksRoute,
 });

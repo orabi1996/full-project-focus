@@ -10,7 +10,7 @@ const MovementsView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/movements")({
   head: () => ({
-    meta: [{ title: "تنقلات الموظفين ودورة الحياة الوظيفية | MadarX" }],
+    meta: [{ title: "تنقلات الموظفين ودورة الحياة الوظيفية | Focus HRMS — MadarX ERP" }],
   }),
   component: MovementsRoute,
 });

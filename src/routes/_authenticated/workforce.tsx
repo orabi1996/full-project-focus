@@ -10,7 +10,7 @@ const WorkforcePlanningView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/workforce")({
   head: () => ({
-    meta: [{ title: "تخطيط القوى العاملة والميزانيات | MadarX HRMS" }],
+    meta: [{ title: "تخطيط القوى العاملة والميزانيات | Focus HRMS — MadarX ERP" }],
   }),
   component: WorkforceRoute,
 });

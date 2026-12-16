@@ -10,7 +10,7 @@ const TalentView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/talent")({
   head: () => ({
-    meta: [{ title: "المواهب والتعاقب والتنقل الداخلي | MadarX" }],
+    meta: [{ title: "المواهب والتعاقب والتنقل الداخلي | Focus HRMS — MadarX ERP" }],
   }),
   component: TalentRoute,
 });

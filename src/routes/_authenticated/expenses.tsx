@@ -10,7 +10,7 @@ const ExpensesView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/expenses")({
   head: () => ({
-    meta: [{ title: "إدارة المصروفات والنفقات | MadarX HRMS" }],
+    meta: [{ title: "إدارة المصروفات والنفقات | Focus HRMS — MadarX ERP" }],
   }),
   component: ExpensesRoute,
 });

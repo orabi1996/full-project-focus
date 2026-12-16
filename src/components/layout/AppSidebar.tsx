@@ -248,7 +248,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
         },
         {
           id: "ai-copilot",
-          label: (t.nav as any).ai_copilot || (language === "ar" ? "مساعد MadarX الذكي" : "MadarX AI Copilot"),
+          label: (t.nav as any).ai_copilot || (language === "ar" ? "مساعد Focus HRMS الذكي" : "Focus HRMS AI Copilot"),
           iconName: "smart_toy",
           iconSource: "material",
           accentColor: "#8B5CF6",
@@ -338,7 +338,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           </div>
         )}
         {collapsed && (
-          <div className="mx-auto" title="MadarX - منظومة العمل المتكاملة">
+          <div className="mx-auto" title="Focus HRMS — إحدى منظومات مدار إكس ERP">
             <AppLogo variant="mark" />
           </div>
         )}
@@ -439,14 +439,14 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           <div className="flex items-center justify-between text-[11px] text-muted-foreground mb-1">
             <span className="font-bold flex items-center gap-1.5 text-foreground">
               <span className="h-2 w-2 rounded-full bg-[#00A3FF] animate-pulse" />
-              MadarX Platform
+              Focus HRMS
             </span>
             <span className="font-mono bg-primary/10 text-primary font-bold px-2 py-0.5 rounded-full text-[10px]">
               v2026
             </span>
           </div>
           <div className="text-[9.5px] text-muted-foreground/80 text-start leading-tight">
-            جميع الحقوق محفوظة لمنظومة مدار إكس © {new Date().getFullYear()}
+            إحدى منظومات مدار إكس ERP (MadarX ERP) © {new Date().getFullYear()}
           </div>
         </div>
       )}

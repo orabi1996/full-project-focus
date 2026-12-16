@@ -10,7 +10,7 @@ const PerformanceView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/performance")({
   head: () => ({
-    meta: [{ title: "إدارة وتطوير الأداء 360° | MadarX HRMS" }],
+    meta: [{ title: "إدارة وتطوير الأداء 360° | Focus HRMS — MadarX ERP" }],
   }),
   component: PerformanceRoute,
 });

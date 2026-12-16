@@ -11,7 +11,7 @@ const EmployeeExcelImport = lazy(() =>
 export const Route = createFileRoute("/_authenticated/data-update")({
   head: () => ({
     meta: [
-      { title: "تحديث البيانات — استيراد الموظفين | MadarX" },
+      { title: "تحديث البيانات — استيراد الموظفين | Focus HRMS — MadarX ERP" },
       { name: "description", content: "إضافة الموظفين دفعة واحدة من ملف إكسل." },
     ],
   }),

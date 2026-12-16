@@ -659,7 +659,7 @@ function ChatMessageRenderer({
     printWindow.document.write(`
       <html dir="rtl" lang="ar">
         <head>
-          <title>وثيقة رسمية - نظام مدار إكس</title>
+          <title>وثيقة رسمية - Focus HRMS (مدار إكس ERP)</title>
           <style>
             @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap');
             body { font-family: 'Cairo', Tahoma, sans-serif; padding: 48px; line-height: 1.9; color: #0f172a; max-width: 850px; margin: 0 auto; }
@@ -672,7 +672,7 @@ function ChatMessageRenderer({
         <body>
           <div class="header-bar">
             <div>
-              <h2 style="margin: 0; color: #312e81;">نظام مدار إكس لإدارة الموارد البشرية</h2>
+              <h2 style="margin: 0; color: #312e81;">نظام Focus HRMS لإدارة الموارد البشرية — مدار إكس ERP</h2>
               <span style="font-size: 11pt; color: #475569;">الإدارة العامة للموارد البشرية والعمليات</span>
             </div>
             <div style="text-align: left; font-size: 10pt; color: #64748b;">
@@ -682,7 +682,7 @@ function ChatMessageRenderer({
           </div>
           <div class="content">${docText.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</div>
           <div class="footer-bar">
-            <span>وثيقة إدارية صادرة ومعتمدة إلكترونياً عبر نظام مدار إكس</span>
+            <span>وثيقة إدارية صادرة ومعتمدة إلكترونياً عبر نظام Focus HRMS — إحدى منظومات مدار إكس ERP</span>
             <span>صفحة 1 من 1</span>
           </div>
           <script>window.print();</script>
@@ -930,7 +930,7 @@ export function AICopilotView() {
       return;
     }
     const sessionText = messages
-      .map((m) => `[${m.role === "user" ? "المستخدم" : "مساعد مدار إكس الذكي"} - ${new Date(m.createdAt).toLocaleString("ar-SA")}]\n${m.content}\n\n------------------------------------------------------------\n`)
+      .map((m) => `[${m.role === "user" ? "المستخدم" : "مساعد Focus HRMS الذكي"} - ${new Date(m.createdAt).toLocaleString("ar-SA")}]\n${m.content}\n\n------------------------------------------------------------\n`)
       .join("\n");
     const blob = new Blob([sessionText], { type: "text/plain;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -1453,7 +1453,7 @@ ${extractedLines.join("\n")}`;
           <div>
             <div className="flex items-center gap-2.5 flex-wrap">
               <h1 className="text-2xl font-bold tracking-tight">
-                المساعد الذكي ومحلل التقارير المؤسسي (MadarX AI Copilot)
+                المساعد الذكي ومحلل التقارير المؤسسي (Focus HRMS AI Copilot)
               </h1>
               <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
                 <ShieldCheck className="w-3.5 h-3.5" /> متصل مباشرةً ببيانات النظام ({app.employees.length} موظف • {METRIC_CATALOG.length} مؤشر)
@@ -1765,7 +1765,7 @@ ${extractedLines.join("\n")}`;
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="font-bold text-slate-900 dark:text-white text-sm sm:text-base">
-                      وكيل عمليات الموارد البشرية الذكي (MadarX AI)
+                      وكيل عمليات الموارد البشرية الذكي (Focus HRMS AI)
                     </h3>
                     <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[10px] font-bold flex items-center gap-1">
                       <ShieldCheck className="w-3 h-3" />

@@ -10,7 +10,7 @@ const RbacView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/rbac")({
   head: () => ({
-    meta: [{ title: "إدارة الصلاحيات والأدوار (RBAC) | MadarX HRMS" }],
+    meta: [{ title: "إدارة الصلاحيات والأدوار (RBAC) | Focus HRMS — MadarX ERP" }],
   }),
   component: RbacRoute,
 });

@@ -16,7 +16,7 @@ const EmployeeRelationsView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/employee-relations")({
   head: () => ({
-    meta: [{ title: "علاقات الموظفين والقضايا والتحقيقات | MadarX" }],
+    meta: [{ title: "علاقات الموظفين والقضايا والتحقيقات | Focus HRMS — MadarX ERP" }],
   }),
   component: EmployeeRelationsRoute,
 });

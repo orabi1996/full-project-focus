@@ -11,20 +11,39 @@ export interface BrandLogoConfig {
   recommended?: boolean;
 }
 
+/**
+ * Official Dual-Brand Enterprise Architecture:
+ * - HR System Product Name: Focus HRMS
+ * - Parent Company / ERP Suite: مدار إكس ERP (MadarX ERP)
+ */
+export const BRAND_IDENTITY = {
+  productNameEn: "Focus HRMS",
+  productNameAr: "Focus HRMS — نظام إدارة الموارد البشرية",
+  productShortName: "Focus HRMS",
+  parentCompanyEn: "MadarX ERP",
+  parentCompanyAr: "مدار إكس ERP",
+  poweredByAr: "إحدى منظومات مدار إكس ERP",
+  poweredByEn: "by MadarX ERP",
+  titleSuffix: "Focus HRMS — MadarX ERP",
+  version: "v2026",
+  copyrightAr: "جميع الحقوق محفوظة لشركة مدار إكس ERP (MadarX ERP)",
+  copyrightEn: "All rights reserved to MadarX ERP",
+} as const;
+
 export const BRAND_LOGO_OPTIONS: BrandLogoConfig[] = [
   {
     id: 4,
-    titleAr: "شعار مدار إكس الرسمي المعتمد",
-    titleEn: "MadarX Official Enterprise Identity",
-    subtitleAr: "الهوية الرسمية المعتمدة لمنظومة العمل المتكاملة وإدارة رأس المال البشري",
+    titleAr: "شعار Focus HRMS الرسمي (مدار إكس ERP)",
+    titleEn: "Focus HRMS Official Identity — by MadarX ERP",
+    subtitleAr: "الهوية الرسمية المعتمدة لنظام Focus HRMS لإدارة الموارد البشرية التابع لشركة مدار إكس ERP",
     path: "/madarx-logo.png",
     recommended: true,
   },
   {
     id: 1,
-    titleAr: "رمز مدار إكس التقني",
-    titleEn: "MadarX Cybernetic Mark",
-    subtitleAr: "الأيقونة الرمزية المربعة لإدارة القوى العاملة",
+    titleAr: "رمز شركة مدار إكس ERP الأم",
+    titleEn: "MadarX ERP Parent Mark",
+    subtitleAr: "الأيقونة الرمزية للشركة الأم مدار إكس ERP",
     path: "/madarx-mark.png",
   },
 ];
@@ -33,7 +52,7 @@ const STORAGE_KEY = "madarx_active_logo_id";
 const EVENT_KEY = "madarx-brand-logo-change";
 
 export function getActiveBrandLogoId(): BrandLogoId {
-  return 4; // Standardized Official Single Logo
+  return 4;
 }
 
 export function getActiveBrandLogoPath(): string {

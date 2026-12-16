@@ -16,7 +16,7 @@ const CompensationView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/compensation")({
   head: () => ({
-    meta: [{ title: "التعويضات والمزايا والمكافآت الشاملة | MadarX" }],
+    meta: [{ title: "التعويضات والمزايا والمكافآت الشاملة | Focus HRMS — MadarX ERP" }],
   }),
   component: CompensationRoute,
 });

@@ -143,7 +143,9 @@ describe("Sprint 5 Track 3 — Mobile PWA Manifest, Service Worker & Root Wiring
     expect(manifest.display).toBe("standalone");
     expect(manifest.start_url).toBe("/ess");
     expect(manifest.scope).toBe("/");
-    expect(manifest.short_name).toBe("MadarX");
+    expect(manifest.short_name).toBe("Focus HRMS");
+    expect(manifest.name).toContain("Focus HRMS");
+    expect(manifest.name).toContain("مدار إكس ERP");
     expect(manifest.theme_color).toMatch(/^#[0-9a-fA-F]{6}$/);
     expect(manifest.background_color).toMatch(/^#[0-9a-fA-F]{6}$/);
 

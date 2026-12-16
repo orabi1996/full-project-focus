@@ -10,7 +10,7 @@ const OnboardingView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/onboarding")({
   head: () => ({
-    meta: [{ title: "تهيئة الموظفين الجدد وفترة التجربة | MadarX" }],
+    meta: [{ title: "تهيئة الموظفين الجدد وفترة التجربة | Focus HRMS — MadarX ERP" }],
   }),
   component: OnboardingRoute,
 });

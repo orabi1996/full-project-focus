@@ -13,7 +13,7 @@ const EmployeeFullProfileView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/employees/$employeeId")({
   head: () => ({
-    meta: [{ title: "الملف الوظيفي الشامل للموظف | MadarX HRMS" }],
+    meta: [{ title: "الملف الوظيفي الشامل للموظف | Focus HRMS — MadarX ERP" }],
   }),
   component: EmployeeProfileRoute,
 });

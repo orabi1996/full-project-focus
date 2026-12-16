@@ -16,7 +16,7 @@ const AICopilotView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/ai-copilot")({
   head: () => ({
-    meta: [{ title: "مساعد MadarX الذكي ومركز العمليات | MadarX AI" }],
+    meta: [{ title: "مساعد Focus HRMS الذكي ومركز العمليات | Focus HRMS — MadarX ERP" }],
   }),
   component: AICopilotRoute,
 });

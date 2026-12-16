@@ -10,7 +10,7 @@ const WorkflowView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/workflows")({
   head: () => ({
-    meta: [{ title: "سير الموافقات والاعتمادات | MadarX HRMS" }],
+    meta: [{ title: "سير الموافقات والاعتمادات | Focus HRMS — MadarX ERP" }],
   }),
   component: WorkflowsRoute,
 });

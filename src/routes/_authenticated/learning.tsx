@@ -10,7 +10,7 @@ const LearningView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/learning")({
   head: () => ({
-    meta: [{ title: "التدريب والمهارات والشهادات المهنية | MadarX" }],
+    meta: [{ title: "التدريب والمهارات والشهادات المهنية | Focus HRMS — MadarX ERP" }],
   }),
   component: LearningRoute,
 });

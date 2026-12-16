@@ -10,7 +10,7 @@ const AssetsView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/assets")({
   head: () => ({
-    meta: [{ title: "إدارة العهد والأصول والسياسات | MadarX HRMS" }],
+    meta: [{ title: "إدارة العهد والأصول والسياسات | Focus HRMS — MadarX ERP" }],
   }),
   component: AssetsRoute,
 });

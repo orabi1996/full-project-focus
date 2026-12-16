@@ -89,20 +89,20 @@ export const AppLayout: React.FC = () => {
               <div className="flex items-center gap-2">
                 <img
                   src="/madarx-logo.png"
-                  alt="MadarX"
+                  alt="MadarX ERP"
                   className="h-6 w-auto object-contain"
                 />
                 <span className="font-bold text-foreground">
-                  MadarX™ Enterprise Platform
+                  Focus HRMS
                 </span>
                 <span className="text-border">|</span>
-                <span>جميع الحقوق محفوظة لمنظومة مدار إكس © {new Date().getFullYear()}</span>
+                <span>إحدى منظومات مدار إكس ERP (MadarX ERP) © {new Date().getFullYear()}</span>
               </div>
               <div className="flex items-center gap-3 text-[10px] text-muted-foreground">
                 <span className="font-mono bg-primary/10 text-primary px-2 py-0.5 rounded-full font-bold">
-                  Enterprise Edition
+                  MadarX ERP Suite
                 </span>
-                <span>منظومة العمل المتكاملة وإدارة رأس المال البشري</span>
+                <span>نظام إدارة الموارد البشرية ورأس المال البشري</span>
               </div>
             </div>
           </footer>

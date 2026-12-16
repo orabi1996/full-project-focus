@@ -10,7 +10,7 @@ const DocumentVaultView = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/documents")({
   head: () => ({
-    meta: [{ title: "مستودع الوثائق والشهادات | MadarX HRMS" }],
+    meta: [{ title: "مستودع الوثائق والشهادات | Focus HRMS — MadarX ERP" }],
   }),
   component: DocumentsRoute,
 });

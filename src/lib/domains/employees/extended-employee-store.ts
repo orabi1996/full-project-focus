@@ -301,7 +301,7 @@ export function isOfflineBrowserFetchError(
 /**
  * Inserts a newly onboarded employee directly into `public.employees` when the
  * `public.create_employee` RPC is not present in the PostgREST schema cache,
- * falling back to local demo persistence if offline or blocked by RLS.
+ * requiring a confirmed database insert in the selected company.
  */
 export async function persistEmployeeWhenRpcUnavailable(
   employee: Employee,
@@ -395,17 +395,10 @@ export async function persistEmployeeWhenRpcUnavailable(
     managerName: employee.managerName || null,
   };
 
-  let resolvedCompanyId = toValidUuidOrNull(employee.companyId);
-  if (!resolvedCompanyId) {
-    try {
-      const { data: comp } = await supabase.from("companies").select("id").limit(1).maybeSingle();
-      if (comp?.id) {
-        resolvedCompanyId = String(comp.id);
-      }
-    } catch {
-      // ignore if offline
-    }
-  }
+  const resolvedCompanyId = toValidUuidOrNull(employee.companyId);
+  if (!resolvedCompanyId) throw new Error("تعذر تحديد المنشأة الحالية. أعد تحميل الدليل قبل الحفظ.");
+  const scope = await supabase.rpc("can_access_core_company" as any, { p_company_id: resolvedCompanyId });
+  if (scope.error || scope.data !== true) throw new Error("تعذر التحقق من صلاحية المنشأة الحالية");
 
   const buildRowInsert = (empNo: string) => ({
     employee_no: empNo,
@@ -471,21 +464,14 @@ export async function persistEmployeeWhenRpcUnavailable(
         status: employee.status || (inserted.status as EmployeeStatus) || "active",
         completionScore,
       };
-      return saveDemoEmployee(finalCreated);
+      saveEmployeeExtendedFields(finalCreated.id, finalCreated);
+      return finalCreated;
     }
-  } catch {
-    // Fallback to local demo store below
+    throw new Error(insertErr?.code === "23505" ? "السجل مكرر. راجع بيانات الموظف." : "لم يتأكد حفظ الموظف. راجع الدليل قبل إعادة المحاولة.");
+  } catch (error) {
+    if (error instanceof Error) throw error;
+    throw new Error("تعذر تأكيد الحفظ. راجع الدليل قبل إعادة المحاولة.");
   }
-
-  const demoId = employee.id || `emp-demo-${Date.now()}`;
-  const demoEmp: Employee = {
-    ...employee,
-    id: demoId,
-    employeeNo: generatedNo,
-    status: employee.status || "draft",
-    completionScore,
-  };
-  return saveDemoEmployee(demoEmp);
 }
 
 /**

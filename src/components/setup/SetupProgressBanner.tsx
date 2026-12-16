@@ -2,9 +2,13 @@ import React, { useMemo, useState } from "react";
 import { useApp } from "../../lib/context/AppContext";
 import { canManageModule } from "../../lib/auth/permissions";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, X, Sparkles, AlertCircle } from "lucide-react";
+import { ArrowLeft, X, Sparkles, Wand2 } from "lucide-react";
 import { Button } from "../ui/button";
 import { calculateSetupProgress } from "../../lib/domains/setup/setup-progress";
+import {
+  evaluateSetupSectionStatuses,
+  getSettingsSection,
+} from "../../lib/domains/setup/settings-catalog";
 
 export const SetupProgressBanner: React.FC = () => {
   const {
@@ -36,11 +40,26 @@ export const SetupProgressBanner: React.FC = () => {
     });
   }, [company, orgUnits, workLocations, costCenters, jobPositions, shifts, leaveTypes]);
 
+  const readiness = useMemo(() => {
+    return evaluateSetupSectionStatuses({
+      company,
+      orgUnits,
+      workLocations,
+      costCenters,
+      jobPositions,
+      shifts,
+      leaveTypes,
+    });
+  }, [company, orgUnits, workLocations, costCenters, jobPositions, shifts, leaveTypes]);
+
   if (!canManage || dismissed || progress.isFullyConfigured) {
     return null;
   }
 
-  const companyName = company?.legalNameAr || "الأندلس";
+  const companyName = company?.legalNameAr || "Focus HRMS";
+  const nextRecommendedTab = readiness.nextRecommendedTab;
+  const nextSection = nextRecommendedTab ? getSettingsSection(nextRecommendedTab) : null;
+  const nextSetupHref = nextRecommendedTab ? `/setup?tab=${nextRecommendedTab}` : "/setup";
 
   return (
     <div
@@ -64,13 +83,26 @@ export const SetupProgressBanner: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <Button
             size="sm"
-            onClick={() => navigate({ to: "/setup" })}
+            variant="outline"
+            data-testid="banner-quick-wizard-btn"
+            onClick={() => navigate({ href: "/setup?wizard=1" })}
+            className="h-7 rounded-full text-[11px] font-bold border-primary/30 bg-card/80 text-primary hover:bg-primary/10 gap-1.5 shadow-xs cursor-pointer px-3"
+          >
+            <Wand2 className="h-3 w-3" />
+            معالج التهيئة السريعة
+          </Button>
+          <Button
+            size="sm"
+            data-testid="banner-continue-setup-btn"
+            onClick={() => navigate({ href: nextSetupHref })}
             className="h-7 rounded-full text-[11px] font-black bg-amber-600 hover:bg-amber-700 text-white gap-1.5 shadow-xs cursor-pointer px-3"
           >
-            استكمال التهيئة ({progress.percentage}%)
+            {nextSection
+              ? `استكمال: ${nextSection.shortTitleAr} (${progress.percentage}%)`
+              : `استكمال التهيئة (${progress.percentage}%)`}
             <ArrowLeft className="h-3 w-3" />
           </Button>
           <button

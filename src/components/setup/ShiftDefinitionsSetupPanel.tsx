@@ -2,13 +2,88 @@ import React, { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useApp } from "../../lib/context/AppContext";
 import { canManageModule } from "../../lib/auth/permissions";
-import { Clock, Plus, Pencil, Archive, Sun, Moon, Split, Sliders, ArrowLeft } from "lucide-react";
+import {
+  Clock,
+  Plus,
+  Pencil,
+  Archive,
+  Sun,
+  Moon,
+  Split,
+  Sliders,
+  ArrowLeft,
+  Sparkles,
+  CheckCircle2,
+  Loader2,
+} from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { useShiftDefinitions, useShiftMutations } from "../../lib/domains/shifts";
 import type { ShiftDefinition } from "../../types";
 import { ShiftDefinitionModal } from "../shifts/ShiftDefinitionModal";
 import { WorkweekConfigCard } from "../shifts/WorkweekConfigCard";
+
+interface QuickShiftPreset {
+  code: string;
+  nameAr: string;
+  nameEn: string;
+  timeRangeLabel: string;
+  subtitleAr: string;
+  type: ShiftDefinition["type"];
+  startTime: string;
+  endTime: string;
+  flexibleHours?: number;
+  graceMinutesArrival: number;
+  graceMinutesDeparture: number;
+  minRestHoursAfter: number;
+  color: string;
+}
+
+const SHIFT_QUICK_PRESETS: readonly QuickShiftPreset[] = [
+  {
+    code: "SH-MORNING",
+    nameAr: "الدوام الصباحي القياسي",
+    nameEn: "Standard Morning Shift",
+    timeRangeLabel: "08:00 - 16:00",
+    subtitleAr: "دوام ثابت 8 ساعات • سماح 15 دقيقة",
+    type: "fixed",
+    startTime: "08:00",
+    endTime: "16:00",
+    graceMinutesArrival: 15,
+    graceMinutesDeparture: 0,
+    minRestHoursAfter: 12,
+    color: "#0284c7",
+  },
+  {
+    code: "SH-FLEX",
+    nameAr: "الدوام المرن",
+    nameEn: "Flexible Shift",
+    timeRangeLabel: "09:00 - 17:00",
+    subtitleAr: "دوام مرن 8 ساعات • سماح 30 دقيقة",
+    type: "flexible",
+    startTime: "09:00",
+    endTime: "17:00",
+    flexibleHours: 8,
+    graceMinutesArrival: 30,
+    graceMinutesDeparture: 0,
+    minRestHoursAfter: 12,
+    color: "#0d9488",
+  },
+  {
+    code: "SH-EVENING",
+    nameAr: "الوردية المسائية",
+    nameEn: "Evening Shift",
+    timeRangeLabel: "14:00 - 22:00",
+    subtitleAr: "وردية مسائية ثابتة • راحة 11 ساعة",
+    type: "fixed",
+    startTime: "14:00",
+    endTime: "22:00",
+    graceMinutesArrival: 15,
+    graceMinutesDeparture: 0,
+    minRestHoursAfter: 11,
+    color: "#7c3aed",
+  },
+] as const;
 
 export const ShiftDefinitionsSetupPanel: React.FC = () => {
   const navigate = useNavigate();
@@ -18,11 +93,14 @@ export const ShiftDefinitionsSetupPanel: React.FC = () => {
   const companyId = company?.id;
   const companyName = company?.legalNameAr || company?.legalNameEn || "المنشأة";
 
-  const { shifts, isLoading, refetch } = useShiftDefinitions(companyId);
-  const { archiveShift } = useShiftMutations(companyId);
+  const { shifts, refetch } = useShiftDefinitions(companyId);
+  const { addShift, archiveShift } = useShiftMutations(companyId);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingShift, setEditingShift] = useState<ShiftDefinition | null>(null);
+  const [creatingPresetCode, setCreatingPresetCode] = useState<string | null>(null);
+  const [confirmArchiveId, setConfirmArchiveId] = useState<string | null>(null);
+  const [archivingId, setArchivingId] = useState<string | null>(null);
 
   const handleOpenCreate = () => {
     setEditingShift(null);
@@ -34,10 +112,55 @@ export const ShiftDefinitionsSetupPanel: React.FC = () => {
     setIsModalOpen(true);
   };
 
+  const isPresetPresent = (preset: QuickShiftPreset) =>
+    shifts.some(
+      (sh) =>
+        sh.code?.trim().toUpperCase() === preset.code.toUpperCase() ||
+        sh.nameAr?.trim() === preset.nameAr.trim(),
+    );
+
+  const handleCreateQuickPreset = async (preset: QuickShiftPreset) => {
+    if (isPresetPresent(preset) || creatingPresetCode) return;
+    setCreatingPresetCode(preset.code);
+    try {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const ok = await addShift({
+        companyId,
+        code: preset.code,
+        nameAr: preset.nameAr,
+        nameEn: preset.nameEn,
+        color: preset.color,
+        type: preset.type,
+        startTime: preset.startTime,
+        endTime: preset.endTime,
+        flexibleHours: preset.flexibleHours,
+        graceMinutesArrival: preset.graceMinutesArrival,
+        graceMinutesDeparture: preset.graceMinutesDeparture,
+        overtimeEligible: true,
+        allowSinglePunch: false,
+        breakType: "none",
+        autoDeductBreaks: false,
+        minRestHoursAfter: preset.minRestHoursAfter,
+        effectiveFrom: todayIso,
+      });
+      if (ok) {
+        await refetch();
+      }
+    } finally {
+      setCreatingPresetCode(null);
+    }
+  };
+
   const handleArchive = async (sh: ShiftDefinition) => {
-    if (window.confirm(`هل أنت متأكد من أرشفة الوردية «${sh.nameAr}»؟`)) {
-      await archiveShift(sh.id);
-      refetch();
+    setArchivingId(sh.id);
+    try {
+      const ok = await archiveShift(sh.id);
+      if (ok) {
+        setConfirmArchiveId(null);
+        await refetch();
+      }
+    } finally {
+      setArchivingId(null);
     }
   };
 
@@ -83,6 +206,92 @@ export const ShiftDefinitionsSetupPanel: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* One-Click Starter Shift Presets Bar */}
+      {canManage && (
+        <div
+          data-testid="shift-quick-presets-bar"
+          className="rounded-3xl border border-primary/20 bg-gradient-to-l from-primary/5 via-card to-card p-4 shadow-xs space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="h-8 w-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <Sparkles className="h-4 w-4" />
+              </div>
+              <div>
+                <h3 className="text-xs font-black text-foreground">
+                  قوالب ورديات جاهزة بنقرة واحدة
+                </h3>
+                <p className="text-[11px] text-muted-foreground">
+                  أضف الورديات القياسية الأكثر استخداماً فوراً وابدأ تشغيل الحضور والانصراف بدون إعداد يدوي مطوّل.
+                </p>
+              </div>
+            </div>
+            <Badge variant="outline" className="text-[10px] font-bold rounded-full border-primary/30 text-primary bg-primary/5">
+              إضافة فورية
+            </Badge>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {SHIFT_QUICK_PRESETS.map((preset) => {
+              const alreadyExists = isPresetPresent(preset);
+              const isCreating = creatingPresetCode === preset.code;
+              const disabled = alreadyExists || Boolean(creatingPresetCode);
+
+              return (
+                <button
+                  key={preset.code}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => void handleCreateQuickPreset(preset)}
+                  className={`group flex items-center justify-between gap-3 rounded-2xl border p-3.5 text-right transition-all ${
+                    alreadyExists
+                      ? "border-emerald-500/30 bg-emerald-500/5 cursor-default opacity-85"
+                      : "border-border/80 bg-card hover:border-primary/50 hover:bg-primary/5 cursor-pointer shadow-xs disabled:opacity-60"
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <span
+                      className="mt-1 h-2.5 w-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: preset.color }}
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-black text-foreground truncate">
+                        {preset.nameAr}
+                      </p>
+                      <p className="text-[11px] font-mono font-bold text-primary mt-0.5" dir="ltr">
+                        {preset.timeRangeLabel}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground mt-0.5">
+                        {preset.subtitleAr}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="shrink-0">
+                    {alreadyExists ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-bold text-emerald-700">
+                        <CheckCircle2 className="h-3 w-3" />
+                        مضافة مسبقاً
+                      </span>
+                    ) : isCreating ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-[10px] font-bold text-primary">
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                        جاري الإضافة...
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-[10px] font-bold text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
+                        <Plus className="h-3 w-3" />
+                        إضافة
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Shifts Grid */}
       {shifts.length === 0 ? (
@@ -184,25 +393,58 @@ export const ShiftDefinitionsSetupPanel: React.FC = () => {
 
               {canManage && (
                 <div className="flex items-center justify-end gap-2 pt-1 border-t border-border/40">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => handleOpenEdit(sh)}
-                    className="h-8 px-2.5 text-xs font-bold gap-1 text-primary hover:bg-primary/10 rounded-xl"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                    تعديل
-                  </Button>
-                  {sh.status !== "archived" && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => handleArchive(sh)}
-                      className="h-8 px-2.5 text-xs font-bold gap-1 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-xl"
-                    >
-                      <Archive className="h-3.5 w-3.5" />
-                      أرشفة
-                    </Button>
+                  {confirmArchiveId === sh.id ? (
+                    <>
+                      <span className="text-[11px] font-bold text-destructive ml-auto">
+                        تأكيد أرشفة الوردية؟
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={archivingId === sh.id}
+                        onClick={() => setConfirmArchiveId(null)}
+                        className="h-8 px-2.5 text-xs font-bold rounded-xl"
+                      >
+                        إلغاء
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        disabled={archivingId === sh.id}
+                        onClick={() => void handleArchive(sh)}
+                        className="h-8 px-3 text-xs font-bold gap-1 rounded-xl"
+                      >
+                        {archivingId === sh.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Archive className="h-3.5 w-3.5" />
+                        )}
+                        تأكيد الأرشفة
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => handleOpenEdit(sh)}
+                        className="h-8 px-2.5 text-xs font-bold gap-1 text-primary hover:bg-primary/10 rounded-xl"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        تعديل
+                      </Button>
+                      {sh.status !== "archived" && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setConfirmArchiveId(sh.id)}
+                          className="h-8 px-2.5 text-xs font-bold gap-1 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-xl"
+                        >
+                          <Archive className="h-3.5 w-3.5" />
+                          أرشفة
+                        </Button>
+                      )}
+                    </>
                   )}
                 </div>
               )}

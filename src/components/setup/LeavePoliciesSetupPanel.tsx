@@ -9,16 +9,15 @@ import {
   CalendarCheck,
   Plus,
   ShieldCheck,
-  Info,
   Sliders,
   TrendingUp,
   RotateCcw,
   ArrowLeft,
   Search,
-  Settings,
   AlertTriangle,
-  FileCheck,
-  Clock,
+  Sparkles,
+  CheckCircle2,
+  Loader2,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -36,6 +35,95 @@ import {
   isValidTimezone,
 } from "../../lib/utils/timezone-dates";
 import type { EmployeeDirectoryItem } from "../../types";
+
+interface QuickLeavePreset {
+  key: string;
+  nameAr: string;
+  nameEn: string;
+  badgeLabel: string;
+  subtitleAr: string;
+  maxDaysPerYear: number;
+  isPaid: boolean;
+  color: string;
+  deductFromWorkingDaysOnly: boolean;
+  allowHalfDay: boolean;
+  allowNegativeBalance: boolean;
+  requiresAttachment: boolean;
+  accrualMethod: "yearly_frontloaded" | "monthly_accrual" | "contract_anniversary";
+  carryoverLimitDays: number;
+  carryoverExpiryMonths: number;
+}
+
+const LEAVE_QUICK_PRESETS: readonly QuickLeavePreset[] = [
+  {
+    key: "annual_21",
+    nameAr: "إجازة سنوية قياسية",
+    nameEn: "Standard Annual Leave",
+    badgeLabel: "21 يوماً",
+    subtitleAr: "مدفوعة الأجر • خصم أيام العمل • ترحيل حتى 10 أيام",
+    maxDaysPerYear: 21,
+    isPaid: true,
+    color: "#059669",
+    deductFromWorkingDaysOnly: true,
+    allowHalfDay: true,
+    allowNegativeBalance: false,
+    requiresAttachment: false,
+    accrualMethod: "yearly_frontloaded",
+    carryoverLimitDays: 10,
+    carryoverExpiryMonths: 6,
+  },
+  {
+    key: "annual_30",
+    nameAr: "إجازة سنوية متقدمة",
+    nameEn: "Senior Annual Leave (5+ Years)",
+    badgeLabel: "30 يوماً",
+    subtitleAr: "مدفوعة الأجر • لمن أمضى 5 سنوات • ترحيل حتى 15 يوماً",
+    maxDaysPerYear: 30,
+    isPaid: true,
+    color: "#004BCE",
+    deductFromWorkingDaysOnly: true,
+    allowHalfDay: true,
+    allowNegativeBalance: false,
+    requiresAttachment: false,
+    accrualMethod: "yearly_frontloaded",
+    carryoverLimitDays: 15,
+    carryoverExpiryMonths: 6,
+  },
+  {
+    key: "sick_30",
+    nameAr: "إجازة مرضية",
+    nameEn: "Sick Leave",
+    badgeLabel: "30 يوماً",
+    subtitleAr: "مدفوعة الأجر • مرفق تقرير طبي إلزامي",
+    maxDaysPerYear: 30,
+    isPaid: true,
+    color: "#d97706",
+    deductFromWorkingDaysOnly: false,
+    allowHalfDay: false,
+    allowNegativeBalance: false,
+    requiresAttachment: true,
+    accrualMethod: "yearly_frontloaded",
+    carryoverLimitDays: 0,
+    carryoverExpiryMonths: 0,
+  },
+  {
+    key: "maternity_84",
+    nameAr: "إجازة أمومة/وضع",
+    nameEn: "Maternity Leave (12 Weeks)",
+    badgeLabel: "84 يوماً — نظام العمل 2026",
+    subtitleAr: "12 أسبوعاً بأجر كامل • مرفق طبي إلزامي",
+    maxDaysPerYear: 84,
+    isPaid: true,
+    color: "#7c3aed",
+    deductFromWorkingDaysOnly: false,
+    allowHalfDay: false,
+    allowNegativeBalance: false,
+    requiresAttachment: true,
+    accrualMethod: "yearly_frontloaded",
+    carryoverLimitDays: 0,
+    carryoverExpiryMonths: 0,
+  },
+] as const;
 
 export const LeavePoliciesSetupPanel: React.FC = () => {
   const navigate = useNavigate();
@@ -75,6 +163,45 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
   const [typeCarryoverLimit, setTypeCarryoverLimit] = useState<number | "">(0);
   const [typeCarryoverExpiryMonths, setTypeCarryoverExpiryMonths] = useState<number | "">(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [creatingPresetKey, setCreatingPresetKey] = useState<string | null>(null);
+
+  const isLeavePresetExists = (preset: QuickLeavePreset) =>
+    leaveTypes.some(
+      (lt) => lt.nameAr?.trim() === preset.nameAr.trim(),
+    );
+
+  const handleCreateQuickPreset = async (preset: QuickLeavePreset) => {
+    if (isLeavePresetExists(preset) || creatingPresetKey) return;
+    setCreatingPresetKey(preset.key);
+    try {
+      const created = await addLeaveType({
+        nameAr: preset.nameAr,
+        nameEn: preset.nameEn,
+        isPaid: preset.isPaid,
+        maxDaysPerYear: preset.maxDaysPerYear,
+        color: preset.color,
+        deductFromWorkingDaysOnly: preset.deductFromWorkingDaysOnly,
+        allowHalfDay: preset.allowHalfDay,
+        allowNegativeBalance: preset.allowNegativeBalance,
+        requiresAttachment: preset.requiresAttachment,
+        accrualMethod: preset.accrualMethod,
+        carryoverLimitDays: preset.carryoverLimitDays,
+        carryoverExpiryMonths: preset.carryoverExpiryMonths,
+        companyId: company?.id,
+        jurisdiction: company?.country || undefined,
+      });
+
+      if (created) {
+        toast.success(
+          `تمت إضافة سياسة «${preset.nameAr}» (${preset.maxDaysPerYear} يوماً) بنجاح`,
+        );
+      }
+    } catch {
+      toast.error(`تعذر إضافة قالب «${preset.nameAr}»`);
+    } finally {
+      setCreatingPresetKey(null);
+    }
+  };
 
   // Adjust Balance Modal State
   const [isAdjustBalanceOpen, setIsAdjustBalanceOpen] = useState(false);
@@ -186,7 +313,7 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
           <div className="flex items-center gap-2">
             <h2 className="text-base md:text-lg font-black text-foreground flex items-center gap-2">
               <CalendarCheck className="h-5 w-5 text-primary" />
-              تهيئة سياسات ولوائح الإجازات — شركة «{company?.legalNameAr || "الأندلس"}»
+              تهيئة سياسات ولوائح الإجازات — شركة «{company?.legalNameAr || "المنشأة"}»
             </h2>
             <Badge variant="outline" className="text-[10px] font-bold border-primary/30 text-primary bg-primary/5 rounded-full px-2.5 py-0.5">
               شاشة التهيئة والحوكمة
@@ -320,6 +447,92 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
         </div>
       )}
 
+      {/* Quick Statutory Leave Presets Strip */}
+      {canManage && (
+        <div
+          data-testid="leave-quick-presets-bar"
+          className="rounded-3xl border border-primary/20 bg-gradient-to-l from-primary/5 via-card to-card p-4 shadow-xs space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="h-8 w-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <Sparkles className="h-4 w-4" />
+              </div>
+              <div>
+                <h3 className="text-xs font-black text-foreground">
+                  قوالب الإجازات النظامية الجاهزة (إضافة سريعة)
+                </h3>
+                <p className="text-[11px] text-muted-foreground">
+                  فعّل أبرز أنواع الإجازات النظامية بنقرة واحدة مع ضبط الاستحقاق السنوي والترحيل والمرفقات تلقائياً.
+                </p>
+              </div>
+            </div>
+            <Badge variant="outline" className="text-[10px] font-bold rounded-full border-primary/30 text-primary bg-primary/5">
+              متوافق مع نظام العمل 2026
+            </Badge>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {LEAVE_QUICK_PRESETS.map((preset) => {
+              const alreadyExists = isLeavePresetExists(preset);
+              const isCreating = creatingPresetKey === preset.key;
+              const disabled = alreadyExists || Boolean(creatingPresetKey);
+
+              return (
+                <button
+                  key={preset.key}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => void handleCreateQuickPreset(preset)}
+                  className={`group flex flex-col justify-between gap-3 rounded-2xl border p-3.5 text-right transition-all ${
+                    alreadyExists
+                      ? "border-emerald-500/30 bg-emerald-500/5 cursor-default opacity-85"
+                      : "border-border/80 bg-card hover:border-primary/50 hover:bg-primary/5 cursor-pointer shadow-xs disabled:opacity-60"
+                  }`}
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className="h-2.5 w-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: preset.color }}
+                      />
+                      <span className="text-[10px] font-bold rounded-full bg-muted px-2 py-0.5 text-foreground">
+                        {preset.badgeLabel}
+                      </span>
+                    </div>
+                    <p className="text-xs font-black text-foreground">
+                      {preset.nameAr}
+                    </p>
+                    <p className="text-[10px] text-muted-foreground leading-relaxed">
+                      {preset.subtitleAr}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-end pt-1 border-t border-border/40">
+                    {alreadyExists ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                        <CheckCircle2 className="h-3 w-3" />
+                        مضافة مسبقاً
+                      </span>
+                    ) : isCreating ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold text-primary">
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                        جاري الإضافة...
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
+                        <Plus className="h-3 w-3" />
+                        إضافة سريعة
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Grid of Defined Leave Types */}
       {leaveTypes.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-border/80 bg-card p-12 text-center">
@@ -328,7 +541,7 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
               <CalendarCheck className="h-7 w-7" />
             </div>
             <p className="font-bold text-foreground text-sm">
-              لم يتم تعريف أي سياسات أو أنواع إجازات بعد بشركة «{company?.legalNameAr || "الأندلس"}»
+              لم يتم تعريف أي سياسات أو أنواع إجازات بعد بشركة «{company?.legalNameAr || "المنشأة"}»
             </p>
             <p className="text-xs text-muted-foreground max-w-md leading-relaxed">
               قم بتهيئة أنواع الإجازات الأساسية (السنوية الاعتيادية، المرضية، الإجازات الطارئة) وتحديد الحد الأقصى للأيام وسياسة الدفع وحساب أيام العمل.

@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AlertCircle,
   Building2,
   Landmark,
   RefreshCw,
@@ -9,6 +10,7 @@ import {
   FileText,
   MapPin,
   CheckCircle2,
+  Globe,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../ui/button";
@@ -18,7 +20,27 @@ import {
   saveCompanyBankAccountServer,
 } from "../../lib/business/company.functions";
 import { useApp } from "../../lib/context/AppContext";
+import { isValidIbanMod97 } from "../../lib/utils/export-helpers";
 import type { CompanyProfile } from "../../types";
+
+interface CountryPreset {
+  code: string;
+  nameAr: string;
+  currency: string;
+  timezone: string;
+}
+
+const COUNTRY_PRESETS: readonly CountryPreset[] = [
+  { code: "SA", nameAr: "السعودية", currency: "SAR", timezone: "Asia/Riyadh" },
+  { code: "EG", nameAr: "مصر", currency: "EGP", timezone: "Africa/Cairo" },
+  { code: "AE", nameAr: "الإمارات", currency: "AED", timezone: "Asia/Dubai" },
+  { code: "QA", nameAr: "قطر", currency: "QAR", timezone: "Asia/Qatar" },
+  { code: "KW", nameAr: "الكويت", currency: "KWD", timezone: "Asia/Kuwait" },
+  { code: "OM", nameAr: "عُمان", currency: "OMR", timezone: "Asia/Muscat" },
+  { code: "BH", nameAr: "البحرين", currency: "BHD", timezone: "Asia/Bahrain" },
+] as const;
+
+const normalizeStr = (value: string | undefined | null) => (value ?? "").trim();
 
 interface AccountRow {
   id: string;
@@ -56,6 +78,67 @@ export const CompanyProfilePanel: React.FC = () => {
   });
 
   const [accountForm, setAccountForm] = useState({ ...emptyAccount });
+
+  const hasUnsavedChanges = useMemo(() => {
+    const stringFields: Array<keyof CompanyProfile> = [
+      "legalNameAr",
+      "legalNameEn",
+      "crNumber",
+      "taxNumber",
+      "unifiedNumber",
+      "gosiNumber",
+      "laborOfficeNumber",
+      "industry",
+      "city",
+      "country",
+      "headquartersAddress",
+      "phone",
+      "email",
+      "website",
+      "currency",
+      "timezone",
+    ];
+    for (const key of stringFields) {
+      const formVal = normalizeStr(companyForm[key] as string | undefined);
+      const savedVal = normalizeStr(appCompany?.[key] as string | undefined);
+      if (formVal !== savedVal) {
+        return true;
+      }
+    }
+    if (
+      (companyForm.fiscalYearStartMonth ?? 1) !==
+      (appCompany?.fiscalYearStartMonth ?? 1)
+    ) {
+      return true;
+    }
+    return false;
+  }, [companyForm, appCompany]);
+
+  const handleApplyCountryPreset = (preset: CountryPreset) => {
+    setCompanyForm((prev) => ({
+      ...prev,
+      country: preset.code,
+      currency: preset.currency,
+      timezone: preset.timezone,
+    }));
+    toast.success(
+      `تم تطبيق إعدادات ${preset.nameAr} (${preset.code} • ${preset.currency} • ${preset.timezone})`,
+    );
+  };
+
+  const isPresetActive = (preset: CountryPreset) => {
+    const currentCountry = normalizeStr(companyForm.country).toUpperCase();
+    const currentCurrency = normalizeStr(companyForm.currency).toUpperCase();
+    const currentTz = normalizeStr(companyForm.timezone);
+    return (
+      (currentCountry === preset.code || currentCountry === preset.nameAr.toUpperCase()) &&
+      currentCurrency === preset.currency &&
+      currentTz === preset.timezone
+    );
+  };
+
+  const ibanTrimmed = accountForm.iban.trim();
+  const ibanValid = ibanTrimmed.length > 0 ? isValidIbanMod97(accountForm.iban) : null;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -197,7 +280,17 @@ export const CompanyProfilePanel: React.FC = () => {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {hasUnsavedChanges && (
+            <Badge
+              data-testid="company-unsaved-indicator"
+              variant="outline"
+              className="rounded-full border-amber-500/40 bg-amber-500/10 text-amber-700 text-[11px] font-bold gap-1.5 px-3 py-1"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
+              تغييرات غير محفوظة
+            </Badge>
+          )}
           <Button size="sm" variant="outline" onClick={() => void load()} disabled={loading} className="rounded-full text-xs font-bold gap-1.5 h-9">
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             تحديث البيانات
@@ -249,6 +342,56 @@ export const CompanyProfilePanel: React.FC = () => {
             </div>
           </div>
         ))}
+      </div>
+
+      {/* 1-Click Country / Currency / Timezone Quick-Select Strip */}
+      <div
+        data-testid="company-country-presets"
+        className="rounded-3xl border border-border/80 bg-card p-4 shadow-xs space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="h-8 w-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <Globe className="h-4 w-4" />
+            </div>
+            <div>
+              <h4 className="text-xs font-black text-foreground">
+                الضبط السريع للدولة والعملة والمنطقة الزمنية (بنقرة واحدة)
+              </h4>
+              <p className="text-[11px] text-muted-foreground">
+                اختر دولة المقر الرئيسي لتعبئة رمز الدولة والعملة والمنطقة الزمنية تلقائياً.
+              </p>
+            </div>
+          </div>
+          {companyForm.timezone && (
+            <Badge variant="outline" className="text-[10px] font-mono font-bold rounded-full">
+              {companyForm.country || "—"} • {companyForm.currency || "—"} • {companyForm.timezone}
+            </Badge>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {COUNTRY_PRESETS.map((preset) => {
+            const active = isPresetActive(preset);
+            return (
+              <button
+                key={preset.code}
+                type="button"
+                onClick={() => handleApplyCountryPreset(preset)}
+                className={`inline-flex items-center gap-2 rounded-2xl border px-3 py-2 text-xs font-bold transition-all cursor-pointer ${
+                  active
+                    ? "border-primary bg-primary/10 text-primary shadow-xs ring-1 ring-primary/30"
+                    : "border-border/80 bg-muted/30 text-foreground hover:border-primary/40 hover:bg-primary/5"
+                }`}
+              >
+                <span>{preset.nameAr}</span>
+                <span className="text-[10px] font-mono opacity-80" dir="ltr">
+                  {preset.code}/{preset.currency}
+                </span>
+                {active && <CheckCircle2 className="h-3.5 w-3.5 text-primary shrink-0" />}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Form Sections */}
@@ -328,9 +471,15 @@ export const CompanyProfilePanel: React.FC = () => {
               { placeholder: "https://company.sa", dir: "ltr" },
             )}
             {renderField("العملة الرسمية", companyForm.currency, (v) =>
-              setCompanyForm((c) => ({ ...c, currency: v })),
+              setCompanyForm((c) => ({ ...c, currency: v.toUpperCase() })),
               { placeholder: "SAR", dir: "ltr" },
             )}
+            <div className="sm:col-span-2">
+              {renderField("المنطقة الزمنية (IANA Timezone)", companyForm.timezone, (v) =>
+                setCompanyForm((c) => ({ ...c, timezone: v })),
+                { placeholder: "Asia/Riyadh", dir: "ltr" },
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -358,6 +507,28 @@ export const CompanyProfilePanel: React.FC = () => {
               {renderField("رقم الآيبان (IBAN) *", accountForm.iban, (v) =>
                 setAccountForm((a) => ({ ...a, iban: v.toUpperCase() })),
                 { placeholder: "SA0380000000000000000000", dir: "ltr" },
+              )}
+              {ibanTrimmed.length > 0 && (
+                <div
+                  data-testid="company-bank-iban-status"
+                  className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-bold transition-colors ${
+                    ibanValid
+                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700"
+                      : "border-rose-500/30 bg-rose-500/10 text-rose-700"
+                  }`}
+                >
+                  {ibanValid ? (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>رقم آيبان صحيح وموثّق وفق معيار ISO Mod-97</span>
+                    </>
+                  ) : (
+                    <>
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                      <span>صيغة الآيبان غير صالحة أو رقم التحقق Mod-97 غير مطابق</span>
+                    </>
+                  )}
+                </div>
               )}
               <div className="grid grid-cols-2 gap-2">
                 {renderField("العملة", accountForm.currency, (v) =>

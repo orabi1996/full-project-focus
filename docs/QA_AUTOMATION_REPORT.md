@@ -407,3 +407,28 @@
 
 ### قرار الجاهزية النهائي لـ Sprint 8
 **القرار النهائي:** **معتمد بالكامل للإصدار — GO (100% Green Across All CI Gates | 0 Regressions | 1,544 Passing Tests)**
+
+
+---
+
+# ملحق التحقق الشامل للمرحلتين التاسعة والعاشرة — Sprint 9 & 10 — Focus HRMS Brand, Settings Center & Guided Quick-Start Setup Verification
+
+> **تاريخ التنفيذ:** 17 ديسمبر 2026  
+> **بيئة التحقق:** Windows / Node.js / Vite `8.4.2` / TypeScript / ESLint / Vitest `5.1.2` / Nitro (`cloudflare-module`)  
+> **نطاق التحقق:** توحيد هوية **Focus HRMS** تحت الشركة الأم **مدار إكس ERP (MadarX ERP)**، وإعادة تصميم مركز الإعدادات بنظام العمودين (`settings-catalog.ts` و`SetupDashboard.tsx`)، وبناء **معالج التهيئة السريعة في 5 خطوات (`GuidedSystemSetupWizard.tsx` و`quick-setup-presets.ts`)**، وتطوير الشاشات الداخلية للتهيئة (`CompanyProfilePanel`، `ShiftDefinitionsSetupPanel`، `LeavePoliciesSetupPanel`، `SetupProgressBanner`) بقوالب جاهزة بنقرة واحدة.
+
+## 20. Sprint 9 & 10 — Focus HRMS Settings Center & Smooth System Setup Verification
+
+| بوابة التحقق (CI Gate) | الأداة / الأمر | النتيجة | التفاصيل الرقمية الدقيقة | رمز الخروج (Exit Code) |
+| :--- | :--- | :---: | :--- | :---: |
+| **1. الفحص الساكن للأنواع** | `npm run typecheck` (`tsc --noEmit`) | **PASS** | **0 أخطاء TypeScript** في كامل المستودع | `0` |
+| **2. بناء حزمة الإنتاج** | `npm run build` (`vite build` 8.4.2 + Nitro) | **PASS** | Client (`3,542` وحدة) + SSR + Nitro بدون أخطاء | `0` |
+| **3. اختبارات الوحدة والعقود والتكامل** | `npm run test:unit` (`vitest run` v5.1.2) | **PASS (100%)** | **106 ملفات ناجحة**، 2 متخطى (Supabase الحي) من أصل **108** \| **1,571 اختباراً ناجحاً**، 24 متخطى، **0 فشل** (**1,595 إجمالي**) \| الزمن: `107.28s` | `0` |
+
+### تفاصيل الحزم الجديدة المضافة (Sprint 9 & 10)
+- **`src/tests/brand-identity-focus-hrms.test.ts`:** **5 / 5 PASS** — التحقق من الهوية المزدوجة (`Focus HRMS` تحت `مدار إكس ERP / MadarX ERP`).
+- **`src/tests/sprint9-settings-center-redesign.test.ts`:** **9 / 9 PASS** — فهرس الـ 5 فئات و19 قسماً، البحث الفوري، التنقل المتدرج، وإزالة النصوص الثابتة.
+- **`src/tests/sprint10-smooth-system-setup.test.ts`:** **13 / 13 PASS** — قوالب الدول الـ 7 والورديات الـ 3 والإجازات النظامية الـ 5 ومنع التكرار، ومعالج التهيئة السريعة ذو الـ 5 خطوات، وفحص `IBAN Mod-97` المباشر، والربط العميق في `SetupProgressBanner`.
+
+### قرار الجاهزية النهائي
+**القرار النهائي:** **معتمد بالكامل للإصدار — GO (100% Green Across All CI Gates | 0 Regressions | 1,571 Passing Tests)**

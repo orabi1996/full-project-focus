@@ -53,6 +53,7 @@ import { RecruitmentSetupPanel } from "./RecruitmentSetupPanel";
 import { EngagementSetupPanel } from "./EngagementSetupPanel";
 import { AiGovernanceSetupPanel } from "./AiGovernanceSetupPanel";
 import { SubscriptionPlanPanel } from "./SubscriptionPlanPanel";
+import { GuidedSystemSetupWizard } from "./GuidedSystemSetupWizard";
 import { calculateSetupProgress } from "../../lib/domains/setup/setup-progress";
 import {
   SETTINGS_CATEGORIES,
@@ -130,6 +131,24 @@ export const SetupDashboard: React.FC = () => {
     SettingsCategoryId | "all"
   >("all");
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isWizardOpen, setIsWizardOpen] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      return params.get("wizard") === "1";
+    }
+    return false;
+  });
+
+  const handleWizardOpenChange = (open: boolean) => {
+    setIsWizardOpen(open);
+    if (!open && typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("wizard")) {
+        url.searchParams.delete("wizard");
+        window.history.replaceState({}, "", url.toString());
+      }
+    }
+  };
 
   const handleTabChange = (newTab: string) => {
     const resolved: SetupTabId = isValidSetupTab(newTab) ? newTab : "overview";
@@ -287,6 +306,16 @@ export const SetupDashboard: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => handleWizardOpenChange(true)}
+                data-testid="open-quick-setup-wizard-btn"
+                className="rounded-full text-xs font-bold gap-1.5 h-9 px-4 bg-gradient-to-l from-primary to-emerald-600 text-white hover:opacity-95 shadow-xs cursor-pointer"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                معالج التهيئة السريعة (5 خطوات)
+              </Button>
               <Button
                 variant="outline"
                 size="sm"
@@ -759,6 +788,19 @@ export const SetupDashboard: React.FC = () => {
           </main>
         </div>
       </Tabs>
+
+      <GuidedSystemSetupWizard
+        open={isWizardOpen}
+        onOpenChange={handleWizardOpenChange}
+        onJumpToTab={(tab) => {
+          handleWizardOpenChange(false);
+          handleTabChange(tab);
+        }}
+        onGoToDashboard={() => {
+          handleWizardOpenChange(false);
+          navigate({ to: "/dashboard" });
+        }}
+      />
     </div>
   );
 };

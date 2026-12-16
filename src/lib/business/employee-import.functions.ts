@@ -16,7 +16,7 @@ export const importEmployeesFromExcel = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
-    await assertRole(supabase, userId, ["super_admin", "org_admin", "hr_manager"]);
+    await assertRole(supabase, userId, ["super_admin", "hr_manager"]);
 
     const companyId = data.companyId;
     if (!companyId || typeof companyId !== "string") throw new Error("حدد المنشأة قبل الاستيراد");
@@ -55,7 +55,7 @@ export const importEmployeesFromExcel = createServerFn({ method: "POST" })
       }
       return [{ ...r.record, department_id: departmentId ?? null, company_id: companyId, created_by: userId }];
     });
-    if (errors.length) return { inserted: 0, failed: data.rows.length, errors: errors.slice(0, 200) };
+    if (errors.length) return { inserted: 0, failed: data.rows.length, errors };
 
     // One request keeps a rejected row from leaving the file half imported.
     const { error } = await supabase.from("employees").insert(records as any);

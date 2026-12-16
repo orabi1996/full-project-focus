@@ -63,6 +63,8 @@ import {
   type ReviewType,
 } from "../../lib/domains/performance";
 
+const LEARNING_IDP_CONTEXT_KEY = "madarx_learning_idp_context";
+
 export const PerformanceView: React.FC = () => {
   const navigate = useNavigate();
   const { employees, currentUser, currentRole, openEmployeeProfile, language, t } = useApp();
@@ -404,6 +406,28 @@ export const PerformanceView: React.FC = () => {
       setPipDeficiencies("");
       setPipExpectedOutcomes("");
     }
+  };
+
+  const handleEnrollInLearning = (params: {
+    employeeId: string;
+    employeeName: string;
+    skillOrGoal: string;
+  }) => {
+    try {
+      if (typeof window !== "undefined" && window.sessionStorage) {
+        window.sessionStorage.setItem(
+          LEARNING_IDP_CONTEXT_KEY,
+          JSON.stringify({
+            employeeId: params.employeeId,
+            employeeName: params.employeeName,
+            skillOrGoal: params.skillOrGoal,
+          }),
+        );
+      }
+    } catch {
+      // Ignore storage write errors in restricted contexts
+    }
+    navigate({ to: "/learning" as any });
   };
 
   return (
@@ -1123,7 +1147,7 @@ export const PerformanceView: React.FC = () => {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {devPlans.map((dp) => (
-                <div key={dp.id} className="rounded-2xl border border-border/80 p-4 bg-muted/10 space-y-2 text-xs">
+                <div key={dp.id} className="rounded-2xl border border-border/80 p-4 bg-muted/10 space-y-2.5 text-xs">
                   <div className="flex justify-between items-center">
                     <span className="font-bold text-foreground">{dp.employeeName}</span>
                     <Badge variant="outline" className="text-[10px] text-emerald-700 bg-emerald-50">
@@ -1140,6 +1164,60 @@ export const PerformanceView: React.FC = () => {
                       <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${dp.overallProgressPct}%` }} />
                     </div>
                   </div>
+                  {dp.items && dp.items.length > 0 ? (
+                    <div className="space-y-1.5 border-t border-border/60 pt-2.5">
+                      {dp.items.map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between gap-2 rounded-xl bg-card/80 border border-border/60 px-2.5 py-1.5"
+                        >
+                          <div className="min-w-0">
+                            <span className="text-[11px] font-bold text-foreground block truncate">
+                              {item.objectiveAr}
+                            </span>
+                            <span className="text-[10px] text-muted-foreground">
+                              {item.activityDescription}
+                            </span>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            data-testid="idp-enroll-learning-btn"
+                            onClick={() =>
+                              handleEnrollInLearning({
+                                employeeId: dp.employeeId,
+                                employeeName: dp.employeeName,
+                                skillOrGoal: item.objectiveAr || dp.titleAr,
+                              })
+                            }
+                            className="rounded-full text-[10px] font-bold h-7 px-2.5 gap-1 border-primary/40 text-primary hover:bg-primary/10 shrink-0 cursor-pointer"
+                          >
+                            <BookOpen className="h-3 w-3" />
+                            إلحاق بدورة تدريبية
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="flex justify-end border-t border-border/60 pt-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        data-testid="idp-enroll-learning-btn"
+                        onClick={() =>
+                          handleEnrollInLearning({
+                            employeeId: dp.employeeId,
+                            employeeName: dp.employeeName,
+                            skillOrGoal: dp.titleAr,
+                          })
+                        }
+                        className="rounded-full text-[10px] font-bold h-7 px-3 gap-1 border-primary/40 text-primary hover:bg-primary/10 cursor-pointer"
+                      >
+                        <BookOpen className="h-3 w-3" />
+                        إلحاق بدورة تدريبية
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

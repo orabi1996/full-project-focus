@@ -8,13 +8,13 @@
 
 ## 1. الملخص التنفيذي (Executive Summary)
 
-يحتوي المستودع حالياً على **مسارين مستقلين للترحيلات (Dual Migration Tracks)** بإجمالي **104 ملف SQL**:
+يحتوي المستودع حالياً على **مسارين مستقلين للترحيلات (Dual Migration Tracks)** بإجمالي **105 ملف SQL**:
 
 | المسار (Directory) | عدد ملفات SQL | أداة التشغيل / التهيئة | جدول تتبع الحالة | النطاق الزمني | الدور الفعلي في المشروع |
 | :--- | :---: | :--- | :--- | :--- | :--- |
-| **`supabase/migrations/`** | **89** | Supabase CLI (`supabase/config.toml` — `project_id = "rdvelndwxluuxryehlds"`) | `supabase_migrations.schema_migrations` | `20260830132500` → `20261111120000` | المخطط المؤسسي الكامل (Core Schema + 25+ وحدة أعمال + RLS + RPCs) |
+| **`supabase/migrations/`** | **90** | Supabase CLI (`supabase/config.toml` — `project_id = "rdvelndwxluuxryehlds"`) | `supabase_migrations.schema_migrations` | `20260830132500` → `20261216000000` | المخطط المؤسسي الكامل (Core Schema + 25+ وحدة أعمال + RLS + RPCs + ترحيل توحيد أمان Drizzle) |
 | **`drizzle/migrations/`** | **15** (+ `meta/_journal.json` و13 snapshot) | Drizzle Kit (`drizzle.config.ts` → `LOVABLE_DB_MIGRATION_URL`) | `drizzle.__drizzle_migrations` | `0000` → `0014` | ترحيلات تصحيحية وأمنية إضافية (`ALTER`, `RPC`, `RLS`, `Storage`, `Country Payroll Policies`) |
-| **الإجمالي** | **104** | مساران غير متزامنين تلقائياً | جدولان منفصلان | — | يستلزم توحيد المصدر ومنع التطبيق العشوائي |
+| **الإجمالي** | **105** | مساران غير متزامنين تلقائياً | جدولان منفصلان | — | يستلزم توحيد المصدر ومنع التطبيق العشوائي |
 
 > [!WARNING]
 > **خطر الانحراف (Schema & Policy Drift):** لأن `supabase/migrations/` و`drizzle/migrations/` يُسجلان في جدولين مختلفين ولا يتحقق أحدهما من الآخر، فإن تطبيق أحدهما دون الآخر — أو تشغيلهما بترتيب خاطئ — قد يؤدي إلى:
@@ -48,7 +48,7 @@
 
 ---
 
-## 3. الجرد الزمني لمسار `supabase/migrations/` (89 ملف SQL)
+## 3. الجرد الزمني لمسار `supabase/migrations/` (90 ملف SQL)
 
 المصدر: `supabase/migrations/` مرتباً تصاعدياً حسب الطابع الزمني (`YYYYMMDDHHMMSS`):
 
@@ -141,7 +141,7 @@
 80. `20261020000000_production_customer_connector_credential_activation_engine.sql`
 81. `20261021000000_production_multi_country_localization_statutory_country_packs.sql`
 
-### المرحلة 5: تحصين العزل المستأجري والعقود اللاحقة للتدقيق (8 ملفات: `20261109` – `20261111`)
+### المرحلة 5: تحصين العزل المستأجري والعقود اللاحقة للتدقيق (9 ملفات: `20261109` – `20261216`)
 82. `20261109000000_restore_invoker_employee_directory.sql`
 83. `20261109010000_restore_dashboard_contract.sql`
 84. `20261110000000_restrict_operational_table_access.sql`
@@ -150,6 +150,7 @@
 87. `20261110030000_scope_performance_tenants.sql`
 88. `20261110040000_serialize_leave_accrual.sql`
 89. `20261111120000_fix_create_employee_rpc_schema_cache_and_text_types.sql`
+90. `20261216000000_consolidate_drizzle_security_deltas.sql`
 
 ---
 

@@ -22,13 +22,21 @@ RUN npm ci --prefer-offline --no-audit
 # ------------------------------------------------------------------------------
 # Stage 3: Build Application
 # ------------------------------------------------------------------------------
+# Build target note (Cloudflare Workers vs Node.js container):
+# - `@lovable.dev/vite-tanstack-config` defaults Nitro to the `cloudflare-module`
+#   preset for Cloudflare Workers deployments (`wrangler deploy`), which emits a
+#   Worker fetch module instead of a standalone Node HTTP listener.
+# - For Docker / Kubernetes Node.js deployments, build with `NITRO_PRESET=node-server`
+#   so `.output/server/index.mjs` starts a standalone HTTP server on `PORT`.
 FROM base AS builder
 WORKDIR /app
 
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-ENV NODE_ENV=production
+ARG NITRO_PRESET=node-server
+ENV NODE_ENV=production \
+    NITRO_PRESET=${NITRO_PRESET}
 RUN npm run build
 
 # ------------------------------------------------------------------------------
@@ -41,7 +49,7 @@ RUN apk add --no-cache curl \
     && addgroup --system --gid 1001 nodejs \
     && adduser --system --uid 1001 madarx
 
-# Copy compiled standalone Nitro output
+# Copy compiled standalone Nitro Node output (built with NITRO_PRESET=node-server)
 COPY --from=builder --chown=madarx:nodejs /app/.output ./.output
 
 USER madarx
@@ -55,6 +63,6 @@ ENV NODE_ENV=production \
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD curl -f http://localhost:3000/ || exit 1
+  CMD curl -fsS http://localhost:3000/api/health || exit 1
 
 CMD ["node", ".output/server/index.mjs"]

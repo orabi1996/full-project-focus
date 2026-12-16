@@ -48,6 +48,28 @@ export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       const url = new URL(request.url);
+      if (url.pathname === "/api/health" && (request.method === "GET" || request.method === "HEAD")) {
+        const headers = {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+        };
+        if (request.method === "HEAD") {
+          return new Response(null, { status: 200, headers });
+        }
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            service: "madarx-hrms",
+            timestamp: new Date().toISOString(),
+          }),
+          {
+            status: 200,
+            headers,
+          },
+        );
+      }
+
       if (url.pathname === "/api/cron/run" && request.method === "POST") {
         const {
           executeAutomatedDailyAttendanceRollup,

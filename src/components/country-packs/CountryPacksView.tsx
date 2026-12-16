@@ -60,6 +60,7 @@ import { toast } from "sonner";
 import { GenerateWpsModal } from "./GenerateWpsModal";
 import { ComplianceDrilldownModal } from "./ComplianceDrilldownModal";
 import { GovernmentConnectorOperationsModal } from "./GovernmentConnectorOperationsModal";
+import { Ksa2026ComplianceRadarPanel } from "./Ksa2026ComplianceRadarPanel";
 
 const getCountryFlag = (code: string): string => {
   switch (code) {
@@ -491,6 +492,12 @@ export function CountryPacksView() {
                 );
               })}
           </div>
+
+          {(selectedCountry === "all" || selectedCountry === "SA") && (
+            <Ksa2026ComplianceRadarPanel
+              onOpenWpsModal={() => setWpsModalOpen(true)}
+            />
+          )}
         </TabsContent>
 
         {/* 2. SOCIAL INSURANCE */}

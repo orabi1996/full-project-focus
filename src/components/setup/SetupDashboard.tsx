@@ -26,6 +26,7 @@ import {
   Smile,
   Bot,
   UserCheck,
+  CreditCard,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -47,6 +48,7 @@ import { LearningErSetupPanel } from "./LearningErSetupPanel";
 import { RecruitmentSetupPanel } from "./RecruitmentSetupPanel";
 import { EngagementSetupPanel } from "./EngagementSetupPanel";
 import { AiGovernanceSetupPanel } from "./AiGovernanceSetupPanel";
+import { SubscriptionPlanPanel } from "./SubscriptionPlanPanel";
 import { calculateSetupProgress } from "../../lib/domains/setup/setup-progress";
 import { toast } from "sonner";
 
@@ -90,6 +92,7 @@ export const SetupDashboard: React.FC = () => {
           "recruitment_setup",
           "engagement_setup",
           "ai_governance",
+          "subscription_plan",
         ].includes(tabParam)
       ) {
         return tabParam;
@@ -271,6 +274,9 @@ export const SetupDashboard: React.FC = () => {
           </TabsTrigger>
           <TabsTrigger value="ai_governance" className="rounded-xl text-xs font-bold py-2 px-3.5">
             17. حوكمة وسياسات الذكاء الاصطناعي
+          </TabsTrigger>
+          <TabsTrigger value="subscription_plan" className="rounded-xl text-xs font-bold py-2 px-3.5">
+            18. الباقة والاشتراك (SaaS Plan)
           </TabsTrigger>
         </TabsList>
 
@@ -1035,6 +1041,40 @@ export const SetupDashboard: React.FC = () => {
                 </Button>
               </div>
             </div>
+
+            {/* Step 19: SaaS Plan & Subscription */}
+            <div className="rounded-3xl border border-border/80 bg-card p-5 shadow-xs hover:border-primary/40 transition-all flex flex-col justify-between">
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="h-10 w-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center font-bold">
+                      <CreditCard className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-black text-foreground">19. الباقة والاشتراك (SaaS Plan)</h3>
+                      <p className="text-xs text-muted-foreground mt-0.5">المقاعد، الميزات، وفوترة ZATCA Phase 2</p>
+                    </div>
+                  </div>
+                  <Badge variant="outline" className="rounded-full text-[10px] font-bold border-primary/30 text-primary bg-primary/10">
+                    Sovereign AI
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  متابعة الباقة الفعّالة ومقياس المقاعد النشطة (+10% تجاوز مرن)، ومقارنة باقات النمو والمؤسسية والذكاء السيادي مع حاسبة الفوترة الضريبية.
+                </p>
+              </div>
+              <div className="mt-4 pt-3 border-t border-border/60 flex justify-end">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleTabChange("subscription_plan")}
+                  className="rounded-full text-xs font-bold gap-1.5 cursor-pointer"
+                >
+                  إدارة الباقة والاشتراك
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
           </div>
         </TabsContent>
 
@@ -1129,6 +1169,11 @@ export const SetupDashboard: React.FC = () => {
         {/* ===================== TAB 18: AI GOVERNANCE SETUP ===================== */}
         <TabsContent value="ai_governance" className="pt-4">
           <AiGovernanceSetupPanel />
+        </TabsContent>
+
+        {/* ===================== TAB 19: SAAS PLAN & SUBSCRIPTION ===================== */}
+        <TabsContent value="subscription_plan" className="pt-4">
+          <SubscriptionPlanPanel />
         </TabsContent>
       </Tabs>
     </div>

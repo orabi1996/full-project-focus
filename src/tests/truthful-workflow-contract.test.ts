@@ -11,7 +11,7 @@ describe("truthful workflow UI contracts", () => {
     const recruitment = source("src/components/recruitment/RecruitmentView.tsx");
 
     expect(recruitment).toContain("const converted = await convertCandidateToEmployee");
-    expect(recruitment).toContain("if (converted) setIsOnboardingModalOpen(false)");
+    expect(recruitment).toMatch(/if\s*\(\s*converted\s*\)\s*(?:\{[\s\S]*?)?setIsOnboardingModalOpen\(false\)/);
     expect(recruitment).not.toContain('await moveCandidateStage(candidateToHire.id, "hired")');
     expect(recruitment).not.toContain("await addEmployee");
   });

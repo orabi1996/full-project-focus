@@ -1,0 +1,54 @@
+{
+  "name": "MadarX HRMS — مدار إكس للموارد البشرية",
+  "short_name": "MadarX",
+  "description": "منظومة مدار إكس (MadarX) لإدارة رأس المال البشري والخدمات الذاتية للموظفين والمديرين والحضور الجغرافي",
+  "start_url": "/ess",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "dir": "rtl",
+  "lang": "ar",
+  "theme_color": "#0f172a",
+  "background_color": "#ffffff",
+  "categories": ["business", "productivity"],
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "64x64",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/madarx-mark.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "الخدمات الذاتية والحضور",
+      "short_name": "ESS",
+      "url": "/ess",
+      "icons": [
+        {
+          "src": "/favicon.png",
+          "sizes": "64x64",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "لوحة المؤشرات",
+      "short_name": "لوحة التحكم",
+      "url": "/dashboard",
+      "icons": [
+        {
+          "src": "/favicon.png",
+          "sizes": "64x64",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}

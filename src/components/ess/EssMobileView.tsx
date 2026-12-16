@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useCallback, useEffect } from "react";
 import { useApp } from "../../lib/context/AppContext";
 import {
   Clock,
@@ -57,15 +57,65 @@ import {
   useUpdateMyDirectProfileFields,
   useReviewProfileChangeRequest,
 } from "../../lib/domains/ess";
+import { PdplPrivacyPanel } from "../compliance/PdplPrivacyPanel";
 
 export type EssActiveTab = "overview" | "requests" | "services" | "profile" | "team";
 export type MssSubTab = "team_overview" | "team_approvals" | "team_attendance";
+
+const EARTH_RADIUS_METERS = 6_371_000;
+export const GPS_LOW_ACCURACY_WARNING_METERS = 150;
+const DEFAULT_ALLOWED_RADIUS_METERS = 200;
+
+/**
+ * Computes great-circle distance in meters between two WGS-84 coordinates
+ * using the Haversine formula. Returns rounded integer meters (or NaN on invalid input).
+ */
+export function computeHaversineMeters(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number,
+): number {
+  if (
+    !Number.isFinite(lat1) ||
+    !Number.isFinite(lon1) ||
+    !Number.isFinite(lat2) ||
+    !Number.isFinite(lon2)
+  ) {
+    return Number.NaN;
+  }
+
+  const toRadians = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRadians(lat2 - lat1);
+  const dLon = toRadians(lon2 - lon1);
+  const rLat1 = toRadians(lat1);
+  const rLat2 = toRadians(lat2);
+
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(rLat1) * Math.cos(rLat2) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+
+  return Math.round(EARTH_RADIUS_METERS * c);
+}
+
+type GpsCheckStatus = "idle" | "locating" | "ready" | "error" | "unsupported";
+
+interface GpsPositionReading {
+  lat: number;
+  lng: number;
+  accuracyMeters: number;
+  distanceMeters: number | null;
+  withinGeofence: boolean | null;
+  capturedAt: string;
+}
 
 export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = ({
   onNavigate,
 }) => {
   const {
     currentUser,
+    workLocations,
     leaveBalances,
     leaveTypes,
     punchInOut,
@@ -123,6 +173,7 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
   const [isPunchCorrectionModalOpen, setIsPunchCorrectionModalOpen] = useState(false);
   const [isProfileChangeModalOpen, setIsProfileChangeModalOpen] = useState(false);
   const [isDirectEditModalOpen, setIsDirectEditModalOpen] = useState(false);
+  const [isPdplModalOpen, setIsPdplModalOpen] = useState(false);
   const [reviewingPcr, setReviewingPcr] = useState<ProfileChangeRequest | null>(null);
   const [reviewNote, setReviewNote] = useState("");
 
@@ -230,26 +281,184 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
     return unifiedRequests.filter((r) => r.status === requestsFilter);
   }, [unifiedRequests, requestsFilter]);
 
+  // Real GPS Geofence Resolution & Haversine Distance Verification
+  const assignedWorkLocation = useMemo(() => {
+    if (!workLocations || workLocations.length === 0) return null;
+    if (currentUser.workLocationId) {
+      const byId = workLocations.find((loc) => loc.id === currentUser.workLocationId);
+      if (byId) return byId;
+    }
+    if (currentUser.workLocationName) {
+      const byName = workLocations.find(
+        (loc) =>
+          loc.nameAr === currentUser.workLocationName ||
+          loc.nameEn === currentUser.workLocationName,
+      );
+      if (byName) return byName;
+    }
+    return (
+      workLocations.find(
+        (loc) =>
+          loc.status === "active" &&
+          loc.locationType === "headquarters" &&
+          typeof loc.latitude === "number" &&
+          typeof loc.longitude === "number",
+      ) ||
+      workLocations.find(
+        (loc) =>
+          loc.status === "active" &&
+          typeof loc.latitude === "number" &&
+          typeof loc.longitude === "number",
+      ) ||
+      workLocations.find((loc) => loc.status === "active") ||
+      null
+    );
+  }, [workLocations, currentUser.workLocationId, currentUser.workLocationName]);
+
+  const allowedRadiusMeters =
+    assignedWorkLocation?.radiusMeters && assignedWorkLocation.radiusMeters > 0
+      ? assignedWorkLocation.radiusMeters
+      : DEFAULT_ALLOWED_RADIUS_METERS;
+
+  const hasWorkLocationCoords =
+    typeof assignedWorkLocation?.latitude === "number" &&
+    Number.isFinite(assignedWorkLocation.latitude) &&
+    typeof assignedWorkLocation?.longitude === "number" &&
+    Number.isFinite(assignedWorkLocation.longitude);
+
+  const [gpsStatus, setGpsStatus] = useState<GpsCheckStatus>("idle");
+  const [gpsReading, setGpsReading] = useState<GpsPositionReading | null>(null);
+  const [gpsError, setGpsError] = useState<string | null>(null);
+
+  const buildGpsReading = useCallback(
+    (pos: GeolocationPosition): GpsPositionReading => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      const accuracyMeters = Math.max(0, Math.round(pos.coords.accuracy));
+      const distanceMeters =
+        hasWorkLocationCoords &&
+        assignedWorkLocation?.latitude !== undefined &&
+        assignedWorkLocation?.longitude !== undefined
+          ? computeHaversineMeters(
+              lat,
+              lng,
+              assignedWorkLocation.latitude,
+              assignedWorkLocation.longitude,
+            )
+          : null;
+      const withinGeofence =
+        distanceMeters !== null && Number.isFinite(distanceMeters)
+          ? distanceMeters <= allowedRadiusMeters
+          : null;
+
+      return {
+        lat,
+        lng,
+        accuracyMeters,
+        distanceMeters,
+        withinGeofence,
+        capturedAt: new Date(pos.timestamp || Date.now()).toLocaleTimeString("ar-SA", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        }),
+      };
+    },
+    [hasWorkLocationCoords, assignedWorkLocation, allowedRadiusMeters],
+  );
+
+  const refreshGpsLocation = useCallback(() => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setGpsStatus("unsupported");
+      setGpsError("المتصفح الحالي لا يدعم خدمة تحديد الموقع الجغرافي (GPS)");
+      return;
+    }
+
+    setGpsStatus("locating");
+    setGpsError(null);
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const reading = buildGpsReading(pos);
+        setGpsReading(reading);
+        setGpsStatus("ready");
+        setGpsError(null);
+      },
+      (err) => {
+        setGpsStatus("error");
+        if (err.code === 1) {
+          setGpsError("تم رفض إذن الموقع الجغرافي — فعّل صلاحية الموقع من إعدادات المتصفح");
+        } else if (err.code === 2) {
+          setGpsError("تعذر التقاط إشارة GPS حالياً — تحقق من تفعيل خدمات الموقع");
+        } else if (err.code === 3) {
+          setGpsError("انتهت مهلة تحديد الموقع الجغرافي — اضغط تحديث للمحاولة مجدداً");
+        } else {
+          setGpsError("تعذر التحقق من الموقع الجغرافي حالياً");
+        }
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 12000,
+        maximumAge: 15000,
+      },
+    );
+  }, [buildGpsReading]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof navigator === "undefined") return;
+    if (!navigator.geolocation) {
+      setGpsStatus("unsupported");
+      return;
+    }
+    refreshGpsLocation();
+  }, [refreshGpsLocation]);
+
+  const isLowGpsAccuracy =
+    gpsReading !== null && gpsReading.accuracyMeters > GPS_LOW_ACCURACY_WARNING_METERS;
+
   // Punch actions
   const handlePunch = (type: "in" | "out") => {
     if (isSaving) return;
     if (typeof navigator !== "undefined" && navigator.geolocation) {
+      setGpsStatus("locating");
       navigator.geolocation.getCurrentPosition(
         async (pos) => {
+          const reading = buildGpsReading(pos);
+          setGpsReading(reading);
+          setGpsStatus("ready");
+          setGpsError(null);
+
           const res = await punchInOut(type, {
             lat: pos.coords.latitude,
             lng: pos.coords.longitude,
           });
           if (res.success) {
+            const effectiveInFence =
+              reading.withinGeofence !== null ? reading.withinGeofence : res.geofenceValid;
+            const distanceNote =
+              reading.distanceMeters !== null
+                ? ` — ${reading.distanceMeters} متر من المقر المعتمد، دقة الإشارة: ±${reading.accuracyMeters} متر`
+                : ` — دقة الإشارة: ±${reading.accuracyMeters} متر`;
             toast.success(
-              `${res.message} (GPS: ${res.geofenceValid ? "داخل نطاق مقر العمل" : "خارج النطاق"})`
+              `${res.message} (${effectiveInFence ? "داخل السياج الجغرافي" : "خارج السياج الجغرافي"}${distanceNote})`
             );
           }
         },
-        async () => {
+        async (err) => {
+          setGpsStatus("error");
+          setGpsError(
+            err.code === 1
+              ? "تم رفض إذن الموقع الجغرافي أثناء تسجيل البصمة"
+              : "تعذر التقاط إحداثيات GPS أثناء تسجيل البصمة"
+          );
           const res = await punchInOut(type);
           if (res.success) toast.success(res.message);
-        }
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 12000,
+          maximumAge: 0,
+        },
       );
     } else {
       void punchInOut(type).then((res) => {
@@ -676,24 +885,161 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
           </div>
 
           {/* GPS Clock-In / Clock-Out Card */}
-          <div className="rounded-3xl border border-border/80 bg-gradient-to-br from-card via-card to-muted/30 p-4 sm:p-5 shadow-xs">
+          <div
+            data-testid="ess-gps-punch-card"
+            className="rounded-3xl border border-border/80 bg-gradient-to-br from-card via-card to-muted/30 p-4 sm:p-5 shadow-xs space-y-3"
+          >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <MapPin className="h-4 w-4 text-emerald-600 animate-bounce" />
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <MapPin
+                    className={`h-4 w-4 ${
+                      gpsReading?.withinGeofence === true
+                        ? "text-emerald-600"
+                        : gpsReading?.withinGeofence === false
+                          ? "text-rose-600"
+                          : "text-amber-600"
+                    }`}
+                  />
                   <span className="text-xs sm:text-sm font-bold text-foreground">
                     تسجيل الحضور والانصراف الجغرافي (Geofence)
                   </span>
-                  <Badge variant="outline" className="text-[10px] text-emerald-700 border-emerald-300 bg-emerald-50">
-                    داخل النطاق المعتمد
-                  </Badge>
+
+                  {/* Truthful Geofence Status Badge */}
+                  {gpsStatus === "locating" && (
+                    <Badge
+                      data-testid="ess-geofence-status-badge"
+                      variant="outline"
+                      className="text-[10px] text-sky-700 border-sky-300 bg-sky-50"
+                    >
+                      جاري تحديد الموقع الجغرافي...
+                    </Badge>
+                  )}
+                  {gpsStatus === "ready" && gpsReading?.withinGeofence === true && (
+                    <Badge
+                      data-testid="ess-geofence-status-badge"
+                      variant="outline"
+                      className="text-[10px] text-emerald-700 border-emerald-300 bg-emerald-50"
+                    >
+                      داخل السياج الجغرافي
+                    </Badge>
+                  )}
+                  {gpsStatus === "ready" && gpsReading?.withinGeofence === false && (
+                    <Badge
+                      data-testid="ess-geofence-status-badge"
+                      variant="outline"
+                      className="text-[10px] text-rose-700 border-rose-300 bg-rose-50"
+                    >
+                      خارج السياج الجغرافي
+                    </Badge>
+                  )}
+                  {gpsStatus === "ready" && gpsReading?.withinGeofence === null && (
+                    <Badge
+                      data-testid="ess-geofence-status-badge"
+                      variant="outline"
+                      className="text-[10px] text-amber-700 border-amber-300 bg-amber-50"
+                    >
+                      لم تُحدد إحداثيات المقر
+                    </Badge>
+                  )}
+                  {(gpsStatus === "error" || gpsStatus === "unsupported") && (
+                    <Badge
+                      data-testid="ess-geofence-status-badge"
+                      variant="outline"
+                      className="text-[10px] text-rose-700 border-rose-300 bg-rose-50"
+                    >
+                      تعذر التحقق من السياج الجغرافي
+                    </Badge>
+                  )}
+                  {gpsStatus === "idle" && (
+                    <Badge
+                      data-testid="ess-geofence-status-badge"
+                      variant="outline"
+                      className="text-[10px] text-muted-foreground border-border bg-muted/40"
+                    >
+                      بانتظار قراءة GPS
+                    </Badge>
+                  )}
+
+                  {/* GPS Signal Accuracy Badge */}
+                  {gpsReading && (
+                    <Badge
+                      data-testid="ess-gps-accuracy-badge"
+                      variant="outline"
+                      className={`text-[10px] font-mono ${
+                        isLowGpsAccuracy
+                          ? "text-amber-800 border-amber-400 bg-amber-50"
+                          : "text-slate-700 border-slate-300 bg-slate-50 dark:text-slate-200 dark:border-slate-700 dark:bg-slate-900/50"
+                      }`}
+                    >
+                      دقة الإشارة: ±{gpsReading.accuracyMeters} متر
+                    </Badge>
+                  )}
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  يتم التحقق من الموقع الجغرافي مباشرة وتسجيل البصمة الرقمية وفق سياسة الشركة
-                </p>
+
+                {/* Computed Haversine Distance vs Geofence Radius */}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  {gpsReading && gpsReading.distanceMeters !== null ? (
+                    <span
+                      data-testid="ess-gps-distance-readout"
+                      className={`font-semibold ${
+                        gpsReading.withinGeofence ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400"
+                      }`}
+                    >
+                      {gpsReading.distanceMeters} متر من المقر المعتمد
+                    </span>
+                  ) : (
+                    <span>
+                      يتم التحقق من الموقع الجغرافي مباشرة وحساب المسافة الفعلية قبل تسجيل البصمة
+                    </span>
+                  )}
+                  <span className="text-[11px] font-mono text-muted-foreground/80">
+                    • النطاق المسموح: {allowedRadiusMeters} متر
+                  </span>
+                  {assignedWorkLocation?.nameAr && (
+                    <span className="text-[11px] text-muted-foreground/80">
+                      • {assignedWorkLocation.nameAr}
+                    </span>
+                  )}
+                </div>
+
+                {/* Low GPS Accuracy Warning (> 150m) */}
+                {isLowGpsAccuracy && gpsReading && (
+                  <div
+                    data-testid="ess-gps-low-accuracy-warning"
+                    className="flex items-center gap-1.5 rounded-xl border border-amber-300/80 bg-amber-50/80 dark:bg-amber-950/30 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-200"
+                  >
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                    <span>
+                      تحذير: دقة إشارة GPS ضعيفة (±{gpsReading.accuracyMeters} متر، الحد الموصى به ≤ {GPS_LOW_ACCURACY_WARNING_METERS} متر) — يُنصح بتحديث الموقع في مكان مفتوح قبل البصمة.
+                    </span>
+                  </div>
+                )}
+
+                {/* Geolocation Error Banner */}
+                {gpsError && (
+                  <div
+                    data-testid="ess-gps-error-banner"
+                    className="flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/80 dark:bg-rose-950/30 px-2.5 py-1.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                  >
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                    <span>{gpsError}</span>
+                  </div>
+                )}
               </div>
 
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={refreshGpsLocation}
+                  disabled={gpsStatus === "locating" || isSaving}
+                  className="rounded-2xl h-10 px-3 text-xs font-bold gap-1.5 text-muted-foreground hover:text-foreground"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${gpsStatus === "locating" ? "animate-spin" : ""}`} />
+                  تحديث الموقع
+                </Button>
                 <Button
                   onClick={() => handlePunch("in")}
                   disabled={isSaving}
@@ -1083,6 +1429,30 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
                 فتح مسارات العمل الكاملة
               </Button>
             </div>
+
+            {/* Service: SDAIA PDPL Privacy Notice, Consent & DSAR Portal */}
+            <div className="rounded-3xl border border-indigo-200/80 dark:border-indigo-800/60 bg-card p-4 shadow-xs space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="h-10 w-10 rounded-2xl bg-indigo-50 dark:bg-indigo-950/50 flex items-center justify-center text-indigo-600">
+                  <ShieldCheck className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-foreground">الخصوصية وحماية البيانات (PDPL)</h3>
+                  <p className="text-xs text-muted-foreground">إشعار سدايا، التفضيلات وطلبات DSAR</p>
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                استعراض إشعار الخصوصية، إدارة الموافقات الاختيارية، وتقديم طلبات الوصول أو النسخ أو التصحيح خلال 30 يوماً.
+              </p>
+              <Button
+                size="sm"
+                data-testid="ess-pdpl-open-btn"
+                onClick={() => setIsPdplModalOpen(true)}
+                className="w-full rounded-2xl text-xs font-bold h-9 bg-indigo-600 hover:bg-indigo-700 text-white"
+              >
+                فتح بوابة الخصوصية (PDPL)
+              </Button>
+            </div>
           </div>
         </div>
       )}
@@ -1100,7 +1470,17 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="ess-profile-pdpl-btn"
+                onClick={() => setIsPdplModalOpen(true)}
+                className="rounded-2xl text-xs font-bold h-8 gap-1.5 border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                الخصوصية وحماية البيانات (PDPL)
+              </Button>
               <Button
                 variant="outline"
                 size="sm"
@@ -2267,6 +2647,32 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
           </DialogContent>
         </Dialog>
       )}
+      {/* MODAL 8: SDAIA PDPL Privacy Notice, Consent Tracker & DSAR Portal */}
+      <Dialog open={isPdplModalOpen} onOpenChange={setIsPdplModalOpen}>
+        <DialogContent className="max-w-3xl rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
+          <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-indigo-600 via-primary to-emerald-500" />
+          <DialogHeader className="pt-1">
+            <DialogTitle className="text-base font-black flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-indigo-600" />
+              الخصوصية وحماية البيانات الشخصية (SDAIA PDPL)
+            </DialogTitle>
+            <DialogDescription className="text-xs font-medium text-muted-foreground">
+              إشعار الخصوصية، إدارة الموافقات الاختيارية، وبوابة طلبات أصحاب البيانات (DSAR — 30 يوماً)
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-2">
+            <PdplPrivacyPanel
+              subjectId={empProfile.id || currentUser?.id || "emp-self"}
+              subjectName={
+                empProfile.full_name ||
+                `${empProfile.first_name_ar} ${empProfile.last_name_ar}`.trim() ||
+                "الموظف"
+              }
+              companyName={company?.legalNameAr}
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

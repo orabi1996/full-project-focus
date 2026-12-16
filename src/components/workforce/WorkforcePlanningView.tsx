@@ -35,6 +35,7 @@ import {
   Building2,
   UserPlus,
   Settings,
+  Briefcase,
 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useApp } from "@/lib/context/AppContext";
@@ -439,16 +440,31 @@ function CreateHeadcountRequestDialog({
 }
 
 // ────────────────────────────────────────────────
+// ATS HANDOFF HELPER
+// ────────────────────────────────────────────────
+const ATS_PREFILL_STORAGE_KEY = "madarx_ats_prefill_requisition";
+
+interface AtsPrefillRequisitionPayload {
+  departmentId?: string;
+  departmentName?: string;
+  titleAr: string;
+  requestedCount: number;
+  sourceRequestId?: string;
+}
+
+// ────────────────────────────────────────────────
 // PLAN DETAIL PANEL
 // ────────────────────────────────────────────────
 function PlanDetailPanel({
   plan,
   companyId,
   onBack,
+  onOpenInAts,
 }: {
   plan: WorkforcePlanEnriched;
   companyId: string;
   onBack: () => void;
+  onOpenInAts: (payload: AtsPrefillRequisitionPayload) => void;
 }) {
   const domain = useWorkforcePlanningDomain();
   const linesQuery = useWorkforcePlanLines(plan.id);
@@ -637,6 +653,7 @@ function PlanDetailPanel({
                     <th className="text-center px-3 py-3 font-bold text-muted-foreground">FTE</th>
                     <th className="text-center px-3 py-3 font-bold text-muted-foreground">متوسط التعويض/شهر</th>
                     <th className="text-center px-3 py-3 font-bold text-muted-foreground">نوع التوظيف</th>
+                    <th className="text-center px-3 py-3 font-bold text-muted-foreground">التوظيف (ATS)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -655,6 +672,30 @@ function PlanDetailPanel({
                         <Badge variant="outline" className="text-[10px] rounded-full px-2">
                           {line.employmentType === "full_time" ? "كامل" : line.employmentType === "part_time" ? "جزئي" : line.employmentType === "contract" ? "تعاقد" : "تدريب"}
                         </Badge>
+                      </td>
+                      <td className="px-3 py-3 text-center">
+                        {line.hiresPlanned > 0 ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            data-testid="workforce-open-ats-btn"
+                            className="text-[10px] font-bold rounded-xl px-2.5 py-1 h-auto gap-1 border-primary/40 text-primary hover:bg-primary/10"
+                            onClick={() =>
+                              onOpenInAts({
+                                departmentId: line.departmentId ?? plan.departmentId,
+                                departmentName: line.departmentName ?? plan.departmentName,
+                                titleAr: line.positionTitleAr,
+                                requestedCount: line.hiresPlanned,
+                                sourceRequestId: line.id,
+                              })
+                            }
+                          >
+                            <Briefcase className="h-3 w-3" />
+                            فتح شاغر في التوظيف (ATS)
+                          </Button>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -701,6 +742,7 @@ function PlanDetailPanel({
                         <th className="text-center px-3 py-3 font-bold text-muted-foreground">المستهدف</th>
                         <th className="text-center px-3 py-3 font-bold text-muted-foreground">الفعلي</th>
                         <th className="text-center px-3 py-3 font-bold text-muted-foreground">الفجوة</th>
+                        <th className="text-center px-3 py-3 font-bold text-muted-foreground">الإجراء</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -715,6 +757,30 @@ function PlanDetailPanel({
                               <span className={`font-mono font-black ${gap > 0 ? "text-red-600" : gap < 0 ? "text-amber-600" : "text-emerald-600"}`}>
                                 {gap > 0 ? `+${gap} وظيفة شاغرة` : gap < 0 ? `${gap} زيادة` : "✓ مكتمل"}
                               </span>
+                            </td>
+                            <td className="px-3 py-3 text-center">
+                              {gap > 0 ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  data-testid="workforce-open-ats-btn"
+                                  className="text-[10px] font-bold rounded-xl px-2.5 py-1 h-auto gap-1 border-primary/40 text-primary hover:bg-primary/10"
+                                  onClick={() =>
+                                    onOpenInAts({
+                                      departmentId: l.department_id ?? plan.departmentId,
+                                      departmentName: plan.departmentName,
+                                      titleAr: l.position_title_ar,
+                                      requestedCount: gap,
+                                      sourceRequestId: l.line_id,
+                                    })
+                                  }
+                                >
+                                  <Briefcase className="h-3 w-3" />
+                                  فتح شاغر في التوظيف (ATS)
+                                </Button>
+                              ) : (
+                                <span className="text-muted-foreground">—</span>
+                              )}
                             </td>
                           </tr>
                         );
@@ -858,8 +924,35 @@ interface WorkforcePlanningViewProps {
 
 export function WorkforcePlanningView({ companyId }: WorkforcePlanningViewProps) {
   const navigate = useNavigate();
-  const { company } = useApp();
+  const { company, orgUnits } = useApp();
   const effectiveCompanyId = companyId || company?.id;
+
+  const handleOpenInAts = useCallback(
+    (payload: AtsPrefillRequisitionPayload) => {
+      const resolvedDepartmentName =
+        payload.departmentName ||
+        orgUnits.find((u) => u.id === payload.departmentId)?.nameAr ||
+        "";
+      try {
+        if (typeof window !== "undefined" && window.sessionStorage) {
+          window.sessionStorage.setItem(
+            ATS_PREFILL_STORAGE_KEY,
+            JSON.stringify({
+              departmentId: payload.departmentId || "",
+              departmentName: resolvedDepartmentName,
+              titleAr: payload.titleAr,
+              requestedCount: Math.max(1, Number(payload.requestedCount) || 1),
+              sourceRequestId: payload.sourceRequestId || "",
+            }),
+          );
+        }
+      } catch {
+        // Ignore sessionStorage restrictions
+      }
+      navigate({ to: "/recruitment" as any });
+    },
+    [navigate, orgUnits],
+  );
 
   const [activeTab, setActiveTab] = useState("overview");
   const [showCreatePlan, setShowCreatePlan] = useState(false);
@@ -893,6 +986,7 @@ export function WorkforcePlanningView({ companyId }: WorkforcePlanningViewProps)
         plan={selectedPlan}
         companyId={effectiveCompanyId ?? ""}
         onBack={() => setSelectedPlan(null)}
+        onOpenInAts={handleOpenInAts}
       />
     );
   }
@@ -1302,6 +1396,26 @@ export function WorkforcePlanningView({ companyId }: WorkforcePlanningViewProps)
                               onClick={() => domain.approveHeadcountRequest(req.id, req.companyId, "approve")}
                             >
                               اعتماد
+                            </Button>
+                          )}
+                          {req.status === "approved" && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              data-testid="workforce-open-ats-btn"
+                              className="text-[10px] font-bold rounded-xl px-2.5 py-1 h-auto gap-1 border-primary/40 text-primary hover:bg-primary/10"
+                              onClick={() =>
+                                handleOpenInAts({
+                                  departmentId: req.departmentId,
+                                  departmentName: req.departmentName,
+                                  titleAr: req.positionTitleAr,
+                                  requestedCount: req.approvedHeadcount ?? req.requestedHeadcount,
+                                  sourceRequestId: req.id,
+                                })
+                              }
+                            >
+                              <Briefcase className="h-3 w-3" />
+                              فتح شاغر في التوظيف (ATS)
                             </Button>
                           )}
                         </td>

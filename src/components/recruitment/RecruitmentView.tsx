@@ -20,6 +20,7 @@ import {
   type WorkType,
 } from "../../lib/domains/recruitment";
 import { useApp } from "../../lib/context/AppContext";
+import { PDPL_DSAR_SLA_DAYS, evaluateErasureEligibility } from "../../lib/domains/compliance/pdpl-consent";
 import type { CandidateStage, ContractType, OrgUnit, WorkLocation } from "../../types";
 import { IconSymbol } from "../ui/IconSymbol";
 import {
@@ -76,6 +77,16 @@ import {
   DialogTitle,
   DialogFooter,
 } from "../ui/dialog";
+
+const ATS_PREFILL_STORAGE_KEY = "madarx_ats_prefill_requisition";
+
+interface WorkforceAtsHandoffPayload {
+  departmentId?: string;
+  departmentName?: string;
+  titleAr?: string;
+  requestedCount?: number;
+  sourceRequestId?: string;
+}
 
 interface RecruitmentViewProps {
   section?: "ats" | "workforce";
@@ -172,6 +183,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
   const [applicantNationalId, setApplicantNationalId] = useState("");
   const [applicantSource, setApplicantSource] = useState("website");
   const [applicantConsent, setApplicantConsent] = useState(false);
+  const [showPdplNotice, setShowPdplNotice] = useState(false);
   const [cvFile, setCvFile] = useState<File | null>(null);
   const cvInputRef = React.useRef<HTMLInputElement>(null);
 
@@ -226,6 +238,67 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
   const [talentSkills, setTalentSkills] = useState("");
   const [talentNotes, setTalentNotes] = useState("");
   const [talentRetentionMonths, setTalentRetentionMonths] = useState(12);
+
+  // Cross-module handoff states (Workforce Planning -> ATS -> Onboarding)
+  const [workforceHandoff, setWorkforceHandoff] = useState<WorkforceAtsHandoffPayload | null>(null);
+  const [recentlyHiredEmployee, setRecentlyHiredEmployee] = useState<{
+    fullName: string;
+    jobTitle?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    try {
+      if (typeof window === "undefined" || !window.sessionStorage) return;
+      const raw = window.sessionStorage.getItem(ATS_PREFILL_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as WorkforceAtsHandoffPayload;
+      if (parsed && (parsed.titleAr || parsed.departmentId || parsed.sourceRequestId)) {
+        setWorkforceHandoff({
+          departmentId: parsed.departmentId || "",
+          departmentName: parsed.departmentName || "",
+          titleAr: parsed.titleAr || "",
+          requestedCount: Number(parsed.requestedCount) > 0 ? Number(parsed.requestedCount) : 1,
+          sourceRequestId: parsed.sourceRequestId || "",
+        });
+      }
+    } catch {
+      // Ignore malformed sessionStorage payload
+    }
+  }, []);
+
+  const clearWorkforceHandoff = () => {
+    setWorkforceHandoff(null);
+    try {
+      if (typeof window !== "undefined" && window.sessionStorage) {
+        window.sessionStorage.removeItem(ATS_PREFILL_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleUseWorkforceHandoff = () => {
+    if (!workforceHandoff) return;
+    const matchedDept =
+      orgUnits.find((u: OrgUnit) => u.id === workforceHandoff.departmentId) ||
+      orgUnits.find(
+        (u: OrgUnit) =>
+          Boolean(workforceHandoff.departmentName) && u.nameAr === workforceHandoff.departmentName,
+      );
+
+    setNewJob((prev) => ({
+      ...prev,
+      titleAr: workforceHandoff.titleAr || prev.titleAr,
+      departmentId: matchedDept?.id || workforceHandoff.departmentId || prev.departmentId,
+      openingsCount: workforceHandoff.requestedCount || 1,
+      descriptionAr: workforceHandoff.sourceRequestId
+        ? `شاغر محوّل من تخطيط القوى العاملة (المرجع: ${workforceHandoff.sourceRequestId})`
+        : prev.descriptionAr,
+    }));
+    setActiveTab("jobs");
+    setIsAddJobOpen(true);
+    clearWorkforceHandoff();
+  };
 
   const canManageRecruitment = ["super_admin", "hr_manager", "recruiter"].includes(currentRole);
   const canApprove = ["super_admin", "hr_manager", "finance_officer"].includes(currentRole);
@@ -516,10 +589,20 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
       return;
     }
 
+    const matchedJob = openings.find((j: JobOpeningRecord) => j.id === candidateToHire.jobId);
+    const matchedRequisition = requisitions.find(
+      (r: RecruitmentRequisition) =>
+        r.id === candidateToHire.requisitionId || r.id === matchedJob?.requisitionId,
+    );
+    const resolvedJobPositionId =
+      matchedJob?.jobPositionId || matchedRequisition?.jobPositionId || undefined;
+
     const { convertCandidateToEmployee } = domain;
     setIsConvertingCandidate(true);
     try {
-      const converted = await convertCandidateToEmployee({
+      const conversionPayload: Parameters<typeof convertCandidateToEmployee>[0] & {
+        jobPositionId?: string;
+      } = {
         candidateId: candidateToHire.id,
         firstNameAr: onboardFirstName.trim(),
         lastNameAr: onboardLastName.trim(),
@@ -531,9 +614,15 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
         basicSalary: canSetFinancialData ? onboardBasic : 0,
         housingAllowance: canSetFinancialData ? onboardHousing : 0,
         transportAllowance: canSetFinancialData ? onboardTransport : 0,
-      });
-      if (converted) setIsOnboardingModalOpen(false);
+        ...(resolvedJobPositionId ? { jobPositionId: resolvedJobPositionId } : {}),
+      };
+      const converted = await convertCandidateToEmployee(conversionPayload);
       if (converted) {
+        setRecentlyHiredEmployee({
+          fullName: `${onboardFirstName.trim()} ${onboardLastName.trim()}`.trim(),
+          jobTitle: candidateToHire.jobTitle || matchedJob?.titleAr || undefined,
+        });
+        setIsOnboardingModalOpen(false);
         setCandidateToHire(null);
       }
     } finally {
@@ -672,6 +761,105 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Workforce Planning -> ATS Handoff Banner */}
+      {workforceHandoff && (
+        <div
+          data-testid="ats-workforce-handoff-banner"
+          className="rounded-3xl border border-primary/30 bg-primary/5 p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-3">
+            <div className="h-10 w-10 rounded-2xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
+              <Briefcase className="h-5 w-5" />
+            </div>
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-black text-foreground">
+                  طلب احتياج وارد من تخطيط القوى العاملة جاهز لفتح شاغر
+                </span>
+                <Badge
+                  variant="outline"
+                  className="text-[10px] rounded-full bg-primary/10 text-primary border-primary/20 font-bold"
+                >
+                  {workforceHandoff.requestedCount ?? 1} شاغر
+                </Badge>
+                {workforceHandoff.departmentName && (
+                  <Badge variant="outline" className="text-[10px] rounded-full font-bold">
+                    {workforceHandoff.departmentName}
+                  </Badge>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground font-medium">
+                المسمى الوظيفي:{" "}
+                <strong className="text-foreground">{workforceHandoff.titleAr || "شاغر جديد"}</strong>
+                {workforceHandoff.sourceRequestId ? ` • المرجع: ${workforceHandoff.sourceRequestId}` : ""}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              size="sm"
+              onClick={handleUseWorkforceHandoff}
+              className="rounded-full text-xs font-bold gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground h-9 px-4"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              فتح نموذج الوظيفة الشاغرة مسبق التعبئة
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={clearWorkforceHandoff}
+              className="rounded-full text-xs font-bold h-9 px-3 text-muted-foreground hover:text-foreground"
+            >
+              <X className="h-3.5 w-3.5 me-1" />
+              تجاهل
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Post-Hire -> Onboarding Handoff Banner */}
+      {recentlyHiredEmployee && (
+        <div
+          data-testid="ats-post-hire-onboarding-banner"
+          className="rounded-3xl border border-emerald-500/30 bg-emerald-500/5 p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-3">
+            <div className="h-10 w-10 rounded-2xl bg-emerald-500/15 text-emerald-700 flex items-center justify-center shrink-0">
+              <UserCheck className="h-5 w-5" />
+            </div>
+            <div className="space-y-0.5">
+              <span className="text-xs font-black text-emerald-800 block">
+                تم تعيين {recentlyHiredEmployee.fullName} وإدراجه في سجل الموظفين بنجاح
+              </span>
+              <p className="text-xs text-muted-foreground font-medium">
+                {recentlyHiredEmployee.jobTitle
+                  ? `المنصب: ${recentlyHiredEmployee.jobTitle} — انتقل إلى شاشة التهيئة والمباشرة لاستكمال خطة الانضمام وتسليم العهد.`
+                  : "انتقل إلى شاشة التهيئة والمباشرة لاستكمال خطة الانضمام وتسليم العهد."}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              size="sm"
+              data-testid="ats-go-to-onboarding-btn"
+              onClick={() => navigate({ to: "/onboarding" as any })}
+              className="rounded-full text-xs font-bold gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white h-9 px-4"
+            >
+              <ArrowRight className="h-3.5 w-3.5" />
+              متابعة التهيئة والمباشرة (/onboarding)
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setRecentlyHiredEmployee(null)}
+              className="rounded-full text-xs font-bold h-9 px-2.5 text-muted-foreground"
+            >
+              <X className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Main 7 Navigation Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
@@ -1466,12 +1654,23 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
                                 </Button>
                               </div>
                             ) : (
-                              <Badge
-                                variant="outline"
-                                className="text-[9px] text-emerald-700 bg-emerald-50 rounded-full font-bold border-emerald-200"
-                              >
-                                تم التعيين
-                              </Badge>
+                              <div className="flex items-center gap-1">
+                                <Badge
+                                  variant="outline"
+                                  className="text-[9px] text-emerald-700 bg-emerald-50 rounded-full font-bold border-emerald-200"
+                                >
+                                  تم التعيين
+                                </Badge>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => navigate({ to: "/onboarding" as any })}
+                                  className="h-6 text-[9px] text-emerald-700 font-bold px-2 rounded-full hover:bg-emerald-50"
+                                  title="متابعة التهيئة والمباشرة"
+                                >
+                                  المباشرة ←
+                                </Button>
+                              </div>
                             )}
                           </div>
                         </div>
@@ -1534,6 +1733,17 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
                             className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white rounded-full font-bold"
                           >
                             تعيين
+                          </Button>
+                        )}
+                        {cand.stage === "hired" && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => navigate({ to: "/onboarding" as any })}
+                            className="h-7 text-xs border-emerald-500/40 text-emerald-700 hover:bg-emerald-50 rounded-full font-bold gap-1"
+                          >
+                            <ArrowRight className="h-3 w-3" />
+                            المباشرة
                           </Button>
                         )}
                       </td>
@@ -2288,17 +2498,53 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-2 pt-1">
-              <input
-                type="checkbox"
-                id="consentCheck"
-                checked={applicantConsent}
-                onChange={(e) => setApplicantConsent(e.target.checked)}
-                className="h-4 w-4 rounded border-border/80 text-primary"
-              />
-              <label htmlFor="consentCheck" className="text-[11px] text-muted-foreground">
-                الموافقة الصريحة على معالجة البيانات وفق نظام حماية البيانات الشخصية (PDPL) *
-              </label>
+            <div className="space-y-2 pt-1">
+              <div className="flex items-start justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="consentCheck"
+                    checked={applicantConsent}
+                    onChange={(e) => setApplicantConsent(e.target.checked)}
+                    className="h-4 w-4 rounded border-border/80 text-primary"
+                  />
+                  <label htmlFor="consentCheck" className="text-[11px] text-muted-foreground">
+                    الموافقة الصريحة على معالجة البيانات وفق نظام حماية البيانات الشخصية (PDPL) *
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  data-testid="recruitment-pdpl-notice-toggle"
+                  aria-expanded={showPdplNotice}
+                  onClick={() => setShowPdplNotice((prev) => !prev)}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  {showPdplNotice ? "إخفاء إشعار الخصوصية" : "ملخص إشعار الخصوصية (PDPL)"}
+                </button>
+              </div>
+
+              {showPdplNotice && (
+                <div
+                  data-testid="recruitment-pdpl-notice-summary"
+                  className="rounded-2xl border border-indigo-200/80 dark:border-indigo-800/60 bg-indigo-50/50 dark:bg-indigo-950/20 p-3 text-[11px] text-muted-foreground space-y-1.5 leading-relaxed"
+                >
+                  <p className="font-bold text-foreground flex items-center gap-1.5">
+                    <ShieldCheck className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+                    إشعار الخصوصية للمرشحين (المادة 12 من نظام حماية البيانات الشخصية — سدايا)
+                  </p>
+                  <p>
+                    • <strong>الغرض:</strong> تقييم طلبك للوظيفة وإجراءات التوظيف والمقابلات دون بيع بياناتك أو مشاركتها لأغراض تسويقية.
+                  </p>
+                  <p>
+                    • <strong>مدة الاحتفاظ:</strong> {evaluateErasureEligibility("candidate_talent_pool").explanationAr}
+                  </p>
+                  <p>
+                    • <strong>الحقوق والشكوى:</strong> يحق لك طلب الوصول أو التصحيح أو الإتلاف أو سحب الموافقة خلال{" "}
+                    <strong>{PDPL_DSAR_SLA_DAYS} يوماً تقويمياً</strong>، كما يحق لك التقدم بشكوى لدى الهيئة السعودية للبيانات والذكاء الاصطناعي (<strong>سدايا — sdaia.gov.sa</strong>).
+                  </p>
+                </div>
+              )}
             </div>
           </div>
 

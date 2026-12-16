@@ -467,6 +467,102 @@ export const API_SCOPES_CATALOG: ApiScopeDefinition[] = [
 ];
 
 // ============================================================================
+// REGIONAL GCC STATUTORY CONNECTOR CATALOG (UAE: AE & KUWAIT: KW)
+// ============================================================================
+
+export interface RegionalStatutoryConnectorDefinition {
+  connectorType: string;
+  providerCode: string;
+  countryCode: "AE" | "KW";
+  nameAr: string;
+  nameEn: string;
+  category: ConnectorCategory;
+  defaultStatus: ConnectorStatus;
+  endpoint: string;
+  supportedOperations: readonly string[];
+  requiredConfigFields: readonly string[];
+  legalReference: string;
+}
+
+export const GCC_REGIONAL_CONNECTOR_CATALOG: readonly RegionalStatutoryConnectorDefinition[] = [
+  {
+    connectorType: "mohre_ae",
+    providerCode: "MOHRE_AE",
+    countryCode: "AE",
+    nameAr: "وزارة الموارد البشرية والتوطين الإماراتية (MOHRE)",
+    nameEn: "UAE Ministry of Human Resources & Emiratisation (MOHRE)",
+    category: "gov_hr",
+    defaultStatus: "not_configured",
+    endpoint: "https://api.mohre.gov.ae/v1",
+    supportedOperations: ["sync_labor_contracts", "verify_work_permits", "submit_emiratisation_status"],
+    requiredConfigFields: ["establishment_id", "api_key"],
+    legalReference: "UAE Federal Decree-Law 33/2021 (Labor Law)",
+  },
+  {
+    connectorType: "cbuae_wps",
+    providerCode: "CBUAE_WPS",
+    countryCode: "AE",
+    nameAr: "نظام حماية الأجور الإماراتي (CBUAE WPS)",
+    nameEn: "UAE Central Bank Wage Protection System (WPS SIF)",
+    category: "gov_payroll",
+    defaultStatus: "not_configured",
+    endpoint: "https://wps.centralbank.ae/api/v1",
+    supportedOperations: ["generate_sif_batch", "validate_routing_codes", "submit_wps_file"],
+    requiredConfigFields: ["establishment_id", "api_key"],
+    legalReference: "UAE Ministerial Resolution 598/2022 & CBUAE WPS SIF Spec",
+  },
+  {
+    connectorType: "gpssa_ae",
+    providerCode: "GPSSA_AE",
+    countryCode: "AE",
+    nameAr: "الهيئة العامة للمعاشات والتأمينات الاجتماعية (GPSSA)",
+    nameEn: "UAE General Pension & Social Security Authority (GPSSA)",
+    category: "gov_payroll",
+    defaultStatus: "not_configured",
+    endpoint: "https://api.gpssa.gov.ae/v1",
+    supportedOperations: ["submit_monthly_contributions", "register_emirati_insured"],
+    requiredConfigFields: ["establishment_id", "api_key"],
+    legalReference: "UAE Federal Decree-Law 57/2023 (GPSSA 11%/15%, 70k AED Cap)",
+  },
+  {
+    connectorType: "pam_kw",
+    providerCode: "PAM_KW",
+    countryCode: "KW",
+    nameAr: "الهيئة العامة للقوى العاملة الكويتية (PAM)",
+    nameEn: "Kuwait Public Authority for Manpower (PAM / Ashal)",
+    category: "gov_hr",
+    defaultStatus: "not_configured",
+    endpoint: "https://api.manpower.gov.kw/v1",
+    supportedOperations: ["sync_work_permits", "submit_salary_certificate", "verify_civil_id"],
+    requiredConfigFields: ["establishment_id", "api_key"],
+    legalReference: "Kuwait Private Sector Labor Law 6/2010 & PAM Ashal Portal",
+  },
+  {
+    connectorType: "pifss_kw",
+    providerCode: "PIFSS_KW",
+    countryCode: "KW",
+    nameAr: "المؤسسة العامة للتأمينات الاجتماعية الكويتية (PIFSS)",
+    nameEn: "Kuwait Public Institution for Social Security (PIFSS)",
+    category: "gov_payroll",
+    defaultStatus: "not_configured",
+    endpoint: "https://api.pifss.gov.kw/v1",
+    supportedOperations: ["submit_monthly_pifss_return", "register_kuwaiti_insured"],
+    requiredConfigFields: ["establishment_id", "api_key"],
+    legalReference: "Kuwait PIFSS Law 61/1976 (10.5%/11.5%, 2,750 KWD Cap)",
+  },
+] as const;
+
+export function getRegionalStatutoryConnectorsByCountry(
+  countryCode?: string
+): RegionalStatutoryConnectorDefinition[] {
+  if (!countryCode || countryCode === "all") {
+    return [...GCC_REGIONAL_CONNECTOR_CATALOG];
+  }
+  const normalized = countryCode.trim().toUpperCase();
+  return GCC_REGIONAL_CONNECTOR_CATALOG.filter((c) => c.countryCode === normalized);
+}
+
+// ============================================================================
 // CRYPTO & VALIDATION HELPERS
 // ============================================================================
 
@@ -540,7 +636,23 @@ export function validateConnectorConfig(
     case "muqeem":
     case "gosi":
     case "mudad":
-      if (!config.establishment_id && !config.cr_number) {
+    case "mohre":
+    case "mohre_ae":
+    case "cbuae_wps":
+    case "ae_wps":
+    case "gpssa":
+    case "gpssa_ae":
+    case "pam":
+    case "pam_kw":
+    case "pifss":
+    case "pifss_kw":
+    case "kw_wps":
+      if (
+        !config.establishment_id &&
+        !config.cr_number &&
+        !config.mohre_establishment_id &&
+        !config.employer_code
+      ) {
         missing.push("establishment_id / cr_number (رقم المنشأة أو السجل التجاري)");
       }
       if (!config.api_key && !config.client_secret) {

@@ -6,6 +6,7 @@
 
 import {
   EGYPT_SOURCES,
+  EGYPT_NOSI_2026_LIMITS,
   EGYPT_TAX_BRACKETS,
   EGYPT_TAX_BRACKETS_2027,
   calculateEgyptPayrollTax,
@@ -25,7 +26,13 @@ import {
 } from "./saudi-arabia";
 import { QATAR_SOURCES, calculateQatarSocialInsurance } from "./qatar";
 import { OMAN_SOURCES, calculateOmanSocialInsurance } from "./oman";
-import { BAHRAIN_SOURCES, calculateBahrainSocialInsurance } from "./bahrain";
+import {
+  BAHRAIN_SOURCES,
+  BAHRAIN_SIO_RULE_VERSIONS,
+  calculateBahrainSocialInsurance,
+  type BahrainSocialInsuranceOptions,
+  type BahrainSocialInsuranceResult,
+} from "./bahrain";
 import { UAE_SOURCES, calculateUaeSocialInsurance } from "./united-arab-emirates";
 import { KUWAIT_SOURCES, calculateKuwaitSocialInsurance } from "./kuwait";
 import { parseValidDate, roundHalfUp, sanitizeNonNegativeNumber } from "./numeric-guards";
@@ -322,6 +329,32 @@ export const VERSIONED_STATUTORY_RULE_REGISTRY: Record<string, StatutoryRuleSetV
     },
     legalReference: "NOSI Law 148/2019 & ETA Law 7/2024",
   },
+  "EG-2026-V1": {
+    countryCode: "EG",
+    versionCode: "EG-2026-V1",
+    versionNameAr: "حزمة التأمينات والضرائب المصرية 2026 (حد أدنى 2,700 وسقف 16,700 ج.م)",
+    versionNameEn: "Egypt Statutory & NOSI Pack 2026 (2,700 Floor / 16,700 Ceiling)",
+    effectiveFrom: "2026-01-01",
+    effectiveTo: "2026-12-31",
+    status: "verified",
+    socialInsurance: {
+      nationalEmployeeRate: 0.11,
+      nationalEmployerRate: 0.1875,
+      expatEmployeeRate: 0.11,
+      expatEmployerRate: 0.1875,
+      minWageBasisNational: 2700,
+      minWageBasisExpat: 2700,
+      maxWageBasis: 16700,
+      specialEmployeeRate: 0.0005,
+      specialEmployerRate: 0.01,
+    },
+    tax: {
+      enabled: true,
+      personalExemptionAnnual: 20000,
+      brackets: EGYPT_TAX_BRACKETS,
+    },
+    legalReference: "NOSI Law 148/2019 Annual Escalation 2026 (2,700-16,700 EGP) & ETA Law 7/2024",
+  },
   "EG-2027-V1": {
     countryCode: "EG",
     versionCode: "EG-2027-V1",
@@ -458,6 +491,28 @@ export const VERSIONED_STATUTORY_RULE_REGISTRY: Record<string, StatutoryRuleSetV
     tax: { enabled: false, personalExemptionAnnual: 0, brackets: [] },
     legalReference: "Bahrain SIO Law 24/1976 & Labor Law 36/2012",
   },
+  "BH-2026-V1": {
+    countryCode: "BH",
+    versionCode: "BH-2026-V1",
+    versionNameAr: "حزمة التأمينات البحرينية 2026 (نسبة صاحب العمل 19% للبحرينيين)",
+    versionNameEn: "Bahrain SIO Pack 2026 (19% Employer Rate)",
+    effectiveFrom: "2026-01-01",
+    effectiveTo: null,
+    status: "verified",
+    socialInsurance: {
+      nationalEmployeeRate: 0.08,
+      nationalEmployerRate: 0.19,
+      expatEmployeeRate: 0.01,
+      expatEmployerRate: 0.03,
+      minWageBasisNational: 100,
+      minWageBasisExpat: 50,
+      maxWageBasis: 4000,
+      specialEmployeeRate: 0,
+      specialEmployerRate: 0,
+    },
+    tax: { enabled: false, personalExemptionAnnual: 0, brackets: [] },
+    legalReference: "Bahrain SIO Law 14/2022 2026 Escalation (19% Employer) & Labor Law 36/2012",
+  },
   "AE-2024-V1": {
     countryCode: "AE",
     versionCode: "AE-2024-V1",
@@ -516,6 +571,7 @@ export function resolveStatutoryRuleSet(
   const candidates = Object.values(VERSIONED_STATUTORY_RULE_REGISTRY).filter(
     (r) =>
       r.countryCode === country &&
+      (r.status === "active" || r.status === "scheduled") &&
       r.effectiveFrom <= effectiveDate &&
       (r.effectiveTo === null || r.effectiveTo >= effectiveDate)
   );
@@ -1361,7 +1417,9 @@ export function createImmutablePayrollStatutorySnapshot(params: {
     socialInsuranceEmployee = si.totalEmployeeDeduction;
     socialInsuranceEmployer = si.employerContribution;
   } else if (countryCode === "BH") {
-    const si = calculateBahrainSocialInsurance(safeGrossWage, isNational);
+    const si = calculateBahrainSocialInsurance(safeGrossWage, isNational, {
+      ruleVersion: ruleSet.versionCode,
+    });
     insurableWage = si.insurableWage;
     socialInsuranceEmployee = si.totalEmployeeDeduction;
     socialInsuranceEmployer = si.employerContribution;
@@ -1725,8 +1783,11 @@ export function sanitizeStatutoryLogPayload<T extends Record<string, unknown>>(p
 }
 
 // Re-exports
+export * from "./ksa-2026-compliance";
+
 export {
   EGYPT_SOURCES,
+  EGYPT_NOSI_2026_LIMITS,
   EGYPT_TAX_BRACKETS,
   EGYPT_TAX_BRACKETS_2027,
   calculateEgyptPayrollTax,
@@ -1743,7 +1804,10 @@ export {
   OMAN_SOURCES,
   calculateOmanSocialInsurance,
   BAHRAIN_SOURCES,
+  BAHRAIN_SIO_RULE_VERSIONS,
   calculateBahrainSocialInsurance,
+  type BahrainSocialInsuranceOptions,
+  type BahrainSocialInsuranceResult,
   type EgyptTaxBracket,
   type EgyptTaxBracketSlice,
   type StatutoryRuleMetadata,

@@ -102,6 +102,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { name: "theme-color", content: "#0f172a" },
       { title: "MadarX | منظومة العمل المتكاملة - Enterprise Workforce Platform" },
       {
         name: "description",
@@ -133,6 +134,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       { rel: "icon", href: "/favicon.png", type: "image/png" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
     ],
   }),
   shellComponent: RootShell,
@@ -157,6 +159,30 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+
+  useEffect(() => {
+    if (!import.meta.env.PROD) return;
+    if (typeof window === "undefined" || typeof navigator === "undefined") return;
+    if (!("serviceWorker" in navigator)) return;
+
+    const registerServiceWorker = () => {
+      try {
+        void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
+          // Non-fatal: SW registration can be blocked in private/restricted browsers
+        });
+      } catch {
+        // Ignore registration errors in unsupported environments
+      }
+    };
+
+    if (document.readyState === "complete") {
+      registerServiceWorker();
+      return undefined;
+    }
+
+    window.addEventListener("load", registerServiceWorker, { once: true });
+    return () => window.removeEventListener("load", registerServiceWorker);
+  }, []);
 
   return (
     <MaterialDesignProvider>

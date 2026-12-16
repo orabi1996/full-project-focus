@@ -31,6 +31,17 @@ export const EGYPT_SOURCES: Record<string, StatutoryRuleMetadata> = {
     ruleVersion: "EG-NOSI-2024.1",
     notes: "الحد الأدنى لأجر الاشتراك 2,000 ج.م والحد الأقصى 12,600 ج.م لعام 2024 ومحدث وفق قرارات مجلس إدارة الهيئة.",
   },
+  socialInsurance2026: {
+    ruleCode: "EG_NOSI_LAW_148_2026",
+    sourceAuthority: "الهيئة القومية للتأمين الاجتماعي (NOSI)",
+    sourceTitle: "قرار الهيئة القومية للتأمين الاجتماعي برفع حدي أجر الاشتراك التأميني لعام 2026 (قانون 148 لسنة 2019)",
+    publicationRef: "قرار مجلس إدارة الهيئة القومية للتأمين الاجتماعي الساري اعتباراً من 1 يناير 2026",
+    sourceUrl: "https://www.nosi.gov.eg",
+    effectiveFrom: "2026-01-01",
+    verifiedAt: "2026-01-01T00:00:00Z",
+    ruleVersion: "EG-2026-V1",
+    notes: "الحد الأدنى لأجر الاشتراك 2,700 ج.م والحد الأقصى 16,700 ج.م لعام 2026 (نسب الاشتراك 11% موظف و18.75% صاحب عمل).",
+  },
   incomeTax: {
     ruleCode: "EG_ETA_LAW_7",
     sourceAuthority: "مصلحة الضرائب المصرية (ETA)",
@@ -171,6 +182,17 @@ export function calculateEgyptPayrollTax(
   };
 }
 
+export const EGYPT_NOSI_2026_LIMITS = {
+  ruleVersion: "EG-2026-V1",
+  minWageBasis: 2700,
+  maxWageBasis: 16700,
+  employeeRate: 0.11,
+  employerRate: 0.1875,
+  martyrsFundRate: 0.0005,
+  emergencyFundRate: 0.01,
+  effectiveFrom: "2026-01-01",
+} as const;
+
 export function calculateEgyptSocialInsurance(
   grossWage: number,
   options?: {
@@ -188,6 +210,7 @@ export function calculateEgyptSocialInsurance(
   totalEmployerCost: number;
   ruleVersion: string;
 } {
+  const is2026 = options?.ruleVersion === "EG-2026-V1";
   const is2027 =
     options?.ruleVersion === "EG-2027-V1" ||
     (options?.effectiveDate && options.effectiveDate >= "2027-01-01" && !options?.ruleVersion);
@@ -207,8 +230,8 @@ export function calculateEgyptSocialInsurance(
     };
   }
 
-  const minBasis = is2027 ? 2300 : 2000;
-  const maxBasis = is2027 ? 14500 : 12600;
+  const minBasis = is2026 ? EGYPT_NOSI_2026_LIMITS.minWageBasis : is2027 ? 2300 : 2000;
+  const maxBasis = is2026 ? EGYPT_NOSI_2026_LIMITS.maxWageBasis : is2027 ? 14500 : 12600;
   const insurableWage = roundHalfUp(Math.min(maxBasis, Math.max(minBasis, safeGrossWage)), 2);
 
   const employeeRate = 0.11; // 11%

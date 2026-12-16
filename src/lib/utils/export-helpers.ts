@@ -186,3 +186,302 @@ export function generateWPSSIFFile(
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
+
+// ============================================================================
+// SAUDI BANK WPS TEMPLATES (7 MAJOR SAUDI BANKS) & MUDAD SALARY PARITY GUARD
+// ============================================================================
+
+export type SaudiWpsBankKey =
+  | "alrajhi"
+  | "snb"
+  | "alinma"
+  | "riyad"
+  | "sab"
+  | "anb"
+  | "bsf";
+
+export interface SaudiBankWpsTemplate {
+  key: SaudiWpsBankKey;
+  bankCode: string;
+  sarieCode: string;
+  swiftBic: string;
+  nameAr: string;
+  nameEn: string;
+  fileExtension: "txt" | "csv" | "sif";
+  delimiter: "," | "|" | "\t";
+  encoding: "UTF-8" | "WINDOWS-1256";
+  headerPrefix: string;
+  recordPrefix: string;
+  requiresMolId: boolean;
+  requiresBankReferenceColumn: boolean;
+  maxBatchRecords: number;
+  columns: readonly string[];
+  formatFileName: (establishmentId: string, salaryYearMonth: string) => string;
+}
+
+const STANDARD_MUDAD_WPS_COLUMNS = [
+  "RECORD_TYPE",
+  "EMPLOYEE_ID_OR_IQAMA",
+  "IBAN",
+  "EMPLOYEE_NAME",
+  "BANK_CODE",
+  "BASIC_SALARY",
+  "HOUSING_ALLOWANCE",
+  "OTHER_EARNINGS",
+  "DEDUCTIONS",
+  "NET_SALARY",
+] as const;
+
+export const SAUDI_BANK_WPS_TEMPLATES: Record<SaudiWpsBankKey, SaudiBankWpsTemplate> = {
+  alrajhi: {
+    key: "alrajhi",
+    bankCode: "RJHI",
+    sarieCode: "80",
+    swiftBic: "RJHISARI",
+    nameAr: "مصرف الراجحي",
+    nameEn: "Al Rajhi Bank",
+    fileExtension: "txt",
+    delimiter: ",",
+    encoding: "UTF-8",
+    headerPrefix: "SCR",
+    recordPrefix: "EDR",
+    requiresMolId: true,
+    requiresBankReferenceColumn: true,
+    maxBatchRecords: 20000,
+    columns: STANDARD_MUDAD_WPS_COLUMNS,
+    formatFileName: (estId, ym) => `WPS_RJHI_${estId}_${ym}.txt`,
+  },
+  snb: {
+    key: "snb",
+    bankCode: "NCBK",
+    sarieCode: "10",
+    swiftBic: "NCBKSAJE",
+    nameAr: "البنك الأهلي السعودي (SNB)",
+    nameEn: "Saudi National Bank (SNB)",
+    fileExtension: "sif",
+    delimiter: ",",
+    encoding: "UTF-8",
+    headerPrefix: "SCR",
+    recordPrefix: "EDR",
+    requiresMolId: true,
+    requiresBankReferenceColumn: true,
+    maxBatchRecords: 25000,
+    columns: STANDARD_MUDAD_WPS_COLUMNS,
+    formatFileName: (estId, ym) => `WPS_NCBK_${estId}_${ym}.sif`,
+  },
+  alinma: {
+    key: "alinma",
+    bankCode: "INMA",
+    sarieCode: "05",
+    swiftBic: "INMASARI",
+    nameAr: "مصرف الإنماء",
+    nameEn: "Alinma Bank",
+    fileExtension: "csv",
+    delimiter: ",",
+    encoding: "UTF-8",
+    headerPrefix: "SCR",
+    recordPrefix: "EDR",
+    requiresMolId: true,
+    requiresBankReferenceColumn: false,
+    maxBatchRecords: 15000,
+    columns: STANDARD_MUDAD_WPS_COLUMNS,
+    formatFileName: (estId, ym) => `WPS_INMA_${estId}_${ym}.csv`,
+  },
+  riyad: {
+    key: "riyad",
+    bankCode: "RIBL",
+    sarieCode: "20",
+    swiftBic: "RIBLSARI",
+    nameAr: "بنك الرياض",
+    nameEn: "Riyad Bank",
+    fileExtension: "txt",
+    delimiter: ",",
+    encoding: "UTF-8",
+    headerPrefix: "SCR",
+    recordPrefix: "EDR",
+    requiresMolId: true,
+    requiresBankReferenceColumn: true,
+    maxBatchRecords: 20000,
+    columns: STANDARD_MUDAD_WPS_COLUMNS,
+    formatFileName: (estId, ym) => `WPS_RIBL_${estId}_${ym}.txt`,
+  },
+  sab: {
+    key: "sab",
+    bankCode: "SABB",
+    sarieCode: "45",
+    swiftBic: "SABBSARI",
+    nameAr: "البنك السعودي الأول (SAB)",
+    nameEn: "Saudi Awwal Bank (SAB)",
+    fileExtension: "sif",
+    delimiter: ",",
+    encoding: "UTF-8",
+    headerPrefix: "SCR",
+    recordPrefix: "EDR",
+    requiresMolId: true,
+    requiresBankReferenceColumn: true,
+    maxBatchRecords: 20000,
+    columns: STANDARD_MUDAD_WPS_COLUMNS,
+    formatFileName: (estId, ym) => `WPS_SABB_${estId}_${ym}.sif`,
+  },
+  anb: {
+    key: "anb",
+    bankCode: "ARNB",
+    sarieCode: "30",
+    swiftBic: "ARNBSARI",
+    nameAr: "البنك العربي الوطني (ANB)",
+    nameEn: "Arab National Bank (ANB)",
+    fileExtension: "txt",
+    delimiter: ",",
+    encoding: "UTF-8",
+    headerPrefix: "SCR",
+    recordPrefix: "EDR",
+    requiresMolId: true,
+    requiresBankReferenceColumn: false,
+    maxBatchRecords: 15000,
+    columns: STANDARD_MUDAD_WPS_COLUMNS,
+    formatFileName: (estId, ym) => `WPS_ARNB_${estId}_${ym}.txt`,
+  },
+  bsf: {
+    key: "bsf",
+    bankCode: "BSFR",
+    sarieCode: "55",
+    swiftBic: "BSFRSARI",
+    nameAr: "البنك السعودي الفرنسي (BSF)",
+    nameEn: "Banque Saudi Fransi (BSF)",
+    fileExtension: "csv",
+    delimiter: ",",
+    encoding: "UTF-8",
+    headerPrefix: "SCR",
+    recordPrefix: "EDR",
+    requiresMolId: true,
+    requiresBankReferenceColumn: true,
+    maxBatchRecords: 15000,
+    columns: STANDARD_MUDAD_WPS_COLUMNS,
+    formatFileName: (estId, ym) => `WPS_BSFR_${estId}_${ym}.csv`,
+  },
+};
+
+export function buildSaudiBankWPSContent(
+  bankKey: SaudiWpsBankKey,
+  options: Omit<WPSExportOptions, "employerBankCode"> & { employerBankCode?: string },
+): string {
+  const template = SAUDI_BANK_WPS_TEMPLATES[bankKey];
+  return buildWPSSIFContent({
+    ...options,
+    employerBankCode: options.employerBankCode || template.bankCode,
+  });
+}
+
+export const MUDAD_JUSTIFICATION_CODES = {
+  UNPAID_LEAVE: "إجازة غير مدفوعة الأجر",
+  ABSENCE_DEDUCTION: "خصم غياب أو تأخير",
+  LOAN_INSTALLMENT: "قسط سلفة أو قرض موثق",
+  DISCIPLINARY_PENALTY: "جزاء تأديبي وفق لائحة تنظيم العمل",
+  MID_MONTH_JOIN_OR_EXIT: "التحاق أو إنهاء خدمة خلال الشهر",
+  GOSI_OR_STATUTORY_ADJUSTMENT: "تسوية تأمينات اجتماعية أو استقطاع نظامي",
+  COURT_GARNISHMENT: "استقطاع بأمر قضائي أو نفقة",
+  MEDICAL_OR_SICK_LEAVE_REDUCTION: "تخفيض أجر إجازة مرضية (المادة 117)",
+} as const;
+
+export type MudadJustificationCode = keyof typeof MUDAD_JUSTIFICATION_CODES;
+
+export interface MudadSalaryParityResult {
+  valid: boolean;
+  requiresJustification: boolean;
+  hasValidJustification: boolean;
+  contractedSalary: number;
+  netPay: number;
+  varianceAmount: number;
+  dropPercent: number;
+  justificationCode: MudadJustificationCode | null;
+  status: "compliant" | "justified" | "blocked";
+  messageAr: string;
+}
+
+/**
+ * Validates Mudad WPS salary parity between contracted salary (GOSI/Qiwa) and actual net pay.
+ * Flags any net pay drop strictly exceeding 20% and requires a valid Mudad justification code.
+ */
+export function validateMudadSalaryParity(
+  contractedSalary: number,
+  netPay: number,
+  justificationCode?: string | null,
+): MudadSalaryParityResult {
+  const safeContracted =
+    typeof contractedSalary === "number" && Number.isFinite(contractedSalary) && contractedSalary > 0
+      ? contractedSalary
+      : 0;
+  const safeNet =
+    typeof netPay === "number" && Number.isFinite(netPay) && netPay >= 0 ? netPay : 0;
+
+  if (safeContracted <= 0) {
+    return {
+      valid: false,
+      requiresJustification: false,
+      hasValidJustification: false,
+      contractedSalary: safeContracted,
+      netPay: safeNet,
+      varianceAmount: 0,
+      dropPercent: 0,
+      justificationCode: null,
+      status: "blocked",
+      messageAr: "الأجر المسجل في العقد يجب أن يكون أكبر من صفر لإجراء مطابقة مدد.",
+    };
+  }
+
+  const varianceAmount = Math.round((safeNet - safeContracted) * 100) / 100;
+  const rawDropPct =
+    safeNet < safeContracted ? ((safeContracted - safeNet) / safeContracted) * 100 : 0;
+  const dropPercent = Math.round(rawDropPct * 100) / 100;
+  const requiresJustification = rawDropPct > 20;
+
+  const normalizedCode =
+    typeof justificationCode === "string" ? justificationCode.trim().toUpperCase() : "";
+  const isValidCode =
+    normalizedCode.length > 0 &&
+    Object.prototype.hasOwnProperty.call(MUDAD_JUSTIFICATION_CODES, normalizedCode);
+  const resolvedCode = isValidCode ? (normalizedCode as MudadJustificationCode) : null;
+
+  if (!requiresJustification) {
+    return {
+      valid: true,
+      requiresJustification: false,
+      hasValidJustification: isValidCode,
+      contractedSalary: safeContracted,
+      netPay: safeNet,
+      varianceAmount,
+      dropPercent,
+      justificationCode: resolvedCode,
+      status: "compliant",
+      messageAr: "صافي الراتب مطابق لضوابط منصة مدد (نسبة الانخفاض لا تتجاوز 20%).",
+    };
+  }
+
+  if (resolvedCode) {
+    return {
+      valid: true,
+      requiresJustification: true,
+      hasValidJustification: true,
+      contractedSalary: safeContracted,
+      netPay: safeNet,
+      varianceAmount,
+      dropPercent,
+      justificationCode: resolvedCode,
+      status: "justified",
+      messageAr: `انخفاض صافي الراتب بنسبة ${dropPercent}% مبرر برمز مدد المعتمد (${resolvedCode}: ${MUDAD_JUSTIFICATION_CODES[resolvedCode]}).`,
+    };
+  }
+
+  return {
+    valid: false,
+    requiresJustification: true,
+    hasValidJustification: false,
+    contractedSalary: safeContracted,
+    netPay: safeNet,
+    varianceAmount,
+    dropPercent,
+    justificationCode: null,
+    status: "blocked",
+    messageAr: `تنبيه منصة مدد: انخفاض صافي الراتب بنسبة ${dropPercent}% يتجاوز الحد المسموح (20%) ويتطلب رمز تبرير معتمد.`,
+  };
+}

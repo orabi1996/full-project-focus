@@ -12,9 +12,48 @@ interface BiometricPunchPayload {
   longitude?: unknown;
 }
 
+interface BiometricDeviceRecord {
+  device_id: string;
+  device_token: string | null;
+  device_token_hash?: string | null;
+  company_id?: string | null;
+  status: string;
+  auto_approve: boolean;
+  total_punches: number | null;
+  work_location_id: string | null;
+}
+
+export interface BiometricRateLimitResult {
+  allowed: boolean;
+  remaining: number;
+  limit: number;
+  retryAfterSeconds: number;
+}
+
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEFAULT_TIMEZONE = "Asia/Riyadh";
 const DUPLICATE_DEBOUNCE_WINDOW_MS = 60 * 1000;
+
+export const MAX_PUNCHES_PER_MINUTE = 60;
+export const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+
+const MAX_TRACKED_RATE_LIMIT_KEYS = 5_000;
+const defaultRateLimitStore = new Map<string, number[]>();
+
+/**
+ * Computes lowercase SHA-256 hex digest using the Web Crypto API.
+ * Compatible with both Node.js (v20+) and Cloudflare Workers runtimes.
+ */
+export async function sha256Hex(token: string): Promise<string> {
+  const bytes = new TextEncoder().encode(token);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const view = new Uint8Array(digest);
+  let hex = "";
+  for (let i = 0; i < view.length; i += 1) {
+    hex += view[i].toString(16).padStart(2, "0");
+  }
+  return hex;
+}
 
 function constantTimeTokenMatch(expected: string, provided: string): boolean {
   if (!expected || !provided) return false;
@@ -27,6 +66,109 @@ function constantTimeTokenMatch(expected: string, provided: string): boolean {
     diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
   }
   return diff === 0;
+}
+
+/**
+ * Verifies a biometric terminal token against `device.device_token_hash` (SHA-256 hex)
+ * using constant-time comparison, with a safe constant-time fallback to legacy
+ * `device.device_token` only when `device_token_hash` has not yet been populated.
+ */
+export async function verifyDeviceToken(
+  device: Pick<BiometricDeviceRecord, "device_token_hash" | "device_token">,
+  providedToken: string,
+): Promise<boolean> {
+  if (!providedToken) return false;
+
+  const storedHash = String(device.device_token_hash ?? "")
+    .trim()
+    .toLowerCase();
+  if (storedHash) {
+    const providedHash = await sha256Hex(providedToken);
+    return constantTimeTokenMatch(storedHash, providedHash);
+  }
+
+  const legacyToken = String(device.device_token ?? "").trim();
+  if (!legacyToken) return false;
+  return constantTimeTokenMatch(legacyToken, providedToken);
+}
+
+/**
+ * Lightweight sliding-window rate limiter keyed by device ID or client IP.
+ * Defaults to MAX_PUNCHES_PER_MINUTE (60) requests per 60-second window.
+ */
+export function checkBiometricRateLimit(
+  key: string,
+  options?: {
+    now?: number;
+    limit?: number;
+    windowMs?: number;
+    store?: Map<string, number[]>;
+  },
+): BiometricRateLimitResult {
+  const now = options?.now ?? Date.now();
+  const limit = options?.limit ?? MAX_PUNCHES_PER_MINUTE;
+  const windowMs = options?.windowMs ?? RATE_LIMIT_WINDOW_MS;
+  const store = options?.store ?? defaultRateLimitStore;
+  const normalizedKey = key.trim() || "anonymous";
+  const windowStart = now - windowMs;
+
+  const existing = store.get(normalizedKey) ?? [];
+  const recent = existing.filter((ts) => ts > windowStart);
+
+  if (recent.length >= limit) {
+    store.set(normalizedKey, recent);
+    const oldestInWindow = recent[0] ?? now;
+    const retryAfterMs = Math.max(1_000, oldestInWindow + windowMs - now);
+    return {
+      allowed: false,
+      remaining: 0,
+      limit,
+      retryAfterSeconds: Math.ceil(retryAfterMs / 1_000),
+    };
+  }
+
+  if (!store.has(normalizedKey) && store.size >= MAX_TRACKED_RATE_LIMIT_KEYS) {
+    for (const [trackedKey, timestamps] of store.entries()) {
+      const active = timestamps.filter((ts) => ts > windowStart);
+      if (active.length === 0) {
+        store.delete(trackedKey);
+      } else {
+        store.set(trackedKey, active);
+      }
+    }
+    if (store.size >= MAX_TRACKED_RATE_LIMIT_KEYS) {
+      const oldestKey = store.keys().next().value;
+      if (oldestKey !== undefined) {
+        store.delete(oldestKey);
+      }
+    }
+  }
+
+  recent.push(now);
+  store.set(normalizedKey, recent);
+
+  return {
+    allowed: true,
+    remaining: Math.max(0, limit - recent.length),
+    limit,
+    retryAfterSeconds: 0,
+  };
+}
+
+function extractClientIp(request: Request): string {
+  const cfIp = request.headers.get("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp;
+
+  const forwardedFor = request.headers.get("x-forwarded-for")?.trim();
+  if (forwardedFor) {
+    const firstHop = forwardedFor.split(",")[0]?.trim();
+    if (firstHop) return firstHop;
+  }
+
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+
+  return "unknown";
 }
 
 function parseCoordinate(value: unknown, min: number, max: number): number | null | "invalid" {
@@ -62,7 +204,9 @@ function formatWorkDateInTimeZone(isoTimestamp: string, timeZone = DEFAULT_TIMEZ
  *   { device_id, token, employee_no, punch_type: "in" | "out", punch_time? }
  *
  * Security & correctness invariants:
- * - Constant-time device token verification.
+ * - Per-device / per-IP sliding-window rate limiting (MAX_PUNCHES_PER_MINUTE = 60).
+ * - Constant-time SHA-256 device token verification against `device_token_hash`
+ *   (with safe constant-time fallback to legacy `device_token` during migration).
  * - Strict tenant isolation: employees are resolved strictly within the
  *   authenticated device's company_id (resolved from the device or its bound
  *   work location).
@@ -75,6 +219,8 @@ export const Route = createFileRoute("/api/public/biometric/punch")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        const clientIp = extractClientIp(request);
+
         let rawPayload: unknown;
         try {
           rawPayload = await request.json();
@@ -88,6 +234,23 @@ export const Route = createFileRoute("/api/public/biometric/punch")({
         const payload = rawPayload as BiometricPunchPayload;
 
         const deviceId = String(payload.device_id ?? "").trim();
+        const rateLimitKey = deviceId ? `device:${deviceId}` : `ip:${clientIp}`;
+        const rateLimit = checkBiometricRateLimit(rateLimitKey);
+        if (!rateLimit.allowed) {
+          return json(
+            {
+              error: "rate limit exceeded",
+              retry_after_seconds: rateLimit.retryAfterSeconds,
+            },
+            429,
+            {
+              "retry-after": String(rateLimit.retryAfterSeconds),
+              "x-ratelimit-limit": String(rateLimit.limit),
+              "x-ratelimit-remaining": "0",
+            },
+          );
+        }
+
         const token = String(payload.token ?? request.headers.get("x-device-token") ?? "").trim();
         const employeeRef = String(payload.employee_no ?? payload.employee_id ?? "").trim();
 
@@ -126,23 +289,19 @@ export const Route = createFileRoute("/api/public/biometric/punch")({
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-        const { data: device } = await supabaseAdmin
+        const { data: rawDevice } = await supabaseAdmin
           .from("biometric_devices")
-          .select("device_id, device_token, status, auto_approve, total_punches, work_location_id")
+          .select("*")
           .eq("device_id", deviceId)
           .maybeSingle();
+        const device = rawDevice as BiometricDeviceRecord | null;
 
-        if (
-          !device ||
-          device.status !== "active" ||
-          !constantTimeTokenMatch(String(device.device_token ?? ""), token)
-        ) {
+        if (!device || device.status !== "active" || !(await verifyDeviceToken(device, token))) {
           return json({ error: "unauthorized device" }, 401);
         }
 
         // Resolve authoritative company_id from device or its bound work_location (fail-closed)
-        let deviceCompanyId: string | null =
-          (device as { company_id?: string | null }).company_id ?? null;
+        let deviceCompanyId: string | null = device.company_id ?? null;
 
         if (!deviceCompanyId && device.work_location_id) {
           const { data: workLocation } = await supabaseAdmin
@@ -254,13 +413,14 @@ export const Route = createFileRoute("/api/public/biometric/punch")({
   },
 });
 
-function json(body: unknown, status = 200) {
+function json(body: unknown, status = 200, extraHeaders?: Record<string, string>) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       "content-type": "application/json",
       "cache-control": "no-store",
       "x-content-type-options": "nosniff",
+      ...extraHeaders,
     },
   });
 }

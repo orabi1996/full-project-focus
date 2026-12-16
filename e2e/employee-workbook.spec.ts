@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import * as XLSX from "xlsx";
 import { enterDemo, openModule } from "./helpers";
@@ -13,7 +14,7 @@ test("download the employee workbook and validate a round trip without saving", 
   await page.getByRole("button", {name:"تحميل نموذج الإكسل"}).click();
   const download = await pending;
   expect(download.suggestedFilename()).toMatch(/\.xlsx$/);
-  const book = XLSX.readFile(await download.path());
+  const book = XLSX.read(await readFile(await download.path()), { type: "buffer" });
   expect(book.SheetNames).toEqual(["الموظفين", "دليل الحقول"]);
   const sheet = book.Sheets[book.SheetNames[0]];
   const headers = XLSX.utils.sheet_to_json<string[]>(sheet, {header:1})[0];

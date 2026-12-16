@@ -58,6 +58,7 @@ import {
   useIntegrationMappings,
   useIntegrationFiles,
   useSecretsMetadata,
+  useSaveConnectorConfigMutation,
   useTestConnectorMutation,
   useExecuteRunMutation,
   useReplayRunMutation,
@@ -75,7 +76,9 @@ import {
   API_SCOPES_CATALOG,
   generateCorrelationId,
   generateIdempotencyKey,
+  validateConnectorConfig,
 } from "../../lib/domains/integrations";
+import { SaudiGovLaunchReadinessPanel } from "./SaudiGovLaunchReadinessPanel";
 
 export const IntegrationsView: React.FC = () => {
   const { accountingJournals, currentRole, language, t } = useApp();
@@ -94,6 +97,7 @@ export const IntegrationsView: React.FC = () => {
   const { data: secretsMeta = [] } = useSecretsMetadata();
 
   // Mutations
+  const saveConnectorConfigMutation = useSaveConnectorConfigMutation();
   const testConnectorMutation = useTestConnectorMutation();
   const executeRunMutation = useExecuteRunMutation();
   const replayRunMutation = useReplayRunMutation();
@@ -115,11 +119,15 @@ export const IntegrationsView: React.FC = () => {
     apiKey: string;
     establishmentId: string;
     serverUrl: string;
+    molOfficeCode: string;
+    employerBankCode: string;
     sandboxMode: boolean;
   }>({
     apiKey: "",
     establishmentId: "",
     serverUrl: "",
+    molOfficeCode: "",
+    employerBankCode: "",
     sandboxMode: false,
   });
 
@@ -240,16 +248,81 @@ export const IntegrationsView: React.FC = () => {
       apiKey: (cfg.api_key as string) || "",
       establishmentId: (cfg.establishment_id as string) || "",
       serverUrl: (cfg.server_url as string) || (cfg.endpoint as string) || "",
+      molOfficeCode: (cfg.mol_office_code as string) || "",
+      employerBankCode: (cfg.employer_bank_code as string) || "",
       sandboxMode: Boolean(cfg.sandbox_mode),
     });
     setIsConfigureModalOpen(true);
   };
 
-  const handleSaveConfiguration = () => {
-    if (!selectedConnector) return;
-    toast.success(`تم حفظ إعدادات الربط المحدثة لمنصة: ${selectedConnector.nameAr}`);
-    setIsConfigureModalOpen(false);
-    refetchConnectors();
+  const handleSaveConfiguration = async () => {
+    if (!selectedConnector || !canManage) return;
+
+    const trimmedApiKey = configForm.apiKey.trim();
+    const trimmedEstablishmentId = configForm.establishmentId.trim();
+    const trimmedServerUrl = configForm.serverUrl.trim();
+    const trimmedMolOfficeCode = configForm.molOfficeCode.trim();
+    const trimmedEmployerBankCode = configForm.employerBankCode.trim();
+
+    const nextConfig: Record<string, unknown> = {
+      ...(selectedConnector.configuration || {}),
+      api_key: trimmedApiKey || undefined,
+      establishment_id: trimmedEstablishmentId || undefined,
+      server_url: trimmedServerUrl || undefined,
+      sandbox_mode: configForm.sandboxMode,
+    };
+
+    if (trimmedServerUrl) {
+      nextConfig.endpoint = trimmedServerUrl;
+    } else if ("endpoint" in nextConfig) {
+      nextConfig.endpoint = undefined;
+    }
+
+    if (selectedConnector.connectorType === "wps_sif") {
+      nextConfig.mol_office_code = trimmedMolOfficeCode || undefined;
+      nextConfig.employer_bank_code = trimmedEmployerBankCode || undefined;
+    }
+
+    const validationPreview = validateConnectorConfig(
+      selectedConnector.connectorType,
+      nextConfig
+    );
+
+    try {
+      const result = await saveConnectorConfigMutation.mutateAsync({
+        connectorId: selectedConnector.id,
+        connectorType: selectedConnector.connectorType,
+        configuration: nextConfig,
+        enabled: validationPreview.isValid,
+      });
+
+      if (result.status === "configured") {
+        toast.success(
+          `تم حفظ إعدادات ${selectedConnector.nameAr} بحالة "مهيأ وجاهز (Configured)". يُرجى تشغيل "اختبار الاتصال" للتحقق من الاتصال الفعلي.`,
+          { id: `save-connector-config-${selectedConnector.id}` }
+        );
+      } else {
+        const missingList =
+          result.missingFields.length > 0
+            ? result.missingFields.join("، ")
+            : "بيانات الاعتماد المطلوبة";
+        toast.warning(
+          `تم حفظ المسودة لمنصة ${selectedConnector.nameAr} بحالة "غير مهيأ" — الحقول المطلوبة الناقصة: ${missingList}`,
+          { id: `save-connector-config-${selectedConnector.id}` }
+        );
+      }
+
+      setIsConfigureModalOpen(false);
+      await Promise.all([refetchConnectors(), refetchOverview()]);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "تعذر حفظ إعدادات الربط.";
+      toast.error(message, {
+        id: `save-connector-config-err-${selectedConnector.id}`,
+      });
+    }
   };
 
   // Create API Client Action
@@ -502,6 +575,16 @@ export const IntegrationsView: React.FC = () => {
         {/* TAB 1: OVERVIEW */}
         {/* ================================================================= */}
         <TabsContent value="overview" className="space-y-6 pt-4">
+          <SaudiGovLaunchReadinessPanel
+            connectors={connectors}
+            canManage={canManage}
+            onConfigureConnector={handleOpenConfigure}
+            onTestConnector={handleOpenTest}
+            isTestingConnectorId={
+              testConnectorMutation.isPending ? selectedConnector?.id ?? null : null
+            }
+          />
+
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Government & Statutory Hub Card */}
             <div className="lg:col-span-2 rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
@@ -1331,15 +1414,62 @@ export const IntegrationsView: React.FC = () => {
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
               />
             </div>
+
+            {selectedConnector?.connectorType === "wps_sif" && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="font-bold">رقم مكتب العمل (MOL Office Code)</label>
+                  <input
+                    type="text"
+                    value={configForm.molOfficeCode}
+                    onChange={(e) =>
+                      setConfigForm({ ...configForm, molOfficeCode: e.target.value })
+                    }
+                    placeholder="مثال: 01"
+                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="font-bold">رمز البنك السعودي (Bank Code)</label>
+                  <input
+                    type="text"
+                    value={configForm.employerBankCode}
+                    onChange={(e) =>
+                      setConfigForm({ ...configForm, employerBankCode: e.target.value })
+                    }
+                    placeholder="مثال: RJHI"
+                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                </div>
+              </div>
+            )}
+
+            <label className="flex items-center gap-2.5 cursor-pointer rounded-2xl border border-border/60 bg-muted/20 px-3 py-2.5">
+              <input
+                type="checkbox"
+                checked={configForm.sandboxMode}
+                onChange={(e) =>
+                  setConfigForm({ ...configForm, sandboxMode: e.target.checked })
+                }
+                className="rounded accent-primary"
+              />
+              <span className="font-bold text-foreground">
+                تفعيل وضع البيئة التجريبية (Sandbox Mode)
+              </span>
+            </label>
           </div>
 
           <DialogFooter className="mt-3">
             <Button
               size="sm"
+              data-testid="save-connector-config-btn"
               onClick={handleSaveConfiguration}
+              disabled={!canManage || saveConnectorConfigMutation.isPending}
               className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-5 h-9"
             >
-              حفظ الإعدادات وتحديث الحالة
+              {saveConnectorConfigMutation.isPending
+                ? "جاري الحفظ..."
+                : "حفظ الإعدادات وتحديث الحالة"}
             </Button>
           </DialogFooter>
         </DialogContent>

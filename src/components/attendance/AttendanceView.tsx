@@ -9,8 +9,13 @@ import { AttendancePoliciesPanel } from "./AttendancePoliciesPanel";
 import { AttendancePeriodsPanel } from "./AttendancePeriodsPanel";
 import { AttendanceExceptionsPanel } from "./AttendanceExceptionsPanel";
 import {
+  AttendanceClosePipelineBar,
+  type AttendancePipelineTabKey,
+} from "./AttendanceClosePipelineBar";
+import {
   useAttendanceRecords,
   useAttendanceSummary,
+  useAttendancePeriods,
   useAttendanceMutations,
   useOvertimeRecords,
   useAttendanceCorrections,
@@ -69,14 +74,13 @@ export const AttendanceView: React.FC = () => {
   const { overtimeRecords } = useOvertimeRecords();
   const { attendanceCorrections } = useAttendanceCorrections();
   const { summary: attendanceSummary } = useAttendanceSummary();
+  const { periods: attendancePeriods } = useAttendancePeriods();
   const attendanceMutations = useAttendanceMutations();
   const effectiveRecords = liveAttendanceRecords;
 
   const canManageAttendance = canManageModule(currentRole, "attendance");
 
-  const [activeTab, setActiveTab] = useState<
-    "timesheet" | "biometric" | "overtime" | "corrections" | "exceptions" | "periods" | "policies"
-  >("timesheet");
+  const [activeTab, setActiveTab] = useState<AttendancePipelineTabKey>("timesheet");
 
   // Filters State
   const [searchTerm, setSearchTerm] = useState("");
@@ -157,6 +161,28 @@ export const AttendanceView: React.FC = () => {
   const pendingCorrectionsCount = attendanceCorrections.filter(
     (c) => c.status === "pending",
   ).length;
+
+  const pendingOvertimeCount = useMemo(
+    () => overtimeRecords.filter((ot) => ot.status === "pending").length,
+    [overtimeRecords],
+  );
+
+  const { currentPeriodLabel, hasLockedPeriod } = useMemo(() => {
+    const now = new Date();
+    const activePeriod =
+      attendancePeriods.find(
+        (p) => p.periodYear === now.getFullYear() && p.periodMonth === now.getMonth() + 1,
+      ) ?? attendancePeriods[0];
+    return {
+      currentPeriodLabel: activePeriod
+        ? `دورة ${activePeriod.periodMonth} / ${activePeriod.periodYear}`
+        : undefined,
+      hasLockedPeriod: Boolean(
+        activePeriod &&
+          (activePeriod.status === "closed" || activePeriod.status === "exported_to_payroll"),
+      ),
+    };
+  }, [attendancePeriods]);
 
   const handleProcessAttendance = async () => {
     if (!canManageAttendance || isProcessingAttendance) return;
@@ -488,8 +514,22 @@ export const AttendanceView: React.FC = () => {
         </div>
       </div>
 
+      {/* Guided 5-Stage Monthly Attendance Close Pipeline */}
+      <AttendanceClosePipelineBar
+        activeTab={activeTab}
+        totalRecords={effectiveRecords.length}
+        pendingCorrectionsCount={pendingCorrectionsCount}
+        pendingOvertimeCount={pendingOvertimeCount}
+        unresolvedExceptionsCount={attendanceSummary.openExceptionsCount}
+        hasLockedPeriod={hasLockedPeriod}
+        currentPeriodLabel={currentPeriodLabel}
+        canManageAttendance={canManageAttendance}
+        onSelectTab={(tab) => setActiveTab(tab)}
+        onProceedToPayroll={() => navigate({ to: "/payroll" })}
+      />
+
       {/* Main Tabs Hub */}
-      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="space-y-4">
+      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as AttendancePipelineTabKey)} className="space-y-4">
         <TabsList className="classera-tabs-strip flex-wrap h-auto gap-1">
           <TabsTrigger value="timesheet" className="rounded-xl text-xs font-bold gap-1.5 py-2">
             <Clock className="h-3.5 w-3.5" />

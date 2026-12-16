@@ -10,6 +10,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useBootstrapData } from "../domains/bootstrap/use-bootstrap";
 import {
   IntegrationConnector,
+  ConnectorStatus,
   IntegrationRun,
   ApiClient,
   WebhookSubscription,
@@ -801,9 +802,9 @@ export function useIntegrationConnectors(category?: string) {
     queryFn: async (): Promise<IntegrationConnector[]> => {
       if (!isLive) {
         if (category) {
-          return DEMO_CONNECTORS.filter((c) => c.category === category);
+          return DEMO_CONNECTORS.filter((c) => c.category === category).map((c) => ({ ...c }));
         }
-        return DEMO_CONNECTORS;
+        return DEMO_CONNECTORS.map((c) => ({ ...c }));
       }
       return await fetchIntegrationConnectorsServer(companyId, category);
     },
@@ -939,8 +940,236 @@ export function useSecretsMetadata() {
 }
 
 // ============================================================================
+// CONNECTOR CONFIG SANITIZATION & SAVE HELPERS
+// ============================================================================
+
+const SENSITIVE_CONFIG_KEY_PATTERN =
+  /(key|secret|token|password|passwd|credential|private|cert|signature|auth)/i;
+
+function isSensitiveConfigKey(key: string): boolean {
+  return SENSITIVE_CONFIG_KEY_PATTERN.test(key);
+}
+
+export function sanitizeConnectorConfiguration(
+  raw: Record<string, unknown>
+): Record<string, unknown> {
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw || {})) {
+    if (value === null || value === undefined) continue;
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (!trimmed) continue;
+      cleaned[key] = trimmed;
+    } else {
+      cleaned[key] = value;
+    }
+  }
+  return cleaned;
+}
+
+export function redactSecretsFromText(
+  text: string,
+  configuration: Record<string, unknown>
+): string {
+  let safeText = text;
+  for (const [key, value] of Object.entries(configuration)) {
+    if (!isSensitiveConfigKey(key) || typeof value !== "string") continue;
+    const trimmed = value.trim();
+    if (trimmed.length >= 3) {
+      safeText = safeText.split(trimmed).join("••••••••");
+    }
+  }
+  return safeText;
+}
+
+export interface SaveConnectorConfigInput {
+  connectorId: string;
+  connectorType: IntegrationConnector["connectorType"];
+  configuration: Record<string, unknown>;
+  enabled?: boolean;
+}
+
+export interface SaveConnectorConfigResult {
+  connectorId: string;
+  connectorType: IntegrationConnector["connectorType"];
+  status: Extract<ConnectorStatus, "configured" | "not_configured">;
+  enabled: boolean;
+  configuration: Record<string, unknown>;
+  healthSummary: IntegrationConnector["healthSummary"];
+  updatedAt: string;
+  missingFields: string[];
+}
+
+/**
+ * Pure helper enforcing truthful connector status transitions on config save:
+ * - Never sets "connected" on save alone (live verification requires test_connector_connection).
+ * - Sets "configured" only when required fields pass validateConnectorConfig; otherwise "not_configured".
+ * - Never leaks raw secret values into healthSummary or human-readable messages.
+ */
+export function buildConnectorConfigSavePayload(input: {
+  connectorType: IntegrationConnector["connectorType"];
+  configuration: Record<string, unknown>;
+  enabled?: boolean;
+  nowIso?: string;
+}): {
+  configuration: Record<string, unknown>;
+  status: Extract<ConnectorStatus, "configured" | "not_configured">;
+  enabled: boolean;
+  healthSummary: IntegrationConnector["healthSummary"];
+  updatedAt: string;
+  validation: ReturnType<typeof validateConnectorConfig>;
+} {
+  const updatedAt = input.nowIso ?? new Date().toISOString();
+  const sanitizedConfig = sanitizeConnectorConfiguration(input.configuration || {});
+  const validation = validateConnectorConfig(input.connectorType, sanitizedConfig);
+
+  const nextStatus: Extract<ConnectorStatus, "configured" | "not_configured"> = validation.isValid
+    ? "configured"
+    : "not_configured";
+  const nextEnabled =
+    typeof input.enabled === "boolean" ? input.enabled : validation.isValid;
+
+  const nonSecretConfiguredFields = Object.keys(sanitizedConfig).filter(
+    (k) => !isSensitiveConfigKey(k)
+  );
+  const hasSecretCredentials = Object.keys(sanitizedConfig).some((k) =>
+    isSensitiveConfigKey(k)
+  );
+
+  const rawMessage = validation.isValid
+    ? "تم حفظ إعدادات الربط والتحقق من اكتمال الحقول المطلوبة بنجاح. يُرجى تشغيل اختبار الاتصال للتحقق الفعلي واعتماد الحالة."
+    : `الإعدادات غير مكتملة — الحقول المطلوبة: ${validation.missingFields.join("، ")}`;
+
+  const safeMessage = redactSecretsFromText(rawMessage, sanitizedConfig);
+
+  const healthSummary: IntegrationConnector["healthSummary"] = {
+    adapter_ready: true,
+    config_saved_at: updatedAt,
+    credentials_present: hasSecretCredentials,
+    configured_fields: nonSecretConfiguredFields,
+    missing_fields: validation.missingFields,
+    message: safeMessage,
+  };
+
+  return {
+    configuration: sanitizedConfig,
+    status: nextStatus,
+    enabled: nextEnabled,
+    healthSummary,
+    updatedAt,
+    validation,
+  };
+}
+
+// ============================================================================
 // MUTATIONS
 // ============================================================================
+
+export function useSaveConnectorConfigMutation() {
+  const queryClient = useQueryClient();
+  const { session, isDemo } = useAuth();
+  const isLive = Boolean(session && !isDemo);
+  const bootstrap = useBootstrapData();
+  const companyId = bootstrap.company?.id || "demo-company-id";
+
+  return useMutation({
+    mutationFn: async ({
+      connectorId,
+      connectorType,
+      configuration,
+      enabled,
+    }: SaveConnectorConfigInput): Promise<SaveConnectorConfigResult> => {
+      const payload = buildConnectorConfigSavePayload({
+        connectorType,
+        configuration,
+        enabled,
+      });
+
+      if (!isLive) {
+        const idx = DEMO_CONNECTORS.findIndex((c) => c.id === connectorId);
+        if (idx === -1) {
+          throw new Error("الموصل المطلوب غير موجود في سجل التكاملات.");
+        }
+        const existing = DEMO_CONNECTORS[idx];
+        DEMO_CONNECTORS[idx] = {
+          ...existing,
+          configuration: payload.configuration,
+          status: payload.status,
+          enabled: payload.enabled,
+          healthSummary: payload.healthSummary,
+          updatedAt: payload.updatedAt,
+        };
+
+        return {
+          connectorId,
+          connectorType,
+          status: payload.status,
+          enabled: payload.enabled,
+          configuration: payload.configuration,
+          healthSummary: payload.healthSummary,
+          updatedAt: payload.updatedAt,
+          missingFields: payload.validation.missingFields,
+        };
+      }
+
+      if (!bootstrap.company?.id) {
+        throw new Error("لم يتم تحديد معرف الشركة النشطة لحفظ إعدادات التكامل.");
+      }
+
+      const { data, error } = await db
+        .from("integration_connectors")
+        .update({
+          configuration: payload.configuration,
+          status: payload.status,
+          enabled: payload.enabled,
+          health_summary: payload.healthSummary,
+          updated_at: payload.updatedAt,
+        })
+        .eq("id", connectorId)
+        .eq("company_id", bootstrap.company.id)
+        .select("id, connector_type, status, enabled, configuration, health_summary, updated_at")
+        .single();
+
+      if (error || !data) {
+        const rawErr = error?.message || "تعذر حفظ إعدادات الربط في قاعدة البيانات.";
+        throw new Error(redactSecretsFromText(rawErr, payload.configuration));
+      }
+
+      return {
+        connectorId: data.id as string,
+        connectorType: (data.connector_type as IntegrationConnector["connectorType"]) || connectorType,
+        status: (data.status as Extract<ConnectorStatus, "configured" | "not_configured">) || payload.status,
+        enabled: Boolean(data.enabled),
+        configuration: (data.configuration as Record<string, unknown>) || payload.configuration,
+        healthSummary: (data.health_summary as IntegrationConnector["healthSummary"]) || payload.healthSummary,
+        updatedAt: (data.updated_at as string) || payload.updatedAt,
+        missingFields: payload.validation.missingFields,
+      };
+    },
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: integrationQueryKeys.connectors(companyId) });
+      queryClient.invalidateQueries({ queryKey: integrationQueryKeys.overview(companyId) });
+      queryClient.invalidateQueries({ queryKey: integrationQueryKeys.connector(result.connectorId) });
+
+      if (result.status === "configured") {
+        toast.success(
+          "تم حفظ إعدادات الربط بنجاح (مهيأ وجاهز). يُرجى تشغيل اختبار الاتصال للتحقق الفعلي."
+        );
+      } else {
+        toast.warning(
+          "تم حفظ التغييرات ولكن حالة الموصل (غير مهيأ) لعدم اكتمال الحقول المطلوبة."
+        );
+      }
+    },
+    onError: (err: unknown) => {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "تعذر حفظ إعدادات الربط. يرجى المحاولة مرة أخرى.";
+      toast.error(message);
+    },
+  });
+}
 
 export function useTestConnectorMutation() {
   const queryClient = useQueryClient();

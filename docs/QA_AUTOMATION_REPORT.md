@@ -340,3 +340,42 @@
 
 ### قرار الجاهزية النهائي لـ Sprint 6
 **القرار النهائي:** **معتمد بالكامل للإصدار — GO (100% Green Across All 4 CI Gates | 0 Regressions | 1,508 Passing Tests)**
+
+---
+
+# ملحق التحقق الشامل للمرحلة السابعة — Sprint 7 — Attendance Close Pipeline & Saudi Commercial Launch Readiness Verification
+
+> **المُعد:** فيصل الحارثي (`QA-15` — QA Release & CI Gate Lead)  
+> **تاريخ التنفيذ:** 16 ديسمبر 2026  
+> **بيئة التحقق:** Windows / Node.js / Vite `8.4.2` / TypeScript / ESLint / Vitest `5.1.2` / Nitro (`cloudflare-module`, التوافق `2026-12-16`)  
+> **نطاق التحقق:** التحقق الشامل من بوابات التكامل المستمر الأربع (`Typecheck` ← `ESLint` ← `Full Vitest Suite` ← `Production Build & Chunk Health`) بعد تسليمات المرحلة السابعة (`AttendanceClosePipelineBar` ومحرك `evaluateAttendancePayrollReadiness` في `AttendanceView`، الحفظ الحقيقي لإعدادات الموصلات وتنقيح الأسرار في `integrations-repository.ts`، ومركز جاهزية الإطلاق التجاري السعودي `SaudiGovLaunchReadinessPanel` و`computeSaudiCommercialReadiness` في `IntegrationsView`).
+
+---
+
+## 18. Sprint 7 — Attendance Close Pipeline & Saudi Commercial Launch Readiness Verification
+
+| بوابة التحقق (Sprint 7 CI Gate) | الأداة / الأمر | النتيجة | التفاصيل الرقمية الدقيقة | رمز الخروج (Exit Code) |
+| :--- | :--- | :---: | :--- | :---: |
+| **1. الفحص الساكن للأنواع** | `npm run typecheck` (`tsc --noEmit`) | **PASS** | **0 أخطاء TypeScript** في كامل المستودع (الزمن: `2m6s`) | `0` |
+| **2. فحص جودة الكود (ESLint)** | `npm run lint` (`eslint .`) | **PASS** | **0 errors** \| `1,768 warnings` غير معطلة (الزمن: `2m50s`) | `0` |
+| **3. اختبارات الوحدة والعقود والتكامل** | `npm run test:unit` (`vitest run` v5.1.2) | **PASS (100%)** | **102 ملفاً ناجحاً**، 2 متخطى (Supabase الحي) من أصل **104** \| **1,533 اختباراً ناجحاً**، 24 متخطى، **0 فشل** (**1,557 إجمالي**) \| الزمن: `323.22s` (`5m35s`) | `0` |
+| **4. بناء حزمة الإنتاج وصحة الحزم** | `npm run build` (`vite build` 8.4.2 + Nitro) | **PASS** | Client (`3,539` وحدة): **8.50s** \| SSR (`474` وحدة): **4.71s** \| Nitro (`3,350` وحدة): **3.48s** \| الإجمالي: **36s** \| **0 أخطاء** | `0` |
+
+### تفاصيل حزمة Sprint 7 الجديدة وصحة حزم الإنتاج
+- **`src/tests/sprint7-attendance-integrations-readiness.test.ts`:** **25 / 25 PASS** (`282ms`) — تغطية كاملة لخمسة محاور:
+  1. محرك جاهزية إغلاق الحضور للرواتب (`evaluateAttendancePayrollReadiness`).
+  2. عرض `SSR` لشريط `AttendanceClosePipelineBar` وتكامله مع `AttendanceView.tsx`.
+  3. الحفظ الفعلي لإعدادات الموصلات وتنقيح الأسرار (`buildConnectorConfigSavePayload`، `sanitizeConnectorConfiguration`، `redactSecretsFromText` في `integrations-repository.ts`).
+  4. حساب وعرض جاهزية الإطلاق التجاري السعودي (`computeSaudiCommercialReadiness` و`SaudiGovLaunchReadinessPanel`).
+  5. تكامل `IntegrationsView.tsx` وحراس منع الانحدار.
+- **0 انحدارات عبر جميع الحزم الـ 101 النشطة السابقة** (`+1` ملف اختبار و`+25` حالة اختبار ناجحة مقارنة بـ Sprint 6).
+- **صحة حزم البناء (`Chunk Health`):**
+  - **`IconSymbol` (العميل):** `23.93 kB` raw / `9.08 kB` gzip (`IconSymbol-C2RRGDOB.js`) — مستقر تماماً دون تضخم (`~24 kB`).
+  - **`IconSymbol` (الخادم / Nitro):** `9.17 kB` raw (`3.59 kB` gzip) SSR / `10.99 kB` raw (`4.15 kB` gzip) Nitro (`IconSymbol-CQ0jJ6uj.mjs`)، مع بقاء حزمة `phosphor-icons` عند `0 kB`.
+  - **`AttendanceView` (العميل):** `110.42 kB` raw / `21.60 kB` gzip (`AttendanceView-DKKzEdoQ.js`).
+  - **`IntegrationsView` (العميل):** `117.12 kB` raw / `25.00 kB` gzip (`IntegrationsView-D3Lw1dw8.js`).
+  - **`PayrollView` (العميل):** `206.13 kB` raw / `46.07 kB` gzip (`PayrollView-DTEjxNUV.js`).
+- **نظافة شجرة العمل:** تم استرجاع نهايات الأسطر في `src/routeTree.gen.ts` بعد البناء عبر `git checkout -- src/routeTree.gen.ts`.
+
+### قرار الجاهزية النهائي لـ Sprint 7
+**القرار النهائي:** **معتمد بالكامل للإصدار — GO (100% Green Across All 4 CI Gates | 0 Regressions | 1,533 Passing Tests)**

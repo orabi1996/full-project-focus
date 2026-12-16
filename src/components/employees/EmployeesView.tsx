@@ -820,7 +820,7 @@ export const EmployeesView: React.FC = () => {
               {selectedIds.length ? "تصدير المحدد" : "تصدير الصفحة"} (CSV)
             </Button>
           )}
-          {canAccessModule(currentRole, "data_update") && (
+          {canAccessModule(currentRole, "data_update") && !isDirectoryLoading && !isDirectoryError && (
             <Button variant="outline" size="sm" className="h-10 rounded-xl text-xs border-emerald-600/30 text-emerald-700 dark:text-emerald-400"
               onClick={() => {
                 if (pausedDraft && !window.confirm("الانتقال للاستيراد سيفقدك المسودة المؤقتة. هل تريد المتابعة؟")) return;
@@ -829,7 +829,7 @@ export const EmployeesView: React.FC = () => {
               <FileSpreadsheet className="h-4 w-4" />استيراد من Excel
             </Button>
           )}
-          {canManage && (
+          {canManage && !isDirectoryLoading && !isDirectoryError && (
             <Button
               onClick={() => {
                 if (!pausedDraft) setWizardStep(1);

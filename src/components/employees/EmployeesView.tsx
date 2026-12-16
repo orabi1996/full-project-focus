@@ -17,7 +17,7 @@ import {
   useEmployeeAvatar,
   useCreateEmployee,
 } from "../../lib/domains/employees";
-import { saveEmployeeExtendedFields } from "../../lib/domains/employees/extended-employee-store";
+import { employeeStepError } from "./employee-wizard-validation";
 import type {
   Employee,
   ContractType,
@@ -253,7 +253,7 @@ export const EmployeesView: React.FC = () => {
     nationalIdOrIqama: "",
     nationalIdExpiry: "",
     nationality: "",
-    religion: "مسلم",
+    religion: "",
     gender: "" as unknown as Gender,
     maritalStatus: "" as unknown as MaritalStatus,
     dependentsCount: 0,
@@ -350,6 +350,49 @@ export const EmployeesView: React.FC = () => {
   });
 
   const [newEmp, setNewEmp] = useState(createEmptyNewEmp());
+
+  const wizardRef = React.useRef<HTMLDivElement>(null);
+  const creatingRef = React.useRef(false);
+  const avatarVersion = React.useRef(0);
+  const [creating, setCreating] = useState(false);
+  const [wizardErrorStep, setWizardErrorStep] = useState<number | null>(null);
+  const [pausedDraft, setPausedDraft] = useState(false);
+
+  const resetWizard = () => {
+    avatarVersion.current++;
+    setWizardErrorStep(null);
+    setPausedDraft(false);
+    setWizardStep(1);
+    setNewEmp(createEmptyNewEmp());
+    setIsAddWizardOpen(false);
+  };
+
+  const closeWizard = () => {
+    if (creatingRef.current) return;
+    if (JSON.stringify(newEmp) !== JSON.stringify(createEmptyNewEmp()) &&
+      !window.confirm("سيتم تجاهل البيانات غير المحفوظة. هل تريد إلغاء الإضافة؟")) return;
+    resetWizard();
+  };
+
+  const validateWizardThrough = (through: number) => {
+    for (let step = 1; step <= through; step++) {
+      if (employeeStepError(newEmp, step)) {
+        setWizardErrorStep(step);
+        setWizardStep(step);
+        wizardRef.current?.scrollTo({ top: 0 });
+        return false;
+      }
+    }
+    setWizardErrorStep(null);
+    return true;
+  };
+
+  const goToWizardStep = (step: number) => {
+    if (creatingRef.current || (step > wizardStep && !validateWizardThrough(step - 1))) return;
+    setWizardErrorStep(null);
+    setWizardStep(step);
+    wizardRef.current?.scrollTo({ top: 0 });
+  };
 
   // Real-time Live Profile Completion Score for the Onboarding Wizard (UX Gamification)
   const wizardLiveScore = useMemo(() => {
@@ -538,27 +581,7 @@ export const EmployeesView: React.FC = () => {
 
   // Add Employee Submission (5-Step Enterprise Onboarding Wizard)
   const handleCreateEmployee = async () => {
-    if (isSaving) return;
-    if (!newEmp.firstNameAr || !newEmp.lastNameAr) {
-      toast.error("يرجى إدخال الاسم الأول واسم العائلة باللغة العربية");
-      setWizardStep(1);
-      return;
-    }
-    if (!newEmp.nationality.trim()) {
-      toast.error("يرجى تحديد الجنسية");
-      setWizardStep(1);
-      return;
-    }
-    if (!newEmp.hireDate) {
-      toast.error("يرجى تحديد تاريخ التعيين في خطوة العمل والتعيين");
-      setWizardStep(3);
-      return;
-    }
-    if (!newEmp.email) {
-      toast.error("يرجى إدخال البريد الإلكتروني في خطوة بيانات التواصل");
-      setWizardStep(2);
-      return;
-    }
+    if (isSaving || creatingRef.current || !canManage || !validateWizardThrough(5)) return;
 
     const resolvedContractType: ContractType =
       newEmp.contractType ||
@@ -733,14 +756,18 @@ export const EmployeesView: React.FC = () => {
       contractAutoRenew: Boolean(newEmp.contractAutoRenew),
     };
 
-    const created = await createEmployeeWithResult(empData);
-    if (!created) return;
-    refetchDirectory();
-    setIsAddWizardOpen(false);
-    setWizardStep(1);
-    setNewEmp(createEmptyNewEmp());
-    // Redirect immediately to the newly created employee's 360 profile screen
-    openEmployeeProfile(created.id);
+    creatingRef.current = true;
+    setCreating(true);
+    try {
+      const created = await createEmployeeWithResult(empData);
+      if (!created) return;
+      refetchDirectory();
+      resetWizard();
+      openEmployeeProfile(created.id);
+    } finally {
+      creatingRef.current = false;
+      setCreating(false);
+    }
   };
 
   const openDocumentModal = (emp: Employee, type: DocType) => {
@@ -831,14 +858,14 @@ export const EmployeesView: React.FC = () => {
           {canManage && (
             <Button
               onClick={() => {
-                setWizardStep(1);
+                if (!pausedDraft) setWizardStep(1);
                 setIsAddWizardOpen(true);
               }}
               size="sm"
               className="classera-btn-primary rounded-full font-bold text-xs gap-1.5 shadow-xs h-10 px-5 cursor-pointer"
             >
               <UserPlus className="h-4 w-4" />
-              إضافة موظف جديد
+              {pausedDraft ? "متابعة مسودة الموظف" : "إضافة موظف جديد"}
             </Button>
           )}
         </div>
@@ -1845,17 +1872,17 @@ export const EmployeesView: React.FC = () => {
         )}
 
       {/* 5-Step Enterprise Add Employee Wizard Modal */}
-      <Dialog open={isAddWizardOpen} onOpenChange={setIsAddWizardOpen}>
-        <DialogContent className="max-w-5xl rounded-3xl p-6 md:p-8 border border-border/80 shadow-2xl overflow-y-auto max-h-[94vh]">
+      <Dialog open={isAddWizardOpen} onOpenChange={open => open ? setIsAddWizardOpen(true) : closeWizard()}>
+        <DialogContent ref={wizardRef} dir="rtl" aria-busy={creating} className="w-[calc(100%-1rem)] max-w-[88rem] grid-cols-[minmax(0,1fr)] rounded-2xl p-3 md:p-5 gap-3 border border-border/80 shadow-2xl overflow-y-auto max-h-[96dvh] [&_input]:min-w-0 [&_select]:min-w-0 [&_h4]:text-sm [&_h4]:text-primary [&_.grid>*]:min-w-0">
           {/* Top Accent Gradient Bar */}
           <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
 
-          <DialogHeader className="pt-1">
+          <DialogHeader className="pt-1 pr-8">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <DialogTitle className="text-base md:text-lg font-black flex items-center gap-2">
                   <UserPlus className="h-5 w-5 text-primary" />
-                  إضافة موظف جديد (5 خطوات مرتبة)
+                  إضافة موظف جديد
                 </DialogTitle>
                 <DialogDescription className="text-xs font-medium text-muted-foreground mt-0.5">
                   استكمال بيانات الموظف بالترتيب: البيانات الشخصية، التواصل، العمل والتعيين، العقد والدوام، ثم الراتب وبيانات الصرف
@@ -1890,7 +1917,7 @@ export const EmployeesView: React.FC = () => {
             </div>
 
             {/* 5-Step Interactive Visual Progress Track */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-3 pb-3 border-b border-border/60">
+            <div className="grid grid-cols-5 gap-1 sm:gap-2 pb-2 border-b border-border/60">
               {[
                 { step: 1, title: "البيانات الشخصية", icon: UserCheck, desc: "الهوية والاسم" },
                 { step: 2, title: "بيانات التواصل", icon: Phone, desc: "الجوال والبريد" },
@@ -1903,8 +1930,10 @@ export const EmployeesView: React.FC = () => {
                   <button
                     key={item.step}
                     type="button"
-                    onClick={() => setWizardStep(item.step)}
-                    className={`flex items-center gap-2 px-3 py-2.5 rounded-2xl text-xs font-bold transition-all cursor-pointer text-start ${
+                    aria-label={item.title}
+                  aria-current={wizardStep === item.step ? "step" : undefined}
+                  onClick={() => goToWizardStep(item.step)}
+                    className={`flex min-w-0 flex-col md:flex-row items-center gap-1 md:gap-2 px-1 md:px-3 py-2 rounded-xl text-[10px] md:text-xs font-bold transition-all cursor-pointer text-center md:text-start ${
                       wizardStep === item.step
                         ? "bg-primary text-primary-foreground shadow-md ring-2 ring-primary/30 scale-[1.02]"
                         : wizardStep > item.step
@@ -1926,9 +1955,9 @@ export const EmployeesView: React.FC = () => {
                       </span>
                     )}
                     <div className="min-w-0">
-                      <span className="truncate block font-bold">{item.title}</span>
+                      <span className="block font-bold leading-tight">{item.title}</span>
                       <span
-                        className={`text-[9px] font-normal truncate block ${
+                        className={`text-[9px] font-normal truncate hidden lg:block ${
                           wizardStep === item.step ? "text-primary-foreground/80" : "text-muted-foreground"
                         }`}
                       >
@@ -1941,8 +1970,14 @@ export const EmployeesView: React.FC = () => {
             </div>
           </DialogHeader>
 
+          {wizardErrorStep === wizardStep && employeeStepError(newEmp, wizardStep) && (
+            <div role="alert" className="rounded-xl bg-destructive/10 p-3 text-sm font-bold text-destructive">
+              {employeeStepError(newEmp, wizardStep)}
+            </div>
+          )}
+
           {/* Interactive Live Preview Employee Summary Banner */}
-          <div className="rounded-2xl border border-primary/20 bg-gradient-to-r from-primary/[0.04] via-card to-emerald-500/[0.04] p-3.5 flex flex-wrap items-center justify-between gap-3 shadow-xs my-1">
+          <div className="hidden sm:flex rounded-2xl border border-primary/20 bg-gradient-to-r from-primary/[0.04] via-card to-emerald-500/[0.04] p-3 flex-wrap items-center justify-between gap-3 shadow-xs my-1">
             <div className="flex items-center gap-3 min-w-0">
               <div className="relative h-12 w-12 rounded-2xl border-2 border-primary/40 bg-card flex items-center justify-center overflow-hidden shadow-xs shrink-0">
                 {newEmp.avatarUrl ? (
@@ -2042,9 +2077,15 @@ export const EmployeesView: React.FC = () => {
                           onChange={(e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
+                            if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+                              e.target.value = "";
+                              toast.error("اختر صورة PNG أو JPG أو WEBP بحجم لا يتجاوز ٥ ميجابايت");
+                              return;
+                            }
+                            const version = ++avatarVersion.current;
                             const reader = new FileReader();
                             reader.onload = () => {
-                              if (typeof reader.result === "string") {
+                              if (version === avatarVersion.current && typeof reader.result === "string") {
                                 setNewEmp((prev) => ({ ...prev, avatarUrl: reader.result as string }));
                               }
                             };
@@ -2055,7 +2096,7 @@ export const EmployeesView: React.FC = () => {
                       {newEmp.avatarUrl && (
                         <button
                           type="button"
-                          onClick={() => setNewEmp((prev) => ({ ...prev, avatarUrl: "" }))}
+                          onClick={() => { avatarVersion.current++; setNewEmp((prev) => ({ ...prev, avatarUrl: "" })); }}
                           className="text-[11px] text-rose-600 font-bold hover:underline"
                         >
                           إزالة الصورة
@@ -2113,6 +2154,7 @@ export const EmployeesView: React.FC = () => {
                     <label className="font-bold text-foreground">الاسم الأول (بالعربي) *</label>
                     <input
                       type="text"
+                      aria-label="الاسم الأول بالعربي" aria-required="true"
                       value={newEmp.firstNameAr}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -2131,6 +2173,7 @@ export const EmployeesView: React.FC = () => {
                     <label className="font-bold text-foreground">اسم العائلة (بالعربي) *</label>
                     <input
                       type="text"
+                      aria-label="اسم العائلة بالعربي" aria-required="true"
                       value={newEmp.lastNameAr}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -2272,6 +2315,7 @@ export const EmployeesView: React.FC = () => {
                     <input
                       type="text"
                       list="nationalities-list"
+                      aria-label="الجنسية" aria-required="true"
                       value={newEmp.nationality}
                       onChange={(e) => setNewEmp({ ...newEmp, nationality: e.target.value })}
                       placeholder="اختر أو اكتب الجنسية (مثال: سعودي)"
@@ -2317,6 +2361,7 @@ export const EmployeesView: React.FC = () => {
                       onChange={(e) => setNewEmp({ ...newEmp, religion: e.target.value })}
                       className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     >
+                      <option value="">غير محدد</option>
                       <option value="مسلم">مسلم</option>
                       <option value="غير مسلم">غير مسلم</option>
                       <option value="أخرى">أخرى</option>
@@ -2623,6 +2668,7 @@ export const EmployeesView: React.FC = () => {
                     <label className="font-bold text-foreground">تاريخ التعيين *</label>
                     <input
                       type="date"
+                      aria-label="تاريخ التعيين" aria-required="true"
                       value={newEmp.hireDate}
                       onChange={(e) =>
                         setNewEmp({
@@ -2969,6 +3015,7 @@ export const EmployeesView: React.FC = () => {
                     <label className="font-bold text-foreground">البريد الإلكتروني المستخدم في النظام *</label>
                     <input
                       type="email"
+                      aria-label="البريد الإلكتروني المستخدم في النظام" aria-required="true"
                       value={newEmp.email}
                       onChange={(e) => setNewEmp({ ...newEmp, email: e.target.value })}
                       placeholder="employee@company.com"
@@ -3750,13 +3797,13 @@ export const EmployeesView: React.FC = () => {
             </div>
           )}
 
-          <DialogFooter className="sticky bottom-0 -mx-6 md:-mx-8 -mb-6 md:-mb-8 p-4 px-6 md:px-8 border-t border-border/80 bg-card/95 backdrop-blur-md flex flex-row flex-wrap justify-between items-center w-full mt-4 z-20 shadow-lg">
+          <DialogFooter className="sticky -bottom-3 md:-bottom-5 py-2 border-t border-border/80 bg-card flex flex-row flex-wrap gap-2 justify-between items-center w-full z-20 [&_button]:px-2 sm:[&_button]:px-4">
             <div className="flex items-center gap-2">
               {wizardStep > 1 && (
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setWizardStep((prev) => prev - 1)}
+                  onClick={() => goToWizardStep(wizardStep - 1)}
                   className="rounded-full text-xs font-bold border-border/80 px-4 h-10 cursor-pointer gap-1.5"
                 >
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -3768,13 +3815,15 @@ export const EmployeesView: React.FC = () => {
                 variant="outline"
                 size="sm"
                 onClick={() => {
-                  saveEmployeeExtendedFields(newEmp.employeeNo || `draft-${Date.now()}`, newEmp);
-                  toast.success("تم حفظ مسودة بيانات الموظف بنجاح في النظام!");
+                  if (creatingRef.current) return;
+                  setPausedDraft(true);
+                  setIsAddWizardOpen(false);
+                  toast.info("المسودة متاحة في هذه الشاشة فقط حتى مغادرتها أو إعادة تحميلها");
                 }}
                 className="rounded-full text-xs font-bold gap-1.5 border-primary/30 text-primary hover:bg-primary/10 h-10 px-4 cursor-pointer"
               >
                 <Save className="h-4 w-4" />
-                <span>حفظ مسودة</span>
+                <span>متابعة لاحقًا</span>
               </Button>
             </div>
 
@@ -3782,7 +3831,7 @@ export const EmployeesView: React.FC = () => {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setIsAddWizardOpen(false)}
+                onClick={closeWizard}
                 className="rounded-full text-xs font-bold px-4 h-10 text-muted-foreground hover:text-foreground cursor-pointer"
               >
                 إلغاء
@@ -3790,7 +3839,7 @@ export const EmployeesView: React.FC = () => {
               {wizardStep < 5 ? (
                 <Button
                   size="sm"
-                  onClick={() => setWizardStep((prev) => prev + 1)}
+                  onClick={() => goToWizardStep(wizardStep + 1)}
                   className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-6 h-10 shadow-sm cursor-pointer gap-1.5"
                 >
                   <span>التالي (الخطوة {wizardStep + 1})</span>
@@ -3799,11 +3848,12 @@ export const EmployeesView: React.FC = () => {
               ) : (
                 <Button
                   size="sm"
+                  disabled={creating || isSaving || !canManage}
                   onClick={handleCreateEmployee}
                   className="rounded-full text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-6 h-10 shadow-md cursor-pointer gap-2"
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  إنهاء وحفظ وفتح ملف الموظف 360°
+                  {creating ? "جارٍ الحفظ…" : "حفظ وفتح الملف"}
                 </Button>
               )}
             </div>

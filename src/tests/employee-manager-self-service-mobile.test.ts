@@ -55,7 +55,9 @@ describe("Prompt 25: Employee Self-Service, Manager Self-Service & Mobile Experi
     });
 
     it("1.5 EssMobileView MUST provide Mobile Bottom Navigation with safe-area spacing", () => {
-      expect(essViewSource).toContain("fixed bottom-0 inset-x-0");
+      expect(essViewSource).toContain("sm:hidden sticky bottom-0");
+      expect(essViewSource).not.toContain("fixed bottom-0 inset-x-0");
+      expect(essViewSource).not.toContain("pb-28");
       expect(essViewSource).toContain("safe-area-pb");
       expect(essViewSource).toContain("setActiveTab");
     });

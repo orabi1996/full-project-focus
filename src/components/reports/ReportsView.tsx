@@ -248,7 +248,7 @@ export const ReportsView: React.FC = () => {
       return;
     }
     exportReportDataToExcel(currentReport.nameAr, reportResult.data, undefined, {
-      companyName: bootstrap.company?.legalNameAr || "منظومة مدار إكس MadarX",
+      companyName: bootstrap.company?.legalNameAr || "Focus HRMS — نظام إدارة الموارد البشرية",
       userName: user?.email || "مسؤول النظام",
       period: `${resolvedDates.startDate} إلى ${resolvedDates.endDate}`,
       filtersSummary: `الحالة: ${viewerFilters.status || "الكل"} | البحث: ${viewerFilters.search || "لا يوجد"}`,
@@ -422,9 +422,9 @@ export const ReportsView: React.FC = () => {
         <div>
           <div className="flex items-center gap-2">
             <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20 text-xs font-bold px-2.5 py-0.5">
-              منظومة تحليلات مدار إكس
+              منظومة تحليلات Focus HRMS
             </Badge>
-            <span className="text-xs text-muted-foreground font-semibold">MadarX People Analytics 2026</span>
+            <span className="text-xs text-muted-foreground font-semibold">Focus HRMS People Analytics 2026</span>
           </div>
           <h1 className="text-2xl font-black text-foreground mt-1 tracking-tight">
             التقارير الموحدة والتحليلات المؤسسية

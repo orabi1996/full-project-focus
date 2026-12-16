@@ -332,8 +332,8 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       <div className="flex h-20 items-center justify-between px-5 border-b border-border/60">
         {!collapsed && (
           <div className="flex items-center gap-2 overflow-hidden py-1">
-            <div className="bg-white rounded-2xl px-2.5 py-1.5 shadow-xs border border-border/80 flex items-center justify-center">
-              <AppLogo height={32} />
+            <div className="bg-card rounded-2xl px-2.5 py-1.5 shadow-xs border border-border/80 flex items-center justify-center">
+              <AppLogo mode="hr" height={32} />
             </div>
           </div>
         )}

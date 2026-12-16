@@ -1115,7 +1115,7 @@ export const IntegrationsView: React.FC = () => {
             <div className="flex justify-between items-center border-b border-border/60 pb-3">
               <div>
                 <h3 className="text-sm font-black text-foreground">خرائط ربط الحقول المحاسبية ومراكز التكلفة (Integration Mappings)</h3>
-                <p className="text-xs text-muted-foreground">مطابقة بنود الرواتب والأقسام ومراكز التكلفة في مدار إكس مع حسابات Odoo / SAP / Oracle</p>
+                <p className="text-xs text-muted-foreground">مطابقة بنود الرواتب والأقسام ومراكز التكلفة في Focus HRMS مع حسابات Odoo / SAP / Oracle</p>
               </div>
               <Badge variant="outline" className="text-emerald-700 bg-emerald-50 text-[10px] rounded-full border-emerald-200 font-bold">
                 تطابق متوازن 100%
@@ -1127,7 +1127,7 @@ export const IntegrationsView: React.FC = () => {
                 <thead>
                   <tr className="border-b border-border/60 text-muted-foreground font-bold">
                     <th className="py-2.5 px-3">نوع الكيان</th>
-                    <th className="py-2.5 px-3">القيمة في مدار إكس (Source Value)</th>
+                    <th className="py-2.5 px-3">القيمة في Focus HRMS (Source Value)</th>
                     <th className="py-2.5 px-3">الوصف العربي</th>
                     <th className="py-2.5 px-3">الحساب المقابل في ERP (Target Value)</th>
                     <th className="py-2.5 px-3">وصف الحساب في النظام الخارجي</th>

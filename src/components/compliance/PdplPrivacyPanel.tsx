@@ -188,7 +188,7 @@ export const PdplPrivacyPanel: React.FC<PdplPrivacyPanelProps> = ({
               </h3>
               <p className="text-[11px] text-muted-foreground">
                 جهة التحكم: <strong className="text-foreground">{companyName || "المنشأة"}</strong> •
-                جهة المعالجة التقنية: <strong className="text-foreground">MadarX HRMS</strong> •
+                جهة المعالجة التقنية: <strong className="text-foreground">Focus HRMS</strong> (مدار إكس ERP) •
                 مسؤول حماية البيانات: <span className="font-mono">{dpoEmail}</span>
               </p>
             </div>

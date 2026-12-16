@@ -420,7 +420,7 @@ export function CompensationView() {
                 حوكمة الرواتب والامتثال المالي (Governance & Compliance)
               </h3>
               <p className="text-sm text-muted-foreground">
-                محرك التعويضات في مدار إكس يضمن التاريخية الكاملة والتأريخ الساري (Effective Dating) لجميع حزم الرواتب، بحيث لا يتم استبدال السجلات التاريخية أبداً وتخضع كافة الزيادات لمسارات موافقة إلكترونية موثقة.
+                محرك التعويضات في Focus HRMS يضمن التاريخية الكاملة والتأريخ الساري (Effective Dating) لجميع حزم الرواتب، بحيث لا يتم استبدال السجلات التاريخية أبداً وتخضع كافة الزيادات لمسارات موافقة إلكترونية موثقة.
               </p>
               <div className="grid grid-cols-2 gap-3 pt-2 text-sm">
                 <div className="p-3 bg-secondary/40 rounded-lg">

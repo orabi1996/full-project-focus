@@ -362,7 +362,7 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
             <div className="space-y-4 text-justify text-slate-800 text-xs leading-6">
               <p>
                 To Whom It May Concern / Embassy Visa Section,<br />
-                This is to certify that Mr./Ms. <strong>{employee.firstNameEn} {employee.lastNameEn}</strong>, holding {employee.nationality} Nationality, Passport No: <strong>{employee.passportNo || "N/A"}</strong> and National/Iqama ID: <strong>{employee.nationalIdOrIqama}</strong>, is currently employed with MadarX Enterprise Workforce Platform as a full-time <strong>{employee.jobTitleEn || employee.jobTitleAr}</strong>.
+                This is to certify that Mr./Ms. <strong>{employee.firstNameEn} {employee.lastNameEn}</strong>, holding {employee.nationality} Nationality, Passport No: <strong>{employee.passportNo || "N/A"}</strong> and National/Iqama ID: <strong>{employee.nationalIdOrIqama}</strong>, is currently employed with Focus HRMS (MadarX ERP) as a full-time <strong>{employee.jobTitleEn || employee.jobTitleAr}</strong>.
               </p>
               <p>
                 The employee has been with our company since <strong>{employee.hireDate}</strong> and receives a total monthly salary of <strong>SAR {employee.totalSalary.toLocaleString()}</strong>.

@@ -41,8 +41,8 @@ export const CreateGroupModal: React.FC<CreateGroupModalProps> = ({
   const [color, setColor] = useState("#0066FF");
 
   const colors = [
-    { label: "أزرق مدار إكس التقني", value: "#0066FF" },
-    { label: "سيان مدار إكس المضيء", value: "#00A3FF" },
+    { label: "أزرق Focus التقني", value: "#0066FF" },
+    { label: "سيان Focus المضيء", value: "#00A3FF" },
     { label: "زمردي أخضر", value: "#059669" },
     { label: "كهرماني", value: "#d97706" },
     { label: "بنفسجي", value: "#7c3aed" },

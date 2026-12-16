@@ -692,7 +692,8 @@ describe("Sprint 5 Track 1 — PDPL Privacy Notice, Consent Toggles & DSAR UI Wi
     expect(html).toContain('data-testid="pdpl-privacy-panel"');
     expect(html).toContain("SDAIA PDPL");
     expect(html).toContain("شركة الأندلس للتقنية");
-    expect(html).toContain("MadarX HRMS");
+    expect(html).toContain("Focus HRMS");
+    expect(html).toContain("مدار إكس ERP");
     expect(html).toContain("dpo@alandalus.sa");
     expect(html).toContain("GPS Geofencing");
     expect(html).toContain("Human-in-the-Loop");

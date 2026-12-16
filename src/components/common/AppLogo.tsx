@@ -5,6 +5,7 @@ export type { BrandLogoId, BrandLogoConfig } from "./app-logo.constants";
 
 interface AppLogoProps {
   variant?: "full" | "mark" | "horizontal";
+  mode?: "hr" | "suite";
   className?: string;
   height?: number | string;
   optionId?: BrandLogoId;
@@ -45,6 +46,7 @@ const FocusHrmsEmblemSvg: React.FC<{ className?: string }> = ({ className = "h-7
 
 export const AppLogo: React.FC<AppLogoProps> = ({
   variant = "full",
+  mode = "suite",
   className = "",
   height = 40,
   showTagline = true,
@@ -99,11 +101,17 @@ export const AppLogo: React.FC<AppLogoProps> = ({
         {showTagline && (
           <div className="mt-1 flex items-center gap-1 text-[9.5px] font-bold text-muted-foreground tracking-wide">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
-            <span>{BRAND_IDENTITY.parentCompanyAr}</span>
-            <span className="opacity-50">•</span>
-            <span dir="ltr" className="font-mono text-[9px] text-primary/80">
-              {BRAND_IDENTITY.parentCompanyEn}
-            </span>
+            {mode === "hr" ? (
+              <span>إدارة الموارد البشرية</span>
+            ) : (
+              <>
+                <span>{BRAND_IDENTITY.parentCompanyAr}</span>
+                <span className="opacity-50">•</span>
+                <span dir="ltr" className="font-mono text-[9px] text-primary/80">
+                  {BRAND_IDENTITY.parentCompanyEn}
+                </span>
+              </>
+            )}
           </div>
         )}
       </div>

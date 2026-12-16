@@ -936,7 +936,7 @@ export function AICopilotView() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `madarx-ai-chat-session-${new Date().toISOString().slice(0, 10)}.txt`;
+    a.download = `focus-hrms-ai-chat-session-${new Date().toISOString().slice(0, 10)}.txt`;
     a.click();
     URL.revokeObjectURL(url);
     toast.success("تم تصدير جلسة المحادثة بنجاح كملف نصي كامل");
@@ -1085,7 +1085,7 @@ export function AICopilotView() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `madarx-ai-report-${rep.domainId}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `focus-hrms-ai-report-${rep.domainId}-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     toast.success("تم تصدير التقرير التحليلي بصيغة CSV بنجاح");

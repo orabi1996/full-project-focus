@@ -1,6 +1,7 @@
 import React, { Suspense, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { useApp } from "../../lib/context/AppContext";
+import { AppLogo } from "../common/AppLogo";
 import { AppSidebar } from "./AppSidebar";
 import { AppHeader } from "./AppHeader";
 import { CommandPalette } from "./CommandPalette";
@@ -86,23 +87,16 @@ export const AppLayout: React.FC = () => {
           {/* System Unified Footer & Protected Copyrights */}
           <footer className="mt-auto border-t border-border/60 bg-card/60 backdrop-blur-xs px-4 py-3 select-none">
             <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-muted-foreground">
-              <div className="flex items-center gap-2">
-                <img
-                  src="/madarx-logo.png"
-                  alt="MadarX ERP"
-                  className="h-6 w-auto object-contain"
-                />
-                <span className="font-bold text-foreground">
-                  Focus HRMS
-                </span>
+              <div className="flex items-center gap-2.5">
+                <AppLogo variant="full" height={28} showTagline={false} />
                 <span className="text-border">|</span>
-                <span>إحدى منظومات مدار إكس ERP (MadarX ERP) © {new Date().getFullYear()}</span>
+                <span>نظام إدارة الموارد البشرية — إحدى منظومات مدار إكس ERP © {new Date().getFullYear()}</span>
               </div>
               <div className="flex items-center gap-3 text-[10px] text-muted-foreground">
                 <span className="font-mono bg-primary/10 text-primary px-2 py-0.5 rounded-full font-bold">
-                  MadarX ERP Suite
+                  Focus HRMS
                 </span>
-                <span>نظام إدارة الموارد البشرية ورأس المال البشري</span>
+                <span>مدار إكس ERP (MadarX ERP)</span>
               </div>
             </div>
           </footer>

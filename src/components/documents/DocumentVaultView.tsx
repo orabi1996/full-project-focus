@@ -370,7 +370,7 @@ function generateDocumentHtml(
     <div class="footer">
       <div>
         <p style="font-weight: bold; margin: 0; font-size: 12px;">إدارة الموارد البشرية والتدقيق السحابي</p>
-        <p style="font-size: 10px; color: #64748b; margin: 2px 0;">مدار إكس لحلول رأس المال البشري</p>
+        <p style="font-size: 10px; color: #64748b; margin: 2px 0;">Focus HRMS — إدارة رأس المال البشري (مدار إكس ERP)</p>
         <div class="stamp">ختم الموارد البشرية المعتمد ✓</div>
       </div>
       <div class="qr-box">
@@ -2715,7 +2715,7 @@ export const DocumentVaultView: React.FC = () => {
               <div className="rounded-2xl border-2 border-primary/20 bg-card p-6 space-y-4 relative overflow-hidden shadow-inner text-center">
                 {/* Background Watermark */}
                 <div className="absolute inset-0 flex items-center justify-center opacity-[0.03] pointer-events-none select-none">
-                  <span className="text-7xl font-black rotate-[-25deg]">MADARX WORKFORCE</span>
+                  <span className="text-7xl font-black rotate-[-25deg]">FOCUS HRMS</span>
                 </div>
 
                 <div className="flex justify-between items-center border-b border-border/60 pb-3">
@@ -3335,7 +3335,7 @@ export const DocumentVaultView: React.FC = () => {
                   {/* Certification Body Text */}
                   <div className="space-y-3 text-justify text-slate-800 text-xs leading-6">
                     <p>
-                      تشهد إدارة الموارد البشرية والشؤون القانونية بمنظومة مدار إكس بأن المستند الموضح أعلاه معتمد وموثق رسمياً بالأرشيف السحابي للمنشأة، ومطابق لكافة الأنظمة والتعليمات المنصوص عليها بنظام العمل في المملكة العربية السعودية.
+                      تشهد إدارة الموارد البشرية والشؤون القانونية بنظام Focus HRMS بأن المستند الموضح أعلاه معتمد وموثق رسمياً بالأرشيف السحابي للمنشأة، ومطابق لكافة الأنظمة والتعليمات المنصوص عليها بنظام العمل في المملكة العربية السعودية.
                     </p>
                     {sidePrintDoc.notes && (
                       <p className="p-2.5 rounded-lg bg-slate-100 border border-slate-200 text-[11px] text-slate-700 font-medium">
@@ -3351,7 +3351,7 @@ export const DocumentVaultView: React.FC = () => {
                   <div className="border-t-2 border-slate-900 pt-5 mt-6 flex justify-between items-end">
                     <div className="space-y-1 text-start">
                       <p className="font-bold text-slate-900">إدارة الموارد البشرية والتدقيق</p>
-                      <p className="text-[11px] text-slate-600">مدار إكس لحلول رأس المال البشري</p>
+                      <p className="text-[11px] text-slate-600">Focus HRMS — إدارة رأس المال البشري (مدار إكس ERP)</p>
                       <div className="h-14 w-32 border-2 border-dashed border-emerald-600 rounded-lg flex items-center justify-center text-emerald-700 font-black text-[10px] mt-1 rotate-[-3deg]">
                         ختم الموارد البشرية المعتمد
                       </div>

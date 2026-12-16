@@ -36,6 +36,29 @@ describe("Official Brand Architecture — Focus HRMS (HR System) under مدار 
     expect(html).toContain("MadarX ERP");
   });
 
+  it("renders pure Focus HRMS identity inside the HR module (mode='hr') and across internal HR screens", () => {
+    const hrLogoHtml = renderToStaticMarkup(
+      React.createElement(AppLogo, { variant: "full", mode: "hr", height: 32 }),
+    );
+    expect(hrLogoHtml).toContain("Focus");
+    expect(hrLogoHtml).toContain("HRMS");
+    expect(hrLogoHtml).toContain("إدارة الموارد البشرية");
+
+    const compSrc = readWorkspace("src/components/compensation/CompensationView.tsx");
+    const pdplSrc = readWorkspace("src/components/compliance/PdplPrivacyPanel.tsx");
+    const engagementSrc = readWorkspace("src/components/engagement/EngagementView.tsx");
+    const reportsSrc = readWorkspace("src/components/reports/ReportsView.tsx");
+    const docsSrc = readWorkspace("src/components/documents/DocumentVaultView.tsx");
+    const cmdSrc = readWorkspace("src/components/layout/CommandPalette.tsx");
+
+    expect(compSrc).toContain("Focus HRMS");
+    expect(pdplSrc).toContain("Focus HRMS");
+    expect(engagementSrc).toContain("Focus HRMS");
+    expect(reportsSrc).toContain("Focus HRMS");
+    expect(docsSrc).toContain("FOCUS HRMS");
+    expect(cmdSrc).toContain("Focus HRMS");
+  });
+
   it("reflects Focus HRMS + مدار إكس ERP across root head, login, sidebar, layout footer, AI Copilot, and PDF printouts", () => {
     const rootSrc = readWorkspace("src/routes/__root.tsx");
     const loginRouteSrc = readWorkspace("src/routes/login.tsx");

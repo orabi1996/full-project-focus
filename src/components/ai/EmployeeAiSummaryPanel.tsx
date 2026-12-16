@@ -92,7 +92,7 @@ export function EmployeeAiSummaryPanel() {
       return {
         employeeName: fallbackItem?.full_name || "موظف",
         employeeNo: fallbackItem?.employee_no || "-",
-        model: "MadarX Live Intelligence v2",
+        model: "Focus HRMS Live Intelligence v2",
         generatedAt: new Date().toISOString(),
         summary: `• الهوية الوظيفية: ${fallbackItem?.full_name} (${fallbackItem?.employee_no}) — ${fallbackItem?.job_title}.\n• الحالة الوظيفية: ${fallbackItem?.status === "active" ? "على رأس العمل" : fallbackItem?.status}.`,
       };
@@ -156,7 +156,7 @@ export function EmployeeAiSummaryPanel() {
     return {
       employeeName: `${emp.firstNameAr} ${emp.lastNameAr}`,
       employeeNo: emp.employeeNo,
-      model: "MadarX Live 360° Analyzer",
+      model: "Focus HRMS Live 360° Analyzer",
       generatedAt: new Date().toISOString(),
       summary: summaryLines.join("\n"),
     };

@@ -182,7 +182,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     },
     {
       id: "ai-copilot",
-      labelAr: "مساعد MadarX الذكي للعمليات والموارد البشرية",
+      labelAr: "مساعد Focus HRMS الذكي للعمليات والموارد البشرية",
       icon: Sparkles,
       cat: "الذكاء الاصطناعي",
     },

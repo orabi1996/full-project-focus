@@ -83,7 +83,7 @@ export const AiGovernanceSetupPanel: React.FC = () => {
             </Badge>
           </div>
           <h2 className="text-lg font-black text-foreground">
-            تهيئة سياسات ومزودي الذكاء الاصطناعي (MadarX Copilot Governance)
+            تهيئة سياسات ومزودي الذكاء الاصطناعي (Focus HRMS Copilot Governance)
           </h2>
           <p className="text-xs text-muted-foreground max-w-3xl leading-relaxed">
             التحكم في تفعيل المساعد الذكي، اختيار النماذج المعتمدة، وفرض ضوابط الأمان الصارمة: تجريد الهوية (PII)، التحقق من الصلاحيات، وحظر تنفيذ التعديلات دون موافقة بشرية. للاستفادة من المساعد الذكي والتحليلات اليومية، انتقل إلى شاشة العمليات.

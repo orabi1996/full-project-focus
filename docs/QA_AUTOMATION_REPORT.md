@@ -379,3 +379,31 @@
 
 ### قرار الجاهزية النهائي لـ Sprint 7
 **القرار النهائي:** **معتمد بالكامل للإصدار — GO (100% Green Across All 4 CI Gates | 0 Regressions | 1,533 Passing Tests)**
+
+
+---
+
+# ملحق التحقق الشامل للمرحلة الثامنة — Sprint 8 — Employee 360° Full Profile Redesign Verification
+
+> **تاريخ التنفيذ:** 16 ديسمبر 2026  
+> **بيئة التحقق:** Windows / Node.js / Vite `8.4.2` / TypeScript / ESLint / Vitest `5.1.2` / Nitro (`cloudflare-module`)  
+> **نطاق التحقق:** إعادة تصميم وتطوير **شاشة بروفايل الموظف الموحد 360° (`EmployeeFullProfileView.tsx`)**، ومحرك فحص اكتمال الملف والامتثال والوعاء التأميني السعودي (`employee-profile-health.ts`)، ولوحة «نظرة شاملة 360°» (`EmployeeProfileOverviewPanel.tsx`)، مع شريط الحفظ العائم الثابت وأزرار النسخ الفوري.
+
+## 19. Sprint 8 — Employee 360° Full Profile Redesign Verification
+
+| بوابة التحقق (Sprint 8 CI Gate) | الأداة / الأمر | النتيجة | التفاصيل الرقمية الدقيقة | رمز الخروج (Exit Code) |
+| :--- | :--- | :---: | :--- | :---: |
+| **1. فحص جودة ملفات Sprint 8 (ESLint)** | `npx eslint src/lib/domains/employee-profile-health.ts src/components/employees/EmployeeProfileOverviewPanel.tsx src/components/employees/EmployeeFullProfileView.tsx src/tests/sprint8-employee-profile-360.test.ts` | **PASS** | **0 errors** (`0` تحذيرات جديدة) | `0` |
+| **2. الفحص الساكن للأنواع** | `npm run typecheck` (`tsc --noEmit`) | **PASS** | **0 أخطاء TypeScript** في كامل المستودع | `0` |
+| **3. بناء حزمة الإنتاج** | `npm run build` (`vite build` 8.4.2 + Nitro) | **PASS** | Client (`3,541` وحدة) + SSR + Nitro بدون أخطاء | `0` |
+| **4. اختبارات الوحدة والعقود والتكامل** | `npm run test:unit` (`vitest run` v5.1.2) | **PASS (100%)** | **103 ملفاً ناجحاً**، 2 متخطى (Supabase الحي) من أصل **105** \| **1,544 اختباراً ناجحاً**، 24 متخطى، **0 فشل** (**1,568 إجمالي**) \| الزمن: `312.69s` | `0` |
+
+### تفاصيل حزمة Sprint 8 الجديدة
+- **`src/tests/sprint8-employee-profile-360.test.ts`:** **11 / 11 PASS** (`148ms`) — تغطية كاملة لـ:
+  1. محرك فحص اكتمال الملف 360° وتنبيهات انتهاء الصلاحية (`evaluateEmployeeProfileHealth`) وتنسيق مدة الخدمة (`formatArabicTenure`).
+  2. حاسبة الحزمة المالية والوعاء التأميني السعودي 2026 (`computeEmployeeCompensationBreakdown` بحد أقصى 45,000 ر.س للأساسي + السكن).
+  3. عرض `SSR` للوحة `EmployeeProfileOverviewPanel` وحماية صلاحيات الرواتب (`canViewPayroll`).
+  4. تكامل `EmployeeFullProfileView.tsx` الكامل وحراس الأمان الـ 119 السابقة بدون أي انحدار.
+
+### قرار الجاهزية النهائي لـ Sprint 8
+**القرار النهائي:** **معتمد بالكامل للإصدار — GO (100% Green Across All CI Gates | 0 Regressions | 1,544 Passing Tests)**

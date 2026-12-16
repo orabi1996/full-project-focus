@@ -1,5 +1,11 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { useApp } from "../../lib/context/AppContext";
+import {
+  evaluateEmployeeProfileHealth,
+  type EmployeeProfileTabKey,
+  type EmployeeProfileTargetTabKey,
+} from "../../lib/domains/employee-profile-health";
+import { EmployeeProfileOverviewPanel } from "./EmployeeProfileOverviewPanel";
 import {
   canAccessModule,
   canEditHrProfile,
@@ -33,11 +39,18 @@ import {
   Phone,
   CreditCard,
   Building,
+  Building2,
   Briefcase,
   Calendar,
   FileText,
   DollarSign,
   Shield,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Copy,
+  Hash,
+  UserCheck,
   Printer,
   Edit,
   Save,
@@ -115,8 +128,10 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
   // Authoritative 360 query (never fall back to employees.find((e) => e.id === employeeId) || null)
   const { employee, isLoading: isEmployeeLoading } = useEmployee(employeeId);
 
-  // Edit Mode state
+  // Edit Mode & Active Tab state
   const [isEditing, setIsEditing] = useState(false);
+  const [activeTab, setActiveTab] = useState<EmployeeProfileTabKey>("overview");
+  const [copiedField, setCopiedField] = useState<string | null>(null);
   const [formData, setFormData] = useState<Partial<Employee>>({});
 
   // Avatar Changer Modal state
@@ -266,6 +281,11 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
     }
   }, [employee]);
 
+  const profileHealth = useMemo(
+    () => evaluateEmployeeProfileHealth({ ...(employee ?? {}), ...formData }),
+    [employee, formData],
+  );
+
   if (isEmployeeLoading && !employee) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[50vh] p-6 text-center space-y-4">
@@ -318,6 +338,32 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
   const empLeaveBalance = employee ? leaveBalances.find((b) => b.employeeId === employee.id) || null : null;
 
   const empRequests = employee ? requests.filter((r) => r.requesterId === employee.id) : [];
+
+  const handleJumpToTab = (
+    tab: EmployeeProfileTabKey | EmployeeProfileTargetTabKey,
+    startEdit = false,
+  ) => {
+    setActiveTab(tab);
+    if (startEdit && canEdit) {
+      setIsEditing(true);
+    }
+  };
+
+  const handleCopyField = async (fieldKey: string, label: string, value?: string | null) => {
+    if (!value) return;
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+      }
+      setCopiedField(fieldKey);
+      toast.success(`تم نسخ ${label}: ${value}`);
+      setTimeout(() => {
+        setCopiedField((prev) => (prev === fieldKey ? null : prev));
+      }, 1800);
+    } catch {
+      toast.error(`تعذر نسخ ${label}`);
+    }
+  };
 
   // File Upload for Avatar
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -479,8 +525,21 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
     const selectedMgr = employees.find((e) => e.id === formData.managerId);
 
     const isSaudi = formData.nationality === "سعودي" || formData.nationality === "سعودية";
-    const gosiEmp = isSaudi ? Math.round(basic * 0.0975) : 0;
-    const gosiComp = isSaudi ? Math.round(basic * 0.1175) : Math.round(basic * 0.02);
+    const gosiContributoryWage = Math.min(45000, basic + housing);
+    const gosiEmp = isSaudi ? Math.round(gosiContributoryWage * 0.0975) : 0;
+    const gosiComp = isSaudi
+      ? Math.round(gosiContributoryWage * 0.1175)
+      : Math.round(gosiContributoryWage * 0.02);
+
+    const liveCompletionScore = evaluateEmployeeProfileHealth({
+      ...employee,
+      ...formData,
+      basicSalary: basic,
+      housingAllowance: housing,
+      transportAllowance: transport,
+      otherAllowances: other,
+      totalSalary: total,
+    }).score;
 
     const updates: Partial<Employee> = {
       ...formData,
@@ -489,6 +548,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
       transportAllowance: transport,
       otherAllowances: other,
       totalSalary: total,
+      completionScore: liveCompletionScore,
       gosiEmployeeDeduction: gosiEmp,
       gosiEmployerContribution: gosiComp,
       departmentName: selectedDept?.nameAr || formData.departmentName || employee.departmentName,
@@ -592,37 +652,96 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
         </div>
       </div>
 
-      {/* Hero Profile Card with Avatar Changer */}
-      <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+      {/* Hero Profile Card with Executive Cover Banner & Avatar Changer */}
+      <div
+        data-testid="employee-profile-hero-card"
+        className="rounded-3xl border border-border/80 bg-card shadow-xs overflow-hidden"
+      >
+        {/* Executive Gradient Cover Banner */}
+        <div className="bg-gradient-to-l from-primary/15 via-primary/5 to-emerald-500/10 px-6 pt-4 pb-10 border-b border-border/50">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-card/85 border border-border/60 px-3 py-1 text-foreground">
+                <Building2 className="h-3.5 w-3.5 text-primary" />
+                {formData.subsidiaryName || employee.subsidiaryName || "المنشأة الرئيسية"}
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-card/85 border border-border/60 px-3 py-1">
+                <MapPin className="h-3.5 w-3.5 text-primary" />
+                {formData.workLocationName || employee.workLocationName || "المقر الرئيسي"}
+              </span>
+              {(formData.managerName || employee.managerName) && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-card/85 border border-border/60 px-3 py-1">
+                  <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
+                  المدير المباشر:{" "}
+                  <strong className="text-foreground">
+                    {formData.managerName || employee.managerName}
+                  </strong>
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleJumpToTab("overview", false)}
+              data-testid="hero-compliance-summary-pill"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                profileHealth.criticalAlertsCount > 0
+                  ? "bg-rose-500/10 text-rose-700 border-rose-300 hover:bg-rose-500/20"
+                  : profileHealth.warningAlertsCount > 0
+                    ? "bg-amber-500/10 text-amber-700 border-amber-300 hover:bg-amber-500/20"
+                    : "bg-emerald-500/10 text-emerald-700 border-emerald-300 hover:bg-emerald-500/20"
+              }`}
+            >
+              {profileHealth.criticalAlertsCount > 0 ? (
+                <>
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  {profileHealth.criticalAlertsCount} تنبيه امتثال حرج
+                </>
+              ) : profileHealth.warningAlertsCount > 0 ? (
+                <>
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  {profileHealth.warningAlertsCount} تنبيه للمراجعة
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  ملف متوافق ومكتمل
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        <div className="px-6 pb-6 -mt-7 space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           {/* Avatar & Key Info */}
-          <div className="flex items-center gap-5">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-5">
             <div
-              className={`relative group ${canEdit ? "cursor-pointer" : ""}`}
+              className={`relative group shrink-0 self-start ${canEdit ? "cursor-pointer" : ""}`}
               onClick={canEdit ? () => setIsAvatarModalOpen(true) : undefined}
             >
               {resolvedAvatarUrl || formData.avatarUrl || employee.avatarUrl ? (
                 <img
                   src={resolvedAvatarUrl || formData.avatarUrl || employee.avatarUrl}
                   alt={employee.firstNameAr}
-                  className={`h-24 w-24 rounded-full border-4 border-card object-cover shadow-md ring-4 ring-primary/20 transition-all ${canEdit ? "group-hover:opacity-80" : ""}`}
+                  className={`h-24 w-24 rounded-3xl border-4 border-card object-cover shadow-md ring-2 ring-primary/20 transition-all ${canEdit ? "group-hover:opacity-80" : ""}`}
                 />
               ) : (
                 <div
-                  className={`h-24 w-24 rounded-full border-4 border-card bg-primary/10 text-primary font-black text-2xl flex items-center justify-center shadow-md ring-4 ring-primary/20 transition-all select-none ${canEdit ? "group-hover:opacity-80" : ""}`}
+                  className={`h-24 w-24 rounded-3xl border-4 border-card bg-primary/10 text-primary font-black text-2xl flex items-center justify-center shadow-md ring-2 ring-primary/20 transition-all select-none ${canEdit ? "group-hover:opacity-80" : ""}`}
                   aria-label={employee.firstNameAr}
                 >
                   {(employee.firstNameAr || "م").slice(0, 2)}
                 </div>
               )}
               {canEdit && (
-                <div className="absolute inset-0 rounded-full bg-black/40 flex flex-col items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="absolute inset-0 rounded-3xl bg-black/45 flex flex-col items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity">
                   <Camera className="h-6 w-6" />
                   <span className="text-[9px] font-bold mt-1">تغيير الصورة</span>
                 </div>
               )}
               <div
-                className={`absolute bottom-1 right-1 h-5 w-5 rounded-full border-2 border-card ${
+                className={`absolute -bottom-1 -right-1 h-5 w-5 rounded-full border-2 border-card ${
                   employee.status === "active"
                     ? "bg-emerald-500"
                     : employee.status === "probation"
@@ -632,7 +751,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
               />
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2 pt-1">
               <div className="flex items-center gap-2.5 flex-wrap">
                 <h2 className="text-2xl font-black text-foreground">
                   {language === "ar"
@@ -682,21 +801,63 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                 </span>
               </p>
 
-              <div className="flex items-center gap-3 text-xs text-muted-foreground pt-1">
-                <span className="flex items-center gap-1">
-                  <MapPin className="h-3.5 w-3.5 text-primary" />
-                  {formData.workLocationName || employee.workLocationName}
-                </span>
-                <span>•</span>
-                <span className="flex items-center gap-1">
-                  <Mail className="h-3.5 w-3.5 text-primary" />
-                  {formData.email || employee.email}
-                </span>
-                <span>•</span>
-                <span className="flex items-center gap-1 font-mono">
-                  <Phone className="h-3.5 w-3.5 text-primary" />
-                  {formData.phone || employee.phone}
-                </span>
+              {/* 1-Click Copy Quick-Contact Bar */}
+              <div
+                data-testid="employee-quick-contact-bar"
+                className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground pt-0.5"
+              >
+                {employee.employeeNo && (
+                  <button
+                    type="button"
+                    onClick={() => handleCopyField("employeeNo", "الرقم الوظيفي", employee.employeeNo)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-muted/40 hover:bg-muted px-3 py-1 text-[11px] font-mono font-bold text-foreground transition-colors cursor-pointer"
+                    title="نسخ الرقم الوظيفي"
+                  >
+                    <Hash className="h-3 w-3 text-primary" />
+                    <span>{employee.employeeNo}</span>
+                    {copiedField === "employeeNo" ? (
+                      <Check className="h-3 w-3 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3 w-3 text-muted-foreground" />
+                    )}
+                  </button>
+                )}
+                {(formData.email || employee.email) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopyField("email", "البريد الإلكتروني", formData.email || employee.email)
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-muted/40 hover:bg-muted px-3 py-1 text-[11px] font-medium text-foreground transition-colors cursor-pointer"
+                    title="نسخ البريد الإلكتروني"
+                  >
+                    <Mail className="h-3 w-3 text-primary" />
+                    <span dir="ltr">{formData.email || employee.email}</span>
+                    {copiedField === "email" ? (
+                      <Check className="h-3 w-3 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3 w-3 text-muted-foreground" />
+                    )}
+                  </button>
+                )}
+                {(formData.phone || employee.phone) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopyField("phone", "رقم الجوال", formData.phone || employee.phone)
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-muted/40 hover:bg-muted px-3 py-1 text-[11px] font-mono font-medium text-foreground transition-colors cursor-pointer"
+                    title="نسخ رقم الجوال"
+                  >
+                    <Phone className="h-3 w-3 text-primary" />
+                    <span dir="ltr">{formData.phone || employee.phone}</span>
+                    {copiedField === "phone" ? (
+                      <Check className="h-3 w-3 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3 w-3 text-muted-foreground" />
+                    )}
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -719,7 +880,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
 
         {/* KPI Metric Overview Cards */}
         <div
-          className={`grid grid-cols-2 ${canViewPayroll ? "sm:grid-cols-5" : "sm:grid-cols-3"} gap-3 pt-2 border-t border-border/60`}
+          className={`grid grid-cols-2 ${canViewPayroll ? "sm:grid-cols-5" : "sm:grid-cols-3"} gap-3 pt-4 border-t border-border/60`}
         >
           {canViewPayroll && (
             <>
@@ -744,74 +905,141 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
             </p>
           </div>
           <div className="rounded-2xl border border-border/60 bg-muted/20 p-3.5 text-xs">
-            <span className="text-muted-foreground font-bold">سنوات الخدمة في الشركة</span>
-            <p className="text-base font-bold text-foreground mt-0.5 font-mono">
-              {employee.hireDate ? Math.max(0, Math.floor((Date.now() - new Date(employee.hireDate).getTime()) / (1000 * 60 * 60 * 24 * 365.25))) : (employee.yearsOfService ?? 0)} سنة
+            <span className="text-muted-foreground font-bold">مدة الخدمة في الشركة</span>
+            <p className="text-base font-bold text-foreground mt-0.5">
+              {profileHealth.tenureLabelAr}
             </p>
           </div>
-          <div className="rounded-2xl border border-border/60 bg-muted/20 p-3.5 text-xs col-span-2 sm:col-span-1">
-            <span className="text-muted-foreground font-bold">اكتمال الملف 360°</span>
-            <div className="flex items-center gap-2 mt-1">
+          <button
+            type="button"
+            onClick={() => handleJumpToTab("overview", false)}
+            data-testid="employee-live-completion-score"
+            className="rounded-2xl border border-border/60 bg-muted/20 hover:bg-muted/40 p-3.5 text-xs col-span-2 sm:col-span-1 text-right transition-colors cursor-pointer"
+          >
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-muted-foreground font-bold">اكتمال الملف 360°</span>
+              {profileHealth.score === 100 ? (
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+              ) : (
+                <span className="text-[10px] font-bold text-primary">
+                  {profileHealth.missingFields.length} متبقي
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2 mt-1.5">
               <div className="h-2 flex-1 rounded-full bg-muted overflow-hidden">
                 <div
-                  className="h-full bg-emerald-500 rounded-full"
-                  style={{ width: `${employee.completionScore}%` }}
+                  className={`h-full rounded-full transition-all ${
+                    profileHealth.score >= 85
+                      ? "bg-emerald-500"
+                      : profileHealth.score >= 60
+                        ? "bg-amber-500"
+                        : "bg-rose-500"
+                  }`}
+                  style={{ width: `${profileHealth.score}%` }}
                 />
               </div>
               <span className="text-xs font-black text-foreground font-mono">
-                {employee.completionScore}%
+                {profileHealth.score}%
               </span>
             </div>
-          </div>
+          </button>
+        </div>
         </div>
       </div>
 
-      {/* Comprehensive 7-Tab Content */}
-      <Tabs defaultValue="identity" className="w-full">
-        <TabsList className="grid grid-cols-7 w-full bg-muted/60 p-1.5 rounded-full border border-border/60">
-          <TabsTrigger
-            value="identity"
-            className="rounded-full text-xs font-bold py-2.5 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-xs"
+      {/* Comprehensive Responsive 8-Tab Content (Overview 360° + 7 Detailed Tabs) */}
+      <Tabs
+        value={activeTab}
+        onValueChange={(val) => setActiveTab(val as EmployeeProfileTabKey)}
+        className="w-full"
+      >
+        <div className="overflow-x-auto pb-1">
+          <TabsList
+            data-testid="employee-profile-tabs-list"
+            className="inline-flex sm:flex sm:flex-wrap lg:grid lg:grid-cols-8 w-max sm:w-full h-auto gap-1 bg-muted/60 p-1.5 rounded-2xl border border-border/60"
           >
-            الهوية والعنوان
-          </TabsTrigger>
-          <TabsTrigger
-            value="job"
-            className="rounded-full text-xs font-bold py-2.5 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-xs"
-          >
-            الوظيفة والعقد
-          </TabsTrigger>
-          <TabsTrigger
-            value="compensation"
-            className="rounded-full text-xs font-bold py-2.5 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-xs"
-          >
-            الأجور والتأمينات
-          </TabsTrigger>
-          <TabsTrigger
-            value="education"
-            className="rounded-full text-xs font-bold py-2.5 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-xs"
-          >
-            المؤهلات والشهادات
-          </TabsTrigger>
-          <TabsTrigger
-            value="assets"
-            className="rounded-full text-xs font-bold py-2.5 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-xs"
-          >
-            العهد والأصول
-          </TabsTrigger>
-          <TabsTrigger
-            value="documents"
-            className="rounded-full text-xs font-bold py-2.5 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-xs"
-          >
-            الخزينة الرقمية
-          </TabsTrigger>
-          <TabsTrigger
-            value="activity"
-            className="rounded-full text-xs font-bold py-2.5 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-xs"
-          >
-            الإجازات والطلبات
-          </TabsTrigger>
-        </TabsList>
+            <TabsTrigger
+              value="overview"
+              className="rounded-xl text-xs font-bold py-2.5 px-3 gap-1.5 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-xs"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              نظرة شاملة 360°
+            </TabsTrigger>
+            <TabsTrigger
+              value="identity"
+              className="rounded-xl text-xs font-bold py-2.5 px-3 gap-1.5 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-xs"
+            >
+              <span>الهوية والعنوان</span>
+              {(profileHealth.missingByTab.identity ?? 0) > 0 && (
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500/20 px-1 text-[10px] font-black text-amber-700">
+                  {profileHealth.missingByTab.identity}
+                </span>
+              )}
+            </TabsTrigger>
+            <TabsTrigger
+              value="job"
+              className="rounded-xl text-xs font-bold py-2.5 px-3 gap-1.5 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-xs"
+            >
+              <span>الوظيفة والعقد</span>
+              {(profileHealth.missingByTab.job ?? 0) > 0 && (
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500/20 px-1 text-[10px] font-black text-amber-700">
+                  {profileHealth.missingByTab.job}
+                </span>
+              )}
+            </TabsTrigger>
+            <TabsTrigger
+              value="compensation"
+              className="rounded-xl text-xs font-bold py-2.5 px-3 gap-1.5 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-xs"
+            >
+              <span>الأجور والتأمينات</span>
+              {(profileHealth.missingByTab.compensation ?? 0) > 0 && (
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500/15 px-1 text-[10px] font-black text-rose-700">
+                  {profileHealth.missingByTab.compensation}
+                </span>
+              )}
+            </TabsTrigger>
+            <TabsTrigger
+              value="education"
+              className="rounded-xl text-xs font-bold py-2.5 px-3 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-xs"
+            >
+              المؤهلات والشهادات
+            </TabsTrigger>
+            <TabsTrigger
+              value="assets"
+              className="rounded-xl text-xs font-bold py-2.5 px-3 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-xs"
+            >
+              العهد والأصول
+            </TabsTrigger>
+            <TabsTrigger
+              value="documents"
+              className="rounded-xl text-xs font-bold py-2.5 px-3 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-xs"
+            >
+              الخزينة الرقمية
+            </TabsTrigger>
+            <TabsTrigger
+              value="activity"
+              className="rounded-xl text-xs font-bold py-2.5 px-3 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-xs"
+            >
+              الإجازات والطلبات
+            </TabsTrigger>
+          </TabsList>
+        </div>
+
+        {/* Tab 0: Executive 360° Overview & Compliance Radar */}
+        <TabsContent value="overview" className="pt-4">
+          <EmployeeProfileOverviewPanel
+            employee={{ ...employee, ...formData } as Employee}
+            health={profileHealth}
+            empMovements={empMovements}
+            empAssignments={empAssignments}
+            recentRequests={empRequests}
+            leaveBalance={empLeaveBalance}
+            canViewPayroll={canViewPayroll}
+            canEdit={canEdit}
+            onJumpToTab={handleJumpToTab}
+          />
+        </TabsContent>
 
         {/* Tab 1: Identity, Civil & Saudi National Address */}
         <TabsContent value="identity" className="space-y-4 pt-4">
@@ -2223,6 +2451,41 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Sticky Floating Edit Action Bar when editing */}
+      {canEdit && isEditing && (
+        <div
+          dir="rtl"
+          data-testid="employee-profile-sticky-edit-bar"
+          className="sticky bottom-4 z-30 mx-auto max-w-3xl rounded-2xl border border-primary/30 bg-card/95 backdrop-blur-md px-5 py-3 shadow-lg flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+            <span className="h-2.5 w-2.5 rounded-full bg-amber-500 animate-pulse" />
+            <span>وضع تعديل ملف الموظف نشط — لا تنسَ حفظ التغييرات</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={isSaving}
+              onClick={() => setIsEditing(false)}
+              className="rounded-full text-xs font-bold gap-1.5 border-border/80 hover:bg-secondary px-4 h-9"
+            >
+              <X className="h-4 w-4" />
+              إلغاء
+            </Button>
+            <Button
+              size="sm"
+              disabled={isSaving}
+              onClick={handleSaveChanges}
+              className="rounded-full text-xs font-bold gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-5 h-9 shadow-xs"
+            >
+              <Save className="h-4 w-4" />
+              {isSaving ? "جاري الحفظ..." : "حفظ التعديلات"}
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Official PDF Document Modal */}
       {docModalType && employee && (

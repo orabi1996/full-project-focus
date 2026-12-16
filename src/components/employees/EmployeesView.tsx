@@ -807,7 +807,7 @@ export const EmployeesView: React.FC = () => {
             </div>
             <div>
               <h1 className="text-xl font-black text-foreground">دليل وملفات الموظفين الموحد</h1>
-              <p className="text-xs text-muted-foreground mt-1">ابحث عن موظف أو افتح ملفه لمراجعة بياناته الوظيفية.</p>
+              <p className="text-xs text-muted-foreground mt-1">منظومة الموارد البشرية · {company.legalNameAr}</p>
             </div>
           </div>
         </div>
@@ -822,7 +822,10 @@ export const EmployeesView: React.FC = () => {
           )}
           {canAccessModule(currentRole, "data_update") && (
             <Button variant="outline" size="sm" className="h-10 rounded-xl text-xs border-emerald-600/30 text-emerald-700 dark:text-emerald-400"
-              onClick={() => void navigate({ to: "/data-update" })}>
+              onClick={() => {
+                if (pausedDraft && !window.confirm("الانتقال للاستيراد سيفقدك المسودة المؤقتة. هل تريد المتابعة؟")) return;
+                void navigate({ to: "/data-update" });
+              }}>
               <FileSpreadsheet className="h-4 w-4" />استيراد من Excel
             </Button>
           )}
@@ -2319,6 +2322,7 @@ export const EmployeesView: React.FC = () => {
                       type="text"
                       list="nationalities-list"
                       aria-label="الجنسية" aria-required="true"
+                      aria-invalid={wizardErrorStep === 1 && !newEmp.nationality.trim()}
                       value={newEmp.nationality}
                       onChange={(e) => setNewEmp({ ...newEmp, nationality: e.target.value })}
                       placeholder="اختر أو اكتب الجنسية (مثال: سعودي)"

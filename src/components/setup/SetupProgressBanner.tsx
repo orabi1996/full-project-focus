@@ -47,8 +47,8 @@ export const SetupProgressBanner: React.FC = () => {
       dir="rtl"
       className="bg-gradient-to-r from-amber-500/10 via-amber-500/15 to-primary/10 border-b border-amber-300/40 px-4 py-2.5 text-xs text-foreground transition-all duration-300"
     >
-      <div className="container mx-auto flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5 flex-1 min-w-[280px]">
+      <div className="w-full flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 flex-1 min-w-[min(100%,280px)]">
           <div className="h-6 w-6 rounded-full bg-amber-500/20 text-amber-700 flex items-center justify-center shrink-0">
             <Sparkles className="h-3.5 w-3.5" />
           </div>

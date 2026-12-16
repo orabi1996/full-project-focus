@@ -157,7 +157,7 @@ export const EmployeeRelationsView: React.FC<EmployeeRelationsViewProps> = ({
   });
 
   return (
-    <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto" dir="rtl">
+    <div className="w-full min-w-0 space-y-6" dir="rtl">
       {/* 1. Header & Actions Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>

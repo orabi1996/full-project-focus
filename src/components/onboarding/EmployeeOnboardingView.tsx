@@ -99,7 +99,7 @@ export const EmployeeOnboardingView: React.FC<EmployeeOnboardingViewProps> = ({
   const isAck = (code: string) => acknowledgements.some((a) => a.policyCode === code);
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
+    <div className="space-y-6 w-full min-w-0">
       {/* Welcome Hero Banner */}
       <div className="rounded-3xl bg-linear-to-r from-primary/10 via-primary/5 to-transparent border border-primary/20 p-6 md:p-8 relative overflow-hidden">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">

@@ -505,3 +505,76 @@
 .focus-dashboard .classera-kpi-card[hidden] {
   display: none;
 }
+
+/* One responsive gutter per route. Keep dialogs, print sheets and nested forms independent. */
+@media screen {
+  .hr-workspace {
+    --workspace-gap: clamp(10px, 1vw, 16px);
+    padding: var(--workspace-gap);
+  }
+
+  .hr-workspace > :is(.space-y-6, .space-y-5, .space-y-4, .max-w-7xl, .max-w-6xl):not(.border, .fixed, .absolute) {
+    inline-size: 100%;
+    max-inline-size: none;
+    min-inline-size: 0;
+    margin-inline: 0;
+    padding-inline: 0;
+    padding-block-start: 0;
+  }
+
+  .hr-workspace > :is(.space-y-6, .space-y-5) > :not(:last-child):not([hidden]) {
+    margin-block-end: var(--workspace-gap);
+  }
+
+  .hr-workspace > :is(.space-y-6, .space-y-5) > :is(.grid, .flex).gap-6 {
+    gap: var(--workspace-gap);
+  }
+
+  .hr-workspace .classera-page-header {
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    padding-bottom: 0.75rem;
+  }
+
+  .hr-workspace .grid > :where(div, section, article) { min-inline-size: 0; }
+  .hr-workspace [role="tablist"].grid {
+    height: auto;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.25rem), 1fr));
+  }
+  .hr-workspace [role="tablist"].grid > [role="tab"] {
+    min-width: 0;
+    height: auto;
+    min-height: 2.5rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding-inline: 0.375rem;
+  }
+
+  /* Hidden indicators reserve no tracks. A short final row shares remaining width. */
+  .focus-dashboard .dashboard-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+  .focus-dashboard .dashboard-metrics > .classera-kpi-card {
+    flex: 1 1 max(10rem, calc((100% - 3.75rem) / 6));
+    padding: clamp(0.75rem, 1vw, 1rem);
+  }
+  .dashboard-metrics:not(:has(> :not([hidden]))) { display: none; }
+
+  @media (max-width: 767px) {
+    .hr-workspace .classera-page-header > * { max-inline-size: 100%; }
+    .hr-workspace .classera-page-header > .flex { flex-wrap: wrap; }
+    .hr-workspace > .space-y-6 > .grid.lg\:grid-cols-6 {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+      gap: 0.625rem;
+    }
+  }
+}
+
+/* The system bar sits at the device edge. The inner ESS bar scrolls above it. */
+@media screen and (max-width: 767px) {
+  main:has(> .hr-workspace) + nav {
+    padding-bottom: calc(0.375rem + env(safe-area-inset-bottom, 0px));
+  }
+}

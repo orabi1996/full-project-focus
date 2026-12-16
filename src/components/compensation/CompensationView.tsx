@@ -128,7 +128,7 @@ export function CompensationView() {
   };
 
   return (
-    <div className="space-y-6 p-4 md:p-6 pb-16">
+    <div className="space-y-6 w-full min-w-0">
       {/* Header section */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b pb-4">
         <div>

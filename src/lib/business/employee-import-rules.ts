@@ -100,7 +100,7 @@ export function validateImportRows(
   const seenIds = new Set<string>();
 
   rows.forEach((raw, idx) => {
-    const row = idx + 2; // Excel row number (header is row 1)
+    const row = typeof raw.__sheetRow === "number" && Number.isSafeInteger(raw.__sheetRow) && raw.__sheetRow >= 2 ? raw.__sheetRow : idx + 2; // Excel row number (header is row 1)
     const problems: string[] = [];
     const employeeNo = str(raw.employee_no);
     const first = str(raw.first_name_ar), last = str(raw.last_name_ar);
@@ -134,6 +134,8 @@ export function validateImportRows(
     const iban = str(raw.iban).toUpperCase().replace(/[^A-Z0-9]/g, "");
     const birth = raw.birth_date ? parseDate(raw.birth_date) : null;
 
+    if (birth && hireDate && birth >= hireDate) problems.push("تاريخ التعيين يجب أن يكون بعد تاريخ الميلاد");
+    if (workEmail && email && workEmail.toLowerCase() !== email.toLowerCase()) problems.push("البريد الوظيفي لا يطابق البريد الإلكتروني");
     if (!employeeNo) problems.push("الرقم الوظيفي مطلوب");
     if (!fullName) problems.push("الاسم مطلوب");
     if (!jobTitle) problems.push("المسمى الوظيفي مطلوب");
@@ -177,7 +179,11 @@ export function validateImportRows(
         hire_date: hireDate,
         contract_type: CONTRACT[contract] ?? "indefinite",
         basic_salary: basic,
-        ...amounts,
+        metadata: {
+          housingAllowance: amounts.housing_allowance ?? 0,
+          transportAllowance: amounts.transport_allowance ?? 0,
+          otherAllowances: amounts.other_allowances ?? 0,
+        },
         total_salary: total ?? calculated,
         iban: iban || null,
         bank_name: str(raw.bank_name) || null,

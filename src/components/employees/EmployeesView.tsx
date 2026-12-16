@@ -1,3 +1,4 @@
+import { normalizeHrSearch } from "../../lib/utils/hr-screen-guards";
 import { directorySelectionScope } from "./directory-selection";
 import { isEmptyDirectory } from "./directory-empty-state";
 import React, { useState, useMemo } from "react";
@@ -129,6 +130,7 @@ const EmployeeAvatar: React.FC<{
 export const EmployeesView: React.FC = () => {
   const navigate = useNavigate();
   const {
+    company,
     activeEmployeeModalId,
     closeEmployeeProfile,
     orgUnits,
@@ -159,6 +161,11 @@ export const EmployeesView: React.FC = () => {
   // Search & Filter State
   const [searchTerm, setSearchTerm] = useState("");
   const [quickPreset, setQuickPreset] = useState<QuickPreset>("all");
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  const [hiddenColumns, setHiddenColumns] = useState<number[]>([6]);
+  const columns = [[3, "الرقم والدرجة"], [4, "القسم والمنشأة"], [5, "المسمى وموقع العمل"],
+    [6, "الراتب"], [7, "الحالة والخدمة"], [8, "اكتمال الملف"]] as const;
+  const showColumn = (id: number) => !hiddenColumns.includes(id) && (id !== 6 || canAccessModule(currentRole, "payroll"));
   const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false);
 
   // Advanced Filters
@@ -176,7 +183,7 @@ export const EmployeesView: React.FC = () => {
   // Directory Filters Payload for Authoritative Directory Hook
   const directoryFilters: EmployeeDirectoryFilters = useMemo(
     () => ({
-      search: searchTerm.trim() || undefined,
+      search: normalizeHrSearch(searchTerm) || undefined,
       status: selectedStatus !== "all" ? selectedStatus : undefined,
       departmentId: selectedDept !== "all" ? selectedDept : undefined,
       subsidiaryId: selectedSubsidiary !== "all" ? selectedSubsidiary : undefined,
@@ -623,6 +630,7 @@ export const EmployeesView: React.FC = () => {
     }
 
     const empData: Omit<Employee, "id" | "completionScore"> = {
+      companyId: company.id,
       employeeNo: newEmp.employeeNo ? newEmp.employeeNo.trim() : "",
       biometricId: newEmp.biometricId ? newEmp.biometricId.trim() : undefined,
       firstNameAr: newEmp.firstNameAr.trim(),
@@ -782,26 +790,14 @@ export const EmployeesView: React.FC = () => {
     );
   }
 
-  if (isDirectoryLoading || isDirectoryError) {
-    return (
-      <section className="rounded-3xl border bg-card p-8 text-center" aria-busy={isDirectoryFetching}>
-        <h1 className="text-xl font-bold">{language === "ar" ? "دليل وملفات الموظفين" : "Employee directory"}</h1>
-        <p className="my-4 text-muted-foreground" role={isDirectoryError ? "alert" : "status"}>
-          {isDirectoryError
-            ? (language === "ar" ? "تعذر تحميل بيانات الموظفين. لا يمكن تحديد عدد الموظفين حاليًا." : "Employee data could not be loaded. The employee count is currently unavailable.")
-            : (language === "ar" ? "جارٍ تحميل بيانات الموظفين..." : "Loading employee data...")}
-        </p>
-        {isDirectoryError && (
-          <Button onClick={() => void refetchDirectory()} disabled={isDirectoryFetching}>
-            {language === "ar" ? "إعادة المحاولة" : "Try again"}
-          </Button>
-        )}
-      </section>
-    );
-  }
+  const rangeStart = filteredEmployees.length ? (currentPage - 1) * pageSize + 1 : 0;
+  const resultSummary = <span className="text-xs font-semibold text-muted-foreground" role="status">
+    عرض <bdi className="font-mono text-foreground">{rangeStart}–{rangeStart ? rangeStart + filteredEmployees.length - 1 : 0}</bdi> من {totalCount} موظف
+    {selectedIds.length > 0 && <span className="ms-2 text-primary">المحدد {selectedIds.length}</span>}
+  </span>;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0">
       {/* Executive Page Header */}
       <div className="classera-page-header">
         <div>
@@ -810,51 +806,26 @@ export const EmployeesView: React.FC = () => {
               <IconSymbol name="badge" source="material" filled size={24} className="text-primary" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/10 text-emerald-700 border border-emerald-500/20 mb-1">شاشة العمليات وسجل الموظفين اليومي</span>
-                <h1 className="text-xl font-black text-foreground">
-                  دليل وملفات الموظفين الموحد
-                </h1>
-                <Badge variant="outline" className="text-[11px] font-bold border-primary/30 text-primary bg-primary/5 rounded-full px-2.5 py-0.5">
-                  منظومة الموارد البشرية
-                </Badge>
-              </div>
-              <p className="text-xs text-muted-foreground font-medium mt-0.5">
-                سجلات الموظفين الشاملة، عقود العمل، الهيكل الوظيفي، وبطاقات الملف الوظيفي 360°
-              </p>
+              <h1 className="text-xl font-black text-foreground">دليل وملفات الموظفين الموحد</h1>
+              <p className="text-xs text-muted-foreground mt-1">ابحث عن موظف أو افتح ملفه لمراجعة بياناته الوظيفية.</p>
             </div>
           </div>
         </div>
-
         <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            onClick={() => navigate({ to: "/setup?tab=org" as any })}
-            variant="outline"
-            size="sm"
-            className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs cursor-pointer"
-          >
-            <Settings className="h-4 w-4 text-primary" />
-            تهيئة الهيكل والمناصب
-          </Button>
-          <Button
-            onClick={() => navigate({ to: "/setup?tab=users" as any })}
-            variant="outline"
-            size="sm"
-            className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs cursor-pointer"
-          >
-            <Settings className="h-4 w-4 text-indigo-600" />
-            حوكمة الصلاحيات
-          </Button>
-          <Button
-            onClick={handleExportSelectedOrAll}
-            variant="outline"
-            size="sm"
-            className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs cursor-pointer"
-          >
-            <Download className="h-4 w-4 text-emerald-600" />
-            تصدير النتائج الحالية (CSV)
-          </Button>
-
+          {canExportEmployees(currentRole) && (
+            <Button variant="outline" size="sm" title="تصدير النتائج الحالية (CSV)"
+              className="h-10 rounded-xl text-xs" disabled={isDirectoryFetching || isDirectoryError || !filteredEmployees.length}
+              onClick={handleExportSelectedOrAll}>
+              <Download className="h-4 w-4" />
+              {selectedIds.length ? "تصدير المحدد" : "تصدير الصفحة"} (CSV)
+            </Button>
+          )}
+          {canAccessModule(currentRole, "data_update") && (
+            <Button variant="outline" size="sm" className="h-10 rounded-xl text-xs border-emerald-600/30 text-emerald-700 dark:text-emerald-400"
+              onClick={() => void navigate({ to: "/data-update" })}>
+              <FileSpreadsheet className="h-4 w-4" />استيراد من Excel
+            </Button>
+          )}
           {canManage && (
             <Button
               onClick={() => {
@@ -862,7 +833,7 @@ export const EmployeesView: React.FC = () => {
                 setIsAddWizardOpen(true);
               }}
               size="sm"
-              className="classera-btn-primary rounded-full font-bold text-xs gap-1.5 shadow-xs h-10 px-5 cursor-pointer"
+              className="classera-btn-primary rounded-xl font-bold text-xs gap-1.5 shadow-xs h-10 px-5 cursor-pointer"
             >
               <UserPlus className="h-4 w-4" />
               {pausedDraft ? "متابعة مسودة الموظف" : "إضافة موظف جديد"}
@@ -949,14 +920,14 @@ export const EmployeesView: React.FC = () => {
       </div>
 
       {/* Quick Filter Pills Bar */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
+      <div className="flex items-center gap-2 overflow-x-auto xl:flex-wrap pb-1 text-xs">
         <span className="text-xs font-black text-muted-foreground whitespace-nowrap ml-1 flex items-center gap-1">
           <Filter className="h-3.5 w-3.5 text-primary" />
           تصنيف الكوادر:
         </span>
         <button
           type="button"
-          onClick={() => setQuickPreset("all")}
+          aria-pressed={quickPreset === "all"} onClick={() => setQuickPreset("all")}
           className={`rounded-full px-3.5 py-1.5 font-bold transition-all whitespace-nowrap ${
             quickPreset === "all"
               ? "bg-primary text-primary-foreground shadow-xs"
@@ -967,7 +938,7 @@ export const EmployeesView: React.FC = () => {
         </button>
         <button
           type="button"
-          onClick={() => setQuickPreset("saudi")}
+          aria-pressed={quickPreset === "saudi"} onClick={() => setQuickPreset("saudi")}
           className={`rounded-full px-3.5 py-1.5 font-bold transition-all whitespace-nowrap ${
             quickPreset === "saudi"
               ? "bg-emerald-600 text-white shadow-xs"
@@ -978,7 +949,7 @@ export const EmployeesView: React.FC = () => {
         </button>
         <button
           type="button"
-          onClick={() => setQuickPreset("expat")}
+          aria-pressed={quickPreset === "expat"} onClick={() => setQuickPreset("expat")}
           className={`rounded-full px-3.5 py-1.5 font-bold transition-all whitespace-nowrap ${
             quickPreset === "expat"
               ? "bg-primary text-primary-foreground shadow-xs"
@@ -989,7 +960,7 @@ export const EmployeesView: React.FC = () => {
         </button>
         <button
           type="button"
-          onClick={() => setQuickPreset("probation")}
+          aria-pressed={quickPreset === "probation"} onClick={() => setQuickPreset("probation")}
           className={`rounded-full px-3.5 py-1.5 font-bold transition-all whitespace-nowrap ${
             quickPreset === "probation"
               ? "bg-amber-600 text-white shadow-xs"
@@ -1000,7 +971,7 @@ export const EmployeesView: React.FC = () => {
         </button>
         <button
           type="button"
-          onClick={() => setQuickPreset("on_leave")}
+          aria-pressed={quickPreset === "on_leave"} onClick={() => setQuickPreset("on_leave")}
           className={`rounded-full px-3.5 py-1.5 font-bold transition-all whitespace-nowrap ${
             quickPreset === "on_leave"
               ? "bg-blue-600 text-white shadow-xs"
@@ -1011,7 +982,7 @@ export const EmployeesView: React.FC = () => {
         </button>
         <button
           type="button"
-          onClick={() => setQuickPreset("remote_hybrid")}
+          aria-pressed={quickPreset === "remote_hybrid"} onClick={() => setQuickPreset("remote_hybrid")}
           className={`rounded-full px-3.5 py-1.5 font-bold transition-all whitespace-nowrap ${
             quickPreset === "remote_hybrid"
               ? "bg-primary text-primary-foreground shadow-xs"
@@ -1022,7 +993,7 @@ export const EmployeesView: React.FC = () => {
         </button>
         <button
           type="button"
-          onClick={() => setQuickPreset("complete_profile")}
+          aria-pressed={quickPreset === "complete_profile"} onClick={() => setQuickPreset("complete_profile")}
           className={`rounded-full px-3.5 py-1.5 font-bold transition-all whitespace-nowrap ${
             quickPreset === "complete_profile"
               ? "bg-emerald-600 text-white shadow-xs"
@@ -1033,7 +1004,7 @@ export const EmployeesView: React.FC = () => {
         </button>
         <button
           type="button"
-          onClick={() => setQuickPreset("expiring_docs")}
+          aria-pressed={quickPreset === "expiring_docs"} onClick={() => setQuickPreset("expiring_docs")}
           className={`rounded-full px-3.5 py-1.5 font-bold transition-all whitespace-nowrap ${
             quickPreset === "expiring_docs"
               ? "bg-destructive text-white shadow-xs"
@@ -1045,9 +1016,9 @@ export const EmployeesView: React.FC = () => {
       </div>
 
       {/* Main Filter & Search Toolbar */}
-      <div className="flex flex-col md:flex-row items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border bg-card p-3">
         {/* Search input */}
-        <div className="relative w-full md:w-96">
+        <div className="relative min-w-0 flex-[1_1_20rem]">
           <Search className="absolute right-3 top-2.5 h-4 w-4 text-muted-foreground" />
           <input
             type="text"
@@ -1056,14 +1027,14 @@ export const EmployeesView: React.FC = () => {
                 ? "بحث بالاسم، الرقم الوظيفي، الهوية/الإقامة، المسمى، أو البريد..."
                 : "بحث بالاسم، الرقم الوظيفي، المسمى، أو البريد..."
             }
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            aria-label="بحث في دليل الموظفين" value={searchTerm}
+            onChange={(e) => { setCurrentPage(1); setSearchTerm(e.target.value); }}
             className="w-full h-10 rounded-full border border-border/80 bg-muted/40 pr-9 pl-4 text-xs font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 shadow-xs"
           />
           {searchTerm && (
             <button
               type="button"
-              onClick={() => setSearchTerm("")}
+              aria-label="مسح البحث" onClick={() => setSearchTerm("")}
               className="absolute left-3 top-2.5 text-muted-foreground hover:text-foreground"
             >
               <X className="h-4 w-4" />
@@ -1072,7 +1043,7 @@ export const EmployeesView: React.FC = () => {
         </div>
 
         {/* View Switcher & Advanced Filter Toggles */}
-        <div className="flex items-center gap-2.5 w-full md:w-auto justify-end">
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-start">
           {/* View Mode Toggle: Table vs Cards */}
           <div className="flex items-center bg-muted/60 p-0.5 rounded-full border border-border/80">
             <button
@@ -1103,7 +1074,7 @@ export const EmployeesView: React.FC = () => {
 
           {/* Server-Side Sort Dropdown */}
           <select
-            value={sortOrder}
+            aria-label="ترتيب الدليل" value={sortOrder}
             onChange={(e) => {
               setSortOrder(e.target.value);
               setCurrentPage(1);
@@ -1117,11 +1088,15 @@ export const EmployeesView: React.FC = () => {
             <option value="employee_no_asc">الترتيب: الرقم الوظيفي</option>
           </select>
 
-          {/* Advanced Filters Button */}
+          {viewMode === "table" && <Button variant="outline" size="sm" className="h-10 rounded-xl text-xs"
+              aria-expanded={columnsOpen} onClick={() => setColumnsOpen(!columnsOpen)}>
+              <LayoutGrid className="h-4 w-4" />الأعمدة
+            </Button>}
+            {/* Advanced Filters Button */}
           <Button
             variant={isFilterPanelOpen ? "default" : "outline"}
             size="sm"
-            onClick={() => setIsFilterPanelOpen(!isFilterPanelOpen)}
+            aria-expanded={isFilterPanelOpen} onClick={() => setIsFilterPanelOpen(!isFilterPanelOpen)}
             className={`rounded-full text-xs font-bold gap-1.5 h-10 px-4 shadow-xs ${
               isFilterPanelOpen ? "bg-primary text-primary-foreground" : "border-border/80"
             }`}
@@ -1135,7 +1110,7 @@ export const EmployeesView: React.FC = () => {
             )}
           </Button>
 
-          {activeFiltersCount > 0 && (
+          {hasCriteria && (
             <Button
               variant="ghost"
               size="sm"
@@ -1149,6 +1124,19 @@ export const EmployeesView: React.FC = () => {
         </div>
       </div>
 
+      {columnsOpen && viewMode === "table" && (
+        <fieldset className="flex flex-wrap items-center gap-4 rounded-2xl border bg-card px-4 py-3 text-xs">
+          <legend className="px-2 font-bold">الأعمدة المعروضة في الجدول</legend>
+          {columns.filter(([id]) => id !== 6 || canAccessModule(currentRole, "payroll")).map(([id, label]) =>
+            <label key={id} className="flex gap-2 items-center cursor-pointer">
+              <input type="checkbox" className="size-4 accent-primary" checked={showColumn(id)}
+                onChange={() => setHiddenColumns(prev => prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id])} />
+              {label}
+            </label>)}
+          <button type="button" className="text-primary font-bold" onClick={() => setHiddenColumns([6])}>استعادة الافتراضي</button>
+          <span className="text-muted-foreground">اختيار الأعمدة يخص العرض فقط. يعتمد التصدير على صلاحياتك.</span>
+        </fieldset>
+      )}
       {/* Collapsible Advanced Filters Drawer Panel */}
       {isFilterPanelOpen && (
         <div className="rounded-3xl border border-primary/20 bg-card p-5 shadow-sm space-y-4 animate-in fade-in slide-in-from-top-2 duration-200">
@@ -1158,7 +1146,7 @@ export const EmployeesView: React.FC = () => {
               لوحة التصفية المتقدمة والتخصيص الشامل
             </h3>
             <span className="text-xs font-bold text-primary font-mono">
-              النتائج المطابقة: {filteredEmployees.length} من {totalEmployees}
+              {!isDirectoryLoading && !isDirectoryError && <>النتائج المطابقة {totalCount}</>}
             </span>
           </div>
 
@@ -1301,24 +1289,45 @@ export const EmployeesView: React.FC = () => {
         </div>
       )}
 
+      {isFilterPanelOpen && canAccessModule(currentRole, "setup") && <div className="flex flex-wrap gap-2">
+          <Button
+            onClick={() => navigate({ to: "/setup?tab=org" as any })}
+            variant="outline"
+            size="sm"
+            className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs cursor-pointer"
+          >
+            <Settings className="h-4 w-4 text-primary" />
+            تهيئة الهيكل والمناصب
+          </Button>
+          <Button
+            onClick={() => navigate({ to: "/setup?tab=users" as any })}
+            variant="outline"
+            size="sm"
+            className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs cursor-pointer"
+          >
+            <Settings className="h-4 w-4 text-indigo-600" />
+            حوكمة الصلاحيات
+          </Button>
+      </div>}
+      {(isDirectoryLoading || isDirectoryError) && (
+        <section className="rounded-2xl border bg-card p-6 text-center text-sm" aria-busy={isDirectoryFetching}>
+          {isDirectoryError ? <><p role="alert">تعذر تحميل بيانات الموظفين. لا يمكن تحديد عدد الموظفين حاليًا.</p>
+            <Button variant="outline" className="mt-3" disabled={isDirectoryFetching} onClick={() => void refetchDirectory()}>إعادة المحاولة</Button></>
+            : <p role="status">جارٍ تحميل بيانات الموظفين...</p>}
+        </section>
+      )}
       {/* VIEW 1: TABLE VIEW */}
-      {viewMode === "table" && (
-        <div className="rounded-3xl border border-border/80 bg-card overflow-hidden shadow-xs p-5 space-y-3">
+      {!isDirectoryLoading && !isDirectoryError && viewMode === "table" && (
+        <div className="rounded-3xl border border-border/80 bg-card overflow-hidden shadow-xs p-2 sm:p-3 space-y-3">
           <div className="flex justify-between items-center px-1">
-            <span className="text-xs font-bold text-muted-foreground">
-              عرض{" "}
-              <span className="text-foreground font-black font-mono">
-                {filteredEmployees.length}
-              </span>{" "}
-              موظفاً
-            </span>
+            {resultSummary}
           </div>
 
           <div className="overflow-x-auto rounded-2xl border border-border/60">
-            <table className="w-full text-xs">
+            <table className="w-full text-xs whitespace-nowrap">
               <thead className="classera-table-head">
                 <tr>
-                  <th className="py-3 px-3 text-center w-10">
+                  <th hidden={!showColumn(1)} className="py-3 px-3 text-center w-10">
                     <input
                       type="checkbox"
                       aria-label="تحديد موظفي الصفحة"
@@ -1327,14 +1336,14 @@ export const EmployeesView: React.FC = () => {
                       className="rounded accent-primary cursor-pointer h-4 w-4"
                     />
                   </th>
-                  <th className="py-3 px-4 text-start">الموظف والبيانات الشخصية</th>
-                  <th className="py-3 px-4 text-start">الرقم الوظيفي والدرجة</th>
-                  <th className="py-3 px-4 text-start">القسم والكيان التابع</th>
-                  <th className="py-3 px-4 text-start">المسمى وبيئة العمل</th>
-                  <th className="py-3 px-4 text-start">الراتب الأساسي والإجمالي</th>
-                  <th className="py-3 px-4 text-start">الحالة وسنوات الخدمة</th>
-                  <th className="py-3 px-4 text-start">اكتمال الملف</th>
-                  <th className="py-3 px-4 text-center">إجراءات والملف 360°</th>
+                  <th hidden={!showColumn(2)} className="py-2.5 px-3 text-start">الموظف والبيانات الشخصية</th>
+                  <th hidden={!showColumn(3)} className="py-2.5 px-3 text-start">الرقم الوظيفي والدرجة</th>
+                  <th hidden={!showColumn(4)} className="py-2.5 px-3 text-start">القسم والكيان التابع</th>
+                  <th hidden={!showColumn(5)} className="py-2.5 px-3 text-start">المسمى وبيئة العمل</th>
+                  <th hidden={!showColumn(6)} className="py-2.5 px-3 text-start">الراتب الأساسي والإجمالي</th>
+                  <th hidden={!showColumn(7)} className="py-2.5 px-3 text-start">الحالة وسنوات الخدمة</th>
+                  <th hidden={!showColumn(8)} className="py-2.5 px-3 text-start">اكتمال الملف</th>
+                  <th hidden={!showColumn(9)} className="py-2.5 px-3 text-center">إجراءات والملف 360°</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
@@ -1347,7 +1356,7 @@ export const EmployeesView: React.FC = () => {
                         isSelected ? "bg-primary/5" : ""
                       }`}
                     >
-                      <td className="py-3 px-3 text-center">
+                      <td hidden={!showColumn(1)} className="py-3 px-3 text-center">
                         <input
                           type="checkbox"
                           checked={isSelected}
@@ -1355,7 +1364,7 @@ export const EmployeesView: React.FC = () => {
                           className="rounded accent-primary cursor-pointer h-4 w-4"
                         />
                       </td>
-                      <td className="py-3 px-4">
+                      <td hidden={!showColumn(2)} className="py-2.5 px-3">
                         <div
                           onClick={() => openEmployeeProfile(emp as unknown as Employee)}
                           className="flex items-center gap-3 cursor-pointer hover:opacity-85"
@@ -1364,7 +1373,7 @@ export const EmployeesView: React.FC = () => {
                             avatarUrl={emp.avatarUrl}
                             avatarStoragePath={emp.avatarStoragePath}
                             name={emp.firstNameAr}
-                            className="h-11 w-11 rounded-full border-2 border-primary/20 object-cover shadow-xs group-hover:ring-2 group-hover:ring-primary/50 transition-all"
+                            className="h-9 w-9 rounded-full border-2 border-primary/20 object-cover shadow-xs group-hover:ring-2 group-hover:ring-primary/50 transition-all"
                           />
                           <div>
                             <div className="flex items-center gap-1.5">
@@ -1383,7 +1392,7 @@ export const EmployeesView: React.FC = () => {
                           </div>
                         </div>
                       </td>
-                      <td className="py-3 px-4">
+                      <td hidden={!showColumn(3)} className="py-2.5 px-3">
                         <span className="font-mono font-bold text-foreground block">
                           {emp.employeeNo}
                         </span>
@@ -1391,7 +1400,7 @@ export const EmployeesView: React.FC = () => {
                           {emp.jobGrade || "غير محدد"}
                         </span>
                       </td>
-                      <td className="py-3 px-4">
+                      <td hidden={!showColumn(4)} className="py-2.5 px-3">
                         <span className="font-bold text-foreground block">
                           {emp.departmentName}
                         </span>
@@ -1399,7 +1408,7 @@ export const EmployeesView: React.FC = () => {
                           {emp.subsidiaryName || "غير محدد"}
                         </span>
                       </td>
-                      <td className="py-3 px-4">
+                      <td hidden={!showColumn(5)} className="py-2.5 px-3">
                         <span className="text-foreground font-semibold block">
                           {emp.jobTitleAr || emp.jobTitle}
                         </span>
@@ -1411,7 +1420,7 @@ export const EmployeesView: React.FC = () => {
                               : "🏢 حضوري"}
                         </span>
                       </td>
-                      <td className="py-3 px-4">
+                      <td hidden={!showColumn(6)} className="py-2.5 px-3">
                         {canAccessModule(currentRole, "payroll") && emp.totalSalary != null ? (
                           <>
                             <span className="font-black text-primary font-mono block text-sm">
@@ -1425,7 +1434,7 @@ export const EmployeesView: React.FC = () => {
                           <span className="text-muted-foreground font-mono">••••••</span>
                         )}
                       </td>
-                      <td className="py-3 px-4">
+                      <td hidden={!showColumn(7)} className="py-2.5 px-3">
                         <Badge
                           variant="outline"
                           className={`text-[10px] rounded-full px-2.5 font-bold block w-fit mb-1 ${
@@ -1450,7 +1459,7 @@ export const EmployeesView: React.FC = () => {
                           {emp.hireDate ? Math.max(0, Math.floor((Date.now() - new Date(emp.hireDate).getTime()) / (1000 * 60 * 60 * 24 * 365.25))) : 0} سنوات خدمة
                         </span>
                       </td>
-                      <td className="py-3 px-4">
+                      <td hidden={!showColumn(8)} className="py-2.5 px-3">
                         <div className="flex items-center gap-2">
                           <div className="h-2 w-14 rounded-full bg-muted overflow-hidden">
                             <div
@@ -1463,7 +1472,7 @@ export const EmployeesView: React.FC = () => {
                           </span>
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-center">
+                      <td hidden={!showColumn(9)} className="py-2.5 px-3 text-center">
                         <div className="flex items-center justify-center gap-1.5">
                           <Button
                             size="sm"
@@ -1489,7 +1498,7 @@ export const EmployeesView: React.FC = () => {
                 })}
                 {filteredEmployees.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="text-center py-16 text-muted-foreground">
+                    <td colSpan={3 + columns.filter(([id]) => showColumn(id)).length} className="text-center py-16 text-muted-foreground">
                       <div className="flex flex-col items-center justify-center gap-2.5">
                         <div className="h-12 w-12 rounded-2xl bg-muted/60 flex items-center justify-center text-muted-foreground">
                           <Users className="h-6 w-6" />
@@ -1524,10 +1533,10 @@ export const EmployeesView: React.FC = () => {
 
           {/* Pagination Controls */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-3 px-1 border-t border-border/60">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <span>عرض</span>
               <select
-                value={pageSize}
+                aria-label="عدد الموظفين لكل صفحة" value={pageSize}
                 onChange={(e) => {
                   setPageSize(Number(e.target.value));
                   setCurrentPage(1);
@@ -1576,16 +1585,10 @@ export const EmployeesView: React.FC = () => {
       )}
 
       {/* VIEW 2: SMART CARDS GRID VIEW */}
-      {viewMode === "cards" && (
+      {!isDirectoryLoading && !isDirectoryError && viewMode === "cards" && (
         <div className="space-y-4">
           <div className="flex justify-between items-center px-1 text-xs">
-            <span className="font-bold text-muted-foreground">
-              عرض{" "}
-              <span className="text-foreground font-black font-mono">
-                {filteredEmployees.length}
-              </span>{" "}
-              بطاقة موظف
-            </span>
+            {resultSummary}
             <button
               type="button"
               onClick={handleToggleSelectAll}
@@ -1768,10 +1771,10 @@ export const EmployeesView: React.FC = () => {
 
           {/* Pagination Controls for Cards View */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-3 px-1 border-t border-border/60">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <span>عرض</span>
               <select
-                value={pageSize}
+                aria-label="عدد الموظفين لكل صفحة" value={pageSize}
                 onChange={(e) => {
                   setPageSize(Number(e.target.value));
                   setCurrentPage(1);
@@ -1822,7 +1825,7 @@ export const EmployeesView: React.FC = () => {
       {/* Floating Bulk Actions Bar */}
       {selectedIds.length > 0 &&
         (canChangeLifecycle(currentRole) || canExportEmployees(currentRole)) && (
-          <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-full bg-foreground text-background px-6 py-3 shadow-2xl flex items-center gap-4 animate-in fade-in slide-in-from-bottom-4">
+          <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-30 rounded-2xl bg-foreground text-background px-4 py-3 shadow-2xl flex w-max max-w-[95vw] flex-wrap justify-center items-center gap-3 animate-in fade-in slide-in-from-bottom-4">
             <span className="text-xs font-black">
               تم تحديد <span className="text-primary font-mono">{selectedIds.length}</span> موظفاً
             </span>

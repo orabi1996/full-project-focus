@@ -84,7 +84,15 @@ describe("Sprint 11 — System Setup 6-Hub Master Restructuring", () => {
     expect(timeSummary.needsSetupCount).toBe(2);
   });
 
-  it("renders the 6-Hub rail, 4-Step Mandatory Roadmap, 5-Hub Directory, and horizontal Hub sub-tabs in SetupDashboard.tsx", () => {
+  it("renders the full-width 6-Hub horizontal nav (no double sidebar), hides SetupProgressBanner on /setup, and displays 4-Step Mandatory Roadmap", () => {
+    const bannerSource = readFileSync(
+      resolve(process.cwd(), "src/components/setup/SetupProgressBanner.tsx"),
+      "utf8",
+    );
+    expect(bannerSource).toContain('pathname === "/setup"');
+    expect(setupDashboardSource).not.toContain("lg:col-span-3");
+    expect(setupDashboardSource).toContain("lg:grid-cols-6");
+    expect(setupDashboardSource).toContain("xl:grid-cols-4");
     expect(setupDashboardSource).toContain('data-testid={`setup-hub-nav-${hub.id}`}');
     expect(setupDashboardSource).toContain('data-testid="mandatory-launch-roadmap"');
     expect(setupDashboardSource).toContain('data-testid="unified-hubs-directory"');

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { useApp } from "../../lib/context/AppContext";
 import { canManageModule } from "../../lib/auth/permissions";
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, X, Sparkles, Wand2 } from "lucide-react";
 import { Button } from "../ui/button";
 import { calculateSetupProgress } from "../../lib/domains/setup/setup-progress";
@@ -23,6 +23,7 @@ export const SetupProgressBanner: React.FC = () => {
   } = useApp();
 
   const navigate = useNavigate();
+  const pathname = useLocation({ select: (l) => l.pathname });
   const [dismissed, setDismissed] = useState(false);
 
   // Show only for admins/HR managers
@@ -52,7 +53,7 @@ export const SetupProgressBanner: React.FC = () => {
     });
   }, [company, orgUnits, workLocations, costCenters, jobPositions, shifts, leaveTypes]);
 
-  if (!canManage || dismissed || progress.isFullyConfigured) {
+  if (!canManage || dismissed || progress.isFullyConfigured || pathname === "/setup") {
     return null;
   }
 

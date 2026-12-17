@@ -474,3 +474,171 @@ export function evaluateSetupSectionStatuses(ctx: SetupReadinessContext): {
     coreTotalCount: coreChecks.length,
   };
 }
+
+
+// ============================================================================
+// Sprint 11: Unified 6-Hub Setup Restructuring Architecture
+// Collapses the 19-item flat sidebar into 6 clean, non-scrolling Hubs with
+// internal sub-tabs and a dedicated 4-step Mandatory Launch Track.
+// ============================================================================
+
+export type SetupHubId =
+  | "launch_hub"
+  | "org_hub"
+  | "time_hub"
+  | "finance_hub"
+  | "talent_hub"
+  | "governance_hub";
+
+export type SetupHubTier = "mandatory" | "operations" | "advanced";
+
+export interface SetupHubMeta {
+  id: SetupHubId;
+  titleAr: string;
+  shortTitleAr: string;
+  subtitleAr: string;
+  descriptionAr: string;
+  tier: SetupHubTier;
+  tierLabelAr: string;
+  accentClass: string;
+  defaultTab: SetupTabId;
+  tabs: readonly SetupTabId[];
+}
+
+export const MANDATORY_LAUNCH_STEPS: readonly SetupTabId[] = [
+  "company",
+  "org",
+  "shifts",
+  "leaves",
+] as const;
+
+export const SETUP_HUBS: readonly SetupHubMeta[] = [
+  {
+    id: "launch_hub",
+    titleAr: "مركز التأسيس والانطلاق",
+    shortTitleAr: "التأسيس والانطلاق",
+    subtitleAr: "4 خطوات إلزامية للبدء",
+    descriptionAr: "خارطة التأسيس الإلزامي للانطلاق التشغيلي ونظرة موحدة على مراكز إعدادات Focus HRMS.",
+    tier: "mandatory",
+    tierLabelAr: "البداية والجاهزية",
+    accentClass: "text-primary bg-primary/10 border-primary/25",
+    defaultTab: "overview",
+    tabs: ["overview"],
+  },
+  {
+    id: "org_hub",
+    titleAr: "المنشأة والهيكل التنظيمي",
+    shortTitleAr: "المنشأة والهيكل",
+    subtitleAr: "السجل، البنك، الإدارات والمقار",
+    descriptionAr: "بيانات المنشأة القانونية والحسابات البنكية، الإدارات والأقسام، الفروع، ومقار العمل الجغرافية.",
+    tier: "mandatory",
+    tierLabelAr: "إلزامي للانطلاق",
+    accentClass: "text-primary bg-primary/10 border-primary/25",
+    defaultTab: "company",
+    tabs: ["company", "org"],
+  },
+  {
+    id: "time_hub",
+    titleAr: "الدوام والحضور والإجازات",
+    shortTitleAr: "الدوام والإجازات",
+    subtitleAr: "الورديات، البصمة، الإجازات",
+    descriptionAr: "تجهيز الورديات الرسمية، سياسات الحضور والانصراف والعمل الإضافي، ولائحة الإجازات السنوية والخاصة.",
+    tier: "mandatory",
+    tierLabelAr: "إلزامي للانطلاق",
+    accentClass: "text-emerald-700 bg-emerald-500/10 border-emerald-500/25",
+    defaultTab: "shifts",
+    tabs: ["shifts", "attendance_policy", "leaves"],
+  },
+  {
+    id: "finance_hub",
+    titleAr: "الرواتب والتعويضات والنفقات",
+    shortTitleAr: "الرواتب والمالية",
+    subtitleAr: "GOSI، WPS، السلالم، النفقات",
+    descriptionAr: "إعداد حزم الدول والتأمينات وحماية الأجور، سلالم الرواتب والمزايا، وفئات وسياسات النفقات.",
+    tier: "operations",
+    tierLabelAr: "التشغيل المالي",
+    accentClass: "text-blue-700 bg-blue-500/10 border-blue-500/25",
+    defaultTab: "payroll_statutory",
+    tabs: ["payroll_statutory", "compensation_setup", "expenses_setup"],
+  },
+  {
+    id: "talent_hub",
+    titleAr: "دورة الموظف والمواهب",
+    shortTitleAr: "الموظف والمواهب",
+    subtitleAr: "التوظيف، التجربة، الأداء، التدريب",
+    descriptionAr: "سياسات التوظيف ATS، المباشرة والتجربة، العهد والوثائق، الأداء والمواهب، التدريب والاستبيانات.",
+    tier: "advanced",
+    tierLabelAr: "إعدادات متقدمة",
+    accentClass: "text-violet-700 bg-violet-500/10 border-violet-500/25",
+    defaultTab: "recruitment_setup",
+    tabs: [
+      "recruitment_setup",
+      "onboarding_setup",
+      "assets_docs_setup",
+      "performance_talent_setup",
+      "learning_er_setup",
+      "engagement_setup",
+    ],
+  },
+  {
+    id: "governance_hub",
+    titleAr: "الحوكمة والأمان والباقة",
+    shortTitleAr: "الحوكمة والباقة",
+    subtitleAr: "المستخدمون، الموافقات، AI، ZATCA",
+    descriptionAr: "ربط المستخدمين والصلاحيات، مسارات الاعتماد والتفويض، حوكمة الذكاء الاصطناعي، والباقة والاشتراك.",
+    tier: "operations",
+    tierLabelAr: "الحوكمة والاشتراك",
+    accentClass: "text-amber-700 bg-amber-500/10 border-amber-500/25",
+    defaultTab: "users",
+    tabs: ["users", "workflows", "ai_governance", "subscription_plan"],
+  },
+] as const;
+
+export function getSetupHub(hubId: SetupHubId): SetupHubMeta {
+  return SETUP_HUBS.find((h) => h.id === hubId) ?? SETUP_HUBS[0];
+}
+
+export function getHubForTab(tabId: SetupTabId): SetupHubMeta {
+  return SETUP_HUBS.find((h) => h.tabs.includes(tabId)) ?? SETUP_HUBS[0];
+}
+
+export function getAdjacentSetupHub(currentHubId: SetupHubId): {
+  current: SetupHubMeta;
+  prev: SetupHubMeta | null;
+  next: SetupHubMeta | null;
+  hubIndex: number;
+  totalHubs: number;
+} {
+  const idx = SETUP_HUBS.findIndex((h) => h.id === currentHubId);
+  const safeIdx = idx === -1 ? 0 : idx;
+  return {
+    current: SETUP_HUBS[safeIdx],
+    prev: safeIdx > 0 ? SETUP_HUBS[safeIdx - 1] : null,
+    next: safeIdx < SETUP_HUBS.length - 1 ? SETUP_HUBS[safeIdx + 1] : null,
+    hubIndex: safeIdx + 1,
+    totalHubs: SETUP_HUBS.length,
+  };
+}
+
+export function getHubStatusSummary(
+  hubId: SetupHubId,
+  statusMap: Record<SetupTabId, SetupSectionStatusInfo>,
+): {
+  needsSetupCount: number;
+  configuredCount: number;
+  totalTabs: number;
+} {
+  const hub = getSetupHub(hubId);
+  let needsSetupCount = 0;
+  let configuredCount = 0;
+  for (const tab of hub.tabs) {
+    const info = statusMap[tab];
+    if (info?.status === "needs_setup") needsSetupCount += 1;
+    if (info?.status === "configured") configuredCount += 1;
+  }
+  return {
+    needsSetupCount,
+    configuredCount,
+    totalTabs: hub.tabs.length,
+  };
+}

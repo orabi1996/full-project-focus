@@ -40,12 +40,17 @@ describe("Filter-First Employees Directory & 4 Core Status Filters", () => {
       expect(getEmployeeStatusFilterLabel("settled")).toContain("تصفي");
     });
 
-    it("builds human-readable Arabic filter summary chips with lookup resolution", () => {
+    it("builds human-readable Arabic filter summary chips with lookup resolution including job classification filters", () => {
       const chips = buildEmployeeDirectoryFilterSummary(
         {
           ...DEFAULT_EMPLOYEE_FILTER_DRAFT,
           status: "settled",
+          mainDepartment: "العمليات",
           departmentId: "dept-1",
+          jobCategory: "تخصصي / فني",
+          jobGrade: "المستوى الثالث",
+          specialization: "محاسبة",
+          workType: "hybrid",
           search: "1001",
         },
         {
@@ -53,6 +58,11 @@ describe("Filter-First Employees Directory & 4 Core Status Filters", () => {
         },
       );
       expect(chips.some((c) => c.includes("تصفي"))).toBe(true);
+      expect(chips.some((c) => c.includes("العمليات"))).toBe(true);
+      expect(chips.some((c) => c.includes("تخصصي / فني"))).toBe(true);
+      expect(chips.some((c) => c.includes("المستوى الثالث"))).toBe(true);
+      expect(chips.some((c) => c.includes("محاسبة"))).toBe(true);
+      expect(chips.some((c) => c.includes("هجين"))).toBe(true);
       expect(chips.some((c) => c.includes("المالية"))).toBe(true);
       expect(chips.some((c) => c.includes("1001"))).toBe(true);
     });

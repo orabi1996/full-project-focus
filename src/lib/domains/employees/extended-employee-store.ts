@@ -775,12 +775,35 @@ export async function fetchDirectoryWhenRpcUnavailable(
         ? filters.quickPreset
         : undefined;
 
+  const normalizeFilterVal = (val?: string): string | null => {
+    const trimmed = val?.trim();
+    if (!trimmed || trimmed.toLowerCase() === "all") return null;
+    return trimmed.toLowerCase();
+  };
+
+  const jobCategoryFilter = normalizeFilterVal(filters.jobCategory);
+  const jobGradeFilter = normalizeFilterVal(filters.jobGrade);
+  const specializationFilter = normalizeFilterVal(filters.specialization);
+  const mainDepartmentFilter = normalizeFilterVal(filters.mainDepartment);
+  const workTypeFilter = normalizeFilterVal(filters.workType);
+  const sectorFilter = normalizeFilterVal(filters.sector);
+
+  const hasExtendedAttributeFilter = Boolean(
+    jobCategoryFilter ||
+    jobGradeFilter ||
+    specializationFilter ||
+    mainDepartmentFilter ||
+    workTypeFilter ||
+    sectorFilter,
+  );
+
   const requiresClientFiltering =
     isPayrollHoldFilter ||
     isSettledFilter ||
     isSaudiPreset ||
     isNonSaudiPreset ||
-    hasSalaryRangeFilter;
+    hasSalaryRangeFilter ||
+    hasExtendedAttributeFilter;
 
   const matchesItemFilters = (item: EmployeeDirectoryItem, basicSalaryVal?: number | null): boolean => {
     if (isPayrollHoldFilter && !item.payrollHold) return false;
@@ -793,6 +816,32 @@ export async function fetchDirectoryWhenRpcUnavailable(
     }
     if (filters.maxSalary !== undefined && Number(basicSalaryVal ?? item.basicSalary ?? 0) > Number(filters.maxSalary)) {
       return false;
+    }
+    if (jobCategoryFilter) {
+      const cat = String(item.jobCategory || "").trim().toLowerCase();
+      const track = String(item.careerTrack || "").trim().toLowerCase();
+      if (!cat.includes(jobCategoryFilter) && !track.includes(jobCategoryFilter)) return false;
+    }
+    if (jobGradeFilter) {
+      const grade = String(item.jobGrade || "").trim().toLowerCase();
+      if (!grade.includes(jobGradeFilter)) return false;
+    }
+    if (specializationFilter) {
+      const spec = String(item.specialization || "").trim().toLowerCase();
+      if (!spec.includes(specializationFilter)) return false;
+    }
+    if (mainDepartmentFilter) {
+      const mainDept = String(item.mainDepartment || "").trim().toLowerCase();
+      const deptName = String(item.departmentName || "").trim().toLowerCase();
+      if (!mainDept.includes(mainDepartmentFilter) && !deptName.includes(mainDepartmentFilter)) return false;
+    }
+    if (workTypeFilter) {
+      const wt = String(item.workType || "").trim().toLowerCase();
+      if (wt !== workTypeFilter) return false;
+    }
+    if (sectorFilter) {
+      const sec = String(item.sector || "").trim().toLowerCase();
+      if (!sec.includes(sectorFilter)) return false;
     }
     return true;
   };
@@ -916,7 +965,7 @@ export async function fetchDirectoryWhenRpcUnavailable(
           status: resolvedStatus,
           hireDate: String(row.hire_date || ""),
           contractType: (row.contract_type as ContractType | null) ?? null,
-          workType: (ext.workType || meta.workType ? String(ext.workType || meta.workType) : null),
+          workType: (ext.workType || meta.workType || row.work_type ? String(ext.workType || meta.workType || row.work_type) : null),
           departmentId,
           departmentName:
             (departmentId && deptMap.get(departmentId)) ||
@@ -935,7 +984,12 @@ export async function fetchDirectoryWhenRpcUnavailable(
           nationality: row.nationality ? String(row.nationality) : null,
           qiwaContractNo: (ext.qiwaContractNo || meta.qiwaContractNo ? String(ext.qiwaContractNo || meta.qiwaContractNo) : null),
           gender: (row.gender as Gender | null) ?? null,
-          jobGrade: (ext.jobGrade || meta.jobGrade ? String(ext.jobGrade || meta.jobGrade) : null),
+          jobGrade: (ext.jobGrade || meta.jobGrade || row.job_grade ? String(ext.jobGrade || meta.jobGrade || row.job_grade) : null),
+          jobCategory: (ext.jobCategory || meta.jobCategory || row.job_category ? String(ext.jobCategory || meta.jobCategory || row.job_category) : null),
+          careerTrack: (ext.careerTrack || meta.careerTrack || row.career_track ? String(ext.careerTrack || meta.careerTrack || row.career_track) : null),
+          specialization: (ext.specialization || meta.specialization || row.specialization ? String(ext.specialization || meta.specialization || row.specialization) : null),
+          mainDepartment: (ext.mainDepartment || meta.mainDepartment || row.main_department ? String(ext.mainDepartment || meta.mainDepartment || row.main_department) : null),
+          sector: (ext.sector || meta.sector || row.sector ? String(ext.sector || meta.sector || row.sector) : null),
           payrollHold,
           payrollHoldReason,
           isSettled,
@@ -991,6 +1045,11 @@ export async function fetchDirectoryWhenRpcUnavailable(
             qiwaContractNo: e.qiwaContractNo || null,
             gender: e.gender ?? null,
             jobGrade: e.jobGrade || null,
+            jobCategory: e.jobCategory || null,
+            careerTrack: e.careerTrack || null,
+            specialization: e.specialization || null,
+            mainDepartment: e.mainDepartment || null,
+            sector: e.sector || null,
             payrollHold,
             payrollHoldReason,
             isSettled,
@@ -1051,6 +1110,11 @@ export async function fetchDirectoryWhenRpcUnavailable(
       qiwaContractNo: e.qiwaContractNo || null,
       gender: e.gender ?? null,
       jobGrade: e.jobGrade || null,
+      jobCategory: e.jobCategory || null,
+      careerTrack: e.careerTrack || null,
+      specialization: e.specialization || null,
+      mainDepartment: e.mainDepartment || null,
+      sector: e.sector || null,
       payrollHold: Boolean(e.payrollHold),
       payrollHoldReason: e.payrollHoldReason ?? null,
       isSettled: Boolean(e.isSettled) || e.status === "terminated",

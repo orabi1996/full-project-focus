@@ -430,6 +430,11 @@ export interface EmployeeDirectoryItem {
   transportAllowance?: number | null;
   totalSalary?: number | null;
   jobGrade?: string | null;
+  jobCategory?: string | null;
+  careerTrack?: string | null;
+  specialization?: string | null;
+  mainDepartment?: string | null;
+  sector?: string | null;
   gender?: Gender | null;
   payrollHold?: boolean;
   payrollHoldReason?: string | null;
@@ -451,6 +456,12 @@ export interface EmployeeDirectoryFilters {
   quickPreset?: string;
   minSalary?: number;
   maxSalary?: number;
+  jobCategory?: string;
+  jobGrade?: string;
+  specialization?: string;
+  mainDepartment?: string;
+  workType?: string;
+  sector?: string;
 }
 
 export interface EmployeeDirectoryResponse {

@@ -15,7 +15,13 @@ export interface EmployeeFilterDraft {
   status: EmployeeStatusFilterValue;
   subsidiaryId: string;
   departmentId: string;
+  mainDepartment: string;
   locationId: string;
+  jobCategory: string;
+  jobGrade: string;
+  specialization: string;
+  sector: string;
+  workType: string;
   contractType: string;
   gender: string;
   nationality: string;
@@ -29,7 +35,13 @@ export const DEFAULT_EMPLOYEE_FILTER_DRAFT: EmployeeFilterDraft = {
   status: "all",
   subsidiaryId: "all",
   departmentId: "all",
+  mainDepartment: "all",
   locationId: "all",
+  jobCategory: "all",
+  jobGrade: "all",
+  specialization: "",
+  sector: "",
+  workType: "all",
   contractType: "all",
   gender: "all",
   nationality: "all",
@@ -114,6 +126,35 @@ export const GENDER_FILTER_OPTIONS: ReadonlyArray<{ value: string; label: string
   { value: "female", label: "أنثى" },
 ];
 
+export const JOB_CATEGORY_FILTER_OPTIONS: readonly string[] = [
+  "قيادي / إداري",
+  "إشرافي",
+  "تخصصي / فني",
+  "تشغيلي / ميداني",
+  "إداري مساند",
+];
+
+export const JOB_GRADE_FILTER_OPTIONS: readonly string[] = [
+  "المستوى الأول",
+  "المستوى الثاني",
+  "المستوى الثالث",
+  "المستوى الرابع",
+  "المستوى الخامس",
+  "إدارة تنفيذية",
+];
+
+export const WORK_TYPE_FILTER_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "on_site", label: "حضوري (في المقر)" },
+  { value: "hybrid", label: "هجين (مختلط)" },
+  { value: "remote", label: "عن بُعد" },
+];
+
+const WORK_TYPE_SUMMARY_LABELS: Record<string, string> = {
+  on_site: "حضوري",
+  hybrid: "هجين",
+  remote: "عن بُعد",
+};
+
 const STATUS_LABELS: Record<string, string> = {
   all: "جميع الحالات",
   active: "مفعّل (نشط)",
@@ -155,8 +196,8 @@ export function getEmployeeStatusFilterLabel(status: string): string {
   return STATUS_LABELS[normalized] ?? status;
 }
 
-function isNonDefaultValue(value: string): boolean {
-  const trimmed = value.trim();
+function isNonDefaultValue(value: string | undefined): boolean {
+  const trimmed = (value ?? "").trim();
   return trimmed.length > 0 && trimmed !== "all";
 }
 
@@ -166,7 +207,13 @@ export function countActiveEmployeeFilters(draft: EmployeeFilterDraft): number {
   if (draft.status !== "all") count += 1;
   if (isNonDefaultValue(draft.subsidiaryId)) count += 1;
   if (isNonDefaultValue(draft.departmentId)) count += 1;
+  if (isNonDefaultValue(draft.mainDepartment)) count += 1;
   if (isNonDefaultValue(draft.locationId)) count += 1;
+  if (isNonDefaultValue(draft.jobCategory)) count += 1;
+  if (isNonDefaultValue(draft.jobGrade)) count += 1;
+  if (isNonDefaultValue(draft.specialization)) count += 1;
+  if (isNonDefaultValue(draft.sector)) count += 1;
+  if (isNonDefaultValue(draft.workType)) count += 1;
   if (isNonDefaultValue(draft.contractType)) count += 1;
   if (isNonDefaultValue(draft.gender)) count += 1;
   if (isNonDefaultValue(draft.nationality)) count += 1;
@@ -209,8 +256,28 @@ export function buildEmployeeDirectoryFilterSummary(
     chips.push(`الكيان: ${resolveLookupName(draft.subsidiaryId, lookups?.subsidiaries)}`);
   }
 
+  if (isNonDefaultValue(draft.mainDepartment)) {
+    chips.push(`القسم الرئيسي: ${draft.mainDepartment.trim()}`);
+  }
+
   if (isNonDefaultValue(draft.departmentId)) {
     chips.push(`الإدارة: ${resolveLookupName(draft.departmentId, lookups?.departments)}`);
+  }
+
+  if (isNonDefaultValue(draft.jobCategory)) {
+    chips.push(`الفئة الوظيفية: ${draft.jobCategory.trim()}`);
+  }
+
+  if (isNonDefaultValue(draft.jobGrade)) {
+    chips.push(`المستوى الوظيفي: ${draft.jobGrade.trim()}`);
+  }
+
+  if (isNonDefaultValue(draft.specialization)) {
+    chips.push(`التخصص: ${draft.specialization.trim()}`);
+  }
+
+  if (isNonDefaultValue(draft.sector)) {
+    chips.push(`القطاع: ${draft.sector.trim()}`);
   }
 
   if (isNonDefaultValue(draft.locationId)) {
@@ -229,6 +296,12 @@ export function buildEmployeeDirectoryFilterSummary(
 
   if (isNonDefaultValue(draft.contractType)) {
     chips.push(`العقد: ${CONTRACT_TYPE_LABELS[draft.contractType] ?? draft.contractType}`);
+  }
+
+  if (isNonDefaultValue(draft.workType)) {
+    chips.push(
+      `بيئة العمل: ${WORK_TYPE_SUMMARY_LABELS[draft.workType] ?? draft.workType.trim()}`,
+    );
   }
 
   if (isNonDefaultValue(draft.gender)) {

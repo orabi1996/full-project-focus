@@ -23,9 +23,12 @@ import {
   EmployeeFilterGateway,
   EmployeeActiveQueryBanner,
 } from "./EmployeeFilterGateway";
-import type {
-  EmployeeFilterDraft,
-  EmployeeStatusFilterValue,
+import {
+  JOB_CATEGORY_FILTER_OPTIONS,
+  JOB_GRADE_FILTER_OPTIONS,
+  WORK_TYPE_FILTER_OPTIONS,
+  type EmployeeFilterDraft,
+  type EmployeeStatusFilterValue,
 } from "./employee-directory-filters";
 import { employeeStepError } from "./employee-wizard-validation";
 import type {
@@ -185,9 +188,15 @@ export const EmployeesView: React.FC = () => {
 
   // Advanced Filters
   const [selectedSubsidiary, setSelectedSubsidiary] = useState("all");
+  const [selectedMainDepartment, setSelectedMainDepartment] = useState("all");
   const [selectedDept, setSelectedDept] = useState("all");
   const [selectedLoc, setSelectedLoc] = useState("all");
   const [selectedStatus, setSelectedStatus] = useState("all");
+  const [selectedJobCategory, setSelectedJobCategory] = useState("all");
+  const [selectedJobGrade, setSelectedJobGrade] = useState("all");
+  const [selectedSpecialization, setSelectedSpecialization] = useState("");
+  const [selectedWorkType, setSelectedWorkType] = useState("all");
+  const [selectedSector, setSelectedSector] = useState("");
   const [selectedContractType, setSelectedContractType] = useState("all");
   const [selectedGender, setSelectedGender] = useState("all");
   const [selectedNationality, setSelectedNationality] = useState("all");
@@ -200,9 +209,18 @@ export const EmployeesView: React.FC = () => {
     () => ({
       search: normalizeHrSearch(searchTerm) || undefined,
       status: selectedStatus !== "all" ? selectedStatus : undefined,
+      mainDepartment:
+        selectedMainDepartment && selectedMainDepartment !== "all"
+          ? selectedMainDepartment.trim()
+          : undefined,
       departmentId: selectedDept !== "all" ? selectedDept : undefined,
       subsidiaryId: selectedSubsidiary !== "all" ? selectedSubsidiary : undefined,
       locationId: selectedLoc !== "all" ? selectedLoc : undefined,
+      jobCategory: selectedJobCategory !== "all" ? selectedJobCategory : undefined,
+      jobGrade: selectedJobGrade !== "all" ? selectedJobGrade : undefined,
+      specialization: selectedSpecialization.trim() || undefined,
+      workType: selectedWorkType !== "all" ? selectedWorkType : undefined,
+      sector: selectedSector.trim() || undefined,
       gender: selectedGender !== "all" ? selectedGender : undefined,
       contractType: selectedContractType !== "all" ? selectedContractType : undefined,
       nationality: selectedNationality !== "all" ? selectedNationality : undefined,
@@ -216,9 +234,15 @@ export const EmployeesView: React.FC = () => {
     [
       searchTerm,
       selectedStatus,
+      selectedMainDepartment,
       selectedDept,
       selectedSubsidiary,
       selectedLoc,
+      selectedJobCategory,
+      selectedJobGrade,
+      selectedSpecialization,
+      selectedWorkType,
+      selectedSector,
       selectedGender,
       selectedContractType,
       selectedNationality,
@@ -247,8 +271,14 @@ export const EmployeesView: React.FC = () => {
       search: searchTerm,
       status: selectedStatus as EmployeeStatusFilterValue,
       subsidiaryId: selectedSubsidiary,
+      mainDepartment: selectedMainDepartment,
       departmentId: selectedDept,
       locationId: selectedLoc,
+      jobCategory: selectedJobCategory,
+      jobGrade: selectedJobGrade,
+      specialization: selectedSpecialization,
+      workType: selectedWorkType,
+      sector: selectedSector,
       contractType: selectedContractType,
       gender: selectedGender,
       nationality: selectedNationality,
@@ -260,8 +290,14 @@ export const EmployeesView: React.FC = () => {
       searchTerm,
       selectedStatus,
       selectedSubsidiary,
+      selectedMainDepartment,
       selectedDept,
       selectedLoc,
+      selectedJobCategory,
+      selectedJobGrade,
+      selectedSpecialization,
+      selectedWorkType,
+      selectedSector,
       selectedContractType,
       selectedGender,
       selectedNationality,
@@ -275,8 +311,14 @@ export const EmployeesView: React.FC = () => {
     if (patch.search !== undefined) setSearchTerm(patch.search);
     if (patch.status !== undefined) setSelectedStatus(patch.status);
     if (patch.subsidiaryId !== undefined) setSelectedSubsidiary(patch.subsidiaryId);
+    if (patch.mainDepartment !== undefined) setSelectedMainDepartment(patch.mainDepartment);
     if (patch.departmentId !== undefined) setSelectedDept(patch.departmentId);
     if (patch.locationId !== undefined) setSelectedLoc(patch.locationId);
+    if (patch.jobCategory !== undefined) setSelectedJobCategory(patch.jobCategory);
+    if (patch.jobGrade !== undefined) setSelectedJobGrade(patch.jobGrade);
+    if (patch.specialization !== undefined) setSelectedSpecialization(patch.specialization);
+    if (patch.workType !== undefined) setSelectedWorkType(patch.workType);
+    if (patch.sector !== undefined) setSelectedSector(patch.sector);
     if (patch.contractType !== undefined) setSelectedContractType(patch.contractType);
     if (patch.gender !== undefined) setSelectedGender(patch.gender);
     if (patch.nationality !== undefined) setSelectedNationality(patch.nationality);
@@ -295,9 +337,15 @@ export const EmployeesView: React.FC = () => {
 
   const handleShowAllEmployees = () => {
     setSelectedSubsidiary("all");
+    setSelectedMainDepartment("all");
     setSelectedDept("all");
     setSelectedLoc("all");
     setSelectedStatus("all");
+    setSelectedJobCategory("all");
+    setSelectedJobGrade("all");
+    setSelectedSpecialization("");
+    setSelectedWorkType("all");
+    setSelectedSector("");
     setSelectedContractType("all");
     setSelectedGender("all");
     setSelectedNationality("all");
@@ -573,9 +621,15 @@ export const EmployeesView: React.FC = () => {
   const activeFiltersCount = useMemo(() => {
     let count = 0;
     if (selectedSubsidiary !== "all") count++;
+    if (selectedMainDepartment && selectedMainDepartment !== "all") count++;
     if (selectedDept !== "all") count++;
     if (selectedLoc !== "all") count++;
     if (selectedStatus !== "all") count++;
+    if (selectedJobCategory !== "all") count++;
+    if (selectedJobGrade !== "all") count++;
+    if (selectedSpecialization.trim() !== "") count++;
+    if (selectedWorkType !== "all") count++;
+    if (selectedSector.trim() !== "") count++;
     if (selectedContractType !== "all") count++;
     if (selectedGender !== "all") count++;
     if (selectedNationality !== "all") count++;
@@ -586,9 +640,15 @@ export const EmployeesView: React.FC = () => {
     return count;
   }, [
     selectedSubsidiary,
+    selectedMainDepartment,
     selectedDept,
     selectedLoc,
     selectedStatus,
+    selectedJobCategory,
+    selectedJobGrade,
+    selectedSpecialization,
+    selectedWorkType,
+    selectedSector,
     selectedContractType,
     selectedGender,
     selectedNationality,
@@ -603,9 +663,15 @@ export const EmployeesView: React.FC = () => {
 
   const handleResetFilters = () => {
     setSelectedSubsidiary("all");
+    setSelectedMainDepartment("all");
     setSelectedDept("all");
     setSelectedLoc("all");
     setSelectedStatus("all");
+    setSelectedJobCategory("all");
+    setSelectedJobGrade("all");
+    setSelectedSpecialization("");
+    setSelectedWorkType("all");
+    setSelectedSector("");
     setSelectedContractType("all");
     setSelectedGender("all");
     setSelectedNationality("all");
@@ -993,79 +1059,79 @@ export const EmployeesView: React.FC = () => {
         </div>
       </div>
 
-      {/* Primary KPI Stats Summary Bar */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
-        <div className="classera-kpi-card p-4 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-muted-foreground">على رأس العمل / في الخدمة</span>
-            <h4 className="text-xl font-black text-foreground mt-0.5 font-tabular-nums font-mono">{totalEmployed}</h4>
+      {/* Primary KPI Stats Summary Bar (Compact Screen-Friendly Density) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        <div className="classera-kpi-card px-3 py-2.5 shadow-xs flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <span className="text-[10px] font-bold text-muted-foreground block truncate">على رأس العمل / في الخدمة</span>
+            <h4 className="text-base sm:text-lg font-black text-foreground mt-0.5 font-tabular-nums font-mono leading-tight">{totalEmployed}</h4>
             <span className="text-[10px] text-emerald-600 font-bold">{totalEmployed > 0 && kpis?.activeEmployees != null ? Math.round((kpis.activeEmployees / totalEmployed) * 100) : (totalEmployed > 0 ? 100 : 0)}% نشط</span>
           </div>
-          <div className="h-10 w-10 rounded-2xl bg-secondary flex items-center justify-center text-primary">
-            <Users className="h-5 w-5" />
+          <div className="h-8 w-8 shrink-0 rounded-xl bg-secondary flex items-center justify-center text-primary">
+            <Users className="h-4 w-4" />
           </div>
         </div>
 
-        <div className="classera-kpi-card p-4 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-emerald-700">🇸🇦 الكوادر الوطنية</span>
-            <h4 className="text-xl font-black text-emerald-700 mt-0.5 font-tabular-nums font-mono">
+        <div className="classera-kpi-card px-3 py-2.5 shadow-xs flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <span className="text-[10px] font-bold text-emerald-700 block truncate">🇸🇦 الكوادر الوطنية</span>
+            <h4 className="text-base sm:text-lg font-black text-emerald-700 mt-0.5 font-tabular-nums font-mono leading-tight">
               {saudiEmployees} ({saudizationRate}%)
             </h4>
             <span className="text-[10px] text-emerald-700 font-bold">نسبة التوطين المحتسبة</span>
           </div>
-          <div className="h-10 w-10 rounded-2xl bg-emerald-500/10 flex items-center justify-center text-emerald-600">
-            <ShieldCheck className="h-5 w-5" />
+          <div className="h-8 w-8 shrink-0 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-600">
+            <ShieldCheck className="h-4 w-4" />
           </div>
         </div>
 
-        <div className="classera-kpi-card p-4 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-muted-foreground">🌍 الكوادر المقيمة</span>
-            <h4 className="text-xl font-black text-foreground mt-0.5 font-tabular-nums font-mono">{expatEmployees}</h4>
+        <div className="classera-kpi-card px-3 py-2.5 shadow-xs flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <span className="text-[10px] font-bold text-muted-foreground block truncate">🌍 الكوادر المقيمة</span>
+            <h4 className="text-base sm:text-lg font-black text-foreground mt-0.5 font-tabular-nums font-mono leading-tight">{expatEmployees}</h4>
             <span className="text-[10px] text-muted-foreground font-bold">كوادر غير سعودية</span>
           </div>
-          <div className="h-10 w-10 rounded-2xl bg-primary/10 flex items-center justify-center text-primary">
-            <Building className="h-5 w-5" />
+          <div className="h-8 w-8 shrink-0 rounded-xl bg-primary/10 flex items-center justify-center text-primary">
+            <Building className="h-4 w-4" />
           </div>
         </div>
 
-        <div className="classera-kpi-card p-4 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-amber-700">تحت التجربة</span>
-            <h4 className="text-xl font-black text-amber-700 mt-0.5 font-tabular-nums font-mono">
+        <div className="classera-kpi-card px-3 py-2.5 shadow-xs flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <span className="text-[10px] font-bold text-amber-700 block truncate">تحت التجربة</span>
+            <h4 className="text-base sm:text-lg font-black text-amber-700 mt-0.5 font-tabular-nums font-mono leading-tight">
               {kpis?.hrRestricted ? "خاص بـ HR" : `${probationCount} موظفين`}
             </h4>
             <span className="text-[10px] text-amber-700 font-bold">بانتظار تقييم التثبيت</span>
           </div>
-          <div className="h-10 w-10 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-600">
-            <Calendar className="h-5 w-5" />
+          <div className="h-8 w-8 shrink-0 rounded-xl bg-amber-500/10 flex items-center justify-center text-amber-600">
+            <Calendar className="h-4 w-4" />
           </div>
         </div>
 
-        <div className="classera-kpi-card p-4 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-primary">في إجازة رسمية</span>
-            <h4 className="text-xl font-black text-primary mt-0.5 font-tabular-nums font-mono">
+        <div className="classera-kpi-card px-3 py-2.5 shadow-xs flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <span className="text-[10px] font-bold text-primary block truncate">في إجازة رسمية</span>
+            <h4 className="text-base sm:text-lg font-black text-primary mt-0.5 font-tabular-nums font-mono leading-tight">
               {kpis?.hrRestricted ? "خاص بـ HR" : `${onLeaveCount} موظف`}
             </h4>
             <span className="text-[10px] text-primary font-bold">إجازات سنوية معتمدة</span>
           </div>
-          <div className="h-10 w-10 rounded-2xl bg-primary/10 flex items-center justify-center text-primary">
-            <UserCheck className="h-5 w-5" />
+          <div className="h-8 w-8 shrink-0 rounded-xl bg-primary/10 flex items-center justify-center text-primary">
+            <UserCheck className="h-4 w-4" />
           </div>
         </div>
 
-        <div className="classera-kpi-card p-4 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-muted-foreground">وثائق وإقامات قريبة</span>
-            <h4 className="text-xl font-black text-destructive mt-0.5 font-tabular-nums font-mono">
+        <div className="classera-kpi-card px-3 py-2.5 shadow-xs flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <span className="text-[10px] font-bold text-muted-foreground block truncate">وثائق وإقامات قريبة</span>
+            <h4 className="text-base sm:text-lg font-black text-destructive mt-0.5 font-tabular-nums font-mono leading-tight">
               {kpis?.hrRestricted ? "خاص بـ HR" : `${expiringDocsCount} تنبيهات`}
             </h4>
             <span className="text-[10px] text-destructive font-bold">أقل من 60 يوماً</span>
           </div>
-          <div className="h-10 w-10 rounded-2xl bg-destructive/10 flex items-center justify-center text-destructive">
-            <AlertTriangle className="h-5 w-5" />
+          <div className="h-8 w-8 shrink-0 rounded-xl bg-destructive/10 flex items-center justify-center text-destructive">
+            <AlertTriangle className="h-4 w-4" />
           </div>
         </div>
       </div>
@@ -1421,6 +1487,93 @@ export const EmployeesView: React.FC = () => {
                 <option value="on_leave">في إجازة</option>
                 <option value="terminated">منتهي الخدمة</option>
               </select>
+            </div>
+
+            {/* Main Department Filter */}
+            <div className="space-y-1.5">
+              <label className="font-bold text-muted-foreground">القسم الرئيسي / الإدارة العامة</label>
+              <input
+                type="text"
+                value={selectedMainDepartment === "all" ? "" : selectedMainDepartment}
+                onChange={(e) => setSelectedMainDepartment(e.target.value || "all")}
+                placeholder="مثال: الشؤون الأكاديمية، العمليات..."
+                className="w-full h-9 rounded-2xl border border-border/80 bg-muted/30 px-3 font-semibold text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+            </div>
+
+            {/* Job Category Filter */}
+            <div className="space-y-1.5">
+              <label className="font-bold text-muted-foreground">الفئة الوظيفية</label>
+              <select
+                value={selectedJobCategory}
+                onChange={(e) => setSelectedJobCategory(e.target.value)}
+                className="w-full h-9 rounded-2xl border border-border/80 bg-muted/30 px-3 font-semibold text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+              >
+                <option value="all">كافة الفئات الوظيفية</option>
+                {JOB_CATEGORY_FILTER_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Job Grade / Level Filter */}
+            <div className="space-y-1.5">
+              <label className="font-bold text-muted-foreground">المستوى الوظيفي / الدرجة</label>
+              <select
+                value={selectedJobGrade}
+                onChange={(e) => setSelectedJobGrade(e.target.value)}
+                className="w-full h-9 rounded-2xl border border-border/80 bg-muted/30 px-3 font-semibold text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+              >
+                <option value="all">كافة المستويات والدرجات</option>
+                {JOB_GRADE_FILTER_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Specialization Filter */}
+            <div className="space-y-1.5">
+              <label className="font-bold text-muted-foreground">التخصص المهني</label>
+              <input
+                type="text"
+                value={selectedSpecialization}
+                onChange={(e) => setSelectedSpecialization(e.target.value)}
+                placeholder="مثال: محاسبة، برمجة، موارد بشرية..."
+                className="w-full h-9 rounded-2xl border border-border/80 bg-muted/30 px-3 font-semibold text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+            </div>
+
+            {/* Work Type Filter */}
+            <div className="space-y-1.5">
+              <label className="font-bold text-muted-foreground">بيئة العمل</label>
+              <select
+                value={selectedWorkType}
+                onChange={(e) => setSelectedWorkType(e.target.value)}
+                className="w-full h-9 rounded-2xl border border-border/80 bg-muted/30 px-3 font-semibold text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+              >
+                <option value="all">كافة بيئات العمل</option>
+                {WORK_TYPE_FILTER_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Sector Filter */}
+            <div className="space-y-1.5">
+              <label className="font-bold text-muted-foreground">القطاع</label>
+              <input
+                type="text"
+                value={selectedSector}
+                onChange={(e) => setSelectedSector(e.target.value)}
+                placeholder="مثال: التعليم، التقنية، التجزئة..."
+                className="w-full h-9 rounded-2xl border border-border/80 bg-muted/30 px-3 font-semibold text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
             </div>
 
             {/* Contract Type Filter */}
@@ -1871,7 +2024,7 @@ export const EmployeesView: React.FC = () => {
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
               {filteredEmployees.map((emp) => {
                 const isSelected = selectedIds.includes(emp.id);
                 const isSaudi = isSaudiNationality(emp.nationality ?? undefined);
@@ -1879,7 +2032,7 @@ export const EmployeesView: React.FC = () => {
                 return (
                   <div
                     key={emp.id}
-                    className={`rounded-3xl border bg-card p-5 shadow-xs transition-all duration-200 hover:shadow-md hover:border-primary/50 relative flex flex-col justify-between space-y-4 ${
+                    className={`rounded-2xl border bg-card p-3.5 shadow-xs transition-all duration-200 hover:shadow-md hover:border-primary/50 relative flex flex-col justify-between space-y-2.5 ${
                       isSelected
                         ? "border-primary ring-2 ring-primary/20 bg-primary/[0.02]"
                         : "border-border/80"

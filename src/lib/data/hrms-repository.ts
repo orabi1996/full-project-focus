@@ -826,6 +826,19 @@ export async function fetchEmployeeDirectoryRecord(
     filters.quickPreset === "payroll_hold" ||
     filters.quickPreset === "settled";
 
+  const hasExtendedAttributeFilter = Boolean(
+    (filters.jobCategory && filters.jobCategory !== "all" && filters.jobCategory.trim()) ||
+    (filters.jobGrade && filters.jobGrade !== "all" && filters.jobGrade.trim()) ||
+    (filters.specialization && filters.specialization !== "all" && filters.specialization.trim()) ||
+    (filters.mainDepartment && filters.mainDepartment !== "all" && filters.mainDepartment.trim()) ||
+    (filters.workType && filters.workType !== "all" && filters.workType.trim()) ||
+    (filters.sector && filters.sector !== "all" && filters.sector.trim()),
+  );
+
+  if (hasExtendedAttributeFilter) {
+    return await fetchDirectoryWhenRpcUnavailable(filters);
+  }
+
   const { data, error } = await enterpriseSupabase.rpc("get_employee_directory", {
     p_search: filters.search?.trim() || undefined,
     p_status: filters.status || undefined,
@@ -921,6 +934,11 @@ export async function fetchEmployeeDirectoryRecord(
       qiwaContractNo: item.qiwa_contract_no ? String(item.qiwa_contract_no) : null,
       gender: (item.gender as Gender) || null,
       jobGrade: item.job_grade ? String(item.job_grade) : null,
+      jobCategory: item.job_category || item.jobCategory ? String(item.job_category || item.jobCategory) : null,
+      careerTrack: item.career_track || item.careerTrack ? String(item.career_track || item.careerTrack) : null,
+      specialization: item.specialization ? String(item.specialization) : null,
+      mainDepartment: item.main_department || item.mainDepartment ? String(item.main_department || item.mainDepartment) : null,
+      sector: item.sector ? String(item.sector) : null,
       payrollHold,
       payrollHoldReason,
       isSettled,

@@ -405,9 +405,9 @@ export const AUXILIARY_ADMIN_SCREENS: readonly ScreenModuleConfig[] = [
     category: "core",
     categoryNameAr: "شؤون الموظفين",
     categoryNameEn: "Bulk Data Update",
-    nameAr: "تحديث البيانات واستيراد الموظفين (Excel)",
-    nameEn: "Data Update & Bulk Employee Import",
-    descriptionAr: "استيراد وتحديث سجلات الموظفين دفعة واحدة من ملفات Excel مع التحقق التلقائي.",
+    nameAr: "استيراد / رفع البيانات عن طريق شيت إكسيل",
+    nameEn: "Import / Upload Data via Excel Sheet",
+    descriptionAr: "استيراد ورفع وتحديث البيانات دفعة واحدة عن طريق شيت إكسيل مع التحقق التلقائي.",
     iconName: "upload_file",
   },
   {

@@ -260,7 +260,10 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       items: [
         {
           id: "data-update",
-          label: language === "ar" ? "استيراد الموظفين من إكسل" : "Import Employees (Excel)",
+          label:
+            language === "ar"
+              ? "استيراد / رفع البيانات عن طريق شيت إكسيل"
+              : "Import / Upload Data via Excel Sheet",
           iconName: "upload_file",
           iconSource: "material",
           accentColor: "#059669",

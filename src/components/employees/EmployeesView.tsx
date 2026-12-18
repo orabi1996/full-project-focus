@@ -1040,7 +1040,7 @@ export const EmployeesView: React.FC = () => {
                 if (pausedDraft && !window.confirm("الانتقال للاستيراد سيفقدك المسودة المؤقتة. هل تريد المتابعة؟")) return;
                 void navigate({ to: "/data-update" });
               }}>
-              <FileSpreadsheet className="h-4 w-4" />استيراد من Excel
+              <FileSpreadsheet className="h-4 w-4" />استيراد / رفع البيانات عن طريق شيت إكسيل
             </Button>
           )}
           {canManage && !isDirectoryLoading && !isDirectoryError && (

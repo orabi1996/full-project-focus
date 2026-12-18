@@ -154,9 +154,9 @@ export function EmployeeExcelImport() {
   return (
     <div className="space-y-6" dir="rtl" data-testid="employee-excel-import">
       <div>
-        <h1 className="text-2xl font-black text-foreground">استيراد وتحديث الموظفين من Excel</h1>
+        <h1 className="text-2xl font-black text-foreground">استيراد / رفع البيانات عن طريق شيت إكسيل</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          المنشأة الحالية • {company.legalNameAr} · إضافة أو تحديث دفعة واحدة مع تصدير الصفوف المرفوضة
+          المنشأة الحالية • {company.legalNameAr} · استيراد ورفع وتحديث البيانات دفعة واحدة عبر شيت إكسيل مع تصدير الصفوف المرفوضة
         </p>
         <Link to="/employees" className="text-sm font-semibold text-primary underline">
           العودة إلى دليل الموظفين

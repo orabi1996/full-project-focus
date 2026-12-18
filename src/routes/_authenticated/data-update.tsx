@@ -11,8 +11,8 @@ const EmployeeExcelImport = lazy(() =>
 export const Route = createFileRoute("/_authenticated/data-update")({
   head: () => ({
     meta: [
-      { title: "تحديث البيانات — استيراد الموظفين | Focus HRMS — MadarX ERP" },
-      { name: "description", content: "إضافة الموظفين دفعة واحدة من ملف إكسل." },
+      { title: "استيراد / رفع البيانات عن طريق شيت إكسيل | Focus HRMS — MadarX ERP" },
+      { name: "description", content: "استيراد ورفع وتحديث البيانات دفعة واحدة عن طريق شيت إكسيل." },
     ],
   }),
   component: DataUpdateRoute,
@@ -20,11 +20,11 @@ export const Route = createFileRoute("/_authenticated/data-update")({
 
 function DataUpdateRoute() {
   return (
-    <RouteGuard moduleId="data_update" moduleNameAr="تحديث البيانات">
+    <RouteGuard moduleId="data_update" moduleNameAr="استيراد / رفع البيانات عن طريق شيت إكسيل">
       <Suspense
         fallback={
           <div className="p-8 text-center text-sm text-muted-foreground">
-            جاري تحميل أداة استيراد وتحديث البيانات…
+            جاري تحميل شاشة استيراد ورفع البيانات عن طريق شيت إكسيل…
           </div>
         }
       >

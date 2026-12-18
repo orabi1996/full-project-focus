@@ -8,13 +8,13 @@
 
 ## 1. الملخص التنفيذي (Executive Summary)
 
-يحتوي المستودع حالياً على **مسارين مستقلين للترحيلات (Dual Migration Tracks)** بإجمالي **106 ملف SQL**:
+يحتوي المستودع حالياً على **مسارين مستقلين للترحيلات (Dual Migration Tracks)** بإجمالي **107 ملف SQL**:
 
 | المسار (Directory) | عدد ملفات SQL | أداة التشغيل / التهيئة | جدول تتبع الحالة | النطاق الزمني | الدور الفعلي في المشروع |
 | :--- | :---: | :--- | :--- | :--- | :--- |
 | **`supabase/migrations/`** | **90** | Supabase CLI (`supabase/config.toml` — `project_id = "rdvelndwxluuxryehlds"`) | `supabase_migrations.schema_migrations` | `20260830132500` → `20261216000000` | المخطط المؤسسي الكامل (Core Schema + 25+ وحدة أعمال + RLS + RPCs + ترحيل توحيد أمان Drizzle) |
-| **`drizzle/migrations/`** | **16** (+ `meta/_journal.json` و14 snapshot) | Drizzle Kit (`drizzle.config.ts` → `LOVABLE_DB_MIGRATION_URL`) | `drizzle.__drizzle_migrations` | `0000` → `0015` | ترحيلات تصحيحية وأمنية إضافية (`ALTER`, `RPC`, `RLS`, `Storage`, `Country Payroll Policies`) |
-| **الإجمالي** | **106** | مساران غير متزامنين تلقائياً | جدولان منفصلان | — | يستلزم توحيد المصدر ومنع التطبيق العشوائي |
+| **`drizzle/migrations/`** | **17** (+ `meta/_journal.json` و14 snapshot) | Drizzle Kit (`drizzle.config.ts` → `LOVABLE_DB_MIGRATION_URL`) | `drizzle.__drizzle_migrations` | `0000` → `0016` | ترحيلات تصحيحية وأمنية إضافية (`ALTER`, `RPC`, `RLS`, `Storage`, `Country Payroll Policies`, `Setup Shift/Leave RPCs`) |
+| **الإجمالي** | **107** | مساران غير متزامنين تلقائياً | جدولان منفصلان | — | يستلزم توحيد المصدر ومنع التطبيق العشوائي |
 
 > [!WARNING]
 > **خطر الانحراف (Schema & Policy Drift):** لأن `supabase/migrations/` و`drizzle/migrations/` يُسجلان في جدولين مختلفين ولا يتحقق أحدهما من الآخر، فإن تطبيق أحدهما دون الآخر — أو تشغيلهما بترتيب خاطئ — قد يؤدي إلى:
@@ -24,7 +24,7 @@
 
 ---
 
-## 2. الجرد الزمني لمسار `drizzle/migrations/` (16 ملف SQL)
+## 2. الجرد الزمني لمسار `drizzle/migrations/` (17 ملف SQL)
 
 المصدر: `drizzle.config.ts` (`schema: "./drizzle/schema.ts"`, `out: "./drizzle/migrations"`) و `drizzle/migrations/meta/_journal.json`.
 
@@ -46,6 +46,7 @@
 | 13 | `0013_harden_log_file_download_access.sql` | نعم | تحصين `public.log_file_download_access` بصلاحيات `SECURITY DEFINER` آمنة | `20260914040000`..`20260914070000` |
 | 14 | `0014_block_direct_file_access_audit_inserts.sql` | نعم | حظر الإدراج المباشر لسجلات تحميل الملفات في `public.audit_events` | `20261007000000`, `20261110000000` |
 | 15 | `0015_scope_performance_and_file_functions_by_company.sql` | نعم | تقييد دوال الأداء وتخزين الملفات حسب نطاق المنشأة (`company_id`) | `20261001000000`, `20261216000000` |
+| 16 | `0016_restore_setup_shift_and_leave_rpcs.sql` | **مفقود** | استعادة دوال وأعمدة تهيئة الورديات وأسبوع العمل وأنواع الإجازات (`create_shift_definition`, `update_shift_definition`, `archive_shift_definition`, `generate_shift_code`, `save_workweek_config`, `create_leave_type`) في مسار Drizzle | `20260922000000`, `20260925000000`..`20260925020000` |
 
 ---
 

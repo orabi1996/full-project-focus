@@ -1187,7 +1187,93 @@ export async function createLeaveTypeRecord(input: CreateLeaveTypeInput) {
     p_company_id: input.companyId || null,
   });
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    const errCode = String((error as { code?: string }).code ?? "");
+    const errMsg = String(error.message ?? "");
+    const isMissingRpc =
+      errCode === "PGRST202" ||
+      errCode === "42883" ||
+      /could not find the function|schema cache|function .* does not exist/i.test(errMsg);
+    if (!isMissingRpc) {
+      throw new Error(error.message);
+    }
+
+    const trimmedAr = input.nameAr.trim();
+    if (!trimmedAr) {
+      throw new Error("اسم نوع الإجازة بالعربية مطلوب.");
+    }
+    if (input.maxDaysPerYear < 0) {
+      throw new Error("الحد الأقصى لأيام الإجازة سنوياً مطلوب ويجب ألا يقل عن صفر.");
+    }
+
+    let resolvedCode = input.code?.trim().toUpperCase() || "";
+    if (!resolvedCode) {
+      const existingCodes = await enterpriseSupabase.from("leave_types").select("code");
+      const maxNum = ((existingCodes.data as Array<{ code?: string }> | null) ?? []).reduce(
+        (max, row) => {
+          const m = String(row.code ?? "").match(/^LT-(\d+)$/i);
+          const n = m ? Number.parseInt(m[1], 10) : 0;
+          return n > max ? n : max;
+        },
+        0,
+      );
+      resolvedCode = `LT-${String(maxNum + 1).padStart(4, "0")}`;
+    }
+
+    const baseRow = {
+      company_id: input.companyId || null,
+      code: resolvedCode,
+      name: trimmedAr,
+      name_ar: trimmedAr,
+      name_en: input.nameEn?.trim() || trimmedAr,
+      color: input.color || "#365F91",
+      is_paid: input.isPaid,
+      deduct_working_days_only: input.deductFromWorkingDaysOnly,
+      max_days: input.maxDaysPerYear,
+      max_days_per_year: input.maxDaysPerYear,
+      allow_half_day: input.allowHalfDay,
+      requires_attachment: input.requiresAttachment,
+      accrual_method: input.accrualMethod,
+      is_active: true,
+      status: "active",
+    };
+
+    const extendedRow = {
+      ...baseRow,
+      allow_negative_balance: input.allowNegativeBalance,
+      carryover_limit_days: input.carryoverLimitDays,
+      carryover_expiry_months: input.carryoverExpiryMonths,
+      jurisdiction: input.jurisdiction || null,
+    };
+
+    let insertRes = await (enterpriseSupabase.from("leave_types") as any)
+      .insert(extendedRow)
+      .select("id, code")
+      .single();
+
+    if (
+      insertRes.error &&
+      (String(insertRes.error.code ?? "") === "PGRST204" ||
+        String(insertRes.error.code ?? "") === "42703" ||
+        /could not find.*column|does not exist|schema cache/i.test(String(insertRes.error.message ?? "")))
+    ) {
+      insertRes = await (enterpriseSupabase.from("leave_types") as any)
+        .insert(baseRow)
+        .select("id, code")
+        .single();
+    }
+
+    if (insertRes.error) {
+      throw new Error(insertRes.error.message);
+    }
+
+    return {
+      ok: true,
+      id: insertRes.data?.id,
+      code: insertRes.data?.code ?? resolvedCode,
+      message: "تم إنشاء نوع الإجازة بنجاح",
+    };
+  }
   return data;
 }
 

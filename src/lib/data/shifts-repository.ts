@@ -31,6 +31,28 @@ function mapError(error: any, defaultMsg: string): AppMutationError {
   return new AppMutationError(msg, "backend", { details: error });
 }
 
+function isMissingRpcOrSchemaCacheError(error: any): boolean {
+  const code = String((error as { code?: string })?.code ?? "");
+  const msg = String(error?.message ?? "");
+  return (
+    code === "PGRST202" ||
+    code === "42883" ||
+    /could not find the function|schema cache|function .* does not exist/i.test(msg)
+  );
+}
+
+function isMissingColumnOrRelationError(error: any): boolean {
+  const code = String((error as { code?: string })?.code ?? "");
+  const msg = String(error?.message ?? "");
+  return (
+    code === "PGRST200" ||
+    code === "PGRST204" ||
+    code === "42703" ||
+    code === "42P01" ||
+    /could not find.*column|could not find a relationship|does not exist|schema cache/i.test(msg)
+  );
+}
+
 // ----------------------------------------------------------------------------
 // Entity Mappers
 // ----------------------------------------------------------------------------
@@ -244,7 +266,19 @@ export async function fetchShiftDefinitions(companyId?: string): Promise<ShiftDe
   }
 
   const { data, error } = await query;
-  if (error) throw mapError(error, "تعذر تحميل تعريفات الورديات");
+  if (error) {
+    if (!isMissingColumnOrRelationError(error)) {
+      throw mapError(error, "تعذر تحميل تعريفات الورديات");
+    }
+    const fallbackRes = await db.from("shifts").select("*").order("code", { ascending: true });
+    if (fallbackRes.error) {
+      throw mapError(fallbackRes.error, "تعذر تحميل تعريفات الورديات");
+    }
+    const rows = ((fallbackRes.data as any[]) || []).filter(
+      (row) => !companyId || !row.company_id || row.company_id === companyId,
+    );
+    return rows.map((row) => mapShiftDefinition(row, []));
+  }
 
   return ((data as any[]) || []).map((row) => {
     const rawSegments = row.shift_segments || [];
@@ -263,7 +297,16 @@ export async function fetchShiftDefinitionById(id: string): Promise<ShiftDefinit
     .eq("id", id)
     .single();
 
-  if (error) throw mapError(error, "تعذر تحميل بيانات الوردية المطلوبة");
+  if (error) {
+    if (!isMissingColumnOrRelationError(error)) {
+      throw mapError(error, "تعذر تحميل بيانات الوردية المطلوبة");
+    }
+    const fallbackRes = await db.from("shifts").select("*").eq("id", id).single();
+    if (fallbackRes.error) {
+      throw mapError(fallbackRes.error, "تعذر تحميل بيانات الوردية المطلوبة");
+    }
+    return mapShiftDefinition(fallbackRes.data, []);
+  }
   const rawSegments = data.shift_segments || [];
   const segments = rawSegments.map(mapShiftSegment);
   return mapShiftDefinition(data, segments);
@@ -274,8 +317,70 @@ export async function generateShiftCode(companyId?: string): Promise<string> {
     p_company_id: companyId || null,
   });
 
-  if (error) throw mapError(error, "تعذر توليد كود الوردية الجديد");
+  if (error) {
+    if (!isMissingRpcOrSchemaCacheError(error)) {
+      throw mapError(error, "تعذر توليد كود الوردية الجديد");
+    }
+    const { data: rows, error: listError } = await db.from("shifts").select("code");
+    if (listError) {
+      throw mapError(listError, "تعذر توليد كود الوردية الجديد");
+    }
+    const maxNum = ((rows as Array<{ code?: string }>) || []).reduce((max, row) => {
+      const match = String(row.code ?? "").match(/^SH-(\d+)$/i);
+      const parsed = match ? Number.parseInt(match[1], 10) : 0;
+      return parsed > max ? parsed : max;
+    }, 0);
+    return `SH-${String(maxNum + 1).padStart(3, "0")}`;
+  }
   return data as string;
+}
+
+function buildLegacyShiftInsertPayload(
+  payload: Partial<ShiftDefinition>,
+  code: string,
+): Record<string, any> {
+  const nameAr = String(payload.nameAr ?? "").trim();
+  const type = String(payload.type ?? "").trim().toLowerCase();
+  if (!nameAr) {
+    throw new AppMutationError("اسم الوردية باللغة العربية إلزامي", "validation");
+  }
+  if (!["fixed", "overnight", "flexible", "split"].includes(type)) {
+    throw new AppMutationError(
+      "نوع الوردية إلزامي ويجب أن يكون أحد الخيارات: fixed, overnight, flexible, split",
+      "validation",
+    );
+  }
+  const startTime = payload.startTime || (type === "flexible" ? "09:00" : "");
+  const endTime = payload.endTime || (type === "flexible" ? "17:00" : "");
+  if ((type === "fixed" || type === "overnight") && (!startTime || !endTime)) {
+    throw new AppMutationError("وقت البدء ووقت الانتهاء إلزاميان للوردية الثابتة أو الليلية", "validation");
+  }
+  if (type === "flexible" && (!payload.flexibleHours || Number(payload.flexibleHours) <= 0)) {
+    throw new AppMutationError("عدد الساعات المرنة المطلوبة إلزامي للوردية المرنة", "validation");
+  }
+  if (
+    type === "split" &&
+    (!startTime || !endTime || !payload.splitSecondStartTime || !payload.splitSecondEndTime)
+  ) {
+    throw new AppMutationError("مواعيد الفترتين الأولى والثانية إلزامية لوردية الدوام المجزأ", "validation");
+  }
+
+  return {
+    code,
+    name_ar: nameAr,
+    name_en: String(payload.nameEn ?? "").trim() || nameAr,
+    color: payload.color || "#0284c7",
+    type,
+    start_time: startTime,
+    end_time: endTime,
+    flexible_hours: payload.flexibleHours ?? null,
+    split_second_start_time: payload.splitSecondStartTime ?? null,
+    split_second_end_time: payload.splitSecondEndTime ?? null,
+    grace_minutes_arrival: payload.graceMinutesArrival ?? 0,
+    grace_minutes_departure: payload.graceMinutesDeparture ?? 0,
+    allow_single_punch: Boolean(payload.allowSinglePunch),
+    overtime_eligible: Boolean(payload.overtimeEligible),
+  };
 }
 
 export async function createShiftDefinition(
@@ -316,7 +421,40 @@ export async function createShiftDefinition(
     p_payload: rpcPayload,
   });
 
-  if (error) throw mapError(error, "تعذر إنشاء تعريف الوردية");
+  if (error) {
+    if (!isMissingRpcOrSchemaCacheError(error)) {
+      throw mapError(error, "تعذر إنشاء تعريف الوردية");
+    }
+
+    const resolvedCode =
+      String(payload.code ?? "").trim() || (await generateShiftCode(payload.companyId));
+    const legacyRow = buildLegacyShiftInsertPayload(payload, resolvedCode);
+    const extendedRow: Record<string, any> = {
+      ...legacyRow,
+      company_id: payload.companyId || null,
+      is_overnight:
+        legacyRow.type === "overnight" ||
+        (Boolean(legacyRow.start_time) &&
+          Boolean(legacyRow.end_time) &&
+          legacyRow.end_time <= legacyRow.start_time),
+      break_type: payload.breakType || "none",
+      auto_deduct_breaks: Boolean(payload.autoDeductBreaks),
+      min_rest_hours_after: payload.minRestHoursAfter ?? null,
+      effective_from: payload.effectiveFrom || new Date().toISOString().slice(0, 10),
+      effective_to: payload.effectiveTo || null,
+      version: 1,
+      status: "active",
+    };
+
+    let insertRes = await db.from("shifts").insert(extendedRow).select("*").single();
+    if (insertRes.error && isMissingColumnOrRelationError(insertRes.error)) {
+      insertRes = await db.from("shifts").insert(legacyRow).select("*").single();
+    }
+    if (insertRes.error) {
+      throw mapError(insertRes.error, "تعذر إنشاء تعريف الوردية");
+    }
+    return mapShiftDefinition(insertRes.data, []);
+  }
   const shiftId = typeof data === "object" && data !== null ? data.id : String(data);
   return fetchShiftDefinitionById(shiftId);
 }
@@ -361,7 +499,57 @@ export async function updateShiftDefinition(
     p_payload: rpcPayload,
   });
 
-  if (error) throw mapError(error, "تعذر تحديث تعريف الوردية");
+  if (error) {
+    if (!isMissingRpcOrSchemaCacheError(error)) {
+      throw mapError(error, "تعذر تحديث تعريف الوردية");
+    }
+    const legacyPatch: Record<string, any> = {};
+    if (payload.nameAr !== undefined) legacyPatch.name_ar = payload.nameAr;
+    if (payload.nameEn !== undefined) legacyPatch.name_en = payload.nameEn;
+    if (payload.color !== undefined) legacyPatch.color = payload.color;
+    if (payload.type !== undefined) legacyPatch.type = payload.type;
+    if (payload.startTime !== undefined) legacyPatch.start_time = payload.startTime;
+    if (payload.endTime !== undefined) legacyPatch.end_time = payload.endTime;
+    if (payload.flexibleHours !== undefined) legacyPatch.flexible_hours = payload.flexibleHours ?? null;
+    if (payload.splitSecondStartTime !== undefined) {
+      legacyPatch.split_second_start_time = payload.splitSecondStartTime ?? null;
+    }
+    if (payload.splitSecondEndTime !== undefined) {
+      legacyPatch.split_second_end_time = payload.splitSecondEndTime ?? null;
+    }
+    if (payload.graceMinutesArrival !== undefined) {
+      legacyPatch.grace_minutes_arrival = payload.graceMinutesArrival;
+    }
+    if (payload.graceMinutesDeparture !== undefined) {
+      legacyPatch.grace_minutes_departure = payload.graceMinutesDeparture;
+    }
+    if (payload.allowSinglePunch !== undefined) {
+      legacyPatch.allow_single_punch = payload.allowSinglePunch;
+    }
+    if (payload.overtimeEligible !== undefined) {
+      legacyPatch.overtime_eligible = payload.overtimeEligible;
+    }
+
+    const extendedPatch: Record<string, any> = { ...legacyPatch };
+    if (payload.effectiveFrom !== undefined) extendedPatch.effective_from = payload.effectiveFrom ?? null;
+    if (payload.effectiveTo !== undefined) extendedPatch.effective_to = payload.effectiveTo ?? null;
+    if (payload.breakType !== undefined) extendedPatch.break_type = payload.breakType;
+    if (payload.autoDeductBreaks !== undefined) {
+      extendedPatch.auto_deduct_breaks = payload.autoDeductBreaks;
+    }
+    if (payload.minRestHoursAfter !== undefined) {
+      extendedPatch.min_rest_hours_after = payload.minRestHoursAfter;
+    }
+
+    let updateRes = await db.from("shifts").update(extendedPatch).eq("id", shiftId).select("*").single();
+    if (updateRes.error && isMissingColumnOrRelationError(updateRes.error)) {
+      updateRes = await db.from("shifts").update(legacyPatch).eq("id", shiftId).select("*").single();
+    }
+    if (updateRes.error) {
+      throw mapError(updateRes.error, "تعذر تحديث تعريف الوردية");
+    }
+    return mapShiftDefinition(updateRes.data, []);
+  }
   const updatedId = typeof data === "object" && data !== null ? data.id : String(data);
   return fetchShiftDefinitionById(updatedId);
 }
@@ -371,7 +559,26 @@ export async function archiveShiftDefinition(shiftId: string): Promise<boolean> 
     p_shift_id: shiftId,
   });
 
-  if (error) throw mapError(error, "تعذر أرشفة تعريف الوردية");
+  if (error) {
+    if (!isMissingRpcOrSchemaCacheError(error)) {
+      throw mapError(error, "تعذر أرشفة تعريف الوردية");
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    const archiveRes = await db
+      .from("shifts")
+      .update({ status: "archived", effective_to: today })
+      .eq("id", shiftId);
+    if (archiveRes.error) {
+      if (!isMissingColumnOrRelationError(archiveRes.error)) {
+        throw mapError(archiveRes.error, "تعذر أرشفة تعريف الوردية");
+      }
+      const deleteRes = await db.from("shifts").delete().eq("id", shiftId);
+      if (deleteRes.error) {
+        throw mapError(deleteRes.error, "تعذر أرشفة تعريف الوردية");
+      }
+    }
+    return true;
+  }
   const res = data as any;
   return Boolean(res?.ok && res?.status === "archived");
 }
@@ -797,11 +1004,22 @@ export async function fetchCompanyWorkweek(companyId?: string): Promise<Workweek
     .eq("id", companyId)
     .single();
 
-  if (error || !data?.workweek_config) {
+  let cfg = !error && data?.workweek_config ? (data.workweek_config as any) : null;
+  if (!cfg) {
+    const settingRes = await db
+      .from("org_settings")
+      .select("value")
+      .eq("key", `workweek_config:${companyId}`)
+      .maybeSingle();
+    if (!settingRes.error && settingRes.data?.value) {
+      cfg = settingRes.data.value as any;
+    }
+  }
+
+  if (!cfg) {
     return null;
   }
 
-  const cfg = data.workweek_config as any;
   const rawWeekends = Array.isArray(cfg.weekendDays)
     ? cfg.weekendDays
     : Array.isArray(cfg.weekend_days)
@@ -827,7 +1045,36 @@ export async function updateCompanyWorkweek(
     p_config: config,
   });
 
-  if (error) throw mapError(error, "تعذر تحديث إعدادات أسبوع العمل");
+  if (error) {
+    if (!isMissingRpcOrSchemaCacheError(error)) {
+      throw mapError(error, "تعذر تحديث إعدادات أسبوع العمل");
+    }
+    const updateRes = await db
+      .from("companies")
+      .update({ workweek_config: config })
+      .eq("id", companyId);
+    if (!updateRes.error) return;
+    if (!isMissingColumnOrRelationError(updateRes.error)) {
+      throw mapError(updateRes.error, "تعذر تحديث إعدادات أسبوع العمل");
+    }
+    const settingsKey = `workweek_config:${companyId}`;
+    const existingRes = await db
+      .from("org_settings")
+      .select("id")
+      .eq("key", settingsKey)
+      .maybeSingle();
+    const persistRes = existingRes.data?.id
+      ? await db
+          .from("org_settings")
+          .update({ value: config, updated_at: new Date().toISOString() })
+          .eq("id", existingRes.data.id)
+      : await db
+          .from("org_settings")
+          .insert({ key: settingsKey, value: config, updated_at: new Date().toISOString() });
+    if (persistRes.error) {
+      throw mapError(persistRes.error, "تعذر تحديث إعدادات أسبوع العمل");
+    }
+  }
 }
 
 // ----------------------------------------------------------------------------

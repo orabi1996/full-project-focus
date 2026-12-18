@@ -8,13 +8,13 @@
 
 ## 1. الملخص التنفيذي (Executive Summary)
 
-يحتوي المستودع حالياً على **مسارين مستقلين للترحيلات (Dual Migration Tracks)** بإجمالي **107 ملف SQL**:
+يحتوي المستودع حالياً على **مسارين مستقلين للترحيلات (Dual Migration Tracks)** بإجمالي **108 ملف SQL**:
 
 | المسار (Directory) | عدد ملفات SQL | أداة التشغيل / التهيئة | جدول تتبع الحالة | النطاق الزمني | الدور الفعلي في المشروع |
 | :--- | :---: | :--- | :--- | :--- | :--- |
 | **`supabase/migrations/`** | **90** | Supabase CLI (`supabase/config.toml` — `project_id = "rdvelndwxluuxryehlds"`) | `supabase_migrations.schema_migrations` | `20260830132500` → `20261216000000` | المخطط المؤسسي الكامل (Core Schema + 25+ وحدة أعمال + RLS + RPCs + ترحيل توحيد أمان Drizzle) |
-| **`drizzle/migrations/`** | **17** (+ `meta/_journal.json` و14 snapshot) | Drizzle Kit (`drizzle.config.ts` → `LOVABLE_DB_MIGRATION_URL`) | `drizzle.__drizzle_migrations` | `0000` → `0016` | ترحيلات تصحيحية وأمنية إضافية (`ALTER`, `RPC`, `RLS`, `Storage`, `Country Payroll Policies`, `Setup Shift/Leave RPCs`) |
-| **الإجمالي** | **107** | مساران غير متزامنين تلقائياً | جدولان منفصلان | — | يستلزم توحيد المصدر ومنع التطبيق العشوائي |
+| **`drizzle/migrations/`** | **18** (+ `meta/_journal.json` و14 snapshot) | Drizzle Kit (`drizzle.config.ts` → `LOVABLE_DB_MIGRATION_URL`) | `drizzle.__drizzle_migrations` | `0000` → `0017` | ترحيلات تصحيحية وأمنية إضافية (`ALTER`, `RPC`, `RLS`, `Storage`, `Country Payroll Policies`, `Setup Shift/Leave RPCs`, `Employee Directory Status & Payroll Hold`) |
+| **الإجمالي** | **108** | مساران غير متزامنين تلقائياً | جدولان منفصلان | — | يستلزم توحيد المصدر ومنع التطبيق العشوائي |
 
 > [!WARNING]
 > **خطر الانحراف (Schema & Policy Drift):** لأن `supabase/migrations/` و`drizzle/migrations/` يُسجلان في جدولين مختلفين ولا يتحقق أحدهما من الآخر، فإن تطبيق أحدهما دون الآخر — أو تشغيلهما بترتيب خاطئ — قد يؤدي إلى:
@@ -24,7 +24,7 @@
 
 ---
 
-## 2. الجرد الزمني لمسار `drizzle/migrations/` (17 ملف SQL)
+## 2. الجرد الزمني لمسار `drizzle/migrations/` (18 ملف SQL)
 
 المصدر: `drizzle.config.ts` (`schema: "./drizzle/schema.ts"`, `out: "./drizzle/migrations"`) و `drizzle/migrations/meta/_journal.json`.
 
@@ -47,6 +47,7 @@
 | 14 | `0014_block_direct_file_access_audit_inserts.sql` | نعم | حظر الإدراج المباشر لسجلات تحميل الملفات في `public.audit_events` | `20261007000000`, `20261110000000` |
 | 15 | `0015_scope_performance_and_file_functions_by_company.sql` | نعم | تقييد دوال الأداء وتخزين الملفات حسب نطاق المنشأة (`company_id`) | `20261001000000`, `20261216000000` |
 | 16 | `0016_restore_setup_shift_and_leave_rpcs.sql` | **مفقود** | استعادة دوال وأعمدة تهيئة الورديات وأسبوع العمل وأنواع الإجازات (`create_shift_definition`, `update_shift_definition`, `archive_shift_definition`, `generate_shift_code`, `save_workweek_config`, `create_leave_type`) في مسار Drizzle | `20260922000000`, `20260925000000`..`20260925020000` |
+| 17 | `0017_employee_directory_status_and_payroll_hold.sql` | **مفقود** | إضافة أعمدة إيقاف المسير (`payroll_hold`, `payroll_hold_reason`, `payroll_hold_at`, `payroll_hold_by`) وتحديث `get_employee_directory` و`get_employee_directory_kpis` بحالات الموظفين الأربع وإنشاء `set_employee_payroll_hold` | `20261109000000`, `20260928010000` |
 
 ---
 
@@ -166,6 +167,7 @@
 | **وحدة الأداء 360** | `0005`, `0006` | `20261001000000`, `20261110030000` | يجب ضمان عدم تجاوز عزل المستأجرين (`20261110030000_scope_performance_tenants.sql`) عند تشغيل `0006`. |
 | **بصمة الخدمة الذاتية** | `0004` | `20260924000000`..`20260924030000` | التحقق من أن توقيع وصلاحيات `record_self_punch` النهائية مطابقة لاختبارات `attendance-real-supabase-rpc.test.ts`. |
 | **لوحة القيادة وملف المنشأة** | `0002`, `0003` | `20260914080000`..`20260914110000`, `20261109010000` | التأكد من أن `20261109010000_restore_dashboard_contract.sql` هو التعريف الفعال الأخير لدوال لوحة القيادة. |
+| **دليل الموظفين وإيقاف المسير** | `0017` | `20261109000000`, `20260928010000` | يوسّع `get_employee_directory` و`get_employee_directory_kpis` بحالات `payroll_hold` و`settled` ويضيف `set_employee_payroll_hold` مع الحفاظ على توقيع الـ 14 معاملاً وسياسات `SECURITY INVOKER`. |
 | **التفويضات والعمل الإضافي والوثائق** | `0000` | `20260914000000`..`20260914030000` | مطابقة أسماء الأعمدة المضافة بـ `ADD COLUMN IF NOT EXISTS` دون تكرار قيود متعارضة. |
 
 ---
@@ -244,7 +246,7 @@ npx vitest run src/tests/attendance-real-supabase-rpc.test.ts \
 ```
 
 ### 6.4 بوابة القبول النهائية لإغلاق P0-4
-- [ ] سجل الجرد محدث ويطابق العدد الفعلي للملفات في `supabase/migrations/` (89) و`drizzle/migrations/` (15).
+- [ ] سجل الجرد محدث ويطابق العدد الفعلي للملفات في `supabase/migrations/` (90) و`drizzle/migrations/` (18).
 - [ ] نجاح `supabase db reset` على قاعدة بيانات نظيفة دون أخطاء.
 - [ ] صفر جداول تشغيلية بدون `RLS`، وصفر دوال `SECURITY DEFINER` بدون `SET search_path`.
 - [ ] التحقق من وجود سياسة `private_sec.current_user_is_org_member()` وحظر الإدراج المباشر في `audit_events` لعمليات تنزيل الملفات.

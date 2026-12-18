@@ -120,6 +120,13 @@
       "when": 1797605400000,
       "tag": "0016_restore_setup_shift_and_leave_rpcs",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797609600000,
+      "tag": "0017_employee_directory_status_and_payroll_hold",
+      "breakpoints": true
     }
   ]
 }

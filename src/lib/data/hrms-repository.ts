@@ -37,6 +37,10 @@ import {
   updateEmployeeWhenRpcUnavailable,
   fetchDirectoryWhenRpcUnavailable,
   fetchDirectoryKpisWhenRpcUnavailable,
+  fetchPayrollHoldMapFallback,
+  savePayrollHoldFallback,
+  fetchSettledEmployeeIdsFallback,
+  fetchExtendedStatusKpisFallback,
 } from "../domains/employees/extended-employee-store";
 
 type AttendanceRow = Database["public"]["Tables"]["attendance_records"]["Row"];
@@ -141,6 +145,12 @@ function mapEmployee(
     terminationReason: row.termination_reason || undefined,
     terminationType: row.termination_type || undefined,
     rehireDate: row.rehire_date || undefined,
+    payrollHold: Boolean((row as unknown as Record<string, unknown>).payroll_hold),
+    payrollHoldReason: (row as unknown as Record<string, unknown>).payroll_hold_reason
+      ? String((row as unknown as Record<string, unknown>).payroll_hold_reason)
+      : null,
+    isSettled:
+      Boolean((row as unknown as Record<string, unknown>).is_settled) || row.status === "terminated",
     nationalIdExpiry: row.national_id_expiry || undefined,
     passportNo: row.passport_no || undefined,
     passportExpiry: row.passport_expiry || undefined,
@@ -732,9 +742,90 @@ export async function rehireEmployeeRecord(
   return data;
 }
 
+export async function setEmployeePayrollHoldRecord(
+  employeeId: string,
+  hold: boolean,
+  reason?: string | null,
+) {
+  const normalizedReason = hold ? (reason?.trim() || null) : null;
+  const { data, error } = await (enterpriseSupabase as any).rpc("set_employee_payroll_hold", {
+    p_employee_id: employeeId,
+    p_hold: hold,
+    p_reason: normalizedReason,
+  });
+
+  if (!error) {
+    saveEmployeeExtendedFields(employeeId, {
+      payrollHold: hold,
+      payrollHoldReason: normalizedReason,
+    });
+    return data ?? { id: employeeId, payroll_hold: hold, payroll_hold_reason: normalizedReason };
+  }
+
+  const errCode = String(error.code || "").toUpperCase();
+  const errMsg = String(error.message || "").toLowerCase();
+  const isMissingRpc =
+    errCode === "PGRST202" ||
+    errCode === "42883" ||
+    errMsg.includes("schema cache") ||
+    errMsg.includes("could not find the function") ||
+    errMsg.includes("set_employee_payroll_hold");
+
+  if (!isMissingRpc) {
+    throw new Error(error.message);
+  }
+
+  // Fallback 1: Direct update on employees.payroll_hold / payroll_hold_reason if columns exist
+  const { error: updateError } = await (enterpriseSupabase.from("employees") as any)
+    .update({
+      payroll_hold: hold,
+      payroll_hold_reason: normalizedReason,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", employeeId);
+
+  if (!updateError) {
+    saveEmployeeExtendedFields(employeeId, {
+      payrollHold: hold,
+      payrollHoldReason: normalizedReason,
+    });
+    return { id: employeeId, payroll_hold: hold, payroll_hold_reason: normalizedReason };
+  }
+
+  const updateCode = String(updateError.code || "").toUpperCase();
+  const updateMsg = String(updateError.message || "").toLowerCase();
+  const isMissingColumn =
+    updateCode === "PGRST204" ||
+    updateCode === "42703" ||
+    updateMsg.includes("payroll_hold") ||
+    updateMsg.includes("schema cache") ||
+    updateMsg.includes("does not exist") ||
+    updateMsg.includes("column");
+
+  if (!isMissingColumn) {
+    throw new Error(updateError.message);
+  }
+
+  // Fallback 2: Store cleanly in org_settings under key = 'employee_payroll_holds'
+  const entry = await savePayrollHoldFallback(employeeId, hold, normalizedReason);
+  return {
+    id: employeeId,
+    payroll_hold: entry.hold,
+    payroll_hold_reason: entry.reason,
+    updated_at: entry.updatedAt,
+    source: "org_settings",
+  };
+}
+
 export async function fetchEmployeeDirectoryRecord(
   filters: EmployeeDirectoryFilters = {},
 ): Promise<EmployeeDirectoryResponse> {
+  const isExtendedStatusFilter =
+    filters.status === "payroll_hold" ||
+    filters.status === "settled" ||
+    filters.quickPreset === "payroll_hold" ||
+    filters.quickPreset === "settled";
+
   const { data, error } = await enterpriseSupabase.rpc("get_employee_directory", {
     p_search: filters.search?.trim() || undefined,
     p_status: filters.status || undefined,
@@ -753,44 +844,88 @@ export async function fetchEmployeeDirectoryRecord(
   });
 
   if (error) {
-    if (error.code === "PGRST202" || error.code === "42883") {
+    const errCode = String(error.code || "").toUpperCase();
+    const errMsg = String(error.message || "").toLowerCase();
+    const isExtendedStatusUnsupportedError =
+      isExtendedStatusFilter &&
+      (errCode === "22P02" ||
+        errMsg.includes("invalid input value") ||
+        errMsg.includes("enum") ||
+        errMsg.includes("schema cache") ||
+        errMsg.includes("could not find"));
+
+    if (error.code === "PGRST202" || error.code === "42883" || isExtendedStatusUnsupportedError) {
       return await fetchDirectoryWhenRpcUnavailable(filters);
     }
     throw new Error(error.message);
   }
 
   const raw = (data as Record<string, unknown>) || {};
+
+  // Pre-migration Lovable DB: deployed RPC does not understand `payroll_hold` / `settled`
+  if (isExtendedStatusFilter && raw.supports_extended_statuses !== true) {
+    return await fetchDirectoryWhenRpcUnavailable(filters);
+  }
+
   const rawItems = (raw.items as Record<string, unknown>[]) || [];
 
-  const items: EmployeeDirectoryItem[] = rawItems.map((item) => ({
-    id: String(item.id),
-    employeeNo: String(item.employee_no || ""),
-    firstNameAr: String(item.first_name_ar || ""),
-    lastNameAr: String(item.last_name_ar || ""),
-    firstNameEn: item.first_name_en ? String(item.first_name_en) : null,
-    lastNameEn: item.last_name_en ? String(item.last_name_en) : null,
-    fullName: String(item.full_name || ""),
-    email: item.email ? String(item.email) : null,
-    phone: item.phone ? String(item.phone) : null,
-    jobTitle: String(item.job_title || ""),
-    status: (item.status as EmployeeStatus) || "draft",
-    hireDate: String(item.hire_date || ""),
-    contractType: (item.contract_type as ContractType | null) ?? null,
-    workType: item.work_type ? String(item.work_type) : null,
-    departmentId: item.department_id ? String(item.department_id) : null,
-    departmentName: item.department_name ? String(item.department_name) : null,
-    subsidiaryId: item.subsidiary_id ? String(item.subsidiary_id) : null,
-    subsidiaryName: item.subsidiary_name ? String(item.subsidiary_name) : null,
-    workLocationId: item.work_location_id ? String(item.work_location_id) : null,
-    workLocationName: item.work_location_name ? String(item.work_location_name) : null,
-    avatarUrl: item.avatar_url ? String(item.avatar_url) : null,
-    avatarStoragePath: item.avatar_storage_path ? String(item.avatar_storage_path) : null,
-    completionScore: Number(item.completion_score ?? 0),
-    nationality: item.nationality ? String(item.nationality) : null,
-    qiwaContractNo: item.qiwa_contract_no ? String(item.qiwa_contract_no) : null,
-    gender: (item.gender as Gender) || null,
-    jobGrade: item.job_grade ? String(item.job_grade) : null,
-  }));
+  const supportsExtendedStatuses = raw.supports_extended_statuses === true;
+  const [payrollHoldMap, settledIds] =
+    !supportsExtendedStatuses && rawItems.length > 0
+      ? await Promise.all([fetchPayrollHoldMapFallback(), fetchSettledEmployeeIdsFallback()])
+      : [{}, new Set<string>()];
+
+  const items: EmployeeDirectoryItem[] = rawItems.map((item) => {
+    const itemId = String(item.id);
+    const holdOverride = payrollHoldMap[itemId];
+    const payrollHold = supportsExtendedStatuses
+      ? Boolean(item.payroll_hold)
+      : Boolean(item.payroll_hold) || Boolean(holdOverride?.hold);
+    const payrollHoldReason = supportsExtendedStatuses
+      ? (item.payroll_hold_reason ? String(item.payroll_hold_reason) : null)
+      : item.payroll_hold_reason
+        ? String(item.payroll_hold_reason)
+        : holdOverride?.hold
+          ? (holdOverride.reason ?? null)
+          : null;
+    const status = (item.status as EmployeeStatus) || "draft";
+    const isSettled = supportsExtendedStatuses
+      ? Boolean(item.is_settled)
+      : Boolean(item.is_settled) || status === "terminated" || settledIds.has(itemId);
+
+    return {
+      id: itemId,
+      employeeNo: String(item.employee_no || ""),
+      firstNameAr: String(item.first_name_ar || ""),
+      lastNameAr: String(item.last_name_ar || ""),
+      firstNameEn: item.first_name_en ? String(item.first_name_en) : null,
+      lastNameEn: item.last_name_en ? String(item.last_name_en) : null,
+      fullName: String(item.full_name || ""),
+      email: item.email ? String(item.email) : null,
+      phone: item.phone ? String(item.phone) : null,
+      jobTitle: String(item.job_title || ""),
+      status,
+      hireDate: String(item.hire_date || ""),
+      contractType: (item.contract_type as ContractType | null) ?? null,
+      workType: item.work_type ? String(item.work_type) : null,
+      departmentId: item.department_id ? String(item.department_id) : null,
+      departmentName: item.department_name ? String(item.department_name) : null,
+      subsidiaryId: item.subsidiary_id ? String(item.subsidiary_id) : null,
+      subsidiaryName: item.subsidiary_name ? String(item.subsidiary_name) : null,
+      workLocationId: item.work_location_id ? String(item.work_location_id) : null,
+      workLocationName: item.work_location_name ? String(item.work_location_name) : null,
+      avatarUrl: item.avatar_url ? String(item.avatar_url) : null,
+      avatarStoragePath: item.avatar_storage_path ? String(item.avatar_storage_path) : null,
+      completionScore: Number(item.completion_score ?? 0),
+      nationality: item.nationality ? String(item.nationality) : null,
+      qiwaContractNo: item.qiwa_contract_no ? String(item.qiwa_contract_no) : null,
+      gender: (item.gender as Gender) || null,
+      jobGrade: item.job_grade ? String(item.job_grade) : null,
+      payrollHold,
+      payrollHoldReason,
+      isSettled,
+    };
+  });
 
   return {
     items,
@@ -809,6 +944,24 @@ export async function fetchEmployeeDirectoryKpisRecord(): Promise<EmployeeDirect
     throw new Error(error.message);
   }
   const raw = (data as Record<string, unknown>) || {};
+
+  let suspendedCount = raw.suspended_count !== undefined ? Number(raw.suspended_count) : undefined;
+  let payrollHoldCount = raw.payroll_hold_count !== undefined ? Number(raw.payroll_hold_count) : undefined;
+  let settledCount = raw.settled_count !== undefined ? Number(raw.settled_count) : undefined;
+  let terminatedCount = raw.terminated_count !== undefined ? Number(raw.terminated_count) : undefined;
+
+  if (
+    raw.suspended_count === undefined ||
+    raw.settled_count === undefined ||
+    raw.payroll_hold_count === undefined
+  ) {
+    const extended = await fetchExtendedStatusKpisFallback();
+    if (suspendedCount === undefined) suspendedCount = extended.suspendedCount;
+    if (payrollHoldCount === undefined) payrollHoldCount = extended.payrollHoldCount;
+    if (settledCount === undefined) settledCount = extended.settledCount;
+    if (terminatedCount === undefined) terminatedCount = extended.terminatedCount;
+  }
+
   return {
     available: Boolean(raw.available),
     totalEmployees: Number(raw.total_employees || 0),
@@ -822,6 +975,10 @@ export async function fetchEmployeeDirectoryKpisRecord(): Promise<EmployeeDirect
     probationCount: Number(raw.probation_count || 0),
     onLeaveCount: Number(raw.on_leave_count || 0),
     expiringDocsCount: Number(raw.expiring_docs_count || 0),
+    suspendedCount,
+    payrollHoldCount,
+    settledCount,
+    terminatedCount,
     hrRestricted: Boolean(raw.hr_restricted),
     reason: raw.reason ? String(raw.reason) : undefined,
   };
@@ -866,6 +1023,9 @@ function mapEmployeeDetail(data: Record<string, unknown>): Employee {
     terminationReason: data.termination_reason ? String(data.termination_reason) : undefined,
     terminationType: data.termination_type ? String(data.termination_type) : undefined,
     rehireDate: data.rehire_date ? String(data.rehire_date) : undefined,
+    payrollHold: Boolean(data.payroll_hold),
+    payrollHoldReason: data.payroll_hold_reason ? String(data.payroll_hold_reason) : null,
+    isSettled: Boolean(data.is_settled) || data.status === "terminated",
     basicSalary: typeof data.basic_salary === "number" ? data.basic_salary : 0,
     totalSalary: typeof data.total_salary === "number" ? data.total_salary : 0,
     housingAllowance: typeof data.housing_allowance === "number" ? data.housing_allowance : 0,

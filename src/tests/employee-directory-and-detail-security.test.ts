@@ -92,7 +92,7 @@ describe("Prompt 09 Final Narrow Employee Production Hotfix Contract Tests", () 
     });
 
     it("EmployeesView is wired directly to useEmployeeDirectory without depending on bootstrap employees", () => {
-      expect(employeesViewSource).toContain("useEmployeeDirectory(directoryFilters)");
+      expect(employeesViewSource).toContain("useEmployeeDirectory(directoryFilters");
       expect(employeesViewSource).toContain("useEmployeeDirectoryKpis()");
       expect(employeesViewSource).not.toMatch(/const\s*\{\s*[^}]*\bemployees\b[^}]*\}\s*=\s*useApp\(\)/);
     });

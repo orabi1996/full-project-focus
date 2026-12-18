@@ -228,6 +228,14 @@ export function mergeEmployeeWithExtendedFields(employee: Employee): Employee {
     contractAutoRenew:
       extById.contractAutoRenew ?? extByEmail.contractAutoRenew ?? meta.contractAutoRenew ?? employee.contractAutoRenew,
     avatarUrl: employee.avatarUrl || extById.avatarUrl || extByEmail.avatarUrl || meta.avatarUrl,
+    payrollHold:
+      employee.payrollHold ?? extById.payrollHold ?? extByEmail.payrollHold ?? meta.payrollHold,
+    payrollHoldReason:
+      employee.payrollHoldReason !== undefined
+        ? employee.payrollHoldReason
+        : (extById.payrollHoldReason ?? extByEmail.payrollHoldReason ?? meta.payrollHoldReason ?? null),
+    isSettled:
+      employee.isSettled ?? extById.isSettled ?? extByEmail.isSettled ?? meta.isSettled,
   };
 }
 
@@ -508,8 +516,242 @@ export async function updateEmployeeWhenRpcUnavailable(
   return { id: employeeId };
 }
 
+export interface PayrollHoldEntry {
+  hold: boolean;
+  reason: string | null;
+  updatedAt: string;
+}
+
+export type PayrollHoldMap = Record<string, PayrollHoldEntry>;
+
+export const PAYROLL_HOLDS_SETTINGS_KEY = "employee_payroll_holds";
+
+const STANDARD_DB_STATUSES = new Set([
+  "draft",
+  "preboarding",
+  "probation",
+  "active",
+  "on_leave",
+  "suspended",
+  "terminated",
+]);
+
+function isSaudiNationality(nationality: string | null | undefined): boolean {
+  const nat = String(nationality || "").trim().toLowerCase();
+  return nat === "سعودي" || nat === "سعودية" || nat === "saudi" || nat === "sa" || nat === "saudi arabia";
+}
+
+function isMissingColumnError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  const code = String(error.code || "").toUpperCase();
+  const msg = String(error.message || "").toLowerCase();
+  return (
+    code === "PGRST204" ||
+    code === "42703" ||
+    msg.includes("does not exist") ||
+    msg.includes("schema cache") ||
+    msg.includes("could not find the")
+  );
+}
+
 /**
- * Queries `public.employees` directly when `get_employee_directory` RPC is missing from schema cache.
+ * Reads employee payroll hold overrides from `public.org_settings` (`key = 'employee_payroll_holds'`)
+ * for pre-migration environments where `employees.payroll_hold` is not yet deployed.
+ * Fails safely to `{}` if restricted by RLS or unavailable.
+ */
+export async function fetchPayrollHoldMapFallback(): Promise<PayrollHoldMap> {
+  try {
+    const { data, error } = await supabase
+      .from("org_settings")
+      .select("value")
+      .eq("key", PAYROLL_HOLDS_SETTINGS_KEY)
+      .maybeSingle();
+
+    if (error || !data?.value || typeof data.value !== "object" || Array.isArray(data.value)) {
+      return {};
+    }
+
+    const rawMap = data.value as Record<string, unknown>;
+    const normalized: PayrollHoldMap = {};
+    for (const [empId, val] of Object.entries(rawMap)) {
+      if (val && typeof val === "object" && !Array.isArray(val)) {
+        const rec = val as Record<string, unknown>;
+        normalized[empId] = {
+          hold: Boolean(rec.hold),
+          reason: rec.reason ? String(rec.reason) : null,
+          updatedAt: rec.updatedAt ? String(rec.updatedAt) : "",
+        };
+      }
+    }
+    return normalized;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Persists an employee payroll hold entry into `public.org_settings` (`key = 'employee_payroll_holds'`)
+ * when neither `set_employee_payroll_hold` RPC nor `employees.payroll_hold` column exists yet.
+ */
+export async function savePayrollHoldFallback(
+  employeeId: string,
+  hold: boolean,
+  reason: string | null = null,
+): Promise<PayrollHoldEntry> {
+  const existingRes = await supabase
+    .from("org_settings")
+    .select("id, value")
+    .eq("key", PAYROLL_HOLDS_SETTINGS_KEY)
+    .maybeSingle();
+
+  if (existingRes.error) {
+    throw new Error(existingRes.error.message);
+  }
+
+  const currentMap: PayrollHoldMap =
+    existingRes.data?.value &&
+    typeof existingRes.data.value === "object" &&
+    !Array.isArray(existingRes.data.value)
+      ? { ...(existingRes.data.value as unknown as PayrollHoldMap) }
+      : {};
+
+  const entry: PayrollHoldEntry = {
+    hold,
+    reason: hold ? (reason ?? null) : null,
+    updatedAt: new Date().toISOString(),
+  };
+
+  currentMap[employeeId] = entry;
+
+  const persistRes = existingRes.data?.id
+    ? await supabase
+        .from("org_settings")
+        .update({ value: currentMap as any, updated_at: entry.updatedAt })
+        .eq("id", existingRes.data.id)
+    : await supabase
+        .from("org_settings")
+        .insert({ key: PAYROLL_HOLDS_SETTINGS_KEY, value: currentMap as any, updated_at: entry.updatedAt });
+
+  if (persistRes.error) {
+    throw new Error(persistRes.error.message);
+  }
+
+  saveEmployeeExtendedFields(employeeId, {
+    payrollHold: entry.hold,
+    payrollHoldReason: entry.reason,
+  });
+
+  return entry;
+}
+
+/**
+ * Queries `public.settlements` (respecting RLS) and returns employee IDs that have a
+ * non-cancelled and non-rejected settlement record. Fails safely to an empty Set.
+ */
+export async function fetchSettledEmployeeIdsFallback(): Promise<Set<string>> {
+  try {
+    const { data, error } = await supabase
+      .from("settlements")
+      .select("employee_id, status")
+      .limit(10000);
+
+    if (error || !data) {
+      return new Set<string>();
+    }
+
+    const ids = new Set<string>();
+    for (const row of data as Array<{ employee_id?: string | null; status?: string | null }>) {
+      if (!row.employee_id) continue;
+      const st = String(row.status || "").trim().toLowerCase();
+      if (st !== "cancelled" && st !== "canceled" && st !== "rejected") {
+        ids.add(String(row.employee_id));
+      }
+    }
+    return ids;
+  } catch {
+    return new Set<string>();
+  }
+}
+
+/**
+ * Lightweight RLS-respecting fallback counts for extended directory KPIs
+ * (`suspendedCount`, `payrollHoldCount`, `settledCount`, `terminatedCount`)
+ * when `get_employee_directory_kpis` has not been upgraded to migration 0017 yet.
+ */
+export async function fetchExtendedStatusKpisFallback(): Promise<{
+  suspendedCount: number;
+  payrollHoldCount: number;
+  settledCount: number;
+  terminatedCount: number;
+}> {
+  try {
+    const [employeesRes, settledIds, payrollHoldMap] = await Promise.all([
+      (async () => {
+        const primary = await supabase
+          .from("employees")
+          .select("id, status, payroll_hold")
+          .limit(10000);
+        if (!primary.error) return primary;
+        if (isMissingColumnError(primary.error)) {
+          return await supabase
+            .from("employees")
+            .select("id, status")
+            .limit(10000);
+        }
+        return primary;
+      })(),
+      fetchSettledEmployeeIdsFallback(),
+      fetchPayrollHoldMapFallback(),
+    ]);
+
+    if (employeesRes.error || !employeesRes.data) {
+      return {
+        suspendedCount: 0,
+        payrollHoldCount: 0,
+        settledCount: 0,
+        terminatedCount: 0,
+      };
+    }
+
+    let suspendedCount = 0;
+    let payrollHoldCount = 0;
+    let settledCount = 0;
+    let terminatedCount = 0;
+
+    for (const row of employeesRes.data as Array<{
+      id: string;
+      status?: string | null;
+      payroll_hold?: boolean | null;
+    }>) {
+      const empId = String(row.id);
+      const st = String(row.status || "");
+      if (st === "suspended") suspendedCount += 1;
+      if (st === "terminated") terminatedCount += 1;
+      if (st === "terminated" || settledIds.has(empId)) settledCount += 1;
+      if (row.payroll_hold === true || Boolean(payrollHoldMap[empId]?.hold)) {
+        payrollHoldCount += 1;
+      }
+    }
+
+    return {
+      suspendedCount,
+      payrollHoldCount,
+      settledCount,
+      terminatedCount,
+    };
+  } catch {
+    return {
+      suspendedCount: 0,
+      payrollHoldCount: 0,
+      settledCount: 0,
+      terminatedCount: 0,
+    };
+  }
+}
+
+/**
+ * Queries `public.employees` directly when `get_employee_directory` RPC is missing from schema cache
+ * or does not yet support extended status filters (`payroll_hold`, `settled`).
  */
 export async function fetchDirectoryWhenRpcUnavailable(
   filters: EmployeeDirectoryFilters = {}
@@ -517,11 +759,76 @@ export async function fetchDirectoryWhenRpcUnavailable(
   const page = Math.max(1, filters.page ?? 1);
   const pageSize = Math.max(1, filters.pageSize ?? 25);
 
+  const isPayrollHoldFilter =
+    filters.status === "payroll_hold" || filters.quickPreset === "payroll_hold";
+  const isSettledFilter =
+    filters.status === "settled" || filters.quickPreset === "settled";
+  const isSaudiPreset = filters.quickPreset === "saudi";
+  const isNonSaudiPreset = filters.quickPreset === "non_saudi";
+  const hasSalaryRangeFilter =
+    filters.minSalary !== undefined || filters.maxSalary !== undefined;
+
+  const effectiveStandardStatus =
+    filters.status && STANDARD_DB_STATUSES.has(filters.status)
+      ? filters.status
+      : !filters.status && filters.quickPreset && STANDARD_DB_STATUSES.has(filters.quickPreset)
+        ? filters.quickPreset
+        : undefined;
+
+  const requiresClientFiltering =
+    isPayrollHoldFilter ||
+    isSettledFilter ||
+    isSaudiPreset ||
+    isNonSaudiPreset ||
+    hasSalaryRangeFilter;
+
+  const matchesItemFilters = (item: EmployeeDirectoryItem, basicSalaryVal?: number | null): boolean => {
+    if (isPayrollHoldFilter && !item.payrollHold) return false;
+    if (isSettledFilter && !item.isSettled) return false;
+    if (effectiveStandardStatus && item.status !== effectiveStandardStatus) return false;
+    if (isSaudiPreset && !isSaudiNationality(item.nationality)) return false;
+    if (isNonSaudiPreset && (!item.nationality || isSaudiNationality(item.nationality))) return false;
+    if (filters.minSalary !== undefined && Number(basicSalaryVal ?? item.basicSalary ?? 0) < Number(filters.minSalary)) {
+      return false;
+    }
+    if (filters.maxSalary !== undefined && Number(basicSalaryVal ?? item.basicSalary ?? 0) > Number(filters.maxSalary)) {
+      return false;
+    }
+    return true;
+  };
+
   try {
+    const [payrollHoldMap, settledIds, deptsRes, subsRes, locsRes] = await Promise.all([
+      fetchPayrollHoldMapFallback(),
+      fetchSettledEmployeeIdsFallback(),
+      supabase.from("departments").select("id, name").then((r) => r, () => ({ data: null, error: null })),
+      supabase.from("subsidiaries").select("id, name_ar").then((r) => r, () => ({ data: null, error: null })),
+      supabase.from("work_locations").select("id, name_ar").then((r) => r, () => ({ data: null, error: null })),
+    ]);
+
+    const deptMap = new Map<string, string>(
+      ((deptsRes.data as Array<{ id: string; name?: string | null }> | null) ?? []).map((d) => [
+        String(d.id),
+        String(d.name || ""),
+      ]),
+    );
+    const subMap = new Map<string, string>(
+      ((subsRes.data as Array<{ id: string; name_ar?: string | null }> | null) ?? []).map((s) => [
+        String(s.id),
+        String(s.name_ar || ""),
+      ]),
+    );
+    const locMap = new Map<string, string>(
+      ((locsRes.data as Array<{ id: string; name_ar?: string | null }> | null) ?? []).map((l) => [
+        String(l.id),
+        String(l.name_ar || ""),
+      ]),
+    );
+
     let query = supabase.from("employees").select("*", { count: "exact" });
 
-    if (filters.status) {
-      query = query.eq("status", filters.status as any);
+    if (effectiveStandardStatus) {
+      query = query.eq("status", effectiveStandardStatus as any);
     }
     if (filters.departmentId && toValidUuidOrNull(filters.departmentId)) {
       query = query.eq("department_id", filters.departmentId);
@@ -556,25 +863,47 @@ export async function fetchDirectoryWhenRpcUnavailable(
       query = query.order("employee_no", { ascending: false });
     } else if (filters.sort === "employee_no_asc") {
       query = query.order("employee_no", { ascending: true });
+    } else if (filters.sort === "name_asc") {
+      query = query.order("full_name", { ascending: true });
+    } else if (filters.sort === "name_desc") {
+      query = query.order("full_name", { ascending: false });
     } else {
       query = query.order("created_at", { ascending: false });
     }
 
     const from = (page - 1) * pageSize;
     const to = from + pageSize - 1;
-    const { data, count, error } = await query.range(from, to);
+    const { data, count, error } = requiresClientFiltering
+      ? await query.limit(5000)
+      : await query.range(from, to);
 
     if (!error && data) {
-      const items: EmployeeDirectoryItem[] = data.map((row: any) => {
+      const mappedRows: Array<{ item: EmployeeDirectoryItem; basicSalaryVal: number | null }> = data.map((row: any) => {
+        const empId = String(row.id);
         const meta = (row.metadata && typeof row.metadata === "object" ? row.metadata : {}) as Record<
           string,
           unknown
         >;
-        const ext = getEmployeeExtendedFields(String(row.id));
+        const ext = getEmployeeExtendedFields(empId);
         const fullName = String(row.full_name || `${row.first_name_ar || ""} ${row.last_name_ar || ""}`).trim();
         const parts = fullName.split(/\s+/);
-        return {
-          id: String(row.id),
+        const holdOverride = payrollHoldMap[empId];
+        const payrollHold = row.payroll_hold === true || Boolean(holdOverride?.hold);
+        const payrollHoldReason =
+          row.payroll_hold === true
+            ? (row.payroll_hold_reason ? String(row.payroll_hold_reason) : (holdOverride?.reason ?? null))
+            : holdOverride?.hold
+              ? (holdOverride.reason ?? null)
+              : null;
+        const resolvedStatus = ((ext.status || meta.lifecycleStatus || row.status) as EmployeeStatus) || "active";
+        const isSettled = row.status === "terminated" || resolvedStatus === "terminated" || settledIds.has(empId);
+
+        const departmentId = row.department_id ? String(row.department_id) : null;
+        const subsidiaryId = row.subsidiary_id ? String(row.subsidiary_id) : null;
+        const workLocationId = row.work_location_id ? String(row.work_location_id) : null;
+
+        const item: EmployeeDirectoryItem = {
+          id: empId,
           employeeNo: String(row.employee_no || ""),
           firstNameAr: String(row.first_name_ar || parts[0] || ""),
           lastNameAr: String(row.last_name_ar || parts.slice(1).join(" ") || ""),
@@ -584,66 +913,106 @@ export async function fetchDirectoryWhenRpcUnavailable(
           email: row.email ? String(row.email) : null,
           phone: row.phone ? String(row.phone) : null,
           jobTitle: String(row.job_title || ""),
-          status: ((ext.status || meta.lifecycleStatus || row.status) as EmployeeStatus) || "active",
+          status: resolvedStatus,
           hireDate: String(row.hire_date || ""),
           contractType: (row.contract_type as ContractType | null) ?? null,
           workType: (ext.workType || meta.workType ? String(ext.workType || meta.workType) : null),
-          departmentId: row.department_id ? String(row.department_id) : null,
-          departmentName: (ext.departmentName || meta.departmentName ? String(ext.departmentName || meta.departmentName) : null),
-          subsidiaryId: row.subsidiary_id ? String(row.subsidiary_id) : null,
-          subsidiaryName: (ext.subsidiaryName || meta.subsidiaryName ? String(ext.subsidiaryName || meta.subsidiaryName) : null),
-          workLocationId: row.work_location_id ? String(row.work_location_id) : null,
-          workLocationName: (ext.workLocationName || meta.workLocationName ? String(ext.workLocationName || meta.workLocationName) : null),
+          departmentId,
+          departmentName:
+            (departmentId && deptMap.get(departmentId)) ||
+            (ext.departmentName || meta.departmentName ? String(ext.departmentName || meta.departmentName) : null),
+          subsidiaryId,
+          subsidiaryName:
+            (subsidiaryId && subMap.get(subsidiaryId)) ||
+            (ext.subsidiaryName || meta.subsidiaryName ? String(ext.subsidiaryName || meta.subsidiaryName) : null),
+          workLocationId,
+          workLocationName:
+            (workLocationId && locMap.get(workLocationId)) ||
+            (ext.workLocationName || meta.workLocationName ? String(ext.workLocationName || meta.workLocationName) : null),
           avatarUrl: (ext.avatarUrl || meta.avatarUrl ? String(ext.avatarUrl || meta.avatarUrl) : null),
-          avatarStoragePath: null,
+          avatarStoragePath: row.avatar_storage_path ? String(row.avatar_storage_path) : null,
           completionScore: Number(row.completion_score ?? 85),
           nationality: row.nationality ? String(row.nationality) : null,
           qiwaContractNo: (ext.qiwaContractNo || meta.qiwaContractNo ? String(ext.qiwaContractNo || meta.qiwaContractNo) : null),
           gender: (row.gender as Gender | null) ?? null,
           jobGrade: (ext.jobGrade || meta.jobGrade ? String(ext.jobGrade || meta.jobGrade) : null),
+          payrollHold,
+          payrollHoldReason,
+          isSettled,
+        };
+
+        return {
+          item,
+          basicSalaryVal: row.basic_salary !== undefined && row.basic_salary !== null ? Number(row.basic_salary) : null,
         };
       });
 
-      const dbIds = new Set(items.map((item) => item.id));
-      const localDemoExtras: EmployeeDirectoryItem[] =
-        page === 1
-          ? getDemoEmployeesList()
-              .filter((e) => !dbIds.has(e.id))
-              .map((e) => ({
-                id: e.id,
-                employeeNo: e.employeeNo,
-                firstNameAr: e.firstNameAr,
-                lastNameAr: e.lastNameAr,
-                firstNameEn: e.firstNameEn || null,
-                lastNameEn: e.lastNameEn || null,
-                fullName: `${e.firstNameAr} ${e.lastNameAr}`.trim(),
-                email: e.email || null,
-                phone: e.phone || null,
-                jobTitle: e.jobTitleAr || "",
-                status: e.status || "active",
-                hireDate: e.hireDate || "",
-                contractType: e.contractType ?? null,
-                workType: e.workType ?? null,
-                departmentId: e.departmentId || null,
-                departmentName: e.departmentName || null,
-                subsidiaryId: e.subsidiaryId || null,
-                subsidiaryName: e.subsidiaryName || null,
-                workLocationId: e.workLocationId || null,
-                workLocationName: e.workLocationName || null,
-                avatarUrl: e.avatarUrl || null,
-                avatarStoragePath: e.avatarStoragePath ?? null,
-                completionScore: e.completionScore ?? 85,
-                nationality: e.nationality || null,
-                qiwaContractNo: e.qiwaContractNo || null,
-                gender: e.gender ?? null,
-                jobGrade: e.jobGrade || null,
-              }))
-          : [];
+      const dbItems = requiresClientFiltering
+        ? mappedRows.filter(({ item, basicSalaryVal }) => matchesItemFilters(item, basicSalaryVal)).map((r) => r.item)
+        : mappedRows.map((r) => r.item);
 
-      const combinedItems = [...localDemoExtras, ...items];
+      const dbIds = new Set(dbItems.map((item) => item.id));
+      const localDemoExtras: EmployeeDirectoryItem[] = getDemoEmployeesList()
+        .filter((e) => !dbIds.has(e.id))
+        .map((e) => {
+          const holdOverride = payrollHoldMap[e.id];
+          const payrollHold = Boolean(e.payrollHold) || Boolean(holdOverride?.hold);
+          const payrollHoldReason = e.payrollHold
+            ? (e.payrollHoldReason ?? holdOverride?.reason ?? null)
+            : holdOverride?.hold
+              ? (holdOverride.reason ?? null)
+              : null;
+          const isSettled = Boolean(e.isSettled) || e.status === "terminated" || settledIds.has(e.id);
+          return {
+            id: e.id,
+            employeeNo: e.employeeNo,
+            firstNameAr: e.firstNameAr,
+            lastNameAr: e.lastNameAr,
+            firstNameEn: e.firstNameEn || null,
+            lastNameEn: e.lastNameEn || null,
+            fullName: `${e.firstNameAr} ${e.lastNameAr}`.trim(),
+            email: e.email || null,
+            phone: e.phone || null,
+            jobTitle: e.jobTitleAr || "",
+            status: e.status || "active",
+            hireDate: e.hireDate || "",
+            contractType: e.contractType ?? null,
+            workType: e.workType ?? null,
+            departmentId: e.departmentId || null,
+            departmentName: e.departmentName || null,
+            subsidiaryId: e.subsidiaryId || null,
+            subsidiaryName: e.subsidiaryName || null,
+            workLocationId: e.workLocationId || null,
+            workLocationName: e.workLocationName || null,
+            avatarUrl: e.avatarUrl || null,
+            avatarStoragePath: e.avatarStoragePath ?? null,
+            completionScore: e.completionScore ?? 85,
+            nationality: e.nationality || null,
+            qiwaContractNo: e.qiwaContractNo || null,
+            gender: e.gender ?? null,
+            jobGrade: e.jobGrade || null,
+            payrollHold,
+            payrollHoldReason,
+            isSettled,
+          };
+        })
+        .filter((item) => matchesItemFilters(item));
+
+      if (requiresClientFiltering) {
+        const allFiltered = [...localDemoExtras, ...dbItems];
+        return {
+          items: allFiltered.slice(from, from + pageSize),
+          totalCount: allFiltered.length,
+          page,
+          pageSize,
+        };
+      }
+
+      const pageDemoExtras = page === 1 ? localDemoExtras : [];
+      const combinedItems = [...pageDemoExtras, ...dbItems];
       return {
         items: combinedItems,
-        totalCount: (count ?? items.length) + localDemoExtras.length,
+        totalCount: (count ?? dbItems.length) + localDemoExtras.length,
         page,
         pageSize,
       };
@@ -653,39 +1022,45 @@ export async function fetchDirectoryWhenRpcUnavailable(
   }
 
   const demoList = getDemoEmployeesList();
-  const items: EmployeeDirectoryItem[] = demoList.map((e) => ({
-    id: e.id,
-    employeeNo: e.employeeNo,
-    firstNameAr: e.firstNameAr,
-    lastNameAr: e.lastNameAr,
-    firstNameEn: e.firstNameEn || null,
-    lastNameEn: e.lastNameEn || null,
-    fullName: `${e.firstNameAr} ${e.lastNameAr}`.trim(),
-    email: e.email || null,
-    phone: e.phone || null,
-    jobTitle: e.jobTitleAr || "",
-    status: e.status || "active",
-    hireDate: e.hireDate || "",
-    contractType: e.contractType ?? null,
-    workType: e.workType ?? null,
-    departmentId: e.departmentId || null,
-    departmentName: e.departmentName || null,
-    subsidiaryId: e.subsidiaryId || null,
-    subsidiaryName: e.subsidiaryName || null,
-    workLocationId: e.workLocationId || null,
-    workLocationName: e.workLocationName || null,
-    avatarUrl: e.avatarUrl || null,
-    avatarStoragePath: e.avatarStoragePath ?? null,
-    completionScore: e.completionScore ?? 85,
-    nationality: e.nationality || null,
-    qiwaContractNo: e.qiwaContractNo || null,
-    gender: e.gender ?? null,
-    jobGrade: e.jobGrade || null,
-  }));
+  const demoItems: EmployeeDirectoryItem[] = demoList
+    .map((e) => ({
+      id: e.id,
+      employeeNo: e.employeeNo,
+      firstNameAr: e.firstNameAr,
+      lastNameAr: e.lastNameAr,
+      firstNameEn: e.firstNameEn || null,
+      lastNameEn: e.lastNameEn || null,
+      fullName: `${e.firstNameAr} ${e.lastNameAr}`.trim(),
+      email: e.email || null,
+      phone: e.phone || null,
+      jobTitle: e.jobTitleAr || "",
+      status: e.status || "active",
+      hireDate: e.hireDate || "",
+      contractType: e.contractType ?? null,
+      workType: e.workType ?? null,
+      departmentId: e.departmentId || null,
+      departmentName: e.departmentName || null,
+      subsidiaryId: e.subsidiaryId || null,
+      subsidiaryName: e.subsidiaryName || null,
+      workLocationId: e.workLocationId || null,
+      workLocationName: e.workLocationName || null,
+      avatarUrl: e.avatarUrl || null,
+      avatarStoragePath: e.avatarStoragePath ?? null,
+      completionScore: e.completionScore ?? 85,
+      nationality: e.nationality || null,
+      qiwaContractNo: e.qiwaContractNo || null,
+      gender: e.gender ?? null,
+      jobGrade: e.jobGrade || null,
+      payrollHold: Boolean(e.payrollHold),
+      payrollHoldReason: e.payrollHoldReason ?? null,
+      isSettled: Boolean(e.isSettled) || e.status === "terminated",
+    }))
+    .filter((item) => matchesItemFilters(item));
 
+  const from = (page - 1) * pageSize;
   return {
-    items,
-    totalCount: items.length,
+    items: demoItems.slice(from, from + pageSize),
+    totalCount: demoItems.length,
     page,
     pageSize,
   };
@@ -696,33 +1071,55 @@ export async function fetchDirectoryWhenRpcUnavailable(
  */
 export async function fetchDirectoryKpisWhenRpcUnavailable(): Promise<EmployeeDirectoryKpis> {
   try {
-    const { data, error } = await supabase
-      .from("employees")
-      .select("status, nationality, probation_end_date")
-      .limit(10000);
+    const [employeesRes, settledIds, payrollHoldMap] = await Promise.all([
+      (async () => {
+        const primary = await supabase
+          .from("employees")
+          .select("id, status, nationality, probation_end_date, payroll_hold")
+          .limit(10000);
+        if (!primary.error) return primary;
+        if (isMissingColumnError(primary.error)) {
+          return await supabase
+            .from("employees")
+            .select("id, status, nationality, probation_end_date")
+            .limit(10000);
+        }
+        return primary;
+      })(),
+      fetchSettledEmployeeIdsFallback(),
+      fetchPayrollHoldMapFallback(),
+    ]);
+
+    const { data, error } = employeesRes;
 
     if (!error && data && data.length > 0) {
-      const employed = data.filter((r: any) => r.status !== "terminated" && r.status !== "draft");
-      const activeCount = data.filter((r: any) => r.status === "active").length;
-      const onLeaveCount = data.filter((r: any) => r.status === "on_leave").length;
-      const probationCount = data.filter(
-        (r: any) =>
+      const rows = data as Array<any>;
+      const employed = rows.filter((r) => r.status !== "terminated" && r.status !== "draft");
+      const activeCount = rows.filter((r) => r.status === "active").length;
+      const onLeaveCount = rows.filter((r) => r.status === "on_leave").length;
+      const suspendedCount = rows.filter((r) => r.status === "suspended").length;
+      const terminatedCount = rows.filter((r) => r.status === "terminated").length;
+      const settledCount = rows.filter(
+        (r) => r.status === "terminated" || settledIds.has(String(r.id)),
+      ).length;
+      const payrollHoldCount = rows.filter(
+        (r) => r.payroll_hold === true || Boolean(payrollHoldMap[String(r.id)]?.hold),
+      ).length;
+      const probationCount = rows.filter(
+        (r) =>
           r.status === "probation" ||
           (r.probation_end_date && new Date(r.probation_end_date) >= new Date())
       ).length;
-      const saudiCount = employed.filter((r: any) => {
-        const nat = String(r.nationality || "").trim().toLowerCase();
-        return nat === "سعودي" || nat === "سعودية" || nat === "saudi" || nat === "sa";
-      }).length;
-      const nonSaudiCount = employed.filter((r: any) => {
-        const nat = String(r.nationality || "").trim().toLowerCase();
-        return nat !== "" && nat !== "سعودي" && nat !== "سعودية" && nat !== "saudi" && nat !== "sa";
+      const saudiCount = employed.filter((r) => isSaudiNationality(r.nationality)).length;
+      const nonSaudiCount = employed.filter((r) => {
+        const nat = String(r.nationality || "").trim();
+        return nat !== "" && !isSaudiNationality(nat);
       }).length;
       const knownTotal = saudiCount + nonSaudiCount;
 
       return {
         available: true,
-        totalEmployees: data.length,
+        totalEmployees: rows.length,
         totalEmployed: employed.length,
         activeEmployees: activeCount,
         saudiEmployees: saudiCount,
@@ -733,6 +1130,10 @@ export async function fetchDirectoryKpisWhenRpcUnavailable(): Promise<EmployeeDi
         probationCount,
         onLeaveCount,
         expiringDocsCount: 0,
+        suspendedCount,
+        payrollHoldCount,
+        settledCount,
+        terminatedCount,
         hrRestricted: false,
       };
     }
@@ -755,6 +1156,10 @@ export async function fetchDirectoryKpisWhenRpcUnavailable(): Promise<EmployeeDi
     probationCount: demoList.filter((e) => e.status === "probation").length,
     onLeaveCount: demoList.filter((e) => e.status === "on_leave").length,
     expiringDocsCount: 0,
+    suspendedCount: demoList.filter((e) => e.status === "suspended").length,
+    payrollHoldCount: demoList.filter((e) => Boolean(e.payrollHold)).length,
+    settledCount: demoList.filter((e) => Boolean(e.isSettled) || e.status === "terminated").length,
+    terminatedCount: demoList.filter((e) => e.status === "terminated").length,
     hrRestricted: false,
   };
 }

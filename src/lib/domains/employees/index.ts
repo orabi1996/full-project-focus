@@ -14,6 +14,7 @@ import {
   changeEmployeeStatusRecord,
   bulkChangeEmployeeStatusRecord,
   rehireEmployeeRecord,
+  setEmployeePayrollHoldRecord,
   fetchSingleEmployee,
   fetchEmployeeDetailRecord,
   fetchEmployeeDirectoryRecord,
@@ -471,5 +472,45 @@ export function useUpdateEmployeeCompensation() {
   );
 
   return { updateCompensation };
+}
+
+export function useSetEmployeePayrollHold() {
+  const mode: MutationDataMode = "live";
+  const queryClient = useQueryClient();
+
+  const setPayrollHold = useCallback(
+    async (
+      employeeId: string,
+      hold: boolean,
+      reason?: string | null,
+    ): Promise<boolean> => {
+      const result = await executeReliableMutation({
+        mode,
+        mutationKey: `set-payroll-hold-${employeeId}-${hold ? "hold" : "release"}`,
+        operation: async () => {
+          await setEmployeePayrollHoldRecord(employeeId, hold, reason);
+          await queryClient.invalidateQueries({ queryKey: queryKeys.employees.detail(employeeId) });
+          await queryClient.invalidateQueries({ queryKey: queryKeys.employees.all });
+          await queryClient.invalidateQueries({ queryKey: queryKeys.bootstrap.all });
+          return true;
+        },
+        onCommitted: () => {
+          toast.success(
+            hold
+              ? "تم إيقاف الموظف من مسير الرواتب"
+              : "تم إعادة تفعيل الموظف في مسير الرواتب",
+          );
+        },
+        onRejected: (err) => {
+          toast.error(err.message || "تعذر تحديث حالة إيقاف الراتب للموظف");
+        },
+      });
+
+      return result.ok;
+    },
+    [mode, queryClient],
+  );
+
+  return { setPayrollHold };
 }
 

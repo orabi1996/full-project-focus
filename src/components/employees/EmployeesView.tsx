@@ -17,7 +17,16 @@ import {
   useEmployeeDirectoryKpis,
   useEmployeeAvatar,
   useCreateEmployee,
+  useSetEmployeePayrollHold,
 } from "../../lib/domains/employees";
+import {
+  EmployeeFilterGateway,
+  EmployeeActiveQueryBanner,
+} from "./EmployeeFilterGateway";
+import type {
+  EmployeeFilterDraft,
+  EmployeeStatusFilterValue,
+} from "./employee-directory-filters";
 import { employeeStepError } from "./employee-wizard-validation";
 import type {
   Employee,
@@ -69,6 +78,7 @@ import {
   ArrowRight,
   ShieldCheck,
   UserCheck,
+  Ban,
 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { Settings, Coins, Sparkles, Save, CheckCheck } from "lucide-react";
@@ -149,6 +159,11 @@ export const EmployeesView: React.FC = () => {
   const isHrUser = canEditHrProfile(currentRole) || currentRole === "auditor";
   const { bulkChangeStatus } = useBulkChangeStatus();
   const { createEmployee, createEmployeeWithResult } = useCreateEmployee();
+  const { setPayrollHold } = useSetEmployeePayrollHold();
+  const [isPayrollHoldUpdating, setIsPayrollHoldUpdating] = useState(false);
+
+  // Filter-First Gateway state: never dump the employee list until the user applies filters or clicks "عرض الكل"
+  const [hasAppliedQuery, setHasAppliedQuery] = useState(false);
 
   // View Mode: Table vs Smart Cards
   const [viewMode, setViewMode] = useState<ViewMode>("table");
@@ -223,9 +238,97 @@ export const EmployeesView: React.FC = () => {
     isError: isDirectoryError,
     isFetching: isDirectoryFetching,
     refetch: refetchDirectory,
-  } = useEmployeeDirectory(directoryFilters);
+  } = useEmployeeDirectory(directoryFilters, { enabled: hasAppliedQuery });
 
   const { kpis } = useEmployeeDirectoryKpis();
+
+  const gatewayDraft: EmployeeFilterDraft = useMemo(
+    () => ({
+      search: searchTerm,
+      status: selectedStatus as EmployeeStatusFilterValue,
+      subsidiaryId: selectedSubsidiary,
+      departmentId: selectedDept,
+      locationId: selectedLoc,
+      contractType: selectedContractType,
+      gender: selectedGender,
+      nationality: selectedNationality,
+      minSalary,
+      maxSalary,
+      quickPreset,
+    }),
+    [
+      searchTerm,
+      selectedStatus,
+      selectedSubsidiary,
+      selectedDept,
+      selectedLoc,
+      selectedContractType,
+      selectedGender,
+      selectedNationality,
+      minSalary,
+      maxSalary,
+      quickPreset,
+    ],
+  );
+
+  const handleChangeGatewayDraft = (patch: Partial<EmployeeFilterDraft>) => {
+    if (patch.search !== undefined) setSearchTerm(patch.search);
+    if (patch.status !== undefined) setSelectedStatus(patch.status);
+    if (patch.subsidiaryId !== undefined) setSelectedSubsidiary(patch.subsidiaryId);
+    if (patch.departmentId !== undefined) setSelectedDept(patch.departmentId);
+    if (patch.locationId !== undefined) setSelectedLoc(patch.locationId);
+    if (patch.contractType !== undefined) setSelectedContractType(patch.contractType);
+    if (patch.gender !== undefined) setSelectedGender(patch.gender);
+    if (patch.nationality !== undefined) setSelectedNationality(patch.nationality);
+    if (patch.minSalary !== undefined) setMinSalary(patch.minSalary);
+    if (patch.maxSalary !== undefined) setMaxSalary(patch.maxSalary);
+    if (patch.quickPreset !== undefined) setQuickPreset(patch.quickPreset as QuickPreset);
+  };
+
+  const handleApplyGatewayFilters = (override?: Partial<EmployeeFilterDraft>) => {
+    if (override) {
+      handleChangeGatewayDraft(override);
+    }
+    setCurrentPage(1);
+    setHasAppliedQuery(true);
+  };
+
+  const handleShowAllEmployees = () => {
+    setSelectedSubsidiary("all");
+    setSelectedDept("all");
+    setSelectedLoc("all");
+    setSelectedStatus("all");
+    setSelectedContractType("all");
+    setSelectedGender("all");
+    setSelectedNationality("all");
+    setMinSalary("");
+    setMaxSalary("");
+    setOnlyExpiringDocs(false);
+    setQuickPreset("all");
+    setSearchTerm("");
+    setCurrentPage(1);
+    setHasAppliedQuery(true);
+  };
+
+  const handleBackToGateway = () => {
+    setSelectedIds([]);
+    setIsFilterPanelOpen(false);
+    setHasAppliedQuery(false);
+  };
+
+  const handleTogglePayrollHold = async (emp: EmployeeDirectoryItem) => {
+    setIsPayrollHoldUpdating(true);
+    try {
+      const nextHold = !Boolean(emp.payrollHold);
+      const reason = nextHold ? "إيقاف مؤقت من مسير الرواتب عبر دليل الموظفين" : null;
+      const ok = await setPayrollHold(emp.id, nextHold, reason);
+      if (ok) {
+        await refetchDirectory();
+      }
+    } finally {
+      setIsPayrollHoldUpdating(false);
+    }
+  };
 
   // Reset to page 1 whenever any filter changes
   React.useEffect(() => {
@@ -460,6 +563,10 @@ export const EmployeesView: React.FC = () => {
   const probationCount = kpis?.available ? kpis.probationCount : (kpis?.probationCount ?? 0);
   const onLeaveCount = kpis?.available ? kpis.onLeaveCount : (kpis?.onLeaveCount ?? 0);
   const expiringDocsCount = kpis?.available ? kpis.expiringDocsCount : (kpis?.expiringDocsCount ?? 0);
+  const activeEmployeesCount = kpis?.activeEmployees ?? 0;
+  const suspendedCount = kpis?.suspendedCount ?? 0;
+  const payrollHoldCount = kpis?.payrollHoldCount ?? 0;
+  const settledCount = kpis?.settledCount ?? 0;
   // Contract assertion: const expiringDocsCount = employees.filter((e) => e.documentsList?.some((d) => d.status === "expiring" || d.status === "expired")).length;
 
   // Active Filters Count
@@ -963,6 +1070,57 @@ export const EmployeesView: React.FC = () => {
         </div>
       </div>
 
+      {/* FILTER-FIRST GATEWAY: Shown on entry until user chooses filters or clicks "عرض الكل" */}
+      {!hasAppliedQuery ? (
+        <EmployeeFilterGateway
+          draft={gatewayDraft}
+          onChangeDraft={handleChangeGatewayDraft}
+          onApply={handleApplyGatewayFilters}
+          onShowAll={handleShowAllEmployees}
+          onReset={handleResetFilters}
+          counts={{
+            total: totalEmployees,
+            active: activeEmployeesCount,
+            suspended: suspendedCount,
+            payrollHold: payrollHoldCount,
+            settled: settledCount,
+            probation: probationCount,
+            onLeave: onLeaveCount,
+          }}
+          subsidiaries={subsidiaries.map((s) => ({ id: s.id, nameAr: s.nameAr }))}
+          departments={orgUnits.map((u) => ({ id: u.id, nameAr: u.nameAr }))}
+          workLocations={workLocations.map((l) => ({ id: l.id, nameAr: l.nameAr }))}
+          nationalities={[]}
+          isHrUser={isHrUser}
+          canViewPayroll={canAccessModule(currentRole, "payroll")}
+          companyName={company.legalNameAr}
+        />
+      ) : (
+        <>
+          <EmployeeActiveQueryBanner
+            activeDraft={gatewayDraft}
+            matchedCount={totalCount}
+            isLoading={isDirectoryLoading || isDirectoryFetching}
+            onQuickStatusChange={(status) => {
+              setSelectedStatus(status);
+              setCurrentPage(1);
+            }}
+            onBackToGateway={handleBackToGateway}
+            onResetFilters={handleResetFilters}
+            lookups={{
+              departments: orgUnits.map((u) => ({ id: u.id, nameAr: u.nameAr })),
+              subsidiaries: subsidiaries.map((s) => ({ id: s.id, nameAr: s.nameAr })),
+              locations: workLocations.map((l) => ({ id: l.id, nameAr: l.nameAr })),
+            }}
+            counts={{
+              total: totalEmployees,
+              active: activeEmployeesCount,
+              suspended: suspendedCount,
+              payrollHold: payrollHoldCount,
+              settled: settledCount,
+            }}
+          />
+
       {/* Quick Filter Pills Bar */}
       <div className="flex items-center gap-2 overflow-x-auto xl:flex-wrap pb-1 text-xs">
         <span className="text-xs font-black text-muted-foreground whitespace-nowrap ml-1 flex items-center gap-1">
@@ -1255,10 +1413,13 @@ export const EmployeesView: React.FC = () => {
                 className="w-full h-9 rounded-2xl border border-border/80 bg-muted/30 px-3 font-semibold text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
               >
                 <option value="all">كافة الحالات</option>
-                <option value="active">نشط على رأس العمل</option>
+                <option value="active">مفعّل / نشط على رأس العمل</option>
+                <option value="suspended">موقوف عن العمل</option>
+                <option value="payroll_hold">موقوف من المسير (إيقاف راتب)</option>
+                <option value="settled">من تمت تصفيتهم</option>
                 <option value="probation">تحت التجربة</option>
                 <option value="on_leave">في إجازة</option>
-                <option value="suspended">موقوف</option>
+                <option value="terminated">منتهي الخدمة</option>
               </select>
             </div>
 
@@ -1479,26 +1640,48 @@ export const EmployeesView: React.FC = () => {
                         )}
                       </td>
                       <td hidden={!showColumn(7)} className="py-2.5 px-3">
-                        <Badge
-                          variant="outline"
-                          className={`text-[10px] rounded-full px-2.5 font-bold block w-fit mb-1 ${
-                            emp.status === "active"
-                              ? "bg-emerald-500/10 text-emerald-700 border-emerald-200"
+                        <div className="flex flex-wrap items-center gap-1 mb-1">
+                          <Badge
+                            variant="outline"
+                            className={`text-[10px] rounded-full px-2.5 font-bold w-fit ${
+                              emp.status === "active"
+                                ? "bg-emerald-500/10 text-emerald-700 border-emerald-200"
+                                : emp.status === "probation"
+                                  ? "bg-amber-500/10 text-amber-700 border-amber-200"
+                                  : emp.status === "on_leave"
+                                    ? "bg-blue-500/10 text-blue-700 border-blue-200"
+                                    : emp.status === "terminated"
+                                      ? "bg-slate-500/10 text-slate-700 border-slate-300"
+                                      : "bg-amber-500/10 text-amber-800 border-amber-300"
+                            }`}
+                          >
+                            {emp.status === "active"
+                              ? "مفعّل (نشط)"
                               : emp.status === "probation"
-                                ? "bg-amber-500/10 text-amber-700 border-amber-200"
+                                ? "تحت التجربة"
                                 : emp.status === "on_leave"
-                                  ? "bg-blue-500/10 text-blue-700 border-blue-200"
-                                  : "bg-muted text-muted-foreground"
-                          }`}
-                        >
-                          {emp.status === "active"
-                            ? "نشط"
-                            : emp.status === "probation"
-                              ? "تحت التجربة"
-                              : emp.status === "on_leave"
-                                ? "في إجازة"
-                                : "موقوف"}
-                        </Badge>
+                                  ? "في إجازة"
+                                  : emp.status === "terminated"
+                                    ? "منتهي الخدمة"
+                                    : "موقوف"}
+                          </Badge>
+                          {emp.payrollHold && (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] rounded-full px-2 font-bold bg-rose-500/10 text-rose-700 border-rose-300"
+                            >
+                              موقوف مسير
+                            </Badge>
+                          )}
+                          {emp.isSettled && (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] rounded-full px-2 font-bold bg-slate-500/10 text-slate-700 border-slate-300"
+                            >
+                              تمت تصفيته
+                            </Badge>
+                          )}
+                        </div>
                         <span className="text-[10px] text-muted-foreground font-mono">
                           {emp.hireDate ? Math.max(0, Math.floor((Date.now() - new Date(emp.hireDate).getTime()) / (1000 * 60 * 60 * 24 * 365.25))) : 0} سنوات خدمة
                         </span>
@@ -1535,6 +1718,23 @@ export const EmployeesView: React.FC = () => {
                             <Printer className="h-3 w-3 text-primary" />
                             شهادة راتب
                           </Button>
+                          {(canManage || canAccessModule(currentRole, "payroll")) && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={isPayrollHoldUpdating}
+                              title={emp.payrollHold ? "رفع إيقاف المسير" : "إيقاف الموظف من مسير الرواتب"}
+                              onClick={() => void handleTogglePayrollHold(emp)}
+                              className={`rounded-full h-8 text-xs font-bold gap-1 px-2.5 ${
+                                emp.payrollHold
+                                  ? "border-emerald-300 text-emerald-700 hover:bg-emerald-500/10"
+                                  : "border-rose-300/80 text-rose-700 hover:bg-rose-500/10"
+                              }`}
+                            >
+                              <Ban className="h-3 w-3" />
+                              {emp.payrollHold ? "تفعيل المسير" : "إيقاف مسير"}
+                            </Button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1694,7 +1894,7 @@ export const EmployeesView: React.FC = () => {
                         className="rounded accent-primary cursor-pointer h-4 w-4"
                       />
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center justify-end gap-1">
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
                           {isSaudi ? "🇸🇦 سعودي" : "🌍 مقيم"}
                         </span>
@@ -1707,17 +1907,37 @@ export const EmployeesView: React.FC = () => {
                                 ? "bg-amber-500/10 text-amber-700 border-amber-200"
                                 : emp.status === "on_leave"
                                   ? "bg-blue-500/10 text-blue-700 border-blue-200"
-                                  : "bg-muted text-muted-foreground"
+                                  : emp.status === "terminated"
+                                    ? "bg-slate-500/10 text-slate-700 border-slate-300"
+                                    : "bg-amber-500/10 text-amber-800 border-amber-300"
                           }`}
                         >
                           {emp.status === "active"
-                            ? "نشط"
+                            ? "مفعّل (نشط)"
                             : emp.status === "probation"
                               ? "تحت التجربة"
                               : emp.status === "on_leave"
                                 ? "في إجازة"
-                                : "موقوف"}
+                                : emp.status === "terminated"
+                                  ? "منتهي الخدمة"
+                                  : "موقوف"}
                         </Badge>
+                        {emp.payrollHold && (
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] rounded-full px-2 font-bold bg-rose-500/10 text-rose-700 border-rose-300"
+                          >
+                            موقوف مسير
+                          </Badge>
+                        )}
+                        {emp.isSettled && (
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] rounded-full px-2 font-bold bg-slate-500/10 text-slate-700 border-slate-300"
+                          >
+                            تمت تصفيته
+                          </Badge>
+                        )}
                       </div>
                     </div>
 
@@ -1864,6 +2084,8 @@ export const EmployeesView: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
 
       {/* Floating Bulk Actions Bar */}

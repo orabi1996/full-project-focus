@@ -271,6 +271,9 @@ export interface Employee {
   terminationReason?: string;
   terminationType?: string;
   rehireDate?: string;
+  payrollHold?: boolean;
+  payrollHoldReason?: string | null;
+  isSettled?: boolean;
 
   // Financial Summary
   basicSalary: number;
@@ -428,6 +431,9 @@ export interface EmployeeDirectoryItem {
   totalSalary?: number | null;
   jobGrade?: string | null;
   gender?: Gender | null;
+  payrollHold?: boolean;
+  payrollHoldReason?: string | null;
+  isSettled?: boolean;
 }
 
 export interface EmployeeDirectoryFilters {
@@ -467,6 +473,10 @@ export interface EmployeeDirectoryKpis {
   probationCount: number;
   onLeaveCount: number;
   expiringDocsCount: number;
+  suspendedCount?: number;
+  payrollHoldCount?: number;
+  settledCount?: number;
+  terminatedCount?: number;
   hrRestricted?: boolean;
   reason?: string;
 }

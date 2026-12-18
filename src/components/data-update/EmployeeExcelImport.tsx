@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "../../lib/query/query-keys";
 import { useApp } from "../../lib/context/AppContext";
 import { Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import {
   Upload,
@@ -13,7 +13,19 @@ import {
   FileSpreadsheet,
   RefreshCw,
   UserPlus,
+  PlusCircle,
+  MinusCircle,
+  FileSignature,
+  Landmark,
+  Users,
 } from "lucide-react";
+import type { BulkExcelModuleId } from "../../lib/business/bulk-excel-modules-rules";
+
+const BulkModuleExcelPanel = lazy(() =>
+  import("./BulkModuleExcelPanel").then((m) => ({
+    default: m.BulkModuleExcelPanel,
+  })),
+);
 import { Button } from "../ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "../ui/card";
 import {
@@ -29,10 +41,57 @@ import {
   type ImportRowInput,
 } from "../../lib/business/employee-import-rules";
 
+type ExcelHubTab = "employees" | BulkExcelModuleId;
+
+const EXCEL_HUB_TABS: ReadonlyArray<{
+  id: ExcelHubTab;
+  labelAr: string;
+  hintAr: string;
+  icon: typeof Users;
+}> = [
+  {
+    id: "employees",
+    labelAr: "بيانات الموظفين",
+    hintAr: "إضافة وتحديث سجلات الموظفين",
+    icon: Users,
+  },
+  {
+    id: "earnings",
+    labelAr: "إضافة استحقاق",
+    hintAr: "بدلات وحوافز ومكافآت جماعية",
+    icon: PlusCircle,
+  },
+  {
+    id: "deductions",
+    labelAr: "إضافة استقطاع",
+    hintAr: "خصومات وجزاءات واستقطاعات",
+    icon: MinusCircle,
+  },
+  {
+    id: "contracts",
+    labelAr: "إضافة وتحديث العقود",
+    hintAr: "العقود والرواتب وتواريخ التجربة",
+    icon: FileSignature,
+  },
+  {
+    id: "bank_accounts",
+    labelAr: "الحسابات البنكية",
+    hintAr: "البنك والآيبان مع تحقق Mod-97",
+    icon: Landmark,
+  },
+  {
+    id: "dependents",
+    labelAr: "بيانات المرافقين",
+    hintAr: "التابعون وصلة القرابة والتأمين",
+    icon: UserPlus,
+  },
+];
+
 export function EmployeeExcelImport() {
   const { company } = useApp();
   const cache = useQueryClient();
   const importFn = useServerFn(importEmployeesFromExcel);
+  const [activeTab, setActiveTab] = useState<ExcelHubTab>("employees");
   const [mode, setMode] = useState<EmployeeImportMode>("insert");
   const [fileName, setFileName] = useState("");
   const [rows, setRows] = useState<ImportRowInput[]>([]);
@@ -153,16 +212,68 @@ export function EmployeeExcelImport() {
 
   return (
     <div className="space-y-6" dir="rtl" data-testid="employee-excel-import">
-      <div>
-        <h1 className="text-2xl font-black text-foreground">استيراد / رفع البيانات عن طريق شيت إكسيل</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          المنشأة الحالية • {company.legalNameAr} · استيراد ورفع وتحديث البيانات دفعة واحدة عبر شيت إكسيل مع تصدير الصفوف المرفوضة
-        </p>
-        <Link to="/employees" className="text-sm font-semibold text-primary underline">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-black text-foreground">استيراد / رفع البيانات عن طريق شيت إكسيل</h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            المنشأة الحالية • {company.legalNameAr} · استيراد ورفع وتحديث البيانات دفعة واحدة عبر شيت إكسيل مع تصدير الصفوف المرفوضة
+          </p>
+        </div>
+        <Link to="/employees" className="text-sm font-semibold text-primary underline shrink-0">
           العودة إلى دليل الموظفين
         </Link>
       </div>
 
+      {/* 6-Module Compact Excel Hub Tab Switcher */}
+      <div
+        role="tablist"
+        aria-label="أنواع رفع البيانات عبر شيت إكسيل"
+        className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2"
+      >
+        {EXCEL_HUB_TABS.map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              data-testid={`excel-hub-tab-${tab.id}`}
+              onClick={() => setActiveTab(tab.id)}
+              className={`rounded-xl border p-2.5 text-right transition-all cursor-pointer flex items-center gap-2.5 ${
+                isActive
+                  ? "border-primary bg-primary/10 text-primary ring-2 ring-primary/20 shadow-xs"
+                  : "border-border/80 bg-card text-foreground hover:border-primary/40 hover:bg-muted/30"
+              }`}
+            >
+              <span
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                  isActive ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-xs font-black truncate">{tab.labelAr}</span>
+                <span className="block text-[10px] text-muted-foreground truncate">{tab.hintAr}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {activeTab !== "employees" ? (
+        <Suspense
+          fallback={
+            <div className="p-8 text-center text-sm text-muted-foreground">
+              جاري تحميل وحدة رفع البيانات عبر شيت إكسيل…
+            </div>
+          }
+        >
+          <BulkModuleExcelPanel moduleId={activeTab} />
+        </Suspense>
+      ) : (
       <div className="grid gap-4 xl:grid-cols-[minmax(250px,1fr)_minmax(0,3fr)] items-start">
       <Card>
         <CardHeader>
@@ -403,6 +514,7 @@ export function EmployeeExcelImport() {
         </CardContent>
       </Card>
       </div>
+      )}
     </div>
   );
 }

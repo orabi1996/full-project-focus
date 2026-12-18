@@ -1,3 +1,4 @@
+import { assetConflict } from "../../lib/utils/entry-checks";
 import React, { useState } from "react";
 import { useApp } from "../../lib/context/AppContext";
 import { canManageModule } from "../../lib/auth/permissions";
@@ -66,7 +67,11 @@ export const AssetsView: React.FC = () => {
   const [isSubmittingDoc, setIsSubmittingDoc] = useState(false);
   const [acknowledgingDocId, setAcknowledgingDocId] = useState<string | null>(null);
 
+  const duplicate = assetConflict(assets, assetTag, assetSerial);
+  const assetReady = !!assetName.trim() && !!assetTag.trim() && !!assetSerial.trim() && !duplicate
+    && (!assignedEmpId || employees.some(e => e.id === assignedEmpId));
   const handleCreateAsset = async () => {
+    if (!assetReady) return;
     if (!assetName.trim()) {
       toast.error("يرجى كتابة اسم العهدة / الجهاز");
       return;
@@ -484,10 +489,11 @@ export const AssetsView: React.FC = () => {
             </div>
           </div>
 
+          {duplicate && <p role="alert" className="text-sm text-destructive">{duplicate}</p>}
           <DialogFooter className="mt-3">
             <Button
               size="sm"
-              disabled={isSubmittingAsset}
+              disabled={isSubmittingAsset || !assetReady}
               onClick={handleCreateAsset}
               className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-5 h-9"
             >

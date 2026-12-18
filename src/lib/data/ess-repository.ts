@@ -215,10 +215,12 @@ export async function fetchAuthenticatedEmployeeContextServer(
   });
 
   if (error) {
-    throw new Error(error.message || "تعذر تحميل ملف الخدمة الذاتية من الخادم.");
+    throw error instanceof Error
+      ? error
+      : new Error(error.message || "تعذر تحميل ملف الخدمة الذاتية من الخادم.");
   }
 
-  if (!data || !data.found || !data.employee) {
+  if (!data || typeof data.found !== "boolean" || (data.found && !data.employee?.id)) {
     return {
       found: false,
       employee: null,
@@ -228,10 +230,10 @@ export async function fetchAuthenticatedEmployeeContextServer(
   }
 
   return {
-    found: true,
-    employee: data.employee as EmployeeSelfProfile,
-    is_manager: Boolean(data.is_manager),
-    direct_reports_count: Number(data.direct_reports_count || 0),
+    found: data.found,
+    employee: data.found ? (data.employee as EmployeeSelfProfile) : null,
+    is_manager: data.found && Boolean(data.is_manager),
+    direct_reports_count: data.found ? Number(data.direct_reports_count || 0) : 0,
   };
 }
 
@@ -507,12 +509,13 @@ export async function reviewProfileChangeRequestRecord(params: {
 // REACT QUERY HOOKS
 // ============================================================================
 export function useAuthenticatedEmployeeContext(companyId?: string) {
-  const { isDemo, role } = useAuth();
+  const { isDemo, role, user } = useAuth();
   const { company } = useBootstrapData();
   const effectiveCompanyId = companyId || company?.id;
 
-  return useQuery({
-    queryKey: essQueryKeys.profile(effectiveCompanyId),
+  return useQuery<AuthenticatedEmployeeContext>({
+    queryKey: [...essQueryKeys.profile(effectiveCompanyId), isDemo ? "demo" : user?.id],
+    enabled: isDemo || Boolean(user?.id),
     queryFn: () => fetchAuthenticatedEmployeeContextServer(effectiveCompanyId, { isDemo, role }),
     staleTime: 60 * 1000,
     retry: isDemo ? false : 1,

@@ -451,7 +451,7 @@ export function LoginPage() {
       <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-blue-400/5 rounded-full blur-[140px] pointer-events-none" />
 
       {/* Top Header Bar: Identity & Certified System Status */}
-      <header className="w-full max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 relative z-20 pb-3">
+      <header className="w-full mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 relative z-20 pb-3">
         {/* System Pill Indicator */}
         <div className="flex items-center gap-2">
           <div className="bg-white/90 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-slate-200/90 flex items-center gap-2 shadow-xs">
@@ -476,7 +476,7 @@ export function LoginPage() {
 
       {/* Center Split Stage: Left Showcase / Right Form (All Light & Crisp) */}
       <div
-        className={`w-full max-w-6xl mx-auto rounded-3xl overflow-hidden border border-slate-200/90 bg-white/95 backdrop-blur-xl shadow-xl shadow-slate-200/60 grid grid-cols-1 lg:grid-cols-12 relative z-10 my-auto transition-all duration-300 ${
+        className={`w-full mx-auto rounded-3xl overflow-hidden border border-slate-200/90 bg-white/95 backdrop-blur-xl shadow-xl shadow-slate-200/60 grid grid-cols-1 lg:grid-cols-12 relative z-10 my-auto transition-all duration-300 ${
           shakeCard ? "animate-m3-shake" : ""
         }`}
       >
@@ -557,7 +557,7 @@ export function LoginPage() {
             LEFT / FORM PANEL (Desktop 5 Columns, Google Material 3 Form & Personas)
             ========================================================================= */}
         <div className="lg:col-span-5 p-6 sm:p-8 lg:p-10 flex flex-col justify-between bg-white text-slate-900 relative">
-          <div className="w-full max-w-md mx-auto space-y-5">
+          <div className="w-full max-w-xl mx-auto space-y-5">
             {/* Header / Intro */}
             <div className="space-y-2">
               {/* Responsive Logo on Mobile Only */}
@@ -1061,7 +1061,7 @@ export function LoginPage() {
       </div>
 
       {/* Footer Note */}
-      <footer className="w-full max-w-6xl mx-auto text-center py-3 text-[11px] text-slate-500 relative z-10 flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-slate-200/60 mt-4">
+      <footer className="w-full mx-auto text-center py-3 text-[11px] text-slate-500 relative z-10 flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-slate-200/60 mt-4">
         <div className="flex items-center gap-2">
           <img src="/madarx-logo.png" alt="MadarX ERP" className="h-6 w-auto object-contain" />
           <span className="font-bold text-slate-700">Focus HRMS</span>

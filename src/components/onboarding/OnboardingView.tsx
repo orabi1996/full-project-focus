@@ -253,7 +253,7 @@ export const OnboardingView: React.FC = () => {
   }, [cases, statusFilter, searchQuery]);
 
   return (
-    <div className="p-4 md:p-8 space-y-6 max-w-7xl mx-auto animate-in fade-in duration-300">
+    <div className="w-full min-w-0 space-y-6 animate-in fade-in duration-300">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-6">
         <div className="space-y-1">

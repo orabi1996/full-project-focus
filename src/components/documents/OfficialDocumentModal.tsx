@@ -1,3 +1,4 @@
+import { missingLetterPay } from "../../lib/utils/letter-eligibility";
 import React, { useState } from "react";
 import type { Employee } from "../../types";
 import {
@@ -65,6 +66,9 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
   const [currentDocType, setCurrentDocType] = useState<DocType>(initialDocType);
   const [destinationEntity, setDestinationEntity] = useState(initialDestination);
 
+  const letterBasic = employee.missingLetterAmounts?.basic ? undefined : employee.basicSalary;
+  const letterTotal = employee.missingLetterAmounts?.total ? undefined : employee.totalSalary;
+  const missingPay = missingLetterPay(currentDocType, letterBasic, letterTotal);
   const currentDate = new Date().toLocaleDateString("ar-SA", {
     year: "numeric",
     month: "long",
@@ -73,6 +77,7 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
   const refNo = referenceNumber || "DOC-OFFICIAL";
 
   const handlePrint = () => {
+    if (missingPay) return;
     const sheet = document.getElementById("printable-official-letter-sheet");
     if (!sheet) {
       window.print();
@@ -95,6 +100,7 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
   };
 
   const handleDownload = () => {
+    if (missingPay) return;
     const sheet = document.getElementById("printable-official-letter-sheet");
     if (!sheet) return;
     const html = buildStandaloneHtml(getDocTitle(currentDocType), DOWNLOAD_CSS, sheet.outerHTML);
@@ -135,7 +141,8 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
           <div className="flex items-center gap-2">
             <FileText className="h-5 w-5 text-primary" />
             <div>
-              <h3 className="font-black text-sm text-foreground">{getDocTitle(currentDocType)}</h3>
+              <DialogTitle className="font-black text-sm text-foreground">{getDocTitle(currentDocType)}</DialogTitle>
+              {missingPay && <p role="alert" className="text-xs text-destructive">بيانات الراتب غير مكتملة. راجع ملف الموظف قبل الطباعة أو التنزيل.</p>}
               <p className="text-[11px] text-muted-foreground font-medium">
                 الموظف: {employee.firstNameAr} {employee.lastNameAr} ({employee.employeeNo})
               </p>
@@ -157,6 +164,7 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
             </select>
 
             <Button
+              disabled={missingPay}
               onClick={handleDownload}
               size="sm"
               variant="outline"
@@ -168,6 +176,7 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
             </Button>
 
             <Button
+              disabled={missingPay}
               onClick={handlePrint}
               size="sm"
               className="font-bold text-xs gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-full h-8 px-4 shadow-xs"
@@ -296,7 +305,7 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
                 <tbody>
                   <tr className="font-mono font-bold">
                     <td className="py-2.5 border-l border-slate-300">
-                      {employee.basicSalary ? employee.basicSalary.toLocaleString() : "—"} ر.س
+                      {letterBasic?.toLocaleString() ?? "—"} ر.س
                     </td>
                     <td className="py-2.5 border-l border-slate-300">
                       {employee.housingAllowance != null ? employee.housingAllowance.toLocaleString() : "—"} ر.س
@@ -305,7 +314,7 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
                       {employee.transportAllowance != null ? employee.transportAllowance.toLocaleString() : "—"} ر.س
                     </td>
                     <td className="py-2.5 font-black bg-slate-50 text-slate-900">
-                      {employee.totalSalary ? employee.totalSalary.toLocaleString() : "—"} ر.س
+                      {letterTotal?.toLocaleString() ?? "—"} ر.س
                     </td>
                   </tr>
                 </tbody>
@@ -352,7 +361,7 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
               </div>
 
               <p>
-                وتؤكد الشركة التزامها بتحويل الراتب الشهري البالغ ({employee.totalSalary.toLocaleString()} ر.س) بانتظام فور تزويدنا برقم الحساب البنكي والآيبان (IBAN) المعتمد.
+                وتؤكد الشركة التزامها بتحويل الراتب الشهري البالغ ({letterTotal?.toLocaleString() ?? "—"} ر.س) بانتظام فور تزويدنا برقم الحساب البنكي والآيبان (IBAN) المعتمد.
               </p>
             </div>
           )}
@@ -365,7 +374,7 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
                 This is to certify that Mr./Ms. <strong>{employee.firstNameEn} {employee.lastNameEn}</strong>, holding {employee.nationality} Nationality, Passport No: <strong>{employee.passportNo || "N/A"}</strong> and National/Iqama ID: <strong>{employee.nationalIdOrIqama}</strong>, is currently employed with Focus HRMS (MadarX ERP) as a full-time <strong>{employee.jobTitleEn || employee.jobTitleAr}</strong>.
               </p>
               <p>
-                The employee has been with our company since <strong>{employee.hireDate}</strong> and receives a total monthly salary of <strong>SAR {employee.totalSalary.toLocaleString()}</strong>.
+                The employee has been with our company since <strong>{employee.hireDate}</strong> and receives a total monthly salary of <strong>SAR {letterTotal?.toLocaleString() ?? "—"}</strong>.
               </p>
               <p>
                 We confirm that the employee has been granted annual leave and will resume work immediately following their trip. The company guarantees that the employee will return to their position in Saudi Arabia upon completion of their approved travel period.
@@ -425,8 +434,8 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
                 </p>
                 <p>
                   2. <strong>الأجر والمزايا:</strong> يتقاضى الطرف الثاني أجراً أساسياً قدره (
-                  {employee.basicSalary.toLocaleString()} ر.س) بالإضافة للبدلات المتفق عليها بإجمالي
-                  ({employee.totalSalary.toLocaleString()} ر.س) شهرياً يحول عبر نظام حماية الأجور
+                  {letterBasic?.toLocaleString() ?? "—"} ر.س) بالإضافة للبدلات المتفق عليها بإجمالي
+                  ({letterTotal?.toLocaleString() ?? "—"} ر.س) شهرياً يحول عبر نظام حماية الأجور
                   WPS.
                 </p>
                 <p>

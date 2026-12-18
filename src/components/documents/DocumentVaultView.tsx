@@ -1,3 +1,4 @@
+import { validDocumentOwner, normalizeHrSearch } from "../../lib/utils/hr-screen-guards";
 import React, { useState, useMemo, useRef } from "react";
 import { useApp } from "../../lib/context/AppContext";
 import { IconSymbol } from "../ui/IconSymbol";
@@ -417,13 +418,15 @@ export const DocumentVaultView: React.FC = () => {
   const [selectedConfidentiality, setSelectedConfidentiality] = useState<string>("all");
 
   // Bulk Selection
-  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
+  const [selectedIds, setSelectedDocIds] = useState<string[]>([]);
+  const [page, setPage] = useState(1);
 
   // Modals & Side Sheet State
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [isOfficialDocModalOpen, setIsOfficialDocModalOpen] = useState(false);
   const [officialDocType, setOfficialDocType] = useState<DocType>("salary_certificate");
-  const [selectedEmployeeForDoc, setSelectedEmployeeForDoc] = useState(employees[0]?.id || "");
+  const [selectedEmployeeForDoc, setSelectedEmployeeForDoc] = useState("");
+  const [letterQuery, setLetterQuery] = useState("");
   const [isRequestDocModalOpen, setIsRequestDocModalOpen] = useState(false);
   const [selectedDocForPreview, setSelectedDocForPreview] = useState<StoredDocument | null>(null);
   const [sidePrintDoc, setSidePrintDoc] = useState<StoredDocument | null>(null);
@@ -783,7 +786,7 @@ export const DocumentVaultView: React.FC = () => {
 
   // Upload Form State
   const [newDoc, setNewDoc] = useState({
-    employeeId: employees[0]?.id || "company-hq",
+    employeeId: "",
     title: "",
     category: "iqama_id" as StoredDocument["category"],
     docNumber: "",
@@ -895,14 +898,9 @@ export const DocumentVaultView: React.FC = () => {
   const filteredDocs = useMemo(() => {
     return documents.filter((doc) => {
       // Search
-      const term = searchQuery.trim().toLowerCase();
-      const matchesSearch =
-        !term ||
-        doc.title.toLowerCase().includes(term) ||
-        doc.employeeName.toLowerCase().includes(term) ||
-        doc.fileName.toLowerCase().includes(term) ||
-        (doc.docNumber && doc.docNumber.toLowerCase().includes(term)) ||
-        (doc.issuingAuthority && doc.issuingAuthority.toLowerCase().includes(term));
+      const term = normalizeHrSearch(searchQuery);
+      const matchesSearch = !term || [doc.title, doc.employeeName, doc.employeeNo, doc.fileName,
+        doc.docNumber, doc.issuingAuthority].some(field => normalizeHrSearch(field).includes(term));
 
       if (!matchesSearch) return false;
 
@@ -931,15 +929,22 @@ export const DocumentVaultView: React.FC = () => {
     selectedConfidentiality,
   ]);
 
-  // Bulk Selection Handlers
-  const isAllSelected =
-    filteredDocs.length > 0 && selectedDocIds.length === filteredDocs.length;
+  const pages = Math.max(1, Math.ceil(filteredDocs.length / 24));
+  const currentPage = Math.min(page, pages);
+  const pageDocs = filteredDocs.slice((currentPage - 1) * 24, currentPage * 24);
+  const selectedDocIds = mainTab === "vault"
+    ? pageDocs.filter(doc => selectedIds.includes(doc.id)).map(doc => doc.id) : [];
+  const isAllSelected = pageDocs.length > 0 && selectedDocIds.length === pageDocs.length;
+  React.useEffect(() => {
+    setPage(1);
+    setSelectedDocIds([]);
+  }, [mainTab, searchQuery, selectedFolder, selectedEmployeeFilter, selectedStatusFilter, selectedConfidentiality, company.id]);
 
   const handleToggleSelectAll = () => {
     if (isAllSelected) {
       setSelectedDocIds([]);
     } else {
-      setSelectedDocIds(filteredDocs.map((d) => d.id));
+      setSelectedDocIds(pageDocs.map((d) => d.id));
     }
   };
 
@@ -1175,7 +1180,11 @@ export const DocumentVaultView: React.FC = () => {
       return;
     }
 
-    const isComp = newDoc.category === "company" || newDoc.category === "policy" || newDoc.employeeId === "company-hq";
+    if (!validDocumentOwner(newDoc.employeeId, newDoc.category, employees) || !selectedUploadFile) {
+      toast.error("اختر صاحب الوثيقة والتصنيف المناسب وأرفق الملف");
+      return;
+    }
+    const isComp = newDoc.employeeId === "company-hq";
 
     if (isComp) {
       const ok = await addCompanyDocument(
@@ -1186,7 +1195,7 @@ export const DocumentVaultView: React.FC = () => {
           version: newDoc.docNumber || "v1.0",
           expiryDate: newDoc.expiryDate || undefined,
           fileUrl: "",
-          visibilityScope: newDoc.confidentiality === "strictly_confidential" ? "hr_only" : "all",
+          visibilityScope: ["confidential", "strictly_confidential"].includes(newDoc.confidentiality) ? "hr_only" : "all",
           requiresAcknowledgment: false,
         },
         selectedUploadFile || undefined,
@@ -1220,12 +1229,16 @@ export const DocumentVaultView: React.FC = () => {
       if (!ok) return;
     }
 
-    setIsUploadModalOpen(false);
+    resetUpload();
+  };
+
+  const resetUpload = (close = true) => {
+    if (close) setIsUploadModalOpen(false);
     setSelectedUploadFile(null);
     setSelectedUploadFileSize("");
     if (fileInputRef.current) fileInputRef.current.value = "";
     setNewDoc({
-      employeeId: employees[0]?.id || "company-hq",
+      employeeId: "",
       title: "",
       category: "iqama_id",
       docNumber: "",
@@ -1290,6 +1303,7 @@ export const DocumentVaultView: React.FC = () => {
 
   // Submit Document Request
   const handleCreateDocumentRequest = () => {
+    if (isLive) return;
     if (!newRequest.documentTitle.trim()) {
       toast.error("يرجى إدخال مسمى الوثيقة المطلوبة");
       return;
@@ -1324,14 +1338,19 @@ export const DocumentVaultView: React.FC = () => {
     });
   };
 
-  const openOfficialGenerator = (type: DocType, empId?: string) => {
+  const openOfficialGenerator = (type: DocType) => {
     setOfficialDocType(type);
-    if (empId) setSelectedEmployeeForDoc(empId);
+    setLetterQuery("");
+    setSelectedEmployeeForDoc("");
     setIsOfficialDocModalOpen(true);
   };
 
   const selectedEmployeeObj =
-    employees.find((e) => e.id === selectedEmployeeForDoc) || employees[0];
+    selectedEmployeeForDoc && employees.find((e) => e.id === selectedEmployeeForDoc);
+  const letterMatches = isOfficialDocModalOpen && !selectedEmployeeObj
+    ? employees.filter(emp => normalizeHrSearch([emp.employeeNo, emp.firstNameAr, emp.lastNameAr,
+        emp.firstNameEn, emp.lastNameEn].join(" ")).includes(normalizeHrSearch(letterQuery)))
+    : [];
 
   return (
     <div className="space-y-6">
@@ -1360,6 +1379,8 @@ export const DocumentVaultView: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2.5">
           <Button
+            disabled={isLive}
+            title={isLive ? "إرسال طلبات الاستيفاء غير متاح حاليًا" : undefined}
             onClick={() => setIsRequestDocModalOpen(true)}
             variant="outline"
             size="sm"
@@ -1647,7 +1668,7 @@ export const DocumentVaultView: React.FC = () => {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="بحث بالاسم، الموظف، المرجع..."
+                  placeholder="بحث باسم الموظف أو رقمه أو مرجع الوثيقة"
                   className="w-full h-10 rounded-full border border-border/80 bg-muted/30 pr-10 pl-3 text-xs font-medium focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 shadow-xs"
                 />
               </div>
@@ -1746,12 +1767,19 @@ export const DocumentVaultView: React.FC = () => {
               <span className="font-bold text-muted-foreground">
                 عرض <span className="text-foreground font-black font-mono">{filteredDocs.length}</span> وثيقة
               </span>
+              {pages > 1 && <div className="flex gap-2 items-center">
+                <button type="button" disabled={currentPage === 1} className="disabled:opacity-40"
+                  onClick={() => { setSelectedDocIds([]); setPage(currentPage - 1); }}>السابق</button>
+                <span aria-live="polite">صفحة {currentPage} من {pages}</span>
+                <button type="button" disabled={currentPage === pages} className="disabled:opacity-40"
+                  onClick={() => { setSelectedDocIds([]); setPage(currentPage + 1); }}>التالي</button>
+              </div>}
               <button
                 type="button"
                 onClick={handleToggleSelectAll}
                 className="text-xs text-primary font-bold hover:underline"
               >
-                {isAllSelected ? "إلغاء تحديد الكل" : "تحديد كافة المعروض"}
+                {isAllSelected ? "إلغاء تحديد الكل" : "تحديد الصفحة"}
               </button>
             </div>
           </div>
@@ -1795,7 +1823,7 @@ export const DocumentVaultView: React.FC = () => {
               {/* VIEW 1: SMART CARDS GRID */}
               {viewMode === "grid" && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {filteredDocs.map((doc) => {
+              {pageDocs.map((doc) => {
                 const isSelected = selectedDocIds.includes(doc.id);
                 return (
                   <div
@@ -1990,7 +2018,7 @@ export const DocumentVaultView: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/60">
-                    {filteredDocs.map((doc) => {
+                    {pageDocs.map((doc) => {
                       const isSelected = selectedDocIds.includes(doc.id);
                       return (
                         <tr
@@ -2382,7 +2410,9 @@ export const DocumentVaultView: React.FC = () => {
             </div>
           </div>
 
-          {/* Section B: Document Requests Tracker */}
+          {isLive ? <p className="rounded-xl border p-4 text-sm" role="status">
+            إرسال طلبات استيفاء الوثائق والتذكيرات غير متاح حاليًا. يمكنك مراجعة الوثائق المرفوعة أعلاه.
+          </p> : (
           <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
             <div className="flex items-center justify-between border-b border-border/60 pb-3">
               <div>
@@ -2461,7 +2491,7 @@ export const DocumentVaultView: React.FC = () => {
                 </tbody>
               </table>
             </div>
-          </div>
+          </div>)}
         </div>
       )}
 
@@ -2966,7 +2996,7 @@ export const DocumentVaultView: React.FC = () => {
       </Dialog>
 
       {/* MODAL 5: Comprehensive Document Upload Modal */}
-      <Dialog open={isUploadModalOpen} onOpenChange={setIsUploadModalOpen}>
+      <Dialog open={isUploadModalOpen} onOpenChange={open => open ? setIsUploadModalOpen(true) : resetUpload()}>
         <DialogContent className="max-w-lg rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
@@ -2984,9 +3014,19 @@ export const DocumentVaultView: React.FC = () => {
               <label className="font-bold">صاحب الوثيقة / المنشأة *</label>
               <select
                 value={newDoc.employeeId}
-                onChange={(e) => setNewDoc({ ...newDoc, employeeId: e.target.value })}
+                aria-label="صاحب الوثيقة"
+                onChange={(e) => {
+                  const employeeId = e.target.value;
+                  if (newDoc.employeeId && newDoc.employeeId !== employeeId) {
+                    resetUpload(false);
+                    toast.info("تم مسح بيانات الوثيقة والمرفق لتغيير صاحب الوثيقة");
+                  }
+                  setNewDoc(prev => ({ ...prev, employeeId,
+                    category: employeeId === "company-hq" ? "company" : "iqama_id" }));
+                }}
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 font-semibold"
               >
+                <option value="">اختر صاحب الوثيقة</option>
                 <option value="company-hq">
                   🏢 {company.legalNameAr || "مجموعة مدار إكس القابضة"} (وثائق المنشأة)
                 </option>
@@ -3040,6 +3080,8 @@ export const DocumentVaultView: React.FC = () => {
               <div className="space-y-1.5">
                 <label className="font-bold">تصنيف الوثيقة *</label>
                 <select
+                  aria-label="تصنيف الوثيقة"
+                  disabled={!newDoc.employeeId}
                   value={newDoc.category}
                   onChange={(e) =>
                     setNewDoc({
@@ -3049,13 +3091,14 @@ export const DocumentVaultView: React.FC = () => {
                   }
                   className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 font-semibold"
                 >
+                  {newDoc.employeeId === "company-hq" ? <option value="company">مستندات وسجلات الشركة</option> : <>
                   <option value="iqama_id">هوية وطنية / إقامة</option>
                   <option value="passport">جواز سفر</option>
                   <option value="contract">عقد عمل موثق (قوى)</option>
                   <option value="gosi">تأمينات اجتماعية (GOSI)</option>
                   <option value="medical">فحص طبي / شهادة صحية</option>
                   <option value="license">رخصة مهنية / قيادة</option>
-                  <option value="company">مستندات وسجلات الشركة</option>
+                  </>}
                 </select>
               </div>
 
@@ -3084,8 +3127,8 @@ export const DocumentVaultView: React.FC = () => {
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 font-semibold"
               >
                 <option value="internal">🏢 داخلي للمنشأة (Internal)</option>
-                <option value="confidential">🔒 سري للموارد البشرية والمالية (Confidential)</option>
-                <option value="strictly_confidential">🛡️ سري للغاية - الإدارة العليا (Strictly Confidential)</option>
+                <option value="confidential">🔒 {newDoc.employeeId === "company-hq" ? "سري للموارد البشرية" : "سري للموارد البشرية والمالية (Confidential)"}</option>
+                <option value="strictly_confidential">🛡️ {newDoc.employeeId === "company-hq" ? "سري للغاية للموارد البشرية" : "سري للغاية - الإدارة العليا (Strictly Confidential)"}</option>
                 <option value="public">🌐 متاح لجميع الموظفين (Public)</option>
               </select>
             </div>
@@ -3158,6 +3201,7 @@ export const DocumentVaultView: React.FC = () => {
           <DialogFooter className="mt-2">
             <Button
               size="sm"
+              disabled={!newDoc.title.trim() || !selectedUploadFile || !validDocumentOwner(newDoc.employeeId, newDoc.category, employees)}
               onClick={handleUploadSubmit}
               className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-6 h-9 shadow-xs"
             >
@@ -3168,10 +3212,36 @@ export const DocumentVaultView: React.FC = () => {
       </Dialog>
 
       {/* MODAL 6: Official Printable PDF Documents Generator Modal */}
-      {selectedEmployeeObj && (
+      {isOfficialDocModalOpen && !selectedEmployeeObj && (
+        <Dialog open onOpenChange={open => { if (!open) setIsOfficialDocModalOpen(false); }}>
+          <DialogContent dir="rtl" className="max-w-lg">
+            <DialogHeader>
+              <DialogTitle>اختيار الموظف قبل معاينة المستند</DialogTitle>
+              <DialogDescription>تحقق من اسم الموظف ورقمه ثم اختره لفتح المعاينة.</DialogDescription>
+            </DialogHeader>
+            <input aria-label="بحث عن موظف للخطاب" placeholder="اسم الموظف أو رقمه" className="rounded-xl border bg-background p-3 text-sm"
+              value={letterQuery} onChange={event => setLetterQuery(event.target.value)} />
+            <p role="status" className="text-xs text-muted-foreground">
+              {!employees.length ? "لا يوجد موظفون متاحون" : !letterMatches.length ? "لا توجد نتائج مطابقة" :
+                letterMatches.length > 30 ? "تظهر أول ٣٠ نتيجة. اكتب الاسم أو الرقم لتضييق البحث." : "عدد النتائج " + letterMatches.length}
+            </p>
+            <div className="max-h-[45vh] overflow-y-auto divide-y">
+              {letterMatches.slice(0, 30).map(emp => (
+                <button key={emp.id} type="button" className="block w-full p-3 text-start text-sm hover:bg-muted focus:bg-muted"
+                  onClick={() => setSelectedEmployeeForDoc(emp.id)}>
+                  <bdi>{emp.employeeNo}</bdi> — {emp.firstNameAr || emp.firstNameEn} {emp.lastNameAr || emp.lastNameEn}
+                  <span className="block text-xs text-muted-foreground">{emp.departmentName}</span>
+                </button>
+              ))}
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+      {isOfficialDocModalOpen && selectedEmployeeObj && (
         <OfficialDocumentModal
+          key={selectedEmployeeObj.id}
           isOpen={isOfficialDocModalOpen}
-          onClose={() => setIsOfficialDocModalOpen(false)}
+          onClose={() => { setIsOfficialDocModalOpen(false); setSelectedEmployeeForDoc(""); }}
           employee={selectedEmployeeObj}
           documentType={officialDocType}
           companyLegalNameAr={company.legalNameAr}

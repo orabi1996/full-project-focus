@@ -104,11 +104,25 @@ export interface ExtractedEmployeeDraft {
   requiresHumanReview: boolean;
 }
 
+const employeeDocumentFields = {
+  name: { label: "الاسم", pattern: /^(?:الاسم(?:[ \t]+الكامل)?|اسم الموظف|(?:employee |full )?name)[ \t]*[:：][ \t]*(.+)$/im },
+  identity: { label: "رقم الهوية أو الإقامة", pattern: /^(?:رقم الهوية|رقم الإقامة|الرقم القومي|national id|iqama(?: number)?)[ \t]*[:：][ \t]*(.+)$/im },
+  jobTitle: { label: "المسمى الوظيفي", pattern: /^(?:المسمى الوظيفي|job title)[ \t]*[:：][ \t]*(.+)$/im },
+  department: { label: "القسم", pattern: /^(?:القسم|department)[ \t]*[:：][ \t]*(.+)$/im },
+  basicSalary: { label: "الراتب الأساسي", pattern: /^(?:الراتب الأساسي|راتب أساسي|basic salary)[ \t]*[:：][ \t]*(.+)$/im },
+  housingAllowance: { label: "بدل السكن", pattern: /^(?:بدل السكن|بدل سكن|housing allowance)[ \t]*[:：][ \t]*(.+)$/im },
+  transportAllowance: { label: "بدل النقل", pattern: /^(?:بدل النقل|بدل نقل|transport(?:ation)? allowance)[ \t]*[:：][ \t]*(.+)$/im },
+  nationality: { label: "الجنسية", pattern: /^(?:الجنسية|nationality)[ \t]*[:：][ \t]*(.+)$/im },
+  phone: { label: "الجوال", pattern: /^(?:الجوال|رقم الجوال|الهاتف|phone|mobile)[ \t]*[:：][ \t]*(.+)$/im },
+  email: { label: "البريد الإلكتروني", pattern: /^(?:البريد الإلكتروني|email|e-mail)[ \t]*[:：][ \t]*(.+)$/im },
+} satisfies Record<string, { label: string; pattern: RegExp }>;
+
 export interface OCROutputResult {
   success: boolean;
   rawText: string;
   confidence: number;
   extractedDraft: ExtractedEmployeeDraft | null;
+  fields: Array<{ label: string; value: string }>;
   error?: string;
 }
 
@@ -692,12 +706,14 @@ export async function performEmployeeOCR(
         rawText: "",
         confidence: 0,
         extractedDraft: null,
+        fields: [],
         error: "لم يتم توفير صورة أو مستند صالح للمسح الضوئي.",
       };
     }
 
     if (onProgress) onProgress(15, "جاري تهيئة محرك المعالجة والذكاء البصري...");
 
+    // Create worker with Arabic and English language support
     worker = await createWorker(["ara", "eng"], 1, {
       logger: (m) => {
         if (m.status === "recognizing text" && onProgress) {
@@ -718,6 +734,7 @@ export async function performEmployeeOCR(
         rawText,
         confidence: rawConfidence,
         extractedDraft: null,
+        fields: [],
         error:
           "لم يتمكن محرك المسح الضوئي (OCR) من قراءة نص واضح من الصورة. يرجى استخدام صورة عالية الوضوح أو إدخال بيانات الموظف يدوياً.",
       };
@@ -725,6 +742,11 @@ export async function performEmployeeOCR(
 
     if (onProgress) onProgress(95, "جاري هيكلة وتصنيف بيانات الموظف المستخرجة...");
 
+    const documentText = rawText.split(/\r?\n/).map((line) => line.trim()).join("\n");
+    const fields = Object.values(employeeDocumentFields).map(({ label, pattern }) => ({
+      label,
+      value: documentText.match(pattern)?.[1]?.trim() ?? "",
+    }));
     const extractedDraft = parseEmployeeDetailsFromText(rawText);
 
     if (extractedDraft.extractedFields.length === 0) {
@@ -733,6 +755,7 @@ export async function performEmployeeOCR(
         rawText,
         confidence: rawConfidence,
         extractedDraft: null,
+        fields,
         error:
           "تم قراءة نص من الصورة لكن لم يتم التعرف على حقول موظف صالحة (مثل الاسم أو الهوية أو الراتب). يرجى التحقق من المستند أو إدخال البيانات يدوياً للمراجعة.",
       };
@@ -745,6 +768,7 @@ export async function performEmployeeOCR(
       rawText,
       confidence: rawConfidence,
       extractedDraft,
+      fields,
     };
   } catch (err: unknown) {
     console.warn("Tesseract OCR extraction failed:", err);
@@ -754,11 +778,12 @@ export async function performEmployeeOCR(
       rawText: "",
       confidence: 0,
       extractedDraft: null,
+      fields: [],
       error: `تعذر إتمام المسح الضوئي للصورة${detail}. لم يتم إنشاء أي بيانات افتراضية — يرجى المحاولة مرة أخرى أو إدخال بيانات الموظف يدوياً.`,
     };
   } finally {
-    if (worker) {
-      await worker.terminate().catch(() => {});
-    }
+    await worker?.terminate().catch(() => {
+      // Worker cleanup must not mask the recognition result or failure.
+    });
   }
 }

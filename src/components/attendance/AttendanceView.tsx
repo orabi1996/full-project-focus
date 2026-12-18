@@ -1,3 +1,6 @@
+import { useBootstrapData } from "../../lib/domains/bootstrap/use-bootstrap";
+import { isValidTimezone } from "../../lib/utils/timezone-dates";
+import { attendanceLabel, attendanceLabels, attendanceMonth } from "./attendance-display";
 import React, { useState, useMemo } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useApp } from "../../lib/context/AppContext";
@@ -60,6 +63,8 @@ import type { OvertimeRecord } from "../../types";
 
 export const AttendanceView: React.FC = () => {
   const navigate = useNavigate();
+  const { company } = useBootstrapData();
+  const companyTz = company?.timezone;
   const {
     employees,
     currentUser,
@@ -70,10 +75,10 @@ export const AttendanceView: React.FC = () => {
     isSaving,
   } = useApp();
 
-  const { records: liveAttendanceRecords } = useAttendanceRecords();
+  const { records: liveAttendanceRecords, isLoading: recordsLoading, isError: recordsError, refetch: retryRecords } = useAttendanceRecords();
   const { overtimeRecords } = useOvertimeRecords();
   const { attendanceCorrections } = useAttendanceCorrections();
-  const { summary: attendanceSummary } = useAttendanceSummary();
+  const { summary: attendanceSummary } = useAttendanceSummary(attendanceMonth(companyTz).to);
   const { periods: attendancePeriods } = useAttendancePeriods();
   const attendanceMutations = useAttendanceMutations();
   const effectiveRecords = liveAttendanceRecords;
@@ -89,7 +94,7 @@ export const AttendanceView: React.FC = () => {
 
   // Correction Modal State
   const [isCorrectionModalOpen, setIsCorrectionModalOpen] = useState(false);
-  const [correctionDate, setCorrectionDate] = useState(new Date().toISOString().slice(0, 10));
+  const [correctionDate, setCorrectionDate] = useState(() => attendanceMonth(companyTz).to);
   const [correctInTime, setCorrectInTime] = useState("");
   const [correctOutTime, setCorrectOutTime] = useState("");
   const [correctionReason, setCorrectionReason] = useState("");
@@ -97,7 +102,7 @@ export const AttendanceView: React.FC = () => {
   // Overtime Modal State
   const [isOvertimeModalOpen, setIsOvertimeModalOpen] = useState(false);
   const [otEmpId, setOtEmpId] = useState("");
-  const [otDate, setOtDate] = useState(new Date().toISOString().slice(0, 10));
+  const [otDate, setOtDate] = useState(() => attendanceMonth(companyTz).to);
   const [otStartTime, setOtStartTime] = useState("17:00");
   const [otEndTime, setOtEndTime] = useState("20:00");
   const [otHours, setOtHours] = useState(3.0);
@@ -119,16 +124,11 @@ export const AttendanceView: React.FC = () => {
   const filteredRecords = useMemo(() => {
     return effectiveRecords.filter((rec) => {
       const matchesSearch =
-        rec.employeeName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        rec.employeeNo.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        rec.departmentName.toLowerCase().includes(searchTerm.toLowerCase());
+        rec.employeeName.toLowerCase().includes(searchTerm.trim().toLowerCase()) ||
+        rec.employeeNo.toLowerCase().includes(searchTerm.trim().toLowerCase()) ||
+        rec.departmentName.toLowerCase().includes(searchTerm.trim().toLowerCase());
 
-      const matchesStatus =
-        statusFilter === "all" ||
-        (statusFilter === "present" && rec.status === "present") ||
-        (statusFilter === "late" && rec.status === "late") ||
-        (statusFilter === "absent" && rec.status === "absent") ||
-        (statusFilter === "leave" && rec.status === "leave");
+      const matchesStatus = statusFilter === "all" || rec.status === statusFilter;
 
       const matchesDept = deptFilter === "all" || rec.departmentName === deptFilter;
 
@@ -186,11 +186,13 @@ export const AttendanceView: React.FC = () => {
 
   const handleProcessAttendance = async () => {
     if (!canManageAttendance || isProcessingAttendance) return;
+    if (!isValidTimezone(companyTz)) {
+      toast.error("اضبط المنطقة الزمنية للمنشأة قبل معالجة البصمات الشهرية");
+      return;
+    }
     setIsProcessingAttendance(true);
     try {
-      const today = new Date();
-      const from = new Date(today.getFullYear(), today.getMonth(), 1).toISOString().slice(0, 10);
-      const to = today.toISOString().slice(0, 10);
+      const { from, to } = attendanceMonth(companyTz);
       await attendanceMutations.processAttendance(from, to);
     } finally {
       setIsProcessingAttendance(false);
@@ -229,22 +231,24 @@ export const AttendanceView: React.FC = () => {
     }
   };
 
+  const exportDisabled = recordsLoading || recordsError || filteredRecords.length === 0;
   const handleExportAttendance = () => {
+    if (exportDisabled) return;
     const data = filteredRecords.map((r) => ({
       "الرقم الوظيفي": r.employeeNo,
       "اسم الموظف": r.employeeName,
       "الإدارة / القطاع": r.departmentName,
       التاريخ: r.workDate,
-      الوردية: r.scheduledShift || "الوردية الصباحية",
+      الوردية: r.scheduledShift || "—",
       "وقت الدخول": r.actualIn || "—",
       "وقت الخروج": r.actualOut || "—",
       "ساعات العمل": r.workedHours,
       "التأخير (دقائق)": r.lateMinutes,
       "ساعات إضافية": r.overtimeHours,
-      "السياج الجغرافي": r.geofenceValid ? "داخل المقر" : "خارج النطاق",
-      الحالة: r.status === "present" ? "حاضر" : r.status === "late" ? "متأخر" : "غائب",
+      "السياج الجغرافي": r.geofenceValid == null ? "—" : r.geofenceValid ? "داخل المقر" : "خارج النطاق",
+      الحالة: attendanceLabel(r.status),
     }));
-    exportToCSV(`Attendance_Report_${new Date().toISOString().split("T")[0]}`, data);
+    exportToCSV(`Attendance_Report_${attendanceMonth(companyTz).to}`, data);
   };
 
   const handleSubmitCorrection = async () => {
@@ -420,7 +424,7 @@ export const AttendanceView: React.FC = () => {
             تسجيل انصراف
           </Button>
           <Button
-            onClick={() => setIsCorrectionModalOpen(true)}
+            onClick={() => { setCorrectionDate(attendanceMonth(companyTz).to); setIsCorrectionModalOpen(true); }}
             variant="secondary"
             size="sm"
             className="rounded-full text-xs font-bold gap-1.5 bg-secondary text-secondary-foreground hover:bg-secondary/80 h-10 px-4 shadow-xs cursor-pointer"
@@ -431,7 +435,7 @@ export const AttendanceView: React.FC = () => {
           {canManageAttendance && (
             <>
               <Button
-                onClick={() => setIsOvertimeModalOpen(true)}
+                onClick={() => { setOtDate(attendanceMonth(companyTz).to); setIsOvertimeModalOpen(true); }}
                 size="sm"
                 className="rounded-full text-xs font-bold gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground h-10 px-4 shadow-xs cursor-pointer"
               >
@@ -596,7 +600,7 @@ export const AttendanceView: React.FC = () => {
                 </div>
 
                 {/* Status Pills */}
-                <div className="flex items-center gap-1 bg-muted/40 p-1 rounded-full border border-border/60 text-xs">
+                <div className="flex flex-wrap items-center gap-1 bg-muted/40 p-1 rounded-2xl border border-border/60 text-xs">
                   <button
                     type="button"
                     onClick={() => setStatusFilter("all")}
@@ -641,6 +645,17 @@ export const AttendanceView: React.FC = () => {
                   >
                     غائب
                   </button>
+                  {["leave", "remote"].map((status) => (
+                    <button
+                      key={status}
+                      type="button"
+                      aria-pressed={statusFilter === status}
+                      onClick={() => setStatusFilter(status)}
+                      className={`px-3 py-1 rounded-full font-bold ${statusFilter === status ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                    >
+                      {attendanceLabels[status]}
+                    </button>
+                  ))}
                 </div>
 
                 {/* Department Filter */}
@@ -673,6 +688,7 @@ export const AttendanceView: React.FC = () => {
                 )}
                 <Button
                   onClick={handleExportAttendance}
+                  disabled={exportDisabled}
                   variant="outline"
                   size="sm"
                   className="rounded-full h-9 text-xs font-bold gap-1.5 border-border/80 hover:bg-secondary px-4"
@@ -700,7 +716,7 @@ export const AttendanceView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
-                  {filteredRecords.map((rec) => (
+                  {!recordsError && filteredRecords.map((rec) => (
                     <tr key={rec.id} className="hover:bg-muted/20 transition-colors">
                       <td className="py-3 px-4">
                         <button
@@ -715,7 +731,7 @@ export const AttendanceView: React.FC = () => {
                         </span>
                       </td>
                       <td className="py-3 px-4">
-                        <span className="font-medium text-foreground">{rec.scheduledShift}</span>
+                        <span className="font-medium text-foreground">{rec.scheduledShift || "—"}</span>
                         <div className="text-[10px] text-muted-foreground font-mono">
                           {rec.scheduledIn} — {rec.scheduledOut}
                         </div>
@@ -766,9 +782,9 @@ export const AttendanceView: React.FC = () => {
                                 ? "جهاز البصمة"
                                 : rec.punchSource === "correction_request"
                                   ? "طلب مصحح"
-                                  : "تعديل إداري"}
+                                  : rec.punchSource ? "تعديل إداري" : "—"}
                           </span>
-                          {rec.geofenceValid ? (
+                          {rec.geofenceValid == null ? null : rec.geofenceValid ? (
                             <span
                               className="h-2 w-2 rounded-full bg-emerald-500"
                               title="داخل السياج"
@@ -788,25 +804,30 @@ export const AttendanceView: React.FC = () => {
                               ? "bg-emerald-500/10 text-emerald-700 border-emerald-300"
                               : rec.status === "late"
                                 ? "bg-amber-500/10 text-amber-700 border-amber-300"
-                                : "bg-destructive/10 text-destructive border-destructive/30"
+                                : rec.status === "absent"
+                                  ? "bg-destructive/10 text-destructive border-destructive/30"
+                                  : "bg-primary/10 text-primary border-primary/30"
                           }`}
                         >
-                          {rec.status === "present"
-                            ? "حاضر بالموعد"
-                            : rec.status === "late"
-                              ? "متأخر"
-                              : "غائب"}
+                          {attendanceLabel(rec.status)}
                         </Badge>
                       </td>
                     </tr>
                   ))}
-                  {filteredRecords.length === 0 && (
+                  {(recordsError || filteredRecords.length === 0) && (
                     <tr>
                       <td
                         colSpan={9}
                         className="text-center py-12 text-muted-foreground font-medium"
                       >
-                        {effectiveRecords.length === 0 ? (
+                        {recordsError ? (
+                          <div role="alert">
+                            تعذر تحميل سجل الحضور والانصراف
+                            <Button variant="outline" size="sm" onClick={() => void retryRecords()}>إعادة المحاولة</Button>
+                          </div>
+                        ) : recordsLoading ? (
+                          <span role="status">جارٍ تحميل سجلات الحضور…</span>
+                        ) : effectiveRecords.length === 0 ? (
                           <div className="flex flex-col items-center justify-center gap-3 py-4">
                             <div className="h-12 w-12 rounded-2xl bg-muted/60 flex items-center justify-center text-muted-foreground">
                               <Clock className="h-6 w-6" />
@@ -833,6 +854,12 @@ export const AttendanceView: React.FC = () => {
                         ) : (
                           "لا توجد سجلات حضور تطابق معايير الفلترة المحددة"
                         )}
+                        {!recordsError && !recordsLoading && (searchTerm.trim() || statusFilter !== "all" || deptFilter !== "all") && (
+                          <Button type="button" variant="outline" size="sm" className="mt-3"
+                            onClick={() => { setSearchTerm(""); setStatusFilter("all"); setDeptFilter("all"); }}>
+                            مسح البحث والفلاتر
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   )}
@@ -858,7 +885,7 @@ export const AttendanceView: React.FC = () => {
 
               {canManageAttendance && (
                 <Button
-                  onClick={() => setIsOvertimeModalOpen(true)}
+                  onClick={() => { setOtDate(attendanceMonth(companyTz).to); setIsOvertimeModalOpen(true); }}
                   size="sm"
                   className="rounded-full text-xs font-bold gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground h-9 px-4"
                 >
@@ -998,7 +1025,7 @@ export const AttendanceView: React.FC = () => {
               </div>
 
               <Button
-                onClick={() => setIsCorrectionModalOpen(true)}
+                onClick={() => { setCorrectionDate(attendanceMonth(companyTz).to); setIsCorrectionModalOpen(true); }}
                 size="sm"
                 className="rounded-full text-xs font-bold gap-1.5 bg-secondary text-secondary-foreground hover:bg-secondary/80 h-9 px-4"
               >

@@ -357,7 +357,7 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
   };
 
   return (
-    <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto" dir="rtl">
+    <div className="w-full min-w-0 space-y-6" dir="rtl">
       {/* Header Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b pb-5">
         <div>

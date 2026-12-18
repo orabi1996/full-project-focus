@@ -320,7 +320,7 @@ export const Route = createFileRoute("/api/public/biometric/punch")({
         const isUuid = UUID_REGEX.test(employeeRef);
         const { data: employee } = await supabaseAdmin
           .from("employees")
-          .select("id, full_name, employee_no, company_id")
+          .select("id, full_name, employee_no, company_id, user_id")
           .eq("company_id", deviceCompanyId)
           .eq(isUuid ? "id" : "employee_no", employeeRef)
           .maybeSingle();
@@ -362,6 +362,20 @@ export const Route = createFileRoute("/api/public/biometric/punch")({
           });
         }
 
+        // Device auto-approval is set by HR; never let it approve punches of
+        // privileged staff, who must be approved independently.
+        let autoApprove = Boolean(device.auto_approve);
+        const employeeUserId = (employee as { user_id?: string | null }).user_id;
+        if (autoApprove && employeeUserId) {
+          const { data: privileged } = await supabaseAdmin
+            .from("user_roles")
+            .select("role")
+            .eq("user_id", employeeUserId)
+            .in("role", ["super_admin", "org_admin", "hr_manager", "attendance_officer"])
+            .limit(1);
+          if (!privileged || privileged.length > 0) autoApprove = false;
+        }
+
         const { data: insertedPunch, error } = await supabaseAdmin
           .from("punches")
           .insert({
@@ -373,7 +387,7 @@ export const Route = createFileRoute("/api/public/biometric/punch")({
             work_location_id: device.work_location_id ?? null,
             latitude,
             longitude,
-            approval_status: device.auto_approve ? "approved" : "pending",
+            approval_status: autoApprove ? "approved" : "pending",
           })
           .select("id")
           .maybeSingle();
@@ -390,7 +404,7 @@ export const Route = createFileRoute("/api/public/biometric/punch")({
           })
           .eq("device_id", deviceId);
 
-        if (device.auto_approve) {
+        if (autoApprove) {
           try {
             await recomputeDay(supabaseAdmin, employee.id, workDate);
           } catch (recomputeErr) {
@@ -406,7 +420,7 @@ export const Route = createFileRoute("/api/public/biometric/punch")({
           employee_no: employee.employee_no,
           punch_type: punchType,
           work_date: workDate,
-          status: device.auto_approve ? "approved" : "pending",
+          status: autoApprove ? "approved" : "pending",
         });
       },
     },

@@ -223,6 +223,7 @@ export interface EmployeeContract {
 }
 
 export interface Employee {
+  missingLetterAmounts?: { basic: boolean; total: boolean };
   id: string;
   companyId?: string;
   employeeNo: string;

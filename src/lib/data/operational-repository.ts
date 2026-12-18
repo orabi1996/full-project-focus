@@ -1056,7 +1056,36 @@ export async function fetchMyLeaveBalancesRecord(
 export async function fetchCompanyLeaveBalancesRecord(
   year?: number,
   departmentId?: string,
+  companyId?: string,
 ): Promise<EmployeeLeaveBalance[]> {
+  // The deployed schema exposes company balances through RLS. Keep department reads on their RPC.
+  if (companyId && !departmentId) {
+    const result = await supabase.from("leave_balances")
+      .select("id, employee_id, leave_type_id, annual_entitlement, accrued_days, used_days, reserved_days, carried_over_days, balance, year, leave_types!leave_balances_leave_type_id_fkey(name_ar, name_en, code, color)")
+      .eq("company_id", companyId)
+      .eq("year", year || new Date().getFullYear());
+    if (result.error) throw new Error(result.error.message);
+    return result.data.map((item) => ({
+      id: item.id,
+      employeeId: item.employee_id || "",
+      employeeNo: "",
+      employeeNameAr: "",
+      employeeNameEn: "",
+      departmentNameAr: "",
+      leaveTypeId: item.leave_type_id || "",
+      leaveTypeCode: item.leave_types?.code || "",
+      leaveTypeNameAr: item.leave_types?.name_ar || "—",
+      leaveTypeNameEn: item.leave_types?.name_en || "",
+      color: item.leave_types?.color || "",
+      annualEntitlement: item.annual_entitlement,
+      accruedDays: item.accrued_days,
+      usedDays: item.used_days,
+      reservedDays: item.reserved_days,
+      carriedOverDays: item.carried_over_days,
+      availableBalance: item.balance ?? 0,
+      year: item.year ?? year ?? new Date().getFullYear(),
+    }));
+  }
   const { data, error } = await callEnterpriseRpc<Record<string, unknown>[]>(
     "get_company_leave_balances",
     {

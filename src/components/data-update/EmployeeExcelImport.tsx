@@ -1,3 +1,7 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "../../lib/query/query-keys";
+import { useApp } from "../../lib/context/AppContext";
+import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -19,12 +23,15 @@ import {
 } from "../../lib/business/employee-import.functions";
 import {
   IMPORT_COLUMNS,
+  templateHeaders,
   normalizeRowKeys,
   validateImportRows,
   type ImportRowInput,
 } from "../../lib/business/employee-import-rules";
 
 export function EmployeeExcelImport() {
+  const { company } = useApp();
+  const cache = useQueryClient();
   const importFn = useServerFn(importEmployeesFromExcel);
   const [mode, setMode] = useState<EmployeeImportMode>("insert");
   const [fileName, setFileName] = useState("");
@@ -41,30 +48,15 @@ export function EmployeeExcelImport() {
 
   async function downloadTemplate() {
     const XLSX = await import("xlsx");
-    const headers = IMPORT_COLUMNS.map((c) => (c.required ? `${c.ar} *` : c.ar));
-    const sample = [
-      "MX-900001",
-      "محمد أحمد العتيبي",
-      "محاسب",
-      "المالية",
-      "m.otaibi@example.com",
-      "0551234567",
-      "1012345678",
-      "سعودي",
-      "ذكر",
-      "1990-05-14",
-      "2026-01-01",
-      "غير محدد",
-      8000,
-      10800,
-      "SA0380000000608010167519",
-      "مصرف الراجحي",
-    ];
-    const ws = XLSX.utils.aoa_to_sheet([headers, sample]);
+    const headers = templateHeaders();
+    const ws = XLSX.utils.aoa_to_sheet([headers]);
     ws["!cols"] = headers.map(() => ({ wch: 20 }));
     const wb = XLSX.utils.book_new();
     wb.Workbook = { Views: [{ RTL: true }] } as any;
     XLSX.utils.book_append_sheet(wb, ws, "الموظفين");
+    const guide = XLSX.utils.aoa_to_sheet([["عنوان العمود", "المفتاح", "الإدخال"], ...IMPORT_COLUMNS.map(c => [c.ar, c.key, c.required ? "مطلوب" : "اختياري"])]);
+    guide["!cols"] = [{wch: 30}, {wch: 28}, {wch: 20}];
+    XLSX.utils.book_append_sheet(wb, guide, "دليل الحقول");
     XLSX.writeFile(wb, "نموذج_استيراد_الموظفين.xlsx");
   }
 
@@ -107,30 +99,45 @@ export function EmployeeExcelImport() {
   }
 
   async function onFile(file: File) {
+    setBusy(true);
+    setRows([]);
     setResult(null);
     setParseError("");
     setFileName(file.name);
     try {
       const XLSX = await import("xlsx");
-      const wb = XLSX.read(await file.arrayBuffer(), { cellDates: true });
+      const wb = XLSX.read(await file.arrayBuffer(), { cellDates: false, raw: true });
       const sheet = wb.Sheets[wb.SheetNames[0]];
       const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
       const mapped = json
-        .map(normalizeRowKeys)
-        .filter((r) => Object.values(r).some((v) => String(v).trim() !== ""));
+        .filter((row) => Object.values(row).some((v) => String(v).trim() !== ""))
+        .map((row) => ({ ...normalizeRowKeys(row), __sheetRow: Number(row.__rowNum__) + 1 }));
+      if (mapped.length > 2000) {
+        setParseError("الحد الأقصى ٢٠٠٠ موظف في الملف الواحد");
+        return;
+      }
       if (!mapped.length) setParseError("لم يتم العثور على بيانات. استخدم النموذج الجاهز.");
       setRows(mapped);
     } catch {
       setParseError("تعذر قراءة الملف. تأكد أنه ملف إكسل (xlsx أو xls أو csv).");
       setRows([]);
-    }
+    } finally { setBusy(false); }
   }
 
   async function submit() {
+    if (busy || !rows.length || !company.id || preview.errors.length) return;
     setBusy(true);
     try {
-      const res = await importFn({ data: { rows, mode } });
-      setResult(res);
+      const response = await importFn({ data: { rows, mode, companyId: company.id } });
+      setResult(response);
+      if (response.inserted + response.updated > 0) {
+        setRows([]);
+        await Promise.allSettled(
+          [queryKeys.employees.all, queryKeys.bootstrap.all, queryKeys.organization.all].map(
+            (queryKey) => cache.invalidateQueries({ queryKey }),
+          ),
+        );
+      }
     } catch (e: any) {
       setResult({
         mode,
@@ -147,20 +154,27 @@ export function EmployeeExcelImport() {
   return (
     <div className="space-y-6" dir="rtl" data-testid="employee-excel-import">
       <div>
-        <h1 className="text-2xl font-black text-foreground">تحديث البيانات</h1>
+        <h1 className="text-2xl font-black text-foreground">استيراد وتحديث الموظفين من Excel</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          إضافة أو تحديث بيانات الموظفين دفعة واحدة من ملف إكسل مع تصدير الصفوف المرفوضة لتصحيحها وإعادة رفعها.
+          المنشأة الحالية • {company.legalNameAr} · إضافة أو تحديث دفعة واحدة مع تصدير الصفوف المرفوضة
         </p>
+        <Link to="/employees" className="text-sm font-semibold text-primary underline">
+          العودة إلى دليل الموظفين
+        </Link>
       </div>
 
+      <div className="grid gap-4 xl:grid-cols-[minmax(250px,1fr)_minmax(0,3fr)] items-start">
       <Card>
         <CardHeader>
           <CardTitle>1. حمّل النموذج واختر وضع الاستيراد</CardTitle>
           <CardDescription>
-            الأعمدة المعلّمة بـ * مطلوبة. يتم ربط القسم بالاسم إن وُجد في النظام.
+            الأعمدة المعلّمة بنجمة مطلوبة. يمكنك إدخال الاسم الأول والعائلة معًا بدل الاسم الكامل. استخدم اسم القسم المطابق بالمنشأة.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          <p className="text-xs leading-6">
+            النموذج يضم {IMPORT_COLUMNS.length} عمودًا ودليلًا للحقول. استخدم الورقة الأولى فقط، حتى ٢٠٠٠ موظف. احفظ الأرقام التعريفية والجوال كنص، والتواريخ بصيغة YYYY-MM-DD. إجمالي الراتب يُحسب من الأساسي والبدلات عند تركه فارغًا.
+          </p>
           <Button variant="outline" onClick={downloadTemplate} className="gap-2">
             <Download className="h-4 w-4" /> تحميل نموذج الإكسل
           </Button>
@@ -230,7 +244,12 @@ export function EmployeeExcelImport() {
               accept=".xlsx,.xls,.csv"
               className="hidden"
               aria-label="ملف الإكسل"
-              onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])}
+              disabled={busy}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) void onFile(file);
+              }}
             />
           </label>
           {parseError && <p className="text-sm text-destructive">{parseError}</p>}
@@ -272,14 +291,16 @@ export function EmployeeExcelImport() {
 
               {preview.errors.length > 0 && (
                 <div className="max-h-48 overflow-auto rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs space-y-1">
-                  {preview.errors.slice(0, 100).map((e) => (
+                  {preview.errors.map((e) => (
                     <div key={e.row}>
                       صف {e.row}: {e.message}
                     </div>
                   ))}
                 </div>
               )}
-
+              <p className="text-xs text-muted-foreground">
+                معاينة أول ٥٠ صفًا صالحًا. يتم التحقق من الأقسام والتكرارات في النظام قبل الحفظ.
+              </p>
               <div className="overflow-auto max-h-72 border border-border rounded-lg">
                 <table className="w-full text-xs">
                   <thead className="bg-muted sticky top-0">
@@ -305,10 +326,9 @@ export function EmployeeExcelImport() {
                   </tbody>
                 </table>
               </div>
-
               <Button
                 onClick={submit}
-                disabled={busy || preview.valid.length === 0}
+                disabled={busy || !company.id || preview.valid.length === 0 || preview.errors.length > 0}
                 data-testid="submit-employee-import-btn"
                 className="gap-2"
               >
@@ -321,7 +341,10 @@ export function EmployeeExcelImport() {
           )}
 
           {result && (
-            <div className="rounded-lg border border-border p-4 space-y-3" data-testid="employee-import-result">
+            <div
+              className="rounded-lg border border-border p-4 space-y-3 max-h-72 overflow-auto"
+              data-testid="employee-import-result"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 font-bold text-sm">
                   {result.inserted + result.updated > 0 ? (
@@ -369,7 +392,7 @@ export function EmployeeExcelImport() {
                 </span>
               </div>
 
-              {result.errors.slice(0, 50).map((e, i) => (
+              {result.errors.map((e, i) => (
                 <div key={i} className="text-xs text-destructive">
                   {e.row ? `صف ${e.row}: ` : ""}
                   {e.message}
@@ -379,6 +402,7 @@ export function EmployeeExcelImport() {
           )}
         </CardContent>
       </Card>
+      </div>
     </div>
   );
 }

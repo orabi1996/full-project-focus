@@ -1,3 +1,8 @@
+import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "../../lib/auth/AuthContext";
+import { supabase } from "../../integrations/supabase/client";
+import { eligiblePeer, requestProblem } from "./workflow-form";
+import { canSubmitSelection } from "./inbox-selection";
 import React, { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useApp } from "../../lib/context/AppContext";
@@ -63,8 +68,6 @@ import {
 
 export const WorkflowView: React.FC = () => {
   const {
-    employees,
-    currentUser,
     currentRole,
     openEmployeeProfile,
     isSaving,
@@ -90,14 +93,14 @@ export const WorkflowView: React.FC = () => {
   const [myStatusFilter, setMyStatusFilter] = useState<string>("all");
 
   // Server Queries (Authoritative - Item 2 & 3)
-  const { data: inboxData, isLoading: isInboxLoading } = useApprovalInbox({
+  const { data: inboxData, isLoading: isInboxLoading, isError: inboxError, isFetching: inboxFetching, refetch: retryInbox } = useApprovalInbox({
     page: inboxPage,
     pageSize: 15,
     search: inboxSearch,
     type: inboxCategoryFilter,
   });
 
-  const { data: myRequestsData, isLoading: isMyRequestsLoading } = useMyRequests({
+  const { data: myRequestsData, isLoading: isMyRequestsLoading, isError: myRequestsError, refetch: retryMyRequests } = useMyRequests({
     page: myPage,
     pageSize: 15,
     search: mySearch,
@@ -105,13 +108,21 @@ export const WorkflowView: React.FC = () => {
     status: myStatusFilter,
   });
 
-  const { data: approvalChains = [], isLoading: isChainsLoading } = useApprovalChains();
+  const { data: approvalChains = [], isLoading: isChainsLoading, isError: chainsError } = useApprovalChains();
   const { data: delegationRules = [], isLoading: isDelegationsLoading } = useMyDelegations();
   const { data: kpis } = useWorkflowKpis();
   const mutations = useWorkflowEngineMutations();
 
   const inboxRequests = inboxData?.data || [];
   const myRequests = myRequestsData?.data || [];
+
+  const inboxScope = JSON.stringify([activeTab, inboxPage, inboxSearch, inboxCategoryFilter, inboxRequests.map((r) => r.id)]);
+  const [selectionScope, setSelectionScope] = useState(inboxScope);
+  if (selectionScope !== inboxScope) {
+    setSelectionScope(inboxScope);
+    setSelectedRequestIds([]);
+  }
+  const allowBulk = canApprove && canSubmitSelection(selectedRequestIds, inboxRequests, isSaving || inboxFetching || inboxError);
 
   // Selected Request for Detail Modal
   const [selectedRequest, setSelectedRequest] = useState<ServiceRequest | null>(null);
@@ -162,18 +173,51 @@ export const WorkflowView: React.FC = () => {
   ]);
 
   // New Delegation State (Dynamic dates, no hardcoded year)
-  const [delegateEmpId, setDelegateEmpId] = useState<string>(() => {
-    const peer = employees.find((e) => e.id !== currentUser?.id);
-    return peer ? peer.id : "";
-  });
+  const [delegateEmpId, setDelegateEmpId] = useState("");
   const [delStartDate, setDelStartDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [delEndDate, setDelEndDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() + 7);
     return d.toISOString().slice(0, 10);
   });
-  const [delScope, setDelScope] = useState<DelegationRule["scope"]>("all_requests");
+  const [delScope, setDelScope] = useState<DelegationRule["scope"] | "">("");
   const [delReason, setDelReason] = useState("");
+
+  const { session } = useAuth();
+  const uid = session?.user.id;
+  const routing = useQuery({
+    queryKey: ["workflow-routing", uid, isNewDelegationOpen],
+    enabled: Boolean(uid && (isNewRequestOpen || isNewDelegationOpen)),
+    queryFn: async () => {
+      if (!uid) throw new Error("يلزم تسجيل الدخول");
+      const owner = await supabase.from("employees").select("id,user_id,company_id,manager_id,status")
+        .eq("user_id", uid).maybeSingle();
+      if (owner.error) throw owner.error;
+      const me = owner.data;
+      if (!me?.company_id || me.status !== "active") return null;
+      let query = supabase.from("employees").select("id,full_name,user_id,company_id,status")
+        .eq("company_id", me.company_id).eq("status", "active").not("user_id", "is", null);
+      if (!isNewDelegationOpen) query = query.eq("id", me.manager_id || me.id);
+      const result = await query.order("full_name");
+      if (result.error) throw result.error;
+      const peers = result.data.filter(person => eligiblePeer(person, me));
+      return { peers, manager: peers.find(person => person.id === me.manager_id) };
+    },
+  });
+  const peers = routing.data?.peers ?? [];
+  const activeChains = approvalChains.filter(chain => chain.status === "active" && chain.steps.length > 0);
+  const routes = activeChains.filter(chain => chain.requestType === reqType);
+  const routeNotice = routing.isFetching || isChainsLoading ? "جارٍ التحقق من مسار الاعتماد…"
+    : routing.isError || chainsError ? "تعذر التحقق من إعدادات الاعتماد"
+    : !routes.length ? "لا يوجد مسار اعتماد نشط لهذا النوع. راجع إعدادات مسارات الاعتماد."
+    : !routing.data ? "يلزم ربط الحساب بموظف نشط ومنشأة."
+    : routes.every(chain => chain.steps.some(step => step.resolverType === "direct_manager")) && !routing.data.manager
+      ? "لا يوجد مدير مباشر مؤهل مرتبط بالموظف." : "";
+  const validation = requestProblem(reqType, reqStartDate, reqEndDate, reqAmount, reqDays);
+  const delegationNotice = routing.isFetching || isChainsLoading ? "جارٍ التحقق من إعدادات التفويض…"
+    : routing.isError || chainsError ? "تعذر التحقق من إعدادات التفويض"
+    : !activeChains.length ? "لا يوجد مسار اعتماد نشط للتفويض."
+    : !peers.length ? "لا يوجد موظف بديل نشط بحساب مستقل في نفس المنشأة." : "";
 
   // Bulk Selection Handlers
   const handleToggleSelectAll = () => {
@@ -191,7 +235,7 @@ export const WorkflowView: React.FC = () => {
   };
 
   const handleBulkApprove = async () => {
-    if (isSaving || selectedRequestIds.length === 0) return;
+    if (!allowBulk) return;
     const res = await mutations.bulkDecide(
       selectedRequestIds,
       "approved",
@@ -256,7 +300,7 @@ export const WorkflowView: React.FC = () => {
   };
 
   const handleCreateNewRequest = async () => {
-    if (isSaving) return;
+    if (isSaving || routeNotice || validation) return;
     if (!reqReason.trim()) {
       toast.error("يرجى كتابة تفاصيل ومبررات الطلب");
       return;
@@ -266,10 +310,10 @@ export const WorkflowView: React.FC = () => {
       reason: reqReason.trim(),
     };
 
-    if (reqStartDate) payload.startDate = reqStartDate;
-    if (reqEndDate) payload.endDate = reqEndDate;
-    if (reqDays !== "") payload.days = Number(reqDays);
-    if (reqAmount !== "") payload.amount = Number(reqAmount);
+    if (["leave", "attendance_correction", "overtime"].includes(reqType) && reqStartDate) payload.startDate = reqStartDate;
+    if (reqType === "leave" && reqEndDate) payload.endDate = reqEndDate;
+    if (["attendance_correction", "overtime"].includes(reqType) && reqDays !== "") payload.days = Number(reqDays);
+    if (["expense_claim", "loan_advance"].includes(reqType) && reqAmount !== "") payload.amount = Number(reqAmount);
     if (reqAttachmentUrl.trim()) {
       payload.attachmentUrls = [reqAttachmentUrl.trim()];
     }
@@ -404,6 +448,7 @@ export const WorkflowView: React.FC = () => {
   };
 
   const handleCreateDelegation = async () => {
+    if (isSaving || delegationNotice || !delScope || !delStartDate || !delEndDate || !peers.some(p => p.id === delegateEmpId)) return;
     if (!delReason.trim()) {
       toast.error("يرجى كتابة سبب ومبرر التفويض");
       return;
@@ -679,7 +724,7 @@ export const WorkflowView: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <Button
                     size="sm"
-                    disabled={isSaving}
+                    disabled={isSaving || !allowBulk}
                     onClick={handleBulkApprove}
                     data-testid="workflow-inbox-bulk-approve-btn"
                     className="rounded-full h-9 text-xs font-bold gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 cursor-pointer"
@@ -733,7 +778,12 @@ export const WorkflowView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
-                  {isInboxLoading ? (
+                  {inboxError ? (
+                    <tr><td colSpan={8} className="py-8 text-center" role="alert">
+                      تعذر تحميل صندوق الوارد
+                      <Button type="button" variant="outline" onClick={() => void retryInbox()}>إعادة المحاولة</Button>
+                    </td></tr>
+                  ) : isInboxLoading ? (
                     <tr>
                       <td
                         colSpan={canApprove ? 8 : 7}
@@ -834,7 +884,7 @@ export const WorkflowView: React.FC = () => {
                       </tr>
                     );
                   })}
-                  {!isInboxLoading && inboxRequests.length === 0 && (
+                  {!inboxError && !isInboxLoading && inboxRequests.length === 0 && (
                     <tr>
                       <td
                         colSpan={canApprove ? 8 : 7}
@@ -852,6 +902,7 @@ export const WorkflowView: React.FC = () => {
                                 جرّب تعديل نص البحث أو إعادة ضبط فلاتر نوع المعاملة
                               </p>
                               <Button
+                                type="button"
                                 size="sm"
                                 variant="outline"
                                 onClick={() => {
@@ -862,13 +913,13 @@ export const WorkflowView: React.FC = () => {
                                 data-testid="workflow-inbox-reset-filters"
                                 className="mt-1 rounded-full text-xs font-bold h-8 px-4 cursor-pointer"
                               >
-                                مسح الفلاتر
+                                مسح البحث والفلاتر
                               </Button>
                             </>
                           ) : (
                             <>
                               <p className="text-sm font-bold text-foreground">
-                                رائع! لا توجد طلبات معلقة بانتظار قرارك حالياً
+                                لا توجد طلبات معلقة بانتظار قرارك حالياً
                               </p>
                               <p className="text-xs">
                                 كافة معاملات صندوق الوارد تمت معالجتها بالكامل
@@ -953,7 +1004,12 @@ export const WorkflowView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
-                  {isMyRequestsLoading ? (
+                  {myRequestsError ? (
+                    <tr><td colSpan={7} className="py-8 text-center" role="alert">
+                      تعذر تحميل طلباتي
+                      <Button type="button" variant="outline" onClick={() => void retryMyRequests()}>إعادة المحاولة</Button>
+                    </td></tr>
+                  ) : isMyRequestsLoading ? (
                     <tr>
                       <td
                         colSpan={7}
@@ -1057,7 +1113,7 @@ export const WorkflowView: React.FC = () => {
                       </tr>
                     );
                   })}
-                  {!isMyRequestsLoading && myRequests.length === 0 && (
+                  {!myRequestsError && !isMyRequestsLoading && myRequests.length === 0 && (
                     <tr>
                       <td
                         colSpan={7}
@@ -1067,12 +1123,15 @@ export const WorkflowView: React.FC = () => {
                         <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
                           <Send className="h-8 w-8 text-primary/50" aria-hidden="true" />
                           <p className="text-sm font-bold text-foreground">
-                            لم تقم بتقديم أي طلبات حتى الآن
+                            {mySearch.trim() || myStatusFilter !== "all" || myCategoryFilter !== "all"
+                              ? "لا توجد طلبات مطابقة للبحث والفلاتر"
+                              : "لم تقم بتقديم أي طلبات حتى الآن"}
                           </p>
                           <p className="text-xs">
                             يمكنك تقديم طلب إجازة أو سلفة أو شهادة أو مطالبة مصروفات ومتابعة اعتماده مباشرة
                           </p>
                           <Button
+                            type="button"
                             size="sm"
                             onClick={() => setIsNewRequestOpen(true)}
                             className="mt-1 rounded-full text-xs font-bold gap-1.5 bg-primary text-primary-foreground h-8 px-4 cursor-pointer"
@@ -1318,7 +1377,12 @@ export const WorkflowView: React.FC = () => {
 
               <Button
                 size="sm"
-                onClick={() => setIsNewDelegationOpen(true)}
+                onClick={() => {
+                  setDelegateEmpId("");
+                  setDelScope("");
+                  setDelReason("");
+                  setIsNewDelegationOpen(true);
+                }}
                 data-testid="workflow-new-delegation-btn"
                 className="rounded-full text-xs font-bold gap-1.5 bg-primary text-primary-foreground h-9 px-4 cursor-pointer"
               >
@@ -1609,11 +1673,12 @@ export const WorkflowView: React.FC = () => {
               تقديم طلب خدمة إدارية جديد
             </DialogTitle>
             <DialogDescription className="text-xs font-medium">
-              سيتم توجيه الطلب تلقائياً لمسار الاعتماد المعتمد حسب الدليل الإجرائي
+              {routeNotice || "سيتم التحقق من المسار عند إرسال الطلب."}
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3.5 text-xs py-2">
+            {validation && <p role="status" className="text-xs text-muted-foreground">{validation}</p>}
             <div className="space-y-1.5">
               <label htmlFor="workflow-new-request-type" className="font-bold">
                 نوع الخدمة المطلوبة *
@@ -1622,7 +1687,11 @@ export const WorkflowView: React.FC = () => {
                 id="workflow-new-request-type"
                 data-testid="workflow-new-request-type"
                 value={reqType}
-                onChange={(e) => setReqType(e.target.value as any)}
+                onChange={(e) => {
+                  setReqType(e.target.value as RequestCategory);
+                  setReqStartDate(""); setReqEndDate(""); setReqAmount(""); setReqDays("");
+                  setReqAttachmentUrl(""); setReqReason("");
+                }}
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
               >
                 {CANONICAL_REQUEST_CATALOG.filter((c) => c.active).map((cat) => (
@@ -1729,7 +1798,7 @@ export const WorkflowView: React.FC = () => {
           <DialogFooter className="mt-3">
             <Button
               size="sm"
-              disabled={isSaving}
+              disabled={isSaving || !!routeNotice || !!validation || !reqReason.trim()}
               onClick={handleCreateNewRequest}
               data-testid="workflow-submit-request-btn"
               className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-6 h-9 cursor-pointer"
@@ -2028,7 +2097,7 @@ export const WorkflowView: React.FC = () => {
               تفعيل تفويض صلاحيات جديد (Out of Office)
             </DialogTitle>
             <DialogDescription className="text-xs font-medium">
-              تفويض صلاحيات اعتماد المعاملات لموظف بديل خلال فترة الغياب مع التوثيق
+              {delegationNotice || "اختر موظفًا بديلًا ونطاق التفويض وفترة الغياب."}
             </DialogDescription>
           </DialogHeader>
 
@@ -2044,11 +2113,9 @@ export const WorkflowView: React.FC = () => {
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
               >
                 <option value="">اختر الموظف البديل...</option>
-                {employees
-                  .filter((e) => e.id !== currentUser?.id)
-                  .map((emp) => (
+                {peers.map((emp) => (
                     <option key={emp.id} value={emp.id}>
-                      {emp.firstNameAr} {emp.lastNameAr} ({emp.jobTitleAr || "موظف"})
+                      {emp.full_name}
                     </option>
                   ))}
               </select>
@@ -2091,6 +2158,7 @@ export const WorkflowView: React.FC = () => {
                 onChange={(e) => setDelScope(e.target.value as any)}
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
               >
+                <option value="">اختر نطاق التفويض...</option>
                 <option value="all_requests">كافة الطلبات والمعاملات</option>
                 <option value="leave">طلبات الإجازات فقط</option>
                 <option value="expense_claim">مطالبات المصروفات فقط</option>
@@ -2116,7 +2184,7 @@ export const WorkflowView: React.FC = () => {
           <DialogFooter className="mt-3">
             <Button
               size="sm"
-              disabled={isSaving}
+              disabled={isSaving || !!delegationNotice || !delScope || !peers.some(p => p.id === delegateEmpId) || !delStartDate || !delEndDate || delEndDate < delStartDate || !delReason.trim()}
               onClick={handleCreateDelegation}
               data-testid="workflow-create-delegation-btn"
               className="rounded-full text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-6 h-9 cursor-pointer"

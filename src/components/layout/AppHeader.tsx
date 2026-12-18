@@ -1,3 +1,4 @@
+import { notificationPath } from "../../lib/utils/hr-screen-guards";
 import React, { useState, useEffect } from "react";
 import { useApp } from "../../lib/context/AppContext";
 import type { UserRole } from "../../types";
@@ -63,6 +64,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   onNavigate,
 }) => {
   const navigate = useNavigate();
+  const [inboxOpen, setInboxOpen] = useState(false);
   const {
     currentUser,
     currentRole,
@@ -92,7 +94,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
     return () => clearInterval(timer);
   }, []);
 
-  const { data: authoritativeNotifications = [] } = useNotificationsInbox();
+  const { data: authoritativeNotifications = [], isLoading: inboxLoading, isError: inboxFailed, refetch: retryInbox } = useNotificationsInbox();
   const { data: authoritativeUnreadCount = 0 } = useUnreadNotificationsCount();
   const { markAsRead: authoritativeMarkRead, markAllAsRead: authoritativeMarkAllRead } =
     useNotificationMutations();
@@ -263,9 +265,10 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         </Button>
 
         {/* Notifications Sheet Button */}
-        <Sheet>
+        <Sheet open={inboxOpen} onOpenChange={setInboxOpen}>
           <SheetTrigger asChild>
             <Button
+              aria-label={language === "ar" ? "التنبيهات" : "Notifications"}
               variant="ghost"
               size="icon"
               className="relative h-10 w-10 rounded-full hover:bg-muted"
@@ -309,13 +312,16 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             </SheetHeader>
 
             <div className="mt-4 space-y-3 max-h-[calc(100vh-140px)] overflow-y-auto">
-              {authoritativeNotifications.length === 0 ? (
-                <p className="text-center text-xs text-muted-foreground py-8">لا توجد إشعارات</p>
+              {inboxLoading ? <p role="status">{language === "ar" ? "جارٍ تحميل التنبيهات…" : "Loading notifications…"}</p>
+                : inboxFailed ? <button type="button" onClick={() => void retryInbox()}>
+                  {language === "ar" ? "تعذر تحميل التنبيهات. إعادة المحاولة" : "Notifications unavailable. Retry"}
+                </button> : authoritativeNotifications.length === 0 ? (
+                <p className="text-center text-xs text-muted-foreground py-8">{language === "ar" ? "لا توجد إشعارات" : "No notifications"}</p>
               ) : (
                 authoritativeNotifications.map((n) => (
                   <div
                     key={n.id}
-                    onClick={() => authoritativeMarkRead(n.id)}
+                    onClick={() => { if (!n.isRead) authoritativeMarkRead(n.id); }}
                     className={`rounded-2xl border p-3.5 text-xs transition-all cursor-pointer shadow-xs ${
                       n.isRead
                         ? "bg-card text-muted-foreground"
@@ -334,10 +340,15 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                     <p className="mt-1 text-[11px] leading-relaxed">
                       {language === "ar" ? n.messageAr : n.messageEn}
                     </p>
-                    {n.linkPath && (
-                      <span className="text-[10px] text-primary font-bold mt-1 inline-block hover:underline">
-                        عرض التفاصيل ←
-                      </span>
+                    {notificationPath(n.linkPath) && (
+                      <a href={notificationPath(n.linkPath)} onClick={event => {
+                        if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+                        event.preventDefault();
+                        setInboxOpen(false);
+                        void navigate({ href: notificationPath(n.linkPath) });
+                      }} className="text-[10px] text-primary font-bold mt-1 inline-block hover:underline">
+                        {language === "ar" ? "عرض التفاصيل ←" : "View details →"}
+                      </a>
                     )}
                   </div>
                 ))

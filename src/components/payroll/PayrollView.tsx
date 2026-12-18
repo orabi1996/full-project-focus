@@ -1,3 +1,4 @@
+import { validMoney } from "../../lib/utils/entry-checks";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "../../integrations/supabase/client";
 import { previewPayrollServer } from "../../lib/business/payroll.functions";
@@ -224,9 +225,9 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   const isSelfOnlyLoanRequester = currentRole === "employee";
   const [isLoanModalOpen, setIsLoanModalOpen] = useState(false);
   const [loanEmpId, setLoanEmpId] = useState(
-    currentRole === "employee" ? currentUser?.id || "" : employees[0]?.id || "",
+    currentRole === "employee" ? currentUser?.id || "" : "",
   );
-  const [loanAmount, setLoanAmount] = useState(5000);
+  const [loanAmount, setLoanAmount] = useState("");
   const [installmentsCount, setInstallmentsCount] = useState(5);
   const [loanReason, setLoanReason] = useState("");
 
@@ -253,9 +254,9 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   const { data: clearanceItems = [] } = useClearanceItems(selectedSeparationForDetail?.id);
 
   const [isSeparationModalOpen, setIsSeparationModalOpen] = useState(false);
-  const [sepEmpId, setSepEmpId] = useState(employees[0]?.id || "");
-  const [sepType, setSepType] = useState<string>("contract_expiration");
-  const [sepLastWorkingDay, setSepLastWorkingDay] = useState("2026-09-30");
+  const [sepEmpId, setSepEmpId] = useState("");
+  const [sepType, setSepType] = useState<string>("");
+  const [sepLastWorkingDay, setSepLastWorkingDay] = useState("");
   const [sepReason, setSepReason] = useState("");
   const [sepNoticeServed, setSepNoticeServed] = useState(true);
   const [isInitiatingSep, setIsInitiatingSep] = useState(false);
@@ -771,12 +772,16 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     );
   };
 
+  const loanReady = employees.some(e => e.id === loanEmpId) && validMoney(Number(loanAmount))
+    && Math.round(Number(loanAmount) * 100) >= installmentsCount && !!loanReason.trim();
+  const separationReady = employees.some(e => e.id === sepEmpId) && !!sepType && !!sepLastWorkingDay && !!sepReason.trim();
   const handleCreateLoan = async () => {
     const targetEmployeeId = isSelfOnlyLoanRequester ? currentUser?.id || "" : loanEmpId;
     if (!targetEmployeeId) {
       toast.error("يرجى تحديد الموظف صاحب الطلب");
       return;
     }
+    if ((!isSelfOnlyLoanRequester && !loanReady) || isCreatingLoan) return;
     if (!loanReason) {
       toast.error("يرجى كتابة سبب طلب السلفة");
       return;
@@ -785,9 +790,9 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     try {
       await submitLoan({
         loanType: "personal_advance",
-        amount: loanAmount,
+        amount: Number(loanAmount),
         installments: installmentsCount,
-        reason: loanReason,
+        reason: loanReason.trim(),
         employeeId: targetEmployeeId,
       });
       setIsLoanModalOpen(false);
@@ -800,6 +805,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   };
 
   const handleInitiateSeparation = async () => {
+    if (!separationReady || isInitiatingSep) return;
     if (!sepReason) {
       toast.error("يرجى كتابة سبب ومبرر إنهاء الخدمة");
       return;
@@ -925,7 +931,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
           )}
           {section === "loans" && canManageSettlements && (
             <Button
-              onClick={() => setIsSeparationModalOpen(true)}
+              onClick={() => { setSepEmpId(""); setSepType(""); setSepLastWorkingDay(""); setSepReason(""); setIsSeparationModalOpen(true); }}
               variant="outline"
               size="sm"
               className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs cursor-pointer"
@@ -947,7 +953,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
           )}
           {section === "loans" && canRequestLoan && (
             <Button
-              onClick={() => setIsLoanModalOpen(true)}
+              onClick={() => { setLoanEmpId(""); setLoanReason(""); setLoanAmount(""); setInstallmentsCount(5); setIsLoanModalOpen(true); }}
               variant="secondary"
               size="sm"
               className="rounded-full font-bold text-xs gap-1.5 bg-secondary text-secondary-foreground hover:bg-secondary/80 h-10 px-4 shadow-xs cursor-pointer"
@@ -2318,11 +2324,14 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                     </option>
                   ) : null
                 ) : (
-                  employees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.firstNameAr} {emp.lastNameAr} ({emp.employeeNo}) — {emp.jobTitleAr}
-                    </option>
-                  ))
+                  <>
+                    <option value="">اختر الموظف...</option>
+                    {employees.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.firstNameAr} {emp.lastNameAr} ({emp.employeeNo}) — {emp.jobTitleAr}
+                      </option>
+                    ))}
+                  </>
                 )}
               </select>
               {isSelfOnlyLoanRequester && (
@@ -2337,20 +2346,26 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               <input
                 type="number"
                 value={loanAmount}
-                onChange={(e) => setLoanAmount(Number(e.target.value))}
+                min="0.01" step="0.01" placeholder="0.00"
+                onChange={(e) => setLoanAmount(e.target.value)}
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 font-bold"
               />
             </div>
             <div className="space-y-1.5">
+              {loanAmount && (!validMoney(Number(loanAmount)) || Math.round(Number(loanAmount) * 100) < installmentsCount) && (
+                <p role="alert" className="text-destructive">أدخل مبلغًا موجبًا بمنزلتين عشريتين كحد أقصى، وبما لا يقل عن هللة لكل قسط.</p>
+              )}
               <label className="font-bold text-foreground">عدد أشهر السداد (الأقساط) *</label>
               <select
                 value={installmentsCount}
                 onChange={(e) => setInstallmentsCount(Number(e.target.value))}
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
               >
-                <option value={3}>3 أشهر ({Math.round(loanAmount / 3)} ر.س / شهر)</option>
-                <option value={5}>5 أشهر ({Math.round(loanAmount / 5)} ر.س / شهر)</option>
-                <option value={10}>10 أشهر ({Math.round(loanAmount / 10)} ر.س / شهر)</option>
+                {[3, 5, 10].map(months => (
+                  <option key={months} value={months}>
+                    {months} أشهر{validMoney(Number(loanAmount)) ? ` (تقريبًا ${(Number(loanAmount) / months).toFixed(2)} ر.س شهريًا)` : ""}
+                  </option>
+                ))}
               </select>
             </div>
             <div className="space-y-1.5">
@@ -2369,7 +2384,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             <Button
               size="sm"
               onClick={handleCreateLoan}
-              disabled={isCreatingLoan}
+              disabled={isCreatingLoan || !loanReady}
               className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-6 h-10 shadow-xs cursor-pointer"
             >
               {isCreatingLoan ? "جاري الإرسال..." : "تأكيد وإرسال طلب السلفة"}
@@ -2770,6 +2785,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                 onChange={(e) => setSepEmpId(e.target.value)}
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 font-semibold"
               >
+                <option value="">اختر الموظف...</option>
                 {employees.map((emp) => (
                   <option key={emp.id} value={emp.id}>
                     {emp.firstNameAr} {emp.lastNameAr} ({emp.employeeNo}) — {emp.jobTitleAr}
@@ -2785,6 +2801,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                 onChange={(e) => setSepType(e.target.value)}
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
               >
+                <option value="">اختر سبب إنهاء الخدمة...</option>
                 <option value="contract_expiration">انتهاء مدة العقد (مادة 84 - استحقاق كامل)</option>
                 <option value="resignation">استقالة اختيارية (مادة 85 - سلم الاستقالة)</option>
                 <option value="termination">إنهاء خدمات من طرف المنشأة</option>
@@ -2834,7 +2851,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             <Button
               size="sm"
               onClick={handleInitiateSeparation}
-              disabled={isInitiatingSep}
+              disabled={isInitiatingSep || !separationReady}
               className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-6 h-10 shadow-xs cursor-pointer"
             >
               {isInitiatingSep ? "جاري البدء..." : "تأكيد وبدء إجراءات إنهاء الخدمة"}

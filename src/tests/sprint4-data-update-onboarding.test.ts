@@ -30,6 +30,21 @@ vi.mock("@tanstack/react-start", () => ({
   useServerFn: () => vi.fn(),
 }));
 
+vi.mock("@tanstack/react-query", () => ({
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+}));
+
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children, to, className }: any) =>
+    React.createElement("a", { href: to, className }, children),
+}));
+
+vi.mock("../lib/context/AppContext", () => ({
+  useApp: () => ({
+    company: { id: "comp-1", legalNameAr: "شركة المدار للتقنية" },
+  }),
+}));
+
 vi.mock("../integrations/supabase/auth-middleware", () => ({
   requireSupabaseAuth: {},
 }));
@@ -69,16 +84,34 @@ function createMockSupabase(options?: {
     { id: "dept-it", name: "تقنية المعلومات" },
   ];
 
+  const rpc = vi.fn((fnName: string) => {
+    if (fnName === "can_access_core_company") {
+      return Promise.resolve({ data: true, error: null });
+    }
+    return Promise.resolve({ data: null, error: null });
+  });
+
   const from = vi.fn((table: string) => {
     if (table === "departments") {
       return {
-        select: () => Promise.resolve({ data: departments, error: null }),
+        select: () => ({
+          eq: () => ({
+            order: () => ({
+              range: () => Promise.resolve({ data: departments, error: null }),
+            }),
+          }),
+        }),
       };
     }
 
     if (table === "employees") {
       return {
         select: () => ({
+          eq: () => ({
+            order: () => ({
+              range: () => Promise.resolve({ data: existingEmployees, error: null }),
+            }),
+          }),
           limit: () => Promise.resolve({ data: existingEmployees, error: null }),
         }),
         insert: (rows: Record<string, unknown>[]) => {
@@ -86,11 +119,13 @@ function createMockSupabase(options?: {
           return Promise.resolve({ error: options?.insertError ?? null });
         },
         update: (payload: Record<string, unknown>) => ({
-          eq: (_col: string, id: string) => {
-            updatedRecords.push({ id, payload });
-            const err = options?.updateErrorForId?.[id] ?? null;
-            return Promise.resolve({ error: err });
-          },
+          eq: (_col: string, id: string) => ({
+            eq: () => {
+              updatedRecords.push({ id, payload });
+              const err = options?.updateErrorForId?.[id] ?? null;
+              return Promise.resolve({ error: err });
+            },
+          }),
         }),
       };
     }
@@ -99,7 +134,7 @@ function createMockSupabase(options?: {
   });
 
   return {
-    supabase: { from },
+    supabase: { from, rpc },
     insertedBatches,
     updatedRecords,
   };
@@ -128,20 +163,20 @@ describe("Sprint 4: Bulk Employee Upsert, Failed-Rows Export & Onboarding Storag
       };
 
       // Omitted or unrecognized mode must safely default to "insert"
-      expect(captured.validatorFn!({ rows: [sampleRow] }).mode).toBe("insert");
+      expect(captured.validatorFn!({ companyId: "comp-1", rows: [sampleRow] }).mode).toBe("insert");
       expect(
-        captured.validatorFn!({ rows: [sampleRow], mode: "unknown" as any }).mode
+        captured.validatorFn!({ companyId: "comp-1", rows: [sampleRow], mode: "unknown" as any }).mode
       ).toBe("insert");
       expect(
-        captured.validatorFn!({ rows: [sampleRow], mode: "upsert" }).mode
+        captured.validatorFn!({ companyId: "comp-1", rows: [sampleRow], mode: "upsert" }).mode
       ).toBe("upsert");
 
       // Empty or >2000 rows rejected cleanly
-      expect(() => captured.validatorFn!({ rows: [] })).toThrow(
+      expect(() => captured.validatorFn!({ companyId: "comp-1", rows: [] })).toThrow(
         "الملف لا يحتوي على صفوف"
       );
       expect(() =>
-        captured.validatorFn!({ rows: new Array(2001).fill(sampleRow) })
+        captured.validatorFn!({ companyId: "comp-1", rows: new Array(2001).fill(sampleRow) })
       ).toThrow("الحد الأقصى 2000 موظف");
     });
 
@@ -154,6 +189,7 @@ describe("Sprint 4: Bulk Employee Upsert, Failed-Rows Export & Onboarding Storag
 
       const res: EmployeeImportResult = await captured.handlerFn!({
         data: {
+          companyId: "comp-1",
           mode: "insert",
           rows: [
             {
@@ -180,18 +216,16 @@ describe("Sprint 4: Bulk Employee Upsert, Failed-Rows Export & Onboarding Storag
 
       expect(mockAssertRole).toHaveBeenCalledWith(supabase, "hr-user-1", [
         "super_admin",
-        "org_admin",
         "hr_manager",
       ]);
+      // Insert mode is atomic: any duplicate/rejected row halts the batch without partial import
       expect(res.mode).toBe("insert");
-      expect(res.inserted).toBe(1);
+      expect(res.inserted).toBe(0);
       expect(res.updated).toBe(0);
-      expect(res.failed).toBe(1);
+      expect(res.failed).toBe(2);
       expect(res.errors).toHaveLength(1);
       expect(res.errors[0].row).toBe(2);
-      expect(insertedBatches).toHaveLength(1);
-      expect(insertedBatches[0][0].employee_no).toBe("MX-101");
-      expect(insertedBatches[0][0].department_id).toBe("dept-it");
+      expect(insertedBatches).toHaveLength(0);
       expect(updatedRecords).toHaveLength(0);
     });
 
@@ -205,6 +239,7 @@ describe("Sprint 4: Bulk Employee Upsert, Failed-Rows Export & Onboarding Storag
 
       const res: EmployeeImportResult = await captured.handlerFn!({
         data: {
+          companyId: "comp-1",
           mode: "upsert",
           rows: [
             // Row 2: Match by employee_no -> update emp-1
@@ -279,6 +314,7 @@ describe("Sprint 4: Bulk Employee Upsert, Failed-Rows Export & Onboarding Storag
 
       const res: EmployeeImportResult = await captured.handlerFn!({
         data: {
+          companyId: "comp-1",
           mode: "upsert",
           rows: [
             {
@@ -318,6 +354,7 @@ describe("Sprint 4: Bulk Employee Upsert, Failed-Rows Export & Onboarding Storag
 
       const res: EmployeeImportResult = await captured.handlerFn!({
         data: {
+          companyId: "comp-1",
           mode: "upsert",
           rows: [
             {
@@ -379,7 +416,7 @@ describe("Sprint 4: Bulk Employee Upsert, Failed-Rows Export & Onboarding Storag
       expect(src).toContain('XLSX.writeFile(wb, "الصفوف_المرفوضة_استيراد_الموظفين.xlsx")');
 
       // Mode passed through to server function and rendered in result summary
-      expect(src).toContain("importFn({ data: { rows, mode } })");
+      expect(src).toContain("importFn({ data: { rows, mode, companyId: company.id } })");
       expect(src).toContain("تم تحديثهم: {result.updated}");
     });
   });

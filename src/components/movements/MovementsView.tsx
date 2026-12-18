@@ -1,3 +1,4 @@
+import { normalizeHrSearch } from "../../lib/utils/hr-screen-guards";
 // ============================================================================
 // MADARX ENTERPRISE WORKFORCE PLATFORM
 // PROMPT 28: PRODUCTION EMPLOYEE MOVEMENTS & LIFECYCLE HUB
@@ -145,7 +146,7 @@ export const MovementsView: React.FC<MovementsViewProps> = ({ companyId: propCom
     enabled: !!activeCompanyId,
   });
 
-  const { data: movements = [], refetch: refetchMovements } = useQuery({
+  const { data: movements = [], isLoading: loadingLog, isError: failedLog, refetch: refetchMovements } = useQuery({
     queryKey: movementsQueryKeys.list(activeCompanyId),
     queryFn: () => fetchMovementsList(activeCompanyId),
     enabled: !!activeCompanyId,
@@ -244,12 +245,10 @@ export const MovementsView: React.FC<MovementsViewProps> = ({ companyId: propCom
 
   // Filtered lists
   const filteredMovements = useMemo(() => {
+    const term = normalizeHrSearch(searchTerm);
     return movements.filter((m) => {
-      const matchSearch =
-        !searchTerm ||
-        m.movementNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        m.employeeName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        m.employeeNo?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      const matchSearch = !term || [m.movementNumber, m.employeeName, m.employeeNo, m.reason]
+        .some(field => normalizeHrSearch(field).includes(term));
         m.reason.toLowerCase().includes(searchTerm.toLowerCase());
 
       const matchType = typeFilter === "all" || m.movementType === typeFilter;
@@ -258,18 +257,18 @@ export const MovementsView: React.FC<MovementsViewProps> = ({ companyId: propCom
   }, [movements, searchTerm, typeFilter]);
 
   const pendingMovements = useMemo(
-    () => filteredMovements.filter((m) => m.status === "submitted" || m.status === "under_review"),
-    [filteredMovements]
+    () => movements.filter((m) => m.status === "submitted" || m.status === "under_review"),
+    [movements]
   );
 
   const scheduledMovements = useMemo(
-    () => filteredMovements.filter((m) => m.status === "scheduled"),
-    [filteredMovements]
+    () => movements.filter((m) => m.status === "scheduled"),
+    [movements]
   );
 
   const effectiveMovements = useMemo(
-    () => filteredMovements.filter((m) => m.status === "effective"),
-    [filteredMovements]
+    () => movements.filter((m) => m.status === "effective"),
+    [movements]
   );
 
   // Bulk execution handler
@@ -926,11 +925,11 @@ export const MovementsView: React.FC<MovementsViewProps> = ({ companyId: propCom
                 <p className="text-xs text-muted-foreground">سجل تدقيق كامل لكافة قرارات النقل والترقية وتعديل العقود</p>
               </div>
 
-              <div className="flex items-center gap-2">
-                <div className="relative w-64">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative w-full sm:w-72">
                   <Search className="h-4 w-4 absolute right-3 top-2.5 text-muted-foreground" />
                   <Input
-                    placeholder="بحث برقم الحركة أو اسم الموظف..."
+                    placeholder="بحث برقم الحركة أو اسم الموظف أو رقمه أو المبرر"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
                     className="pr-9 h-9 text-xs rounded-xl"
@@ -938,6 +937,7 @@ export const MovementsView: React.FC<MovementsViewProps> = ({ companyId: propCom
                 </div>
 
                 <select
+                  aria-label="نوع الحركة في السجل"
                   value={typeFilter}
                   onChange={(e) => setTypeFilter(e.target.value)}
                   className="h-9 px-3 rounded-xl border border-input bg-background text-xs"
@@ -966,7 +966,14 @@ export const MovementsView: React.FC<MovementsViewProps> = ({ companyId: propCom
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
-                  {filteredMovements.map((mov) => {
+                  {(loadingLog || failedLog || filteredMovements.length === 0) && (
+                    <tr><td colSpan={7} className="p-6 text-center" role="status">
+                      {loadingLog ? "جارٍ تحميل الحركات…" : failedLog ? (
+                        <button type="button" onClick={() => void refetchMovements()}>تعذر تحميل الحركات. إعادة المحاولة</button>
+                      ) : !movements.length ? "لا توجد حركات مسجلة" : "لا توجد حركات تطابق البحث والتصفية"}
+                    </td></tr>
+                  )}
+                  {!failedLog && filteredMovements.map((mov) => {
                     const cfg = STATUS_CONFIG[mov.status] || STATUS_CONFIG.draft;
                     return (
                       <tr key={mov.id} className="hover:bg-muted/30 transition-colors">

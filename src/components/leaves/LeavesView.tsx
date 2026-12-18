@@ -82,8 +82,8 @@ export const LeavesView: React.FC = () => {
   // Dedicated queries (no bootstrap whole-app reload)
   const { leaveTypes } = useLeaveTypes();
   const { balances: myBalances } = useMyLeaveBalances(currentYear);
-  const { balances: companyBalances } = useCompanyLeaveBalances(currentYear, undefined, { enabled: canManage });
-  const { requests: myLeaveRequests } = useMyLeaveRequests(currentYear);
+  const { balances: companyBalances, isLoading: loadingBalances, isError: balancesError, refetch: retryBalances } = useCompanyLeaveBalances(currentYear, undefined, { enabled: canManage });
+  const { requests: myLeaveRequests, isError: leaveHistoryError, isLoading: leaveHistoryLoading, refetch: retryLeaveHistory } = useMyLeaveRequests(currentYear);
   const { calendarItems, isLoading: isCalendarLoading } = useLeaveTeamCalendar(startOfMonth, endOfMonth);
 
   // Dedicated mutations
@@ -800,7 +800,14 @@ export const LeavesView: React.FC = () => {
               </Button>
             </div>
 
-            {myLeaveRequests.length === 0 ? (
+            {leaveHistoryError ? (
+              <div role="alert" className="py-8 text-center">
+                تعذر تحميل سجل طلبات الإجازات
+                <Button type="button" variant="outline" onClick={() => void retryLeaveHistory()}>إعادة المحاولة</Button>
+              </div>
+            ) : leaveHistoryLoading ? (
+              <p role="status" className="py-8 text-center">جارٍ تحميل سجل الإجازات…</p>
+            ) : myLeaveRequests.length === 0 ? (
               <div className="py-10 text-center text-xs text-muted-foreground border border-dashed border-border/60 rounded-2xl p-6 space-y-2">
                 <Calendar className="h-8 w-8 text-muted-foreground/40 mx-auto" />
                 <p className="font-bold text-foreground">لا توجد طلبات إجازة مسجلة لحسابك في هذه السنة</p>
@@ -1002,7 +1009,7 @@ export const LeavesView: React.FC = () => {
                     أرصدة إجازات منسوبي المنشأة ({currentYear})
                   </h2>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
-                    استعراض تفصيلي لأرصدة الموظفين المستحقة، المستخدمة، والمحجوزة لـ «{companyName}»
+                    استعراض تفصيلي لأرصدة الموظفين المستحقة، المستخدمة، والمحجوزة {company?.id ? `لشركة «${companyName}»` : "للمنشأة الحالية"}
                   </p>
                 </div>
                 <div className="relative w-full sm:w-64">
@@ -1017,9 +1024,23 @@ export const LeavesView: React.FC = () => {
                 </div>
               </div>
 
-              {filteredCompanyBalances.length === 0 ? (
+              {balancesError ? (
+                <div role="alert" className="py-8 text-center">
+                  تعذر تحميل أرصدة الإجازات
+                  <Button type="button" variant="outline" onClick={() => void retryBalances()}>إعادة المحاولة</Button>
+                </div>
+              ) : loadingBalances ? (
+                <p role="status" className="py-8 text-center">جارٍ تحميل أرصدة الإجازات…</p>
+              ) : filteredCompanyBalances.length === 0 ? (
                 <div className="py-8 text-center text-xs text-muted-foreground border border-dashed border-border/60 rounded-2xl p-6">
-                  لا توجد سجلات أرصدة مطابقة للبحث
+                  {companyBalanceSearch.trim() ? (
+                    <div className="flex flex-col items-center gap-3">
+                      لا توجد سجلات أرصدة مطابقة للبحث
+                      <Button type="button" variant="outline" onClick={() => setCompanyBalanceSearch("")}>مسح البحث</Button>
+                    </div>
+                  ) : (
+                    <span>لا توجد أرصدة إجازات متاحة ضمن نطاق العرض لعام {currentYear}</span>
+                  )}
                 </div>
               ) : (
                 <div className="overflow-x-auto">

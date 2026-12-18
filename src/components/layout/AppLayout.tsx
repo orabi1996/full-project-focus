@@ -26,7 +26,7 @@ export const AppLayout: React.FC = () => {
   return (
     <div
       dir={direction}
-      className={`flex h-screen w-full overflow-hidden bg-background text-foreground ${
+      className={`flex h-screen h-dvh w-full overflow-hidden bg-background text-foreground ${
         direction === "rtl" ? "font-sans" : "font-sans"
       }`}
     >
@@ -57,7 +57,7 @@ export const AppLayout: React.FC = () => {
       )}
 
       {/* Main Content Area */}
-      <div className="flex flex-1 flex-col overflow-hidden">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Top Header */}
         <AppHeader
           onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
@@ -69,8 +69,8 @@ export const AppLayout: React.FC = () => {
         <SetupProgressBanner />
 
         {/* Dynamic Page Body: TanStack Router Outlet */}
-        <main className="flex-1 overflow-y-auto flex flex-col bg-muted/15">
-          <div className="flex-1 p-3 sm:p-4 md:p-6 w-full">
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto flex flex-col bg-muted/15">
+          <div className="hr-workspace min-w-0 flex-1 w-full">
             <ViewErrorBoundary key={pathname}>
               <Suspense
                 fallback={
@@ -85,9 +85,9 @@ export const AppLayout: React.FC = () => {
           </div>
 
           {/* System Unified Footer & Protected Copyrights */}
-          <footer className="mt-auto border-t border-border/60 bg-card/60 backdrop-blur-xs px-4 py-3 select-none">
-            <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-muted-foreground">
-              <div className="flex items-center gap-2.5">
+          <footer className="mt-auto border-t border-border/60 bg-card/60 backdrop-blur-xs px-3 py-2 select-none">
+            <div className="w-full flex flex-wrap flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-muted-foreground">
+              <div className="flex flex-wrap justify-center items-center gap-2.5">
                 <AppLogo variant="full" height={28} showTagline={false} />
                 <span className="text-border">|</span>
                 <span>نظام إدارة الموارد البشرية — إحدى منظومات مدار إكس ERP © {new Date().getFullYear()}</span>
@@ -103,11 +103,11 @@ export const AppLayout: React.FC = () => {
         </main>
 
         {/* Mobile Fast Navigation Bar (Classera Pulse Mobile) */}
-        <nav className="sticky bottom-0 z-30 flex items-center justify-around border-t border-border/80 bg-card/95 backdrop-blur-xl px-2 py-1.5 md:hidden shadow-lg select-none">
+        <nav className="shrink-0 sticky bottom-0 z-30 flex items-center justify-around border-t border-border/80 bg-card/95 backdrop-blur-xl px-2 py-1.5 md:hidden shadow-lg select-none">
           <button
             type="button"
             onClick={() => handleNavigate("/dashboard")}
-            className={`flex flex-col items-center gap-1 py-1 px-3 rounded-2xl transition-all cursor-pointer ${
+            className={`flex min-w-0 flex-1 flex-col items-center gap-1 py-1 px-0.5 rounded-2xl transition-all cursor-pointer ${
               pathname === "/dashboard"
                 ? "text-primary font-black scale-105"
                 : "text-muted-foreground hover:text-foreground font-semibold"
@@ -120,7 +120,7 @@ export const AppLayout: React.FC = () => {
           <button
             type="button"
             onClick={() => handleNavigate("/employees")}
-            className={`flex flex-col items-center gap-1 py-1 px-3 rounded-2xl transition-all cursor-pointer ${
+            className={`flex min-w-0 flex-1 flex-col items-center gap-1 py-1 px-0.5 rounded-2xl transition-all cursor-pointer ${
               pathname.startsWith("/employees")
                 ? "text-primary font-black scale-105"
                 : "text-muted-foreground hover:text-foreground font-semibold"
@@ -133,7 +133,7 @@ export const AppLayout: React.FC = () => {
           <button
             type="button"
             onClick={() => handleNavigate("/attendance")}
-            className={`flex flex-col items-center gap-1 py-1 px-3 rounded-2xl transition-all cursor-pointer ${
+            className={`flex min-w-0 flex-1 flex-col items-center gap-1 py-1 px-0.5 rounded-2xl transition-all cursor-pointer ${
               pathname.startsWith("/attendance")
                 ? "text-primary font-black scale-105"
                 : "text-muted-foreground hover:text-foreground font-semibold"
@@ -146,7 +146,7 @@ export const AppLayout: React.FC = () => {
           <button
             type="button"
             onClick={() => handleNavigate("/workflows")}
-            className={`relative flex flex-col items-center gap-1 py-1 px-3 rounded-2xl transition-all cursor-pointer ${
+            className={`relative flex min-w-0 flex-1 flex-col items-center gap-1 py-1 px-0.5 rounded-2xl transition-all cursor-pointer ${
               pathname.startsWith("/workflows")
                 ? "text-primary font-black scale-105"
                 : "text-muted-foreground hover:text-foreground font-semibold"
@@ -162,7 +162,7 @@ export const AppLayout: React.FC = () => {
           <button
             type="button"
             onClick={() => handleNavigate("/ess")}
-            className={`flex flex-col items-center gap-1 py-1 px-3 rounded-2xl transition-all cursor-pointer ${
+            className={`flex min-w-0 flex-1 flex-col items-center gap-1 py-1 px-0.5 rounded-2xl transition-all cursor-pointer ${
               pathname.startsWith("/ess")
                 ? "text-primary font-black scale-105"
                 : "text-muted-foreground hover:text-foreground font-semibold"

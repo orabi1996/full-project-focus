@@ -1,3 +1,4 @@
+import { sessionRequests } from "./session-requests";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { queryKeys } from "../query/query-keys";
@@ -110,7 +111,6 @@ export async function fetchApprovalChainsRecord(
   let query = (supabase as any)
     .from("approval_chains")
     .select("*")
-    .order("priority", { ascending: false })
     .order("created_at", { ascending: false });
 
   if (filters.status) {
@@ -421,7 +421,7 @@ export function useApprovalInbox(filters: WorkflowRequestFilters = {}) {
   const isLive = Boolean(session);
 
   return useQuery({
-    queryKey: queryKeys.workflow.inbox(filters as Record<string, unknown>),
+    queryKey: [...queryKeys.workflow.inbox(filters as Record<string, unknown>), session?.user.id],
     queryFn: async () => {
       if (!isLive) {
         return {
@@ -431,7 +431,7 @@ export function useApprovalInbox(filters: WorkflowRequestFilters = {}) {
           pageSize: filters.pageSize || 20,
         };
       }
-      return fetchWorkflowInboxRecord(filters);
+      return sessionRequests(session!.user.id, "inbox", filters);
     },
     enabled: isLive,
     staleTime: 30_000,
@@ -443,7 +443,7 @@ export function useMyRequests(filters: WorkflowRequestFilters = {}) {
   const isLive = Boolean(session);
 
   return useQuery({
-    queryKey: queryKeys.workflow.myRequests(filters as Record<string, unknown>),
+    queryKey: [...queryKeys.workflow.myRequests(filters as Record<string, unknown>), session?.user.id],
     queryFn: async () => {
       if (!isLive) {
         return {
@@ -453,7 +453,7 @@ export function useMyRequests(filters: WorkflowRequestFilters = {}) {
           pageSize: filters.pageSize || 20,
         };
       }
-      return fetchMyWorkflowRequestsRecord(filters);
+      return sessionRequests(session!.user.id, "mine", filters);
     },
     enabled: isLive,
     staleTime: 30_000,

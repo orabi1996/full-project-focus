@@ -228,7 +228,8 @@ export async function createSignedDownloadUrl(
   options?: SignedUrlOptions
 ): Promise<SignedUrlResult> {
   assertSafePath(objectPath);
-  const expiresIn = options?.expiresInSeconds ?? 300; // 5 minutes default
+  // Keep signed links short-lived: they cannot be revoked once issued.
+  const expiresIn = Math.min(Math.max(1, options?.expiresInSeconds ?? 60), 60);
   const expiresAt = Date.now() + expiresIn * 1000;
   const filename = objectPath.split('/').pop() || 'document';
 

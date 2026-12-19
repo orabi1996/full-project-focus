@@ -215,7 +215,7 @@ export const AttendanceExceptionsPanel: React.FC<Props> = ({ canManage }) => {
 
       {/* Resolve Exception Modal */}
       <Dialog open={Boolean(activeExceptionId)} onOpenChange={(open) => !open && setActiveExceptionId(null)}>
-        <DialogContent className="sm:max-w-md rounded-3xl" dir="rtl">
+        <DialogContent className="sm:max-w-md rounded-3xl p-6" dir="rtl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-foreground font-bold">
               <UserCheck className="h-5 w-5 text-primary" />
@@ -226,20 +226,22 @@ export const AttendanceExceptionsPanel: React.FC<Props> = ({ canManage }) => {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="py-2 space-y-2">
-            <label className="text-xs font-bold text-foreground block">
-              قرار وملاحظة المشرف *
-            </label>
-            <textarea
-              rows={3}
-              value={resolutionNote}
-              onChange={(e) => setResolutionNote(e.target.value)}
-              placeholder="اكتب مبرر الاعتماد (مثال: تم قبول العذر لوجود تكليف ميداني رسمي خارج المقر)…"
-              className="w-full p-3 rounded-2xl border border-border bg-background text-xs text-foreground focus:ring-2 focus:ring-primary/20 outline-none"
-            />
+          <div className="py-2 space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-foreground block">
+                قرار وملاحظة المشرف *
+              </label>
+              <textarea
+                rows={3}
+                value={resolutionNote}
+                onChange={(e) => setResolutionNote(e.target.value)}
+                placeholder="اكتب مبرر الاعتماد (مثال: تم قبول العذر لوجود تكليف ميداني رسمي خارج المقر)…"
+                className="w-full p-3 rounded-2xl border border-border bg-background text-xs text-foreground focus:ring-2 focus:ring-primary/20 outline-none"
+              />
+            </div>
           </div>
 
-          <DialogFooter className="gap-2 sm:justify-start pt-4">
+          <DialogFooter className="gap-2.5 sm:justify-start pt-4">
             <Button
               onClick={handleResolve}
               disabled={isSubmitting || !resolutionNote.trim()}

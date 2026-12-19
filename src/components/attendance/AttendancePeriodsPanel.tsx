@@ -273,7 +273,7 @@ export const AttendancePeriodsPanel: React.FC<Props> = ({ canManage }) => {
 
       {/* Close Period Confirmation Modal */}
       <Dialog open={isCloseModalOpen} onOpenChange={setIsCloseModalOpen}>
-        <DialogContent className="sm:max-w-md rounded-3xl" dir="rtl">
+        <DialogContent className="sm:max-w-md rounded-3xl p-6" dir="rtl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-foreground font-bold">
               <Lock className="h-5 w-5 text-emerald-600" />
@@ -284,7 +284,7 @@ export const AttendancePeriodsPanel: React.FC<Props> = ({ canManage }) => {
             </DialogDescription>
           </DialogHeader>
 
-          <DialogFooter className="gap-2 sm:justify-start pt-4">
+          <DialogFooter className="gap-2.5 sm:justify-start pt-4">
             <Button
               onClick={handleConfirmClose}
               disabled={isSubmitting}
@@ -305,7 +305,7 @@ export const AttendancePeriodsPanel: React.FC<Props> = ({ canManage }) => {
 
       {/* Reopen Period Confirmation Modal */}
       <Dialog open={isReopenModalOpen} onOpenChange={setIsReopenModalOpen}>
-        <DialogContent className="sm:max-w-md rounded-3xl" dir="rtl">
+        <DialogContent className="sm:max-w-md rounded-3xl p-6" dir="rtl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-foreground font-bold">
               <Unlock className="h-5 w-5 text-amber-600" />
@@ -316,20 +316,22 @@ export const AttendancePeriodsPanel: React.FC<Props> = ({ canManage }) => {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="py-2 space-y-2">
-            <label className="text-xs font-bold text-foreground block">
-              سبب إعادة فتح الدورة *
-            </label>
-            <textarea
-              rows={3}
-              value={reopenReason}
-              onChange={(e) => setReopenReason(e.target.value)}
-              placeholder="اكتب سبب إعادة الفتح (مثلاً: تصحيح ساعات عمل إضافي معتمدة متأخرة)…"
-              className="w-full p-3 rounded-2xl border border-border bg-background text-xs text-foreground focus:ring-2 focus:ring-primary/20 outline-none"
-            />
+          <div className="py-2 space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-foreground block">
+                سبب إعادة فتح الدورة *
+              </label>
+              <textarea
+                rows={3}
+                value={reopenReason}
+                onChange={(e) => setReopenReason(e.target.value)}
+                placeholder="اكتب سبب إعادة الفتح (مثلاً: تصحيح ساعات عمل إضافي معتمدة متأخرة)…"
+                className="w-full p-3 rounded-2xl border border-border bg-background text-xs text-foreground focus:ring-2 focus:ring-primary/20 outline-none"
+              />
+            </div>
           </div>
 
-          <DialogFooter className="gap-2 sm:justify-start pt-4">
+          <DialogFooter className="gap-2.5 sm:justify-start pt-4">
             <Button
               onClick={handleConfirmReopen}
               disabled={isSubmitting || !reopenReason.trim()}

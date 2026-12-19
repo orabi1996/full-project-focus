@@ -99,7 +99,7 @@ export const CreateShiftSwapModal: React.FC<CreateShiftSwapModalProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg rounded-3xl p-6">
+      <DialogContent dir="rtl" className="max-w-xl rounded-3xl p-6">
         <DialogHeader>
           <DialogTitle className="text-base font-black flex items-center gap-2">
             <ArrowLeftRight className="h-5 w-5 text-primary" />
@@ -201,17 +201,17 @@ export const CreateShiftSwapModal: React.FC<CreateShiftSwapModalProps> = ({
             </div>
           </div>
 
-          <div>
-            <Label className="text-xs font-bold">سبب طلب التبديل</Label>
+          <div className="space-y-1.5">
+            <Label className="block text-xs font-bold">سبب طلب التبديل</Label>
             <Input
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="مثال: ظرف شخصي طارئ، تغطية مهمة عمل خارجية..."
-              className="mt-1 text-xs"
+              className="text-xs"
             />
           </div>
 
-          <DialogFooter className="gap-2 sm:gap-0 pt-2">
+          <DialogFooter className="gap-2.5 pt-3">
             <Button
               type="button"
               variant="outline"

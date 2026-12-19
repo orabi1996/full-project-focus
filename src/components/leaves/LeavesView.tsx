@@ -17,6 +17,7 @@ import {
   Paperclip,
   RotateCcw,
   Search,
+  Sparkles,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -55,6 +56,136 @@ import {
   isValidTimezone,
 } from "../../lib/utils/timezone-dates";
 import type { ServiceRequest, EmployeeDirectoryItem } from "../../types";
+
+interface LeaveTypePreset {
+  id: string;
+  chipLabel: string;
+  nameAr: string;
+  days: number;
+  isPaid: boolean;
+  deductWorkingDaysOnly: boolean;
+  allowHalfDay: boolean;
+  allowNegative: boolean;
+  requiresAttachment: boolean;
+  accrualMethod: "yearly_frontloaded" | "monthly_accrual" | "contract_anniversary";
+  carryoverLimit: number;
+  carryoverExpiryMonths: number;
+}
+
+const LEAVE_TYPE_PRESETS: LeaveTypePreset[] = [
+  {
+    id: "annual-21",
+    chipLabel: "إجازة سنوية قياسية (21 يوماً)",
+    nameAr: "إجازة سنوية قياسية",
+    days: 21,
+    isPaid: true,
+    deductWorkingDaysOnly: true,
+    allowHalfDay: true,
+    allowNegative: false,
+    requiresAttachment: false,
+    accrualMethod: "yearly_frontloaded",
+    carryoverLimit: 5,
+    carryoverExpiryMonths: 3,
+  },
+  {
+    id: "annual-30",
+    chipLabel: "إجازة سنوية متقدمة (30 يوماً)",
+    nameAr: "إجازة سنوية متقدمة",
+    days: 30,
+    isPaid: true,
+    deductWorkingDaysOnly: true,
+    allowHalfDay: true,
+    allowNegative: false,
+    requiresAttachment: false,
+    accrualMethod: "yearly_frontloaded",
+    carryoverLimit: 10,
+    carryoverExpiryMonths: 6,
+  },
+  {
+    id: "sick-30",
+    chipLabel: "إجازة مرضية (30 يوماً)",
+    nameAr: "إجازة مرضية",
+    days: 30,
+    isPaid: true,
+    deductWorkingDaysOnly: false,
+    allowHalfDay: false,
+    allowNegative: false,
+    requiresAttachment: true,
+    accrualMethod: "yearly_frontloaded",
+    carryoverLimit: 0,
+    carryoverExpiryMonths: 0,
+  },
+  {
+    id: "marriage-5",
+    chipLabel: "إجازة زواج (5 أيام)",
+    nameAr: "إجازة زواج",
+    days: 5,
+    isPaid: true,
+    deductWorkingDaysOnly: false,
+    allowHalfDay: false,
+    allowNegative: false,
+    requiresAttachment: true,
+    accrualMethod: "yearly_frontloaded",
+    carryoverLimit: 0,
+    carryoverExpiryMonths: 0,
+  },
+  {
+    id: "bereavement-5",
+    chipLabel: "إجازة وفاة (5 أيام)",
+    nameAr: "إجازة وفاة",
+    days: 5,
+    isPaid: true,
+    deductWorkingDaysOnly: false,
+    allowHalfDay: false,
+    allowNegative: false,
+    requiresAttachment: true,
+    accrualMethod: "yearly_frontloaded",
+    carryoverLimit: 0,
+    carryoverExpiryMonths: 0,
+  },
+  {
+    id: "maternity-84",
+    chipLabel: "إجازة أمومة/وضع (84 يوماً)",
+    nameAr: "إجازة أمومة/وضع",
+    days: 84,
+    isPaid: true,
+    deductWorkingDaysOnly: false,
+    allowHalfDay: false,
+    allowNegative: false,
+    requiresAttachment: true,
+    accrualMethod: "yearly_frontloaded",
+    carryoverLimit: 0,
+    carryoverExpiryMonths: 0,
+  },
+  {
+    id: "hajj-10",
+    chipLabel: "إجازة حج (10 أيام)",
+    nameAr: "إجازة حج",
+    days: 10,
+    isPaid: true,
+    deductWorkingDaysOnly: false,
+    allowHalfDay: false,
+    allowNegative: false,
+    requiresAttachment: true,
+    accrualMethod: "yearly_frontloaded",
+    carryoverLimit: 0,
+    carryoverExpiryMonths: 0,
+  },
+  {
+    id: "unpaid-30",
+    chipLabel: "إجازة بدون أجر (30 يوماً)",
+    nameAr: "إجازة بدون أجر",
+    days: 30,
+    isPaid: false,
+    deductWorkingDaysOnly: false,
+    allowHalfDay: false,
+    allowNegative: true,
+    requiresAttachment: false,
+    accrualMethod: "yearly_frontloaded",
+    carryoverLimit: 0,
+    carryoverExpiryMonths: 0,
+  },
+];
 
 export const LeavesView: React.FC = () => {
   const navigate = useNavigate();
@@ -223,6 +354,21 @@ export const LeavesView: React.FC = () => {
   >("");
   const [newTypeCarryoverLimit, setNewTypeCarryoverLimit] = useState<number | "">("");
   const [newTypeCarryoverExpiryMonths, setNewTypeCarryoverExpiryMonths] = useState<number | "">("");
+  const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null);
+
+  const applyLeaveTypePreset = (preset: LeaveTypePreset) => {
+    setSelectedPresetId(preset.id);
+    setNewTypeName(preset.nameAr);
+    setNewTypeDays(preset.days);
+    setNewTypePaid(preset.isPaid);
+    setNewTypeDeductWorkingDaysOnly(preset.deductWorkingDaysOnly);
+    setNewTypeAllowHalfDay(preset.allowHalfDay);
+    setNewTypeAllowNegative(preset.allowNegative);
+    setNewTypeRequiresAttachment(preset.requiresAttachment);
+    setNewTypeAccrualMethod(preset.accrualMethod);
+    setNewTypeCarryoverLimit(preset.carryoverLimit);
+    setNewTypeCarryoverExpiryMonths(preset.carryoverExpiryMonths);
+  };
 
   // Adjust Balance State - Searchable employee directory query (admin only)
   const [adjustEmpId, setAdjustEmpId] = useState("");
@@ -567,6 +713,7 @@ export const LeavesView: React.FC = () => {
         setNewTypeAccrualMethod("");
         setNewTypeCarryoverLimit("");
         setNewTypeCarryoverExpiryMonths("");
+        setSelectedPresetId(null);
       }
     } finally {
       setIsCreatingType(false);
@@ -1345,110 +1492,149 @@ export const LeavesView: React.FC = () => {
 
       {/* Apply Leave Modal */}
       <Dialog open={isApplyModalOpen} onOpenChange={setIsApplyModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
-          <DialogHeader>
-            <DialogTitle className="text-base font-black flex items-center gap-2">
-              <CalendarDays className="h-5 w-5 text-primary" />
+        <DialogContent dir="rtl" className="max-w-xl rounded-3xl p-6">
+          <DialogHeader className="text-right sm:text-right ps-7 space-y-1.5 border-b border-border/60 pb-4">
+            <DialogTitle className="text-base font-black flex items-center gap-2.5 text-foreground">
+              <span className="h-9 w-9 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <CalendarDays className="h-5 w-5" />
+              </span>
               {t.leaves.applyLeave}
             </DialogTitle>
-            <DialogDescription className="text-xs font-medium">
-              سيتم فحص رصيدك المتاح وحجزه وإرسال الطلب لسلسلة الموافقات
+            <DialogDescription className="text-xs font-medium text-muted-foreground">
+              سيتم فحص رصيدك المتاح وحجزه وإرسال الطلب تلقائياً عبر سلسلة الموافقات المعتمدة
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3.5 text-xs py-2">
-            <div className="space-y-1.5">
-              <label className="font-bold">نوع الإجازة *</label>
-              <select
-                value={selectedTypeId}
-                onChange={(e) => setSelectedTypeId(e.target.value)}
-                className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 font-semibold"
-              >
-                {leaveTypes.map((lt) => (
-                  <option key={lt.id} value={lt.id}>
-                    {lt.nameAr}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div className="space-y-4 text-xs py-1">
+            {/* Leave Type & Available Balance */}
+            <div className="rounded-2xl border border-border/60 bg-muted/15 p-4 space-y-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                <div className="space-y-1.5">
+                  <label className="font-bold text-foreground block">نوع الإجازة *</label>
+                  <select
+                    value={selectedTypeId}
+                    onChange={(e) => setSelectedTypeId(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 text-xs focus:outline-none focus:ring-2 focus:ring-primary/40 font-semibold"
+                  >
+                    {leaveTypes.map((lt) => (
+                      <option key={lt.id} value={lt.id}>
+                        {lt.nameAr}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-            {selectedBalance && (
-              <div className="rounded-2xl border border-border/60 bg-muted/20 p-3 flex justify-between text-xs font-semibold">
-                <span>رصيدك المتاح حالياً:</span>
-                <span className="text-emerald-600 font-black font-mono">
-                  {selectedBalance.availableBalance} يوم
-                </span>
+                {selectedBalance ? (
+                  <div className="h-10 rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-3.5 flex items-center justify-between text-xs font-semibold">
+                    <span className="text-muted-foreground">رصيدك المتاح حالياً:</span>
+                    <span className="text-emerald-600 font-black font-mono text-sm">
+                      {selectedBalance.availableBalance} يوم
+                    </span>
+                  </div>
+                ) : (
+                  <div className="h-10 rounded-xl border border-border/60 bg-card/60 px-3.5 flex items-center justify-between text-xs text-muted-foreground">
+                    <span>الرصيد المتاح:</span>
+                    <span className="font-semibold">—</span>
+                  </div>
+                )}
               </div>
-            )}
 
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1.5">
-                <label className="font-bold">من تاريخ *</label>
-                <input
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="font-bold">إلى تاريخ *</label>
-                <input
-                  type="date"
-                  value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
-                  className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 pt-0.5">
-              <input
-                type="checkbox"
-                id="halfDayCheck"
-                checked={isHalfDay}
-                onChange={(e) => setIsHalfDay(e.target.checked)}
-                className="rounded text-primary h-4 w-4"
-              />
-              <label htmlFor="halfDayCheck" className="text-xs font-bold text-foreground cursor-pointer">
-                إجازة نصف يوم (0.5 يوم عمل)
-              </label>
-            </div>
-
-            {isHalfDay && (
-              <div className="space-y-1.5 pl-4 border-r-2 border-primary/40">
-                <label className="font-bold">الفترة الزمنية لنصف اليوم</label>
-                <div className="flex gap-4">
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="halfDayPeriod"
-                      value="first_half"
-                      checked={halfDayPeriod === "first_half"}
-                      onChange={() => setHalfDayPeriod("first_half")}
-                    />
-                    النصف الأول (صباحي)
-                  </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="halfDayPeriod"
-                      value="second_half"
-                      checked={halfDayPeriod === "second_half"}
-                      onChange={() => setHalfDayPeriod("second_half")}
-                    />
-                    النصف الثاني (مسائي)
-                  </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="font-bold text-foreground block">من تاريخ *</label>
+                  <input
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="font-bold text-foreground block">إلى تاريخ *</label>
+                  <input
+                    type="date"
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
                 </div>
               </div>
-            )}
+
+              <div className="space-y-2.5 pt-1">
+                <label
+                  htmlFor="halfDayCheck"
+                  className="inline-flex items-center gap-2.5 text-xs font-bold text-foreground cursor-pointer select-none"
+                >
+                  <input
+                    type="checkbox"
+                    id="halfDayCheck"
+                    checked={isHalfDay}
+                    onChange={(e) => setIsHalfDay(e.target.checked)}
+                    className="rounded border-border text-primary h-4 w-4 accent-primary cursor-pointer"
+                  />
+                  إجازة نصف يوم (0.5 يوم عمل)
+                </label>
+
+                {isHalfDay && (
+                  <div className="space-y-2 ps-4 border-s-2 border-primary/40">
+                    <span className="font-bold text-muted-foreground block">الفترة الزمنية لنصف اليوم</span>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label
+                        className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs transition-all cursor-pointer select-none ${
+                          halfDayPeriod === "first_half"
+                            ? "border-primary bg-primary/10 text-primary font-bold shadow-xs"
+                            : "border-border/70 bg-card text-muted-foreground hover:border-primary/40 hover:bg-muted/40 font-medium"
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="halfDayPeriod"
+                          value="first_half"
+                          checked={halfDayPeriod === "first_half"}
+                          onChange={() => setHalfDayPeriod("first_half")}
+                          className="sr-only"
+                        />
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            halfDayPeriod === "first_half" ? "bg-primary" : "bg-border"
+                          }`}
+                        />
+                        النصف الأول (صباحي)
+                      </label>
+                      <label
+                        className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs transition-all cursor-pointer select-none ${
+                          halfDayPeriod === "second_half"
+                            ? "border-primary bg-primary/10 text-primary font-bold shadow-xs"
+                            : "border-border/70 bg-card text-muted-foreground hover:border-primary/40 hover:bg-muted/40 font-medium"
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="halfDayPeriod"
+                          value="second_half"
+                          checked={halfDayPeriod === "second_half"}
+                          onChange={() => setHalfDayPeriod("second_half")}
+                          className="sr-only"
+                        />
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            halfDayPeriod === "second_half" ? "bg-primary" : "bg-border"
+                          }`}
+                        />
+                        النصف الثاني (مسائي)
+                      </label>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
 
             {/* Computed Working Days Preview */}
-            <div className="rounded-2xl border border-border/60 bg-muted/20 p-3.5 space-y-1">
-              <div className="flex justify-between items-center text-xs">
+            <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 space-y-1.5">
+              <div className="flex justify-between items-center text-xs gap-2">
                 <span className="font-bold text-foreground">أيام العمل الفعلية المستحقة للخصم:</span>
                 {isCalculatingDays ? (
-                  <span className="text-muted-foreground animate-pulse">جاري الحساب...</span>
+                  <span className="text-muted-foreground animate-pulse font-semibold">جاري الحساب...</span>
                 ) : calculatedWorkingDays !== null ? (
                   <span className="font-black text-primary font-mono text-sm font-tabular-nums">
                     {calculatedWorkingDays} {calculatedWorkingDays === 1 ? "يوم" : "أيام"}
@@ -1457,58 +1643,67 @@ export const LeavesView: React.FC = () => {
                   <span className="text-muted-foreground font-medium">حدد التواريخ لاحتساب الأيام</span>
                 )}
               </div>
-              <p className="text-[10px] text-muted-foreground">
+              <p className="text-[11px] text-muted-foreground leading-relaxed">
                 يتم احتساب أيام العمل تلقائياً مع استبعاد العطلات الرسمية وأيام الراحة الأسبوعية.
               </p>
             </div>
 
             {/* Attachment upload when required */}
             {selectedLeaveType?.requiresAttachment && (
-              <div className="space-y-1.5 rounded-2xl border border-border/60 bg-muted/20 p-3.5">
-                <div className="flex items-center justify-between">
+              <div className="space-y-2 rounded-2xl border border-border/60 bg-muted/15 p-4">
+                <div className="flex items-center justify-between gap-2">
                   <label className="font-bold text-foreground flex items-center gap-1.5">
                     <Paperclip className="h-4 w-4 text-primary" />
                     المرفق / التقرير المطلوب *
                   </label>
                   {isUploadingAttachment && (
-                    <span className="text-[10px] text-muted-foreground animate-pulse">جاري الرفع والتجهيز...</span>
+                    <span className="text-[11px] text-muted-foreground animate-pulse">جاري الرفع والتجهيز...</span>
                   )}
                 </div>
                 <input
                   type="file"
                   onChange={handleFileChange}
                   accept=".pdf,.png,.jpg,.jpeg,.webp"
-                  className="w-full text-xs file:mr-2 file:py-1 file:px-3 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-primary file:text-primary-foreground hover:file:bg-primary/90 cursor-pointer"
+                  className="w-full text-xs file:me-3 file:py-1.5 file:px-3.5 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-primary file:text-primary-foreground hover:file:bg-primary/90 cursor-pointer"
                 />
                 {stagedFileName && (
-                  <p className="text-[11px] text-emerald-600 font-bold mt-1">
+                  <p className="text-[11px] text-emerald-600 font-bold">
                     ✓ تم تجهيز الملف: {stagedFileName}
                   </p>
                 )}
-                <p className="text-[10px] text-muted-foreground">
+                <p className="text-[11px] text-muted-foreground">
                   يتطلب هذا النوع إرفاق تقرير طبي أو إثبات رسمي معتمد.
                 </p>
               </div>
             )}
 
             <div className="space-y-1.5">
-              <label className="font-bold">سبب الإجازة *</label>
+              <label className="font-bold text-foreground block">سبب الإجازة *</label>
               <textarea
-                rows={2}
+                rows={3}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
-                placeholder="اكتب سبب طلب الإجازة..."
-                className="w-full rounded-2xl border border-border/80 bg-muted/40 p-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                placeholder="اكتب سبب طلب الإجازة وأي تفاصيل مهمة للمعتمد..."
+                className="w-full rounded-2xl border border-border/80 bg-muted/25 p-3.5 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 leading-relaxed"
               />
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:space-x-0 border-t border-border/60 pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsApplyModalOpen(false)}
+              className="rounded-full text-xs font-bold px-5 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               onClick={handleApply}
               disabled={isSaving || isCalculatingDays || calculatedWorkingDays === null || calculatedWorkingDays <= 0}
-              className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-5 h-9"
+              className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-6 h-9"
             >
               تأكيد وحجز الرصيد
             </Button>
@@ -1518,206 +1713,452 @@ export const LeavesView: React.FC = () => {
 
       {/* Add Leave Type Modal */}
       <Dialog open={isAddTypeModalOpen} onOpenChange={setIsAddTypeModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
-          <DialogHeader>
-            <DialogTitle className="text-base font-black flex items-center gap-2">
-              <Settings className="h-5 w-5 text-primary" />
+        <DialogContent dir="rtl" className="max-w-2xl rounded-3xl p-6">
+          <DialogHeader className="text-right sm:text-right ps-7 space-y-1.5 border-b border-border/60 pb-4">
+            <DialogTitle className="text-base font-black flex items-center gap-2.5 text-foreground">
+              <span className="h-9 w-9 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <Settings className="h-5 w-5" />
+              </span>
               إضافة نوع إجازة وسياسة جديدة
             </DialogTitle>
-            <DialogDescription className="text-xs font-medium">
-              تحديد الاستحقاق السنوي وطريقة الاحتساب والقيود
+            <DialogDescription className="text-xs font-medium text-muted-foreground">
+              تحديد الاستحقاق السنوي وسياسة الترحيل وضوابط الاحتساب بوضوح قبل الحفظ
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3.5 text-xs py-2">
-            <div className="space-y-1.5">
-              <label className="font-bold">اسم نوع الإجازة *</label>
-              <input
-                type="text"
-                value={newTypeName}
-                onChange={(e) => setNewTypeName(e.target.value)}
-                placeholder="مثال: إجازة أداء الامتحانات الدراسية"
-                className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-              />
+          <div className="space-y-4 text-xs py-1">
+            {/* Quick Labor Law Presets Bar */}
+            <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="font-black text-foreground flex items-center gap-1.5">
+                  <Sparkles className="h-4 w-4 text-primary" />
+                  قوالب جاهزة وفق نظام العمل (تعبئة سريعة للمراجعة)
+                </span>
+                <span className="text-[11px] text-muted-foreground font-medium">
+                  اختر قالباً لتعبئة الحقول ومراجعتها قبل الحفظ
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {LEAVE_TYPE_PRESETS.map((preset) => {
+                  const isActive = selectedPresetId === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => applyLeaveTypePreset(preset)}
+                      className={`rounded-full border px-3 py-1.5 text-[11px] transition-all cursor-pointer ${
+                        isActive
+                          ? "border-primary bg-primary text-primary-foreground font-bold shadow-xs"
+                          : "border-border/70 bg-card text-foreground hover:border-primary/50 hover:bg-primary/10 hover:text-primary font-semibold"
+                      }`}
+                    >
+                      {preset.chipLabel}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="space-y-1.5">
-              <label className="font-bold">الاستحقاق السنوي (أيام) *</label>
-              <input
-                type="number"
-                value={newTypeDays}
-                placeholder="مثال: 21"
-                onChange={(e) => setNewTypeDays(e.target.value === "" ? "" : Number(e.target.value))}
-                className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="font-bold">الحد الأقصى لترحيل الأيام سنوياً *</label>
-              <input
-                type="number"
-                value={newTypeCarryoverLimit}
-                placeholder="مثال: 5 (أو 0 لعدم الترحيل)"
-                onChange={(e) => setNewTypeCarryoverLimit(e.target.value === "" ? "" : Number(e.target.value))}
-                className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="font-bold">مدة صلاحية الرصيد المرحل (بالأشهر) *</label>
-              <input
-                type="number"
-                value={newTypeCarryoverExpiryMonths}
-                placeholder="مثال: 3 (أو 0 لعدم إنهاء الصلاحية)"
-                onChange={(e) =>
-                  setNewTypeCarryoverExpiryMonths(e.target.value === "" ? "" : Number(e.target.value))
-                }
-                className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="font-bold">طريقة الاستحقاق (Accrual Method) *</label>
-              <select
-                value={newTypeAccrualMethod}
-                onChange={(e) =>
-                  setNewTypeAccrualMethod(
-                    e.target.value as "yearly_frontloaded" | "monthly_accrual" | "contract_anniversary" | "",
-                  )
-                }
-                className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 font-semibold"
-              >
-                <option value="">-- اختر طريقة الاستحقاق --</option>
-                <option value="yearly_frontloaded">سنوي مقدماً (Yearly Frontloaded)</option>
-                <option value="monthly_accrual">استحقاق شهري دوري (Monthly Accrual)</option>
-                <option value="contract_anniversary">تاريخ ذكرى العقد (Contract Anniversary)</option>
-              </select>
-            </div>
-            <div className="space-y-2 pt-1 border-t border-border/60">
-              <div className="space-y-1">
-                <label className="font-bold">طريقة احتساب الخصم *</label>
-                <div className="flex gap-4">
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="newTypeDeductWorkingDaysOnly"
-                      checked={newTypeDeductWorkingDaysOnly === true}
-                      onChange={() => setNewTypeDeductWorkingDaysOnly(true)}
-                    />
-                    أيام العمل الفعلية فقط (نعم)
-                  </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="newTypeDeductWorkingDaysOnly"
-                      checked={newTypeDeductWorkingDaysOnly === false}
-                      onChange={() => setNewTypeDeductWorkingDaysOnly(false)}
-                    />
-                    الأيام التقويمية كاملة (لا)
-                  </label>
-                </div>
+
+            {/* Section 1: Basic Info & Entitlement */}
+            <div className="rounded-2xl border border-border/60 bg-muted/15 p-4 space-y-3.5">
+              <div className="flex items-center gap-2">
+                <span className="h-5 w-5 rounded-full bg-primary/15 text-primary text-[11px] font-black flex items-center justify-center">
+                  1
+                </span>
+                <h3 className="text-xs font-black text-foreground">البيانات الأساسية والاستحقاق</h3>
               </div>
 
-              <div className="space-y-1">
-                <label className="font-bold">حالة الأجر *</label>
-                <div className="flex gap-4">
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="newTypePaid"
-                      checked={newTypePaid === true}
-                      onChange={() => setNewTypePaid(true)}
-                    />
-                    مدفوعة الأجر (Paid)
-                  </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="newTypePaid"
-                      checked={newTypePaid === false}
-                      onChange={() => setNewTypePaid(false)}
-                    />
-                    بدون أجر (Unpaid)
-                  </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5 sm:col-span-2">
+                  <label className="font-bold text-foreground block">اسم نوع الإجازة *</label>
+                  <input
+                    type="text"
+                    value={newTypeName}
+                    onChange={(e) => {
+                      setNewTypeName(e.target.value);
+                      setSelectedPresetId(null);
+                    }}
+                    placeholder="مثال: إجازة أداء الامتحانات الدراسية"
+                    className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 text-xs focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="font-bold text-foreground block">الاستحقاق السنوي (أيام) *</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={newTypeDays}
+                    placeholder="مثال: 21"
+                    onChange={(e) => {
+                      setNewTypeDays(e.target.value === "" ? "" : Number(e.target.value));
+                      setSelectedPresetId(null);
+                    }}
+                    className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="font-bold text-foreground block">طريقة الاستحقاق *</label>
+                  <select
+                    value={newTypeAccrualMethod}
+                    onChange={(e) => {
+                      setNewTypeAccrualMethod(
+                        e.target.value as "yearly_frontloaded" | "monthly_accrual" | "contract_anniversary" | "",
+                      );
+                      setSelectedPresetId(null);
+                    }}
+                    className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 text-xs focus:outline-none focus:ring-2 focus:ring-primary/40 font-semibold"
+                  >
+                    <option value="">-- اختر طريقة الاستحقاق --</option>
+                    <option value="yearly_frontloaded">سنوي مقدماً (بداية السنة)</option>
+                    <option value="monthly_accrual">استحقاق شهري دوري</option>
+                    <option value="contract_anniversary">تاريخ ذكرى العقد</option>
+                  </select>
                 </div>
               </div>
+            </div>
 
-              <div className="space-y-1">
-                <label className="font-bold">إمكانية تقديم نصف يوم *</label>
-                <div className="flex gap-4">
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="newTypeHalfDay"
-                      checked={newTypeAllowHalfDay === true}
-                      onChange={() => setNewTypeAllowHalfDay(true)}
-                    />
-                    مسموح
-                  </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="newTypeHalfDay"
-                      checked={newTypeAllowHalfDay === false}
-                      onChange={() => setNewTypeAllowHalfDay(false)}
-                    />
-                    غير مسموح
-                  </label>
-                </div>
+            {/* Section 2: Carryover & Balance Expiry */}
+            <div className="rounded-2xl border border-border/60 bg-muted/15 p-4 space-y-3.5">
+              <div className="flex items-center gap-2">
+                <span className="h-5 w-5 rounded-full bg-primary/15 text-primary text-[11px] font-black flex items-center justify-center">
+                  2
+                </span>
+                <h3 className="text-xs font-black text-foreground">سياسة الترحيل وصلاحية الرصيد</h3>
               </div>
 
-              <div className="space-y-1">
-                <label className="font-bold">إمكانية الرصيد السالب (سلفة إجازات) *</label>
-                <div className="flex gap-4">
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="newTypeNegative"
-                      checked={newTypeAllowNegative === true}
-                      onChange={() => setNewTypeAllowNegative(true)}
-                    />
-                    مسموح
-                  </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="newTypeNegative"
-                      checked={newTypeAllowNegative === false}
-                      onChange={() => setNewTypeAllowNegative(false)}
-                    />
-                    غير مسموح
-                  </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="font-bold text-foreground block">الحد الأقصى لترحيل الأيام سنوياً *</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={newTypeCarryoverLimit}
+                    placeholder="مثال: 5 (أو 0 لعدم الترحيل)"
+                    onChange={(e) => {
+                      setNewTypeCarryoverLimit(e.target.value === "" ? "" : Number(e.target.value));
+                      setSelectedPresetId(null);
+                    }}
+                    className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="font-bold text-foreground block">مدة صلاحية الرصيد المرحل (بالأشهر) *</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={newTypeCarryoverExpiryMonths}
+                    placeholder="مثال: 3 (أو 0 لعدم إنهاء الصلاحية)"
+                    onChange={(e) => {
+                      setNewTypeCarryoverExpiryMonths(e.target.value === "" ? "" : Number(e.target.value));
+                      setSelectedPresetId(null);
+                    }}
+                    className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
                 </div>
               </div>
+            </div>
 
-              <div className="space-y-1">
-                <label className="font-bold">إلزامية إرفاق مستند أو تقرير رسمي *</label>
-                <div className="flex gap-4">
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="newTypeAttachment"
-                      checked={newTypeRequiresAttachment === true}
-                      onChange={() => setNewTypeRequiresAttachment(true)}
-                    />
-                    إلزامي
-                  </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="newTypeAttachment"
-                      checked={newTypeRequiresAttachment === false}
-                      onChange={() => setNewTypeRequiresAttachment(false)}
-                    />
-                    اختياري / غير إلزامي
-                  </label>
+            {/* Section 3: Calculation Rules & Controls */}
+            <div className="rounded-2xl border border-border/60 bg-muted/15 p-4 space-y-3.5">
+              <div className="flex items-center gap-2">
+                <span className="h-5 w-5 rounded-full bg-primary/15 text-primary text-[11px] font-black flex items-center justify-center">
+                  3
+                </span>
+                <h3 className="text-xs font-black text-foreground">قواعد وضوابط الاحتساب</h3>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2 sm:col-span-2">
+                  <label className="font-bold text-foreground block">طريقة احتساب الخصم *</label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label
+                      className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs transition-all cursor-pointer select-none text-center ${
+                        newTypeDeductWorkingDaysOnly === true
+                          ? "border-primary bg-primary/10 text-primary font-bold shadow-xs"
+                          : "border-border/70 bg-card text-muted-foreground hover:border-primary/40 hover:bg-muted/40 font-medium"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="newTypeDeductWorkingDaysOnly"
+                        checked={newTypeDeductWorkingDaysOnly === true}
+                        onChange={() => {
+                          setNewTypeDeductWorkingDaysOnly(true);
+                          setSelectedPresetId(null);
+                        }}
+                        className="sr-only"
+                      />
+                      <span
+                        className={`h-2 w-2 rounded-full shrink-0 ${
+                          newTypeDeductWorkingDaysOnly === true ? "bg-primary" : "bg-border"
+                        }`}
+                      />
+                      أيام العمل الفعلية فقط (نعم)
+                    </label>
+                    <label
+                      className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs transition-all cursor-pointer select-none text-center ${
+                        newTypeDeductWorkingDaysOnly === false
+                          ? "border-primary bg-primary/10 text-primary font-bold shadow-xs"
+                          : "border-border/70 bg-card text-muted-foreground hover:border-primary/40 hover:bg-muted/40 font-medium"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="newTypeDeductWorkingDaysOnly"
+                        checked={newTypeDeductWorkingDaysOnly === false}
+                        onChange={() => {
+                          setNewTypeDeductWorkingDaysOnly(false);
+                          setSelectedPresetId(null);
+                        }}
+                        className="sr-only"
+                      />
+                      <span
+                        className={`h-2 w-2 rounded-full shrink-0 ${
+                          newTypeDeductWorkingDaysOnly === false ? "bg-primary" : "bg-border"
+                        }`}
+                      />
+                      الأيام التقويمية كاملة (لا)
+                    </label>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="font-bold text-foreground block">حالة الأجر *</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label
+                      className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs transition-all cursor-pointer select-none text-center ${
+                        newTypePaid === true
+                          ? "border-primary bg-primary/10 text-primary font-bold shadow-xs"
+                          : "border-border/70 bg-card text-muted-foreground hover:border-primary/40 hover:bg-muted/40 font-medium"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="newTypePaid"
+                        checked={newTypePaid === true}
+                        onChange={() => {
+                          setNewTypePaid(true);
+                          setSelectedPresetId(null);
+                        }}
+                        className="sr-only"
+                      />
+                      <span
+                        className={`h-2 w-2 rounded-full shrink-0 ${
+                          newTypePaid === true ? "bg-primary" : "bg-border"
+                        }`}
+                      />
+                      مدفوعة الأجر
+                    </label>
+                    <label
+                      className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs transition-all cursor-pointer select-none text-center ${
+                        newTypePaid === false
+                          ? "border-primary bg-primary/10 text-primary font-bold shadow-xs"
+                          : "border-border/70 bg-card text-muted-foreground hover:border-primary/40 hover:bg-muted/40 font-medium"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="newTypePaid"
+                        checked={newTypePaid === false}
+                        onChange={() => {
+                          setNewTypePaid(false);
+                          setSelectedPresetId(null);
+                        }}
+                        className="sr-only"
+                      />
+                      <span
+                        className={`h-2 w-2 rounded-full shrink-0 ${
+                          newTypePaid === false ? "bg-primary" : "bg-border"
+                        }`}
+                      />
+                      بدون أجر
+                    </label>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="font-bold text-foreground block">إمكانية تقديم نصف يوم *</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label
+                      className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs transition-all cursor-pointer select-none text-center ${
+                        newTypeAllowHalfDay === true
+                          ? "border-primary bg-primary/10 text-primary font-bold shadow-xs"
+                          : "border-border/70 bg-card text-muted-foreground hover:border-primary/40 hover:bg-muted/40 font-medium"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="newTypeHalfDay"
+                        checked={newTypeAllowHalfDay === true}
+                        onChange={() => {
+                          setNewTypeAllowHalfDay(true);
+                          setSelectedPresetId(null);
+                        }}
+                        className="sr-only"
+                      />
+                      <span
+                        className={`h-2 w-2 rounded-full shrink-0 ${
+                          newTypeAllowHalfDay === true ? "bg-primary" : "bg-border"
+                        }`}
+                      />
+                      مسموح
+                    </label>
+                    <label
+                      className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs transition-all cursor-pointer select-none text-center ${
+                        newTypeAllowHalfDay === false
+                          ? "border-primary bg-primary/10 text-primary font-bold shadow-xs"
+                          : "border-border/70 bg-card text-muted-foreground hover:border-primary/40 hover:bg-muted/40 font-medium"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="newTypeHalfDay"
+                        checked={newTypeAllowHalfDay === false}
+                        onChange={() => {
+                          setNewTypeAllowHalfDay(false);
+                          setSelectedPresetId(null);
+                        }}
+                        className="sr-only"
+                      />
+                      <span
+                        className={`h-2 w-2 rounded-full shrink-0 ${
+                          newTypeAllowHalfDay === false ? "bg-primary" : "bg-border"
+                        }`}
+                      />
+                      غير مسموح
+                    </label>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="font-bold text-foreground block">إمكانية الرصيد السالب (سلفة إجازات) *</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label
+                      className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs transition-all cursor-pointer select-none text-center ${
+                        newTypeAllowNegative === true
+                          ? "border-primary bg-primary/10 text-primary font-bold shadow-xs"
+                          : "border-border/70 bg-card text-muted-foreground hover:border-primary/40 hover:bg-muted/40 font-medium"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="newTypeNegative"
+                        checked={newTypeAllowNegative === true}
+                        onChange={() => {
+                          setNewTypeAllowNegative(true);
+                          setSelectedPresetId(null);
+                        }}
+                        className="sr-only"
+                      />
+                      <span
+                        className={`h-2 w-2 rounded-full shrink-0 ${
+                          newTypeAllowNegative === true ? "bg-primary" : "bg-border"
+                        }`}
+                      />
+                      مسموح
+                    </label>
+                    <label
+                      className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs transition-all cursor-pointer select-none text-center ${
+                        newTypeAllowNegative === false
+                          ? "border-primary bg-primary/10 text-primary font-bold shadow-xs"
+                          : "border-border/70 bg-card text-muted-foreground hover:border-primary/40 hover:bg-muted/40 font-medium"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="newTypeNegative"
+                        checked={newTypeAllowNegative === false}
+                        onChange={() => {
+                          setNewTypeAllowNegative(false);
+                          setSelectedPresetId(null);
+                        }}
+                        className="sr-only"
+                      />
+                      <span
+                        className={`h-2 w-2 rounded-full shrink-0 ${
+                          newTypeAllowNegative === false ? "bg-primary" : "bg-border"
+                        }`}
+                      />
+                      غير مسموح
+                    </label>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="font-bold text-foreground block">إلزامية إرفاق مستند أو تقرير رسمي *</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label
+                      className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs transition-all cursor-pointer select-none text-center ${
+                        newTypeRequiresAttachment === true
+                          ? "border-primary bg-primary/10 text-primary font-bold shadow-xs"
+                          : "border-border/70 bg-card text-muted-foreground hover:border-primary/40 hover:bg-muted/40 font-medium"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="newTypeAttachment"
+                        checked={newTypeRequiresAttachment === true}
+                        onChange={() => {
+                          setNewTypeRequiresAttachment(true);
+                          setSelectedPresetId(null);
+                        }}
+                        className="sr-only"
+                      />
+                      <span
+                        className={`h-2 w-2 rounded-full shrink-0 ${
+                          newTypeRequiresAttachment === true ? "bg-primary" : "bg-border"
+                        }`}
+                      />
+                      إلزامي
+                    </label>
+                    <label
+                      className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs transition-all cursor-pointer select-none text-center ${
+                        newTypeRequiresAttachment === false
+                          ? "border-primary bg-primary/10 text-primary font-bold shadow-xs"
+                          : "border-border/70 bg-card text-muted-foreground hover:border-primary/40 hover:bg-muted/40 font-medium"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="newTypeAttachment"
+                        checked={newTypeRequiresAttachment === false}
+                        onChange={() => {
+                          setNewTypeRequiresAttachment(false);
+                          setSelectedPresetId(null);
+                        }}
+                        className="sr-only"
+                      />
+                      <span
+                        className={`h-2 w-2 rounded-full shrink-0 ${
+                          newTypeRequiresAttachment === false ? "bg-primary" : "bg-border"
+                        }`}
+                      />
+                      اختياري / غير إلزامي
+                    </label>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:space-x-0 border-t border-border/60 pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsAddTypeModalOpen(false)}
+              className="rounded-full text-xs font-bold px-5 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               onClick={handleCreateLeaveType}
               disabled={isCreatingType}
-              className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-5 h-9"
+              className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-6 h-9"
             >
               {isCreatingType ? "جاري الحفظ..." : "حفظ نوع الإجازة"}
             </Button>
@@ -1727,34 +2168,36 @@ export const LeavesView: React.FC = () => {
 
       {/* Adjust Balance Modal */}
       <Dialog open={isAdjustBalanceOpen} onOpenChange={setIsAdjustBalanceOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
-          <DialogHeader>
-            <DialogTitle className="text-base font-black flex items-center gap-2">
-              <Sliders className="h-5 w-5 text-primary" />
-              تعديل رصيد إجازة استثنائي (Balance Adjustment)
+        <DialogContent dir="rtl" className="max-w-xl rounded-3xl p-6">
+          <DialogHeader className="text-right sm:text-right ps-7 space-y-1.5 border-b border-border/60 pb-4">
+            <DialogTitle className="text-base font-black flex items-center gap-2.5 text-foreground">
+              <span className="h-9 w-9 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
+                <Sliders className="h-5 w-5" />
+              </span>
+              تعديل رصيد إجازة استثنائي
             </DialogTitle>
-            <DialogDescription className="text-xs font-medium">
+            <DialogDescription className="text-xs font-medium text-muted-foreground">
               إضافة أو خصم أيام رصيد مع توثيق الأسباب في سجل التدقيق المالي والإداري
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3.5 text-xs py-2">
-            <div className="space-y-1.5">
-              <label className="font-bold">الموظف المعني *</label>
-              <div className="relative mb-2">
-                <Search className="absolute right-3 top-2.5 h-4 w-4 text-muted-foreground" />
+          <div className="space-y-4 text-xs py-1">
+            <div className="rounded-2xl border border-border/60 bg-muted/15 p-4 space-y-3">
+              <label className="font-bold text-foreground block">الموظف المعني *</label>
+              <div className="relative">
+                <Search className="absolute start-3 top-2.5 h-4 w-4 text-muted-foreground pointer-events-none" />
                 <input
                   type="text"
                   placeholder="ابحث بالاسم أو الرقم الوظيفي..."
                   value={adjustEmpSearch}
                   onChange={(e) => setAdjustEmpSearch(e.target.value)}
-                  className="w-full h-9 rounded-xl border border-border/80 bg-muted/40 pr-9 pl-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  className="w-full h-9 rounded-xl border border-border/80 bg-card ps-9 pe-3 text-xs focus:outline-none focus:ring-2 focus:ring-primary/40"
                 />
               </div>
               <select
                 value={adjustEmpId}
                 onChange={(e) => setAdjustEmpId(e.target.value)}
-                className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 font-semibold"
+                className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 text-xs focus:outline-none focus:ring-2 focus:ring-primary/40 font-semibold"
               >
                 <option value="">-- اختر الموظف --</option>
                 {filteredAdjustEmployees.map((emp: EmployeeDirectoryItem) => (
@@ -1764,47 +2207,63 @@ export const LeavesView: React.FC = () => {
                 ))}
               </select>
             </div>
-            <div className="space-y-1.5">
-              <label className="font-bold">نوع الإجازة *</label>
-              <select
-                value={selectedTypeId}
-                onChange={(e) => setSelectedTypeId(e.target.value)}
-                className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 font-semibold"
-              >
-                {leaveTypes.map((type) => (
-                  <option key={type.id} value={type.id}>
-                    {type.nameAr}
-                  </option>
-                ))}
-              </select>
+
+            <div className="rounded-2xl border border-border/60 bg-muted/15 p-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="font-bold text-foreground block">نوع الإجازة *</label>
+                  <select
+                    value={selectedTypeId}
+                    onChange={(e) => setSelectedTypeId(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 text-xs focus:outline-none focus:ring-2 focus:ring-primary/40 font-semibold"
+                  >
+                    {leaveTypes.map((type) => (
+                      <option key={type.id} value={type.id}>
+                        {type.nameAr}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="font-bold text-foreground block">عدد الأيام للتعديل (+ إضافة / - خصم) *</label>
+                  <input
+                    type="number"
+                    value={adjustDays}
+                    onChange={(e) => setAdjustDays(Number(e.target.value))}
+                    className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                </div>
+              </div>
             </div>
+
             <div className="space-y-1.5">
-              <label className="font-bold">عدد الأيام للتعديل (+ إضافة / - خصم) *</label>
-              <input
-                type="number"
-                value={adjustDays}
-                onChange={(e) => setAdjustDays(Number(e.target.value))}
-                className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="font-bold">سبب التعديل الاستثنائي *</label>
+              <label className="font-bold text-foreground block">سبب التعديل الاستثنائي *</label>
               <textarea
-                rows={2}
+                rows={3}
                 value={adjustReason}
                 onChange={(e) => setAdjustReason(e.target.value)}
                 placeholder="مثال: رصيد تعويضي عن ساعات عمل في عطلة رسمية..."
-                className="w-full rounded-2xl border border-border/80 bg-muted/40 p-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                className="w-full rounded-2xl border border-border/80 bg-muted/25 p-3.5 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 leading-relaxed"
               />
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:space-x-0 border-t border-border/60 pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsAdjustBalanceOpen(false)}
+              className="rounded-full text-xs font-bold px-5 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               onClick={handleAdjustBalance}
               disabled={isAdjustingBalance}
-              className="rounded-full text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 h-9"
+              className="rounded-full text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-6 h-9"
             >
               {isAdjustingBalance ? "جاري التوثيق..." : "تأكيد وتوثيق تعديل الرصيد"}
             </Button>
@@ -1814,58 +2273,117 @@ export const LeavesView: React.FC = () => {
 
       {/* Resubmit Leave Modal */}
       <Dialog open={Boolean(resubmitTargetRequest)} onOpenChange={(open) => !open && setResubmitTargetRequest(null)}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
-          <DialogHeader>
-            <DialogTitle className="text-base font-black flex items-center gap-2">
-              <RotateCcw className="h-5 w-5 text-amber-600" />
+        <DialogContent dir="rtl" className="max-w-xl rounded-3xl p-6">
+          <DialogHeader className="text-right sm:text-right ps-7 space-y-1.5 border-b border-border/60 pb-4">
+            <DialogTitle className="text-base font-black flex items-center gap-2.5 text-foreground">
+              <span className="h-9 w-9 rounded-2xl bg-amber-500/10 text-amber-600 flex items-center justify-center shrink-0">
+                <RotateCcw className="h-5 w-5" />
+              </span>
               تعديل وإعادة تقديم طلب الإجازة
             </DialogTitle>
-            <DialogDescription className="text-xs font-medium">
-              الطلب رقم: {resubmitTargetRequest?.referenceNo} - يرجى تصحيح التواريخ أو الأسباب وإعادة الإرسال للمعتمد
+            <DialogDescription className="text-xs font-medium text-muted-foreground">
+              الطلب رقم: <span className="font-mono font-bold text-foreground">{resubmitTargetRequest?.referenceNo}</span> — يرجى تصحيح التواريخ أو الأسباب وإعادة الإرسال للمعتمد
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3.5 text-xs py-2">
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1.5">
-                <label className="font-bold">من تاريخ *</label>
-                <input
-                  type="date"
-                  value={resubmitStartDate}
-                  onChange={(e) => setResubmitStartDate(e.target.value)}
-                  className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                />
+          <div className="space-y-4 text-xs py-1">
+            <div className="rounded-2xl border border-border/60 bg-muted/15 p-4 space-y-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="font-bold text-foreground block">من تاريخ *</label>
+                  <input
+                    type="date"
+                    value={resubmitStartDate}
+                    onChange={(e) => setResubmitStartDate(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="font-bold text-foreground block">إلى تاريخ *</label>
+                  <input
+                    type="date"
+                    value={resubmitEndDate}
+                    onChange={(e) => setResubmitEndDate(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                </div>
               </div>
-              <div className="space-y-1.5">
-                <label className="font-bold">إلى تاريخ *</label>
-                <input
-                  type="date"
-                  value={resubmitEndDate}
-                  onChange={(e) => setResubmitEndDate(e.target.value)}
-                  className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                />
-              </div>
-            </div>
 
-            <div className="flex items-center gap-2 pt-0.5">
-              <input
-                type="checkbox"
-                id="resubmitHalfDayCheck"
-                checked={resubmitIsHalfDay}
-                onChange={(e) => setResubmitIsHalfDay(e.target.checked)}
-                className="rounded text-primary h-4 w-4"
-              />
-              <label htmlFor="resubmitHalfDayCheck" className="text-xs font-bold text-foreground cursor-pointer">
-                إجازة نصف يوم (0.5 يوم عمل)
-              </label>
+              <div className="space-y-2.5 pt-1">
+                <label
+                  htmlFor="resubmitHalfDayCheck"
+                  className="inline-flex items-center gap-2.5 text-xs font-bold text-foreground cursor-pointer select-none"
+                >
+                  <input
+                    type="checkbox"
+                    id="resubmitHalfDayCheck"
+                    checked={resubmitIsHalfDay}
+                    onChange={(e) => setResubmitIsHalfDay(e.target.checked)}
+                    className="rounded border-border text-primary h-4 w-4 accent-primary cursor-pointer"
+                  />
+                  إجازة نصف يوم (0.5 يوم عمل)
+                </label>
+
+                {resubmitIsHalfDay && (
+                  <div className="space-y-2 ps-4 border-s-2 border-primary/40">
+                    <span className="font-bold text-muted-foreground block">الفترة الزمنية لنصف اليوم</span>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label
+                        className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs transition-all cursor-pointer select-none ${
+                          resubmitHalfDayPeriod === "first_half"
+                            ? "border-primary bg-primary/10 text-primary font-bold shadow-xs"
+                            : "border-border/70 bg-card text-muted-foreground hover:border-primary/40 hover:bg-muted/40 font-medium"
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="resubmitHalfDayPeriod"
+                          value="first_half"
+                          checked={resubmitHalfDayPeriod === "first_half"}
+                          onChange={() => setResubmitHalfDayPeriod("first_half")}
+                          className="sr-only"
+                        />
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            resubmitHalfDayPeriod === "first_half" ? "bg-primary" : "bg-border"
+                          }`}
+                        />
+                        النصف الأول (صباحي)
+                      </label>
+                      <label
+                        className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs transition-all cursor-pointer select-none ${
+                          resubmitHalfDayPeriod === "second_half"
+                            ? "border-primary bg-primary/10 text-primary font-bold shadow-xs"
+                            : "border-border/70 bg-card text-muted-foreground hover:border-primary/40 hover:bg-muted/40 font-medium"
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="resubmitHalfDayPeriod"
+                          value="second_half"
+                          checked={resubmitHalfDayPeriod === "second_half"}
+                          onChange={() => setResubmitHalfDayPeriod("second_half")}
+                          className="sr-only"
+                        />
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            resubmitHalfDayPeriod === "second_half" ? "bg-primary" : "bg-border"
+                          }`}
+                        />
+                        النصف الثاني (مسائي)
+                      </label>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Computed Working Days Preview */}
-            <div className="rounded-2xl border border-border/60 bg-muted/20 p-3.5 space-y-1">
-              <div className="flex justify-between items-center text-xs">
+            <div className="rounded-2xl border border-amber-500/25 bg-amber-500/5 p-4 space-y-1">
+              <div className="flex justify-between items-center text-xs gap-2">
                 <span className="font-bold text-foreground">أيام العمل الفعلية بعد التعديل:</span>
                 {isResubmittingDays ? (
-                  <span className="text-muted-foreground animate-pulse">جاري الحساب...</span>
+                  <span className="text-muted-foreground animate-pulse font-semibold">جاري الحساب...</span>
                 ) : resubmitWorkingDays !== null ? (
                   <span className="font-black text-primary font-mono text-sm font-tabular-nums">
                     {resubmitWorkingDays} {resubmitWorkingDays === 1 ? "يوم" : "أيام"}
@@ -1877,23 +2395,32 @@ export const LeavesView: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-bold">السبب وتوضيح التعديلات *</label>
+              <label className="font-bold text-foreground block">السبب وتوضيح التعديلات *</label>
               <textarea
-                rows={2}
+                rows={3}
                 value={resubmitReason}
                 onChange={(e) => setResubmitReason(e.target.value)}
                 placeholder="وضح التعديلات المطلوبة لإعادة المراجعة..."
-                className="w-full rounded-2xl border border-border/80 bg-muted/40 p-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                className="w-full rounded-2xl border border-border/80 bg-muted/25 p-3.5 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 leading-relaxed"
               />
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:space-x-0 border-t border-border/60 pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setResubmitTargetRequest(null)}
+              className="rounded-full text-xs font-bold px-5 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               onClick={handleResubmit}
               disabled={isResubmitting || isResubmittingDays || resubmitWorkingDays === null || resubmitWorkingDays <= 0}
-              className="rounded-full text-xs bg-amber-600 hover:bg-amber-700 text-white font-bold px-5 h-9"
+              className="rounded-full text-xs bg-amber-600 hover:bg-amber-700 text-white font-bold px-6 h-9"
             >
               {isResubmitting ? "جاري التقديم..." : "إعادة تقديم الطلب"}
             </Button>

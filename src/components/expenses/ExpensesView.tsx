@@ -1371,7 +1371,7 @@ export const ExpensesView: React.FC = () => {
       {/* MODAL 1: NEW MULTI-LINE CLAIM DIALOG */}
       {/* ==================================================================== */}
       <Dialog open={isClaimModalOpen} onOpenChange={setIsClaimModalOpen}>
-        <DialogContent className="max-w-3xl rounded-3xl p-6 max-h-[90vh] overflow-y-auto">
+        <DialogContent dir="rtl" className="max-w-3xl rounded-3xl p-6 max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <Receipt className="h-5 w-5 text-primary" />
@@ -1385,7 +1385,7 @@ export const ExpensesView: React.FC = () => {
           <div className="space-y-4 text-xs py-2">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label className="font-bold">عنوان أو موضوع المطالبة *</label>
+                <label className="block font-bold">عنوان أو موضوع المطالبة *</label>
                 <input
                   type="text"
                   value={claimTitle}
@@ -1396,7 +1396,7 @@ export const ExpensesView: React.FC = () => {
               </div>
 
               <div className="space-y-1.5">
-                <label className="font-bold">طريقة السداد والتمويل *</label>
+                <label className="block font-bold">طريقة السداد والتمويل *</label>
                 <select
                   value={claimPaymentMethod}
                   onChange={(e) => setClaimPaymentMethod(e.target.value as ExpensePaymentMethod)}
@@ -1411,7 +1411,7 @@ export const ExpensesView: React.FC = () => {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label className="font-bold">المبرر العملي والأهداف *</label>
+                <label className="block font-bold">المبرر العملي والأهداف *</label>
                 <input
                   type="text"
                   value={businessJustification}
@@ -1422,7 +1422,7 @@ export const ExpensesView: React.FC = () => {
               </div>
 
               <div className="space-y-1.5">
-                <label className="font-bold">رمز المشروع أو مركز التكلفة (اختياري)</label>
+                <label className="block font-bold">رمز المشروع أو مركز التكلفة (اختياري)</label>
                 <input
                   type="text"
                   value={projectCode}
@@ -1539,7 +1539,7 @@ export const ExpensesView: React.FC = () => {
                       </div>
 
                       <div className="space-y-1 sm:col-span-2">
-                        <label className="text-[11px] font-bold">إرفاق الفاتورة / الإيصال</label>
+                        <label className="block text-[11px] font-bold">إرفاق الفاتورة / الإيصال</label>
                         <input
                           type="file"
                           accept=".pdf,.png,.jpg,.jpeg,.webp"
@@ -1553,7 +1553,7 @@ export const ExpensesView: React.FC = () => {
                               handleUpdateItemLine(line.id, "receiptFile", file);
                             }
                           }}
-                          className="w-full text-xs file:mr-2 file:py-1 file:px-2.5 file:rounded-xl file:border-0 file:text-[10px] file:font-bold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer"
+                          className="w-full text-xs file:me-2 file:py-1 file:px-2.5 file:rounded-xl file:border-0 file:text-[10px] file:font-bold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer"
                         />
                       </div>
                     </div>
@@ -1583,7 +1583,17 @@ export const ExpensesView: React.FC = () => {
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isSubmitting}
+              onClick={() => setIsClaimModalOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               disabled={isSubmitting || !claimReady}
@@ -1601,11 +1611,11 @@ export const ExpensesView: React.FC = () => {
       {/* MODAL 2: CLAIM DETAILS & LINE ITEMS */}
       {/* ==================================================================== */}
       <Dialog open={isDetailModalOpen} onOpenChange={setIsDetailModalOpen}>
-        <DialogContent className="max-w-2xl rounded-3xl p-6 max-h-[85vh] overflow-y-auto">
+        <DialogContent dir="rtl" className="max-w-2xl rounded-3xl p-6 max-h-[85vh] overflow-y-auto">
           {selectedClaimForDetail && (
             <div className="space-y-4">
               <DialogHeader>
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <DialogTitle className="text-base font-black flex items-center gap-2">
                     <Receipt className="h-5 w-5 text-primary" />
                     تفاصيل المطالبة: {selectedClaimForDetail.claimNumber}
@@ -1701,6 +1711,18 @@ export const ExpensesView: React.FC = () => {
                   <p className="text-foreground">{selectedClaimForDetail.businessJustification}</p>
                 </div>
               )}
+
+              <DialogFooter className="mt-2 gap-2.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setIsDetailModalOpen(false)}
+                  className="rounded-full text-xs font-bold px-5 h-9"
+                >
+                  إغلاق
+                </Button>
+              </DialogFooter>
             </div>
           )}
         </DialogContent>
@@ -1710,7 +1732,7 @@ export const ExpensesView: React.FC = () => {
       {/* MODAL 3: PREPARE REIMBURSEMENT BATCH */}
       {/* ==================================================================== */}
       <Dialog open={isPrepareBatchModalOpen} onOpenChange={setIsPrepareBatchModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
+        <DialogContent dir="rtl" className="max-w-lg rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <Landmark className="h-5 w-5 text-primary" />
@@ -1721,9 +1743,9 @@ export const ExpensesView: React.FC = () => {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3.5 text-xs py-2">
+          <div className="space-y-4 text-xs py-2">
             <div className="space-y-1.5">
-              <label className="font-bold">فترة الصرف (السنة والشهور) *</label>
+              <label className="block font-bold">فترة الصرف (السنة والشهور) *</label>
               <input
                 type="month"
                 value={batchPeriodKey}
@@ -1733,7 +1755,7 @@ export const ExpensesView: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-bold">طريقة الصرف والتعويض *</label>
+              <label className="block font-bold">طريقة الصرف والتعويض *</label>
               <select
                 value={batchPaymentMethod}
                 onChange={(e) => setBatchPaymentMethod(e.target.value as any)}
@@ -1746,7 +1768,7 @@ export const ExpensesView: React.FC = () => {
 
             {batchPaymentMethod === "direct_bank_transfer" && (
               <div className="space-y-1.5">
-                <label className="font-bold">حساب الشركة البنكي المخصوم منه *</label>
+                <label className="block font-bold">حساب الشركة البنكي المخصوم منه *</label>
                 <select
                   value={batchBankAccountId}
                   onChange={(e) => setBatchBankAccountId(e.target.value)}
@@ -1763,7 +1785,7 @@ export const ExpensesView: React.FC = () => {
             )}
 
             <div className="space-y-1.5">
-              <label className="font-bold">ملاحظات أو بيان الدفعة</label>
+              <label className="block font-bold">ملاحظات أو بيان الدفعة</label>
               <textarea
                 rows={2}
                 value={batchNotes}
@@ -1774,7 +1796,17 @@ export const ExpensesView: React.FC = () => {
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isPreparingBatch}
+              onClick={() => setIsPrepareBatchModalOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               disabled={isPreparingBatch}
@@ -1791,7 +1823,7 @@ export const ExpensesView: React.FC = () => {
       {/* MODAL 4: CONFIRM PAYMENT (BANK DEBIT) */}
       {/* ==================================================================== */}
       <Dialog open={isConfirmModalOpen} onOpenChange={setIsConfirmModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
+        <DialogContent dir="rtl" className="max-w-md rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <CheckCircle2 className="h-5 w-5 text-emerald-600" />
@@ -1803,9 +1835,9 @@ export const ExpensesView: React.FC = () => {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3 text-xs py-2">
+          <div className="space-y-4 text-xs py-2">
             <div className="space-y-1.5">
-              <label className="font-bold">الرقم المرجعي البنكي للتحويل (Sarie / Swift Ref) *</label>
+              <label className="block font-bold">الرقم المرجعي البنكي للتحويل (Sarie / Swift Ref) *</label>
               <input
                 type="text"
                 value={bankReference}
@@ -1816,7 +1848,17 @@ export const ExpensesView: React.FC = () => {
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isConfirmingPayment}
+              onClick={() => setIsConfirmModalOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               disabled={isConfirmingPayment || !bankReference.trim()}
@@ -1833,7 +1875,7 @@ export const ExpensesView: React.FC = () => {
       {/* MODAL 5: REVERSE REIMBURSEMENT BATCH */}
       {/* ==================================================================== */}
       <Dialog open={isReverseModalOpen} onOpenChange={setIsReverseModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
+        <DialogContent dir="rtl" className="max-w-md rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2 text-destructive">
               <RotateCcw className="h-5 w-5" />
@@ -1844,9 +1886,9 @@ export const ExpensesView: React.FC = () => {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3 text-xs py-2">
+          <div className="space-y-4 text-xs py-2">
             <div className="space-y-1.5">
-              <label className="font-bold">سبب الإلغاء أو العكس *</label>
+              <label className="block font-bold">سبب الإلغاء أو العكس *</label>
               <textarea
                 rows={3}
                 value={reversalReason}
@@ -1857,7 +1899,17 @@ export const ExpensesView: React.FC = () => {
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isReversingBatch}
+              onClick={() => setIsReverseModalOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               disabled={isReversingBatch || !reversalReason.trim()}
@@ -1874,7 +1926,7 @@ export const ExpensesView: React.FC = () => {
       {/* MODAL 6: TRANSFER TO PAYROLL */}
       {/* ==================================================================== */}
       <Dialog open={isPayrollModalOpen} onOpenChange={setIsPayrollModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
+        <DialogContent dir="rtl" className="max-w-md rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2 text-purple-700">
               <Wallet className="h-5 w-5" />
@@ -1885,9 +1937,9 @@ export const ExpensesView: React.FC = () => {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3 text-xs py-2">
+          <div className="space-y-4 text-xs py-2">
             <div className="space-y-1.5">
-              <label className="font-bold">اختر مسير الرواتب المستهدف *</label>
+              <label className="block font-bold">اختر مسير الرواتب المستهدف *</label>
               <select
                 value={selectedPayrollRunId}
                 onChange={(e) => setSelectedPayrollRunId(e.target.value)}
@@ -1903,7 +1955,17 @@ export const ExpensesView: React.FC = () => {
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isTransferringToPayroll}
+              onClick={() => setIsPayrollModalOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               disabled={isTransferringToPayroll || !selectedPayrollRunId}
@@ -1920,7 +1982,7 @@ export const ExpensesView: React.FC = () => {
       {/* MODAL 7: ADD CATEGORY MODAL */}
       {/* ==================================================================== */}
       <Dialog open={isAddCatModalOpen} onOpenChange={setIsAddCatModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
+        <DialogContent dir="rtl" className="max-w-lg rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <Settings className="h-5 w-5 text-primary" />
@@ -1931,9 +1993,9 @@ export const ExpensesView: React.FC = () => {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3 text-xs py-2">
+          <div className="space-y-4 text-xs py-2">
             <div className="space-y-1.5">
-              <label className="font-bold">اسم الفئة باللغة العربية *</label>
+              <label className="block font-bold">اسم الفئة باللغة العربية *</label>
               <input
                 type="text"
                 value={newCatNameAr}
@@ -1944,7 +2006,7 @@ export const ExpensesView: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-bold">اسم الفئة باللغة الإنجليزية</label>
+              <label className="block font-bold">اسم الفئة باللغة الإنجليزية</label>
               <input
                 type="text"
                 value={newCatNameEn}
@@ -1954,9 +2016,9 @@ export const ExpensesView: React.FC = () => {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label className="font-bold">سقف التحذير (ر.س)</label>
+                <label className="block font-bold">سقف التحذير (ر.س)</label>
                 <input
                   type="number"
                   value={newCatWarning}
@@ -1965,7 +2027,7 @@ export const ExpensesView: React.FC = () => {
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="font-bold">الحد المانع (ر.س)</label>
+                <label className="block font-bold">الحد المانع (ر.س)</label>
                 <input
                   type="number"
                   value={newCatBlock}
@@ -1976,7 +2038,7 @@ export const ExpensesView: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-bold">رمز الحساب المحاسبي (دليل الحسابات)</label>
+              <label className="block font-bold">رمز الحساب المحاسبي (دليل الحسابات)</label>
               <input
                 type="text"
                 value={newCatAccountCode}
@@ -2000,7 +2062,17 @@ export const ExpensesView: React.FC = () => {
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isAddingCategory}
+              onClick={() => setIsAddCatModalOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               disabled={isAddingCategory}

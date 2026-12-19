@@ -1254,7 +1254,7 @@ export const AttendanceView: React.FC = () => {
 
       {/* MODAL 1: Punch Correction Request */}
       <Dialog open={isCorrectionModalOpen} onOpenChange={setIsCorrectionModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
+        <DialogContent dir="rtl" className="max-w-lg rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <Compass className="h-5 w-5 text-primary" />
@@ -1265,9 +1265,9 @@ export const AttendanceView: React.FC = () => {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3.5 text-xs py-2">
+          <div className="space-y-4 text-xs py-2">
             <div className="space-y-1.5">
-              <label className="font-bold">تاريخ اليوم المراد تصحيحه *</label>
+              <label className="block font-bold">تاريخ اليوم المراد تصحيحه *</label>
               <input
                 type="date"
                 value={correctionDate}
@@ -1276,9 +1276,9 @@ export const AttendanceView: React.FC = () => {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label className="font-bold">وقت الدخول الفعلي</label>
+                <label className="block font-bold">وقت الدخول الفعلي</label>
                 <input
                   type="time"
                   value={correctInTime}
@@ -1287,7 +1287,7 @@ export const AttendanceView: React.FC = () => {
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="font-bold">وقت الخروج الفعلي</label>
+                <label className="block font-bold">وقت الخروج الفعلي</label>
                 <input
                   type="time"
                   value={correctOutTime}
@@ -1298,7 +1298,7 @@ export const AttendanceView: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-bold">سبب عدم التسجيل أو المبرر *</label>
+              <label className="block font-bold">سبب عدم التسجيل أو المبرر *</label>
               <textarea
                 rows={2}
                 value={correctionReason}
@@ -1309,7 +1309,17 @@ export const AttendanceView: React.FC = () => {
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isSubmittingCorrection}
+              onClick={() => setIsCorrectionModalOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               disabled={isSubmittingCorrection}
@@ -1324,7 +1334,7 @@ export const AttendanceView: React.FC = () => {
 
       {/* MODAL 2: Create / Assign Overtime */}
       <Dialog open={isOvertimeModalOpen} onOpenChange={setIsOvertimeModalOpen}>
-        <DialogContent className="max-w-lg rounded-3xl p-6">
+        <DialogContent dir="rtl" className="max-w-xl rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <Clock className="h-5 w-5 text-primary" />
@@ -1335,9 +1345,9 @@ export const AttendanceView: React.FC = () => {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3.5 text-xs py-2">
+          <div className="space-y-4 text-xs py-2">
             <div className="space-y-1.5">
-              <label className="font-bold">الموظف المكلف *</label>
+              <label className="block font-bold">الموظف المكلف *</label>
               <select
                 value={otEmpId}
                 onChange={(e) => setOtEmpId(e.target.value)}
@@ -1352,9 +1362,9 @@ export const AttendanceView: React.FC = () => {
               </select>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label className="font-bold">تاريخ التكليف *</label>
+                <label className="block font-bold">تاريخ التكليف *</label>
                 <input
                   type="date"
                   value={otDate}
@@ -1363,7 +1373,7 @@ export const AttendanceView: React.FC = () => {
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="font-bold">نوع الوردية الإضافية *</label>
+                <label className="block font-bold">نوع الوردية الإضافية *</label>
                 <select
                   value={otRateType}
                   onChange={(e) => setOtRateType(e.target.value as any)}
@@ -1375,9 +1385,9 @@ export const AttendanceView: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1.5">
-                <label className="font-bold">وقت البدء</label>
+                <label className="block font-bold">وقت البدء</label>
                 <input
                   type="time"
                   value={otStartTime}
@@ -1386,7 +1396,7 @@ export const AttendanceView: React.FC = () => {
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="font-bold">وقت الانتهاء</label>
+                <label className="block font-bold">وقت الانتهاء</label>
                 <input
                   type="time"
                   value={otEndTime}
@@ -1395,7 +1405,7 @@ export const AttendanceView: React.FC = () => {
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="font-bold">إجمالي الساعات *</label>
+                <label className="block font-bold">إجمالي الساعات *</label>
                 <input
                   type="number"
                   step="0.5"
@@ -1428,7 +1438,7 @@ export const AttendanceView: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-bold">مبرر ومهمة العمل الإضافي *</label>
+              <label className="block font-bold">مبرر ومهمة العمل الإضافي *</label>
               <textarea
                 rows={2}
                 value={otReason}
@@ -1439,7 +1449,17 @@ export const AttendanceView: React.FC = () => {
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isSubmittingOvertime}
+              onClick={() => setIsOvertimeModalOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               disabled={isSubmittingOvertime}

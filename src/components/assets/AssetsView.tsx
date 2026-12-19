@@ -417,7 +417,7 @@ export const AssetsView: React.FC = () => {
 
       {/* Add Asset Modal */}
       <Dialog open={isAddAssetOpen} onOpenChange={setIsAddAssetOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
+        <DialogContent dir="rtl" className="max-w-lg rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <Laptop className="h-5 w-5 text-primary" />
@@ -428,9 +428,9 @@ export const AssetsView: React.FC = () => {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3.5 text-xs py-2">
+          <div className="space-y-4 text-xs py-2">
             <div className="space-y-1.5">
-              <label className="font-bold">اسم الجهاز / العهدة *</label>
+              <label className="block font-bold">اسم الجهاز / العهدة *</label>
               <input
                 type="text"
                 value={assetName}
@@ -440,7 +440,7 @@ export const AssetsView: React.FC = () => {
               />
             </div>
             <div className="space-y-1.5">
-              <label className="font-bold">تصنيف العهدة</label>
+              <label className="block font-bold">تصنيف العهدة</label>
               <select
                 value={assetCategory}
                 onChange={(e) => setAssetCategory(e.target.value as HardwareAsset["category"])}
@@ -455,7 +455,7 @@ export const AssetsView: React.FC = () => {
               </select>
             </div>
             <div className="space-y-1.5">
-              <label className="font-bold">رمز الأصل (Asset Tag) * — مثال: TAG-2026-001</label>
+              <label className="block font-bold">رمز الأصل (Asset Tag) * — مثال: TAG-2026-001</label>
               <input
                 type="text"
                 value={assetTag}
@@ -465,7 +465,7 @@ export const AssetsView: React.FC = () => {
               />
             </div>
             <div className="space-y-1.5">
-              <label className="font-bold">الرقم التسلسلي (Serial Number) *</label>
+              <label className="block font-bold">الرقم التسلسلي (Serial Number) *</label>
               <input
                 type="text"
                 value={assetSerial}
@@ -475,7 +475,7 @@ export const AssetsView: React.FC = () => {
               />
             </div>
             <div className="space-y-1.5">
-              <label className="font-bold">الموظف المستلم (اختياري)</label>
+              <label className="block font-bold">الموظف المستلم (اختياري)</label>
               <select
                 value={assignedEmpId}
                 onChange={(e) => setAssignedEmpId(e.target.value)}
@@ -492,7 +492,17 @@ export const AssetsView: React.FC = () => {
           </div>
 
           {duplicate && <p role="alert" className="text-sm text-destructive">{duplicate}</p>}
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isSubmittingAsset}
+              onClick={() => setIsAddAssetOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               disabled={isSubmittingAsset || !assetReady}
@@ -507,7 +517,7 @@ export const AssetsView: React.FC = () => {
 
       {/* Add Document Modal */}
       <Dialog open={isAddDocOpen} onOpenChange={setIsAddDocOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
+        <DialogContent dir="rtl" className="max-w-lg rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <FileText className="h-5 w-5 text-primary" />
@@ -518,9 +528,9 @@ export const AssetsView: React.FC = () => {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3.5 text-xs py-2">
+          <div className="space-y-4 text-xs py-2">
             <div className="space-y-1.5">
-              <label className="font-bold">عنوان الوثيقة أو اللائحة (عربي)</label>
+              <label className="block font-bold">عنوان الوثيقة أو اللائحة (عربي)</label>
               <input
                 type="text"
                 value={docTitle}
@@ -530,7 +540,7 @@ export const AssetsView: React.FC = () => {
               />
             </div>
             <div className="space-y-1.5">
-              <label className="font-bold">رابط الملف / المستند (URL أو PDF)</label>
+              <label className="block font-bold">رابط الملف / المستند (URL أو PDF)</label>
               <input
                 type="text"
                 value={docFileUrl}
@@ -540,7 +550,7 @@ export const AssetsView: React.FC = () => {
               />
             </div>
             <div className="space-y-1.5">
-              <label className="font-bold">التصنيف</label>
+              <label className="block font-bold">التصنيف</label>
               <select
                 value={docCategory}
                 onChange={(e) => setDocCategory(e.target.value as CompanyDocument["category"])}
@@ -555,7 +565,17 @@ export const AssetsView: React.FC = () => {
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isSubmittingDoc}
+              onClick={() => setIsAddDocOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               disabled={isSubmittingDoc}

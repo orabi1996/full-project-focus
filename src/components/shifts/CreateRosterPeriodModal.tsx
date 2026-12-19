@@ -92,7 +92,7 @@ export const CreateRosterPeriodModal: React.FC<CreateRosterPeriodModalProps> = (
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md rounded-3xl p-6">
+      <DialogContent dir="rtl" className="max-w-lg rounded-3xl p-6">
         <DialogHeader>
           <DialogTitle className="text-base font-black flex items-center gap-2">
             <Calendar className="h-5 w-5 text-primary" />
@@ -111,64 +111,64 @@ export const CreateRosterPeriodModal: React.FC<CreateRosterPeriodModalProps> = (
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4 pt-2">
-          <div>
-            <Label className="text-xs font-bold">اسم فترة الجدولة *</Label>
+          <div className="space-y-1.5">
+            <Label className="block text-xs font-bold">اسم فترة الجدولة *</Label>
             <Input
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="مثال: جدول شهر أكتوبر 2026"
-              className="mt-1 text-xs"
+              className="text-xs"
               required
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label className="text-xs font-bold">تاريخ البداية *</Label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label className="block text-xs font-bold">تاريخ البداية *</Label>
               <Input
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="mt-1 text-xs font-mono"
+                className="text-xs font-mono"
                 required
               />
             </div>
-            <div>
-              <Label className="text-xs font-bold">تاريخ النهاية *</Label>
+            <div className="space-y-1.5">
+              <Label className="block text-xs font-bold">تاريخ النهاية *</Label>
               <Input
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="mt-1 text-xs font-mono"
+                className="text-xs font-mono"
                 required
               />
             </div>
           </div>
 
-          <div>
-            <Label className="text-xs font-bold">المنطقة الزمنية للمنشأة (معتمدة رسمياً) *</Label>
+          <div className="space-y-1.5">
+            <Label className="block text-xs font-bold">المنطقة الزمنية للمنشأة (معتمدة رسمياً) *</Label>
             <Input
               value={timezone || "غير محددة في إعدادات المنشأة"}
               readOnly
               disabled
-              className="mt-1 text-xs font-mono bg-muted/50 cursor-not-allowed"
+              className="text-xs font-mono bg-muted/50 cursor-not-allowed"
             />
-            <span className="text-[10px] text-muted-foreground mt-1 block">
+            <span className="text-[10px] text-muted-foreground block">
               تُستخرج حصراً من إعدادات المنشأة الرسمية لضمان الدقة والامتثال.
             </span>
           </div>
 
-          <div>
-            <Label className="text-xs font-bold">ملاحظات أو توجيهات الجدولة</Label>
+          <div className="space-y-1.5">
+            <Label className="block text-xs font-bold">ملاحظات أو توجيهات الجدولة</Label>
             <Input
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="توجيهات لفرق العمل أو إشارات خاصة..."
-              className="mt-1 text-xs"
+              className="text-xs"
             />
           </div>
 
-          <DialogFooter className="gap-2 sm:gap-0 pt-2">
+          <DialogFooter className="gap-2.5 pt-3">
             <Button
               type="button"
               variant="outline"

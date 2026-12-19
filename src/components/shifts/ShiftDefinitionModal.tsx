@@ -194,7 +194,7 @@ export const ShiftDefinitionModal: React.FC<ShiftDefinitionModalProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl p-6">
+      <DialogContent dir="rtl" className="max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl p-6">
         <DialogHeader>
           <DialogTitle className="text-base font-black flex items-center gap-2">
             <CalendarCheck className="h-5 w-5 text-primary" />
@@ -513,7 +513,7 @@ export const ShiftDefinitionModal: React.FC<ShiftDefinitionModalProps> = ({
             </div>
           </div>
 
-          <DialogFooter className="gap-2 sm:gap-0 pt-2">
+          <DialogFooter className="gap-2.5 pt-3">
             <Button
               type="button"
               variant="outline"

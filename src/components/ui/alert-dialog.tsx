@@ -34,7 +34,7 @@ const AlertDialogContent = React.forwardRef<
     <AlertDialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed inset-0 m-auto z-50 grid w-[calc(100%-2rem)] max-w-lg h-fit max-h-[90vh] gap-4 border bg-background p-6 shadow-2xl duration-200 overflow-y-auto sm:rounded-2xl",
+        "fixed inset-0 m-auto z-50 grid w-[calc(100%-2rem)] max-w-lg h-fit max-h-[90vh] gap-5 border border-border/80 bg-card text-card-foreground p-6 shadow-2xl duration-200 overflow-y-auto rounded-3xl",
         className,
       )}
       style={{
@@ -50,13 +50,13 @@ const AlertDialogContent = React.forwardRef<
 AlertDialogContent.displayName = AlertDialogPrimitive.Content.displayName;
 
 const AlertDialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("flex flex-col space-y-2 text-center sm:text-left", className)} {...props} />
+  <div className={cn("flex flex-col space-y-2 text-start", className)} {...props} />
 );
 AlertDialogHeader.displayName = "AlertDialogHeader";
 
 const AlertDialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
-    className={cn("flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2", className)}
+    className={cn("flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-2", className)}
     {...props}
   />
 );

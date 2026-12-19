@@ -112,7 +112,7 @@ export const AssignShiftModal: React.FC<AssignShiftModalProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md rounded-3xl p-6">
+      <DialogContent dir="rtl" className="max-w-lg rounded-3xl p-6">
         <DialogHeader>
           <DialogTitle className="text-base font-black flex items-center gap-2">
             <Clock className="h-5 w-5 text-primary" />
@@ -156,8 +156,8 @@ export const AssignShiftModal: React.FC<AssignShiftModalProps> = ({
 
           {!isRestDay ? (
             <div className="space-y-2.5">
-              <Label className="text-xs font-bold">اختر الوردية المطلوبة</Label>
-              <div className="max-h-48 overflow-y-auto space-y-2 pr-1">
+              <Label className="block text-xs font-bold">اختر الوردية المطلوبة</Label>
+              <div className="max-h-48 overflow-y-auto space-y-2 pe-1">
                 {shifts.map((sh) => (
                   <button
                     key={sh.id}
@@ -198,17 +198,17 @@ export const AssignShiftModal: React.FC<AssignShiftModalProps> = ({
             </div>
           )}
 
-          <div>
-            <Label className="text-xs font-bold">ملاحظات الإسناد (اختياري)</Label>
+          <div className="space-y-1.5">
+            <Label className="block text-xs font-bold">ملاحظات الإسناد (اختياري)</Label>
             <Input
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="مثال: تغطية موقع المعرض، تكليف إضافي..."
-              className="mt-1 text-xs"
+              className="text-xs"
             />
           </div>
 
-          <DialogFooter className="gap-2 sm:gap-0 pt-2 flex-wrap">
+          <DialogFooter className="gap-2.5 pt-3 flex-wrap">
             {currentAssignment && (
               <Button
                 type="button"

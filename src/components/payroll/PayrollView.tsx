@@ -1814,7 +1814,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
 
       {/* MODAL 1: Run Payroll Setup */}
       {companyCountry && <Dialog open={countryPolicyOpen} onOpenChange={setCountryPolicyOpen}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogContent dir="rtl" className="max-w-4xl rounded-3xl p-6 max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>سياسة الرواتب — {countryPack?.nameAr}</DialogTitle><DialogDescription>إصدارات مؤرخة لقواعد الاشتراك والضريبة. تبقى نسخة القواعد محفوظة مع كل مسير.</DialogDescription></DialogHeader>
           <CountryPayrollPolicyPanel key={`${company.id}-${companyCountry}`} companyId={company.id} country={companyCountry} initialEffectiveFrom={`${runYear}-${String(runMonth).padStart(2, "0")}-01`}
             onSaved={() => { void countryPolicies.refetch(); setRunPreview(null); toast.success("تم حفظ إصدار السياسة"); }} />
@@ -1822,7 +1822,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
       </Dialog>}
 
       <Dialog open={isRunModalOpen} onOpenChange={setIsRunModalOpen}>
-        <DialogContent className="max-w-4xl rounded-3xl p-6 md:p-8 overflow-y-auto max-h-[92vh] border border-border/80 shadow-2xl space-y-5">
+        <DialogContent dir="rtl" className="max-w-4xl rounded-3xl p-6 md:p-8 overflow-y-auto max-h-[92vh] border border-border/80 shadow-2xl space-y-5">
           <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
 
           <DialogHeader className="pt-2 border-b border-border/60 pb-3">
@@ -2380,10 +2380,10 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               </div>
           )}
 
-          <DialogFooter className="mt-4 flex flex-col-reverse sm:flex-row items-center justify-between gap-2 border-t border-border/60 pt-4">
+          <DialogFooter className="mt-4 flex flex-col-reverse sm:flex-row items-center justify-between gap-2.5 border-t border-border/60 pt-4">
             <Button type="button" variant="outline" size="sm" onClick={() => setIsRunModalOpen(false)} disabled={isRunningPayroll}
               className="h-10 w-full rounded-full text-xs font-bold sm:w-auto">إلغاء</Button>
-            <div className="flex w-full gap-2 sm:w-auto">
+            <div className="flex w-full gap-2.5 sm:w-auto">
               {runWizardStep > 1 && (
                 <Button type="button" variant="outline" size="sm" onClick={() => setRunWizardStep(runWizardStep === 3 ? 2 : 1)} disabled={isRunningPayroll}
                   className="h-10 flex-1 rounded-full text-xs font-bold sm:flex-none">السابق</Button>
@@ -2409,7 +2409,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
 
       {/* MODAL 3: Loan Request Modal */}
       <Dialog open={isLoanModalOpen} onOpenChange={setIsLoanModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
+        <DialogContent dir="rtl" className="max-w-lg rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
           <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
           <DialogHeader className="pt-1">
             <DialogTitle className="text-base font-black flex items-center gap-2">
@@ -2421,9 +2421,9 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3.5 text-xs py-2">
+          <div className="space-y-4 text-xs py-2">
             <div className="space-y-1.5">
-              <label className="font-bold text-foreground">الموظف صاحب الطلب *</label>
+              <label className="block font-bold text-foreground">الموظف صاحب الطلب *</label>
               <select
                 value={isSelfOnlyLoanRequester ? currentUser?.id || "" : loanEmpId}
                 onChange={(e) => {
@@ -2457,7 +2457,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-bold text-foreground">المبلغ المطلوب (ر.س) *</label>
+              <label className="block font-bold text-foreground">المبلغ المطلوب (ر.س) *</label>
               <input
                 type="number"
                 value={loanAmount}
@@ -2470,7 +2470,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               {loanAmount && (!validMoney(Number(loanAmount)) || Math.round(Number(loanAmount) * 100) < installmentsCount) && (
                 <p role="alert" className="text-destructive">أدخل مبلغًا موجبًا بمنزلتين عشريتين كحد أقصى، وبما لا يقل عن هللة لكل قسط.</p>
               )}
-              <label className="font-bold text-foreground">عدد أشهر السداد (الأقساط) *</label>
+              <label className="block font-bold text-foreground">عدد أشهر السداد (الأقساط) *</label>
               <select
                 value={installmentsCount}
                 onChange={(e) => setInstallmentsCount(Number(e.target.value))}
@@ -2484,7 +2484,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               </select>
             </div>
             <div className="space-y-1.5">
-              <label className="font-bold text-foreground">سبب ومبرر طلب السلفة *</label>
+              <label className="block font-bold text-foreground">سبب ومبرر طلب السلفة *</label>
               <textarea
                 rows={2}
                 value={loanReason}
@@ -2495,7 +2495,17 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isCreatingLoan}
+              onClick={() => setIsLoanModalOpen(false)}
+              className="rounded-full text-xs font-bold px-5 h-10"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               onClick={handleCreateLoan}
@@ -2514,7 +2524,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
           open={!!selectedSettlementForClearance}
           onOpenChange={() => setSelectedSettlementForClearance(null)}
         >
-          <DialogContent className="max-w-xl rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
+          <DialogContent dir="rtl" className="max-w-xl rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
             <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
             <div className="border-b border-border/60 pb-4 text-center space-y-2 pt-1">
               <div className="flex justify-center mb-1">
@@ -2603,11 +2613,20 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               </div>
             </div>
 
-            <DialogFooter className="mt-2">
+            <DialogFooter className="mt-2 gap-2.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setSelectedSettlementForClearance(null)}
+                className="rounded-full text-xs font-bold px-5 h-10"
+              >
+                إغلاق
+              </Button>
               <Button
                 size="sm"
                 onClick={() => window.print()}
-                className="w-full rounded-full text-xs font-bold gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground h-10 shadow-xs cursor-pointer"
+                className="rounded-full text-xs font-bold gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground px-6 h-10 shadow-xs cursor-pointer"
               >
                 <Printer className="h-4 w-4" />
                 طباعة سند المخالصة الرسمي
@@ -2619,7 +2638,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
 
       {/* MODAL 5: EOSB Settlement Calculator Modal */}
       <Dialog open={isSettlementModalOpen} onOpenChange={setIsSettlementModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
+        <DialogContent dir="rtl" className="max-w-xl rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
           <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
           <DialogHeader className="pt-1">
             <DialogTitle className="text-base font-black flex items-center gap-2">
@@ -2631,9 +2650,9 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3.5 text-xs py-2">
+          <div className="space-y-4 text-xs py-2">
             <div className="space-y-1.5">
-              <label className="font-bold text-foreground">الموظف المنتهية خدماته *</label>
+              <label className="block font-bold text-foreground">الموظف المنتهية خدماته *</label>
               <select
                 value={settlementEmpId}
                 onChange={(e) => setSettlementEmpId(e.target.value)}
@@ -2648,7 +2667,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-bold text-foreground">تاريخ نهاية الخدمة *</label>
+              <label className="block font-bold text-foreground">تاريخ نهاية الخدمة *</label>
               <input
                 type="date"
                 value={terminationDate}
@@ -2658,7 +2677,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-bold text-foreground">سبب انتهاء العلاقة العمالية *</label>
+              <label className="block font-bold text-foreground">سبب انتهاء العلاقة العمالية *</label>
               <select
                 value={separationType}
                 onChange={(e) => setSeparationType(e.target.value as any)}
@@ -2731,7 +2750,17 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             )}
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isSavingSettlement}
+              onClick={() => setIsSettlementModalOpen(false)}
+              className="rounded-full text-xs font-bold px-5 h-10"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               onClick={handleSaveSettlement}
@@ -2746,7 +2775,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
 
       {/* MODAL 6: Reopen Locked Payroll Run Modal */}
       <Dialog open={isReopenModalOpen} onOpenChange={setIsReopenModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6 border border-border/80 shadow-2xl">
+        <DialogContent dir="rtl" className="max-w-md rounded-3xl p-6 border border-border/80 shadow-2xl">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2 text-foreground">
               <RotateCcw className="h-5 w-5 text-amber-600" />
@@ -2757,9 +2786,9 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3 py-2 text-xs">
-            <div className="space-y-1">
-              <label className="font-bold text-foreground">سبب إعادة الفتح (10 أحرف على الأقل) *</label>
+          <div className="space-y-4 py-2 text-xs">
+            <div className="space-y-1.5">
+              <label className="block font-bold text-foreground">سبب إعادة الفتح (10 أحرف على الأقل) *</label>
               <textarea
                 value={reopenReason}
                 onChange={(e) => setReopenReason(e.target.value)}
@@ -2770,7 +2799,17 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             </div>
           </div>
 
-          <DialogFooter className="mt-2">
+          <DialogFooter className="mt-2 gap-2.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isReopeningRun}
+              onClick={() => setIsReopenModalOpen(false)}
+              className="rounded-full text-xs font-bold px-5 h-10"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               onClick={async () => {
@@ -2801,7 +2840,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
       {/* MODAL 7: Authoritative Installment Schedule Dialog */}
       {selectedLoanForSchedule && (
         <Dialog open={!!selectedLoanForSchedule} onOpenChange={() => setSelectedLoanForSchedule(null)}>
-          <DialogContent className="max-w-2xl rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
+          <DialogContent dir="rtl" className="max-w-2xl rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
             <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
             <DialogHeader className="pt-1">
               <DialogTitle className="text-base font-black flex items-center gap-2">
@@ -2821,8 +2860,8 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                   لا يوجد جدول أقساط بعد (يتم إنشاء الجدول تلقائيًا فور الصرف المالي الفعلي للسلفة)
                 </div>
               ) : (
-                <div className="rounded-2xl border border-border/80 overflow-hidden">
-                  <table className="w-full text-right text-xs">
+                <div className="rounded-2xl border border-border/80 overflow-x-auto">
+                  <table className="w-full text-start text-xs">
                     <thead className="bg-muted/50 border-b border-border/60 text-muted-foreground font-bold">
                       <tr>
                         <th className="p-3">رقم القسط</th>
@@ -2864,7 +2903,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               )}
             </div>
 
-            <DialogFooter className="mt-2">
+            <DialogFooter className="mt-2 gap-2.5">
               <Button
                 size="sm"
                 variant="outline"
@@ -2880,7 +2919,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
 
       {/* MODAL 8: Separation / Resignation Initiation Dialog */}
       <Dialog open={isSeparationModalOpen} onOpenChange={setIsSeparationModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
+        <DialogContent dir="rtl" className="max-w-lg rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
           <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
           <DialogHeader className="pt-1">
             <DialogTitle className="text-base font-black flex items-center gap-2">
@@ -2892,9 +2931,9 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3.5 text-xs py-2">
+          <div className="space-y-4 text-xs py-2">
             <div className="space-y-1.5">
-              <label className="font-bold text-foreground">الموظف المعني *</label>
+              <label className="block font-bold text-foreground">الموظف المعني *</label>
               <select
                 value={sepEmpId}
                 onChange={(e) => setSepEmpId(e.target.value)}
@@ -2910,7 +2949,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-bold text-foreground">نوع إنهاء الخدمة / السبب النظامي *</label>
+              <label className="block font-bold text-foreground">نوع إنهاء الخدمة / السبب النظامي *</label>
               <select
                 value={sepType}
                 onChange={(e) => setSepType(e.target.value)}
@@ -2927,7 +2966,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-bold text-foreground">آخر يوم عمل فعلي *</label>
+              <label className="block font-bold text-foreground">آخر يوم عمل فعلي *</label>
               <input
                 type="date"
                 value={sepLastWorkingDay}
@@ -2951,7 +2990,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-bold text-foreground">سبب ومبررات إنهاء الخدمة *</label>
+              <label className="block font-bold text-foreground">سبب ومبررات إنهاء الخدمة *</label>
               <textarea
                 rows={3}
                 value={sepReason}
@@ -2962,7 +3001,17 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isInitiatingSep}
+              onClick={() => setIsSeparationModalOpen(false)}
+              className="rounded-full text-xs font-bold px-5 h-10"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               onClick={handleInitiateSeparation}

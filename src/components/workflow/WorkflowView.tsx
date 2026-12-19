@@ -1661,6 +1661,18 @@ export const WorkflowView: React.FC = () => {
                   </div>
                 </div>
               )}
+
+              <DialogFooter className="mt-2 gap-2.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setSelectedRequest(null)}
+                  className="rounded-full text-xs font-bold px-5 h-9"
+                >
+                  إغلاق
+                </Button>
+              </DialogFooter>
             </div>
           )}
         </DialogContent>
@@ -1668,7 +1680,7 @@ export const WorkflowView: React.FC = () => {
 
       {/* MODAL: Create New Request */}
       <Dialog open={isNewRequestOpen} onOpenChange={setIsNewRequestOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6" dir="rtl" data-testid="workflow-new-request-dialog">
+        <DialogContent className="max-w-lg rounded-3xl p-6" dir="rtl" data-testid="workflow-new-request-dialog">
           <DialogHeader className="text-start">
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <Send className="h-5 w-5 text-primary" aria-hidden="true" />
@@ -1679,10 +1691,10 @@ export const WorkflowView: React.FC = () => {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3.5 text-xs py-2">
+          <div className="space-y-4 text-xs py-2">
             {validation && <p role="status" className="text-xs text-muted-foreground">{validation}</p>}
             <div className="space-y-1.5">
-              <label htmlFor="workflow-new-request-type" className="font-bold">
+              <label htmlFor="workflow-new-request-type" className="block font-bold">
                 نوع الخدمة المطلوبة *
               </label>
               <select
@@ -1706,9 +1718,9 @@ export const WorkflowView: React.FC = () => {
 
             {/* Dynamic Fields according to Request Type */}
             {(reqType === "leave" || reqType === "attendance_correction" || reqType === "overtime") && (
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <label htmlFor="workflow-new-request-start-date" className="font-bold">
+                  <label htmlFor="workflow-new-request-start-date" className="block font-bold">
                     {reqType === "leave" ? "تاريخ البدء *" : "تاريخ اليوم المعني *"}
                   </label>
                   <input
@@ -1721,7 +1733,7 @@ export const WorkflowView: React.FC = () => {
                 </div>
                 {reqType === "leave" ? (
                   <div className="space-y-1.5">
-                    <label htmlFor="workflow-new-request-end-date" className="font-bold">
+                    <label htmlFor="workflow-new-request-end-date" className="block font-bold">
                       تاريخ الانتهاء *
                     </label>
                     <input
@@ -1734,7 +1746,7 @@ export const WorkflowView: React.FC = () => {
                   </div>
                 ) : (
                   <div className="space-y-1.5">
-                    <label htmlFor="workflow-new-request-duration" className="font-bold">
+                    <label htmlFor="workflow-new-request-duration" className="block font-bold">
                       عدد الساعات / الدقائق
                     </label>
                     <input
@@ -1752,7 +1764,7 @@ export const WorkflowView: React.FC = () => {
 
             {(reqType === "expense_claim" || reqType === "loan_advance") && (
               <div className="space-y-1.5">
-                <label htmlFor="workflow-new-request-amount" className="font-bold">
+                <label htmlFor="workflow-new-request-amount" className="block font-bold">
                   المبلغ المطلوب (ريال سعودي) *
                 </label>
                 <input
@@ -1767,7 +1779,7 @@ export const WorkflowView: React.FC = () => {
             )}
 
             <div className="space-y-1.5">
-              <label htmlFor="workflow-new-request-reason" className="font-bold">
+              <label htmlFor="workflow-new-request-reason" className="block font-bold">
                 تفاصيل ومبررات الطلب *
               </label>
               <textarea
@@ -1782,7 +1794,7 @@ export const WorkflowView: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="workflow-new-request-attachment" className="font-bold text-muted-foreground">
+              <label htmlFor="workflow-new-request-attachment" className="block font-bold text-muted-foreground">
                 رابط المرفق أو المستند الداعم (اختياري)
               </label>
               <input
@@ -1797,7 +1809,17 @@ export const WorkflowView: React.FC = () => {
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isSaving}
+              onClick={() => setIsNewRequestOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               disabled={isSaving || !!routeNotice || !!validation || !reqReason.trim()}
@@ -1813,7 +1835,7 @@ export const WorkflowView: React.FC = () => {
 
       {/* MODAL: Return and Resubmit (Item 10) */}
       <Dialog open={isResubmitOpen} onOpenChange={setIsResubmitOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6" dir="rtl" data-testid="workflow-resubmit-dialog">
+        <DialogContent className="max-w-lg rounded-3xl p-6" dir="rtl" data-testid="workflow-resubmit-dialog">
           <DialogHeader className="text-start">
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <RotateCcw className="h-5 w-5 text-purple-600" aria-hidden="true" />
@@ -1824,7 +1846,7 @@ export const WorkflowView: React.FC = () => {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3.5 text-xs py-2">
+          <div className="space-y-4 text-xs py-2">
             <div className="p-3 rounded-2xl bg-purple-500/10 border border-purple-200 text-purple-900 dark:text-purple-200 space-y-1">
               <span className="font-bold block">ملاحظة المعتمد السابقة:</span>
               <p className="text-[11px] italic">
@@ -1833,7 +1855,7 @@ export const WorkflowView: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="workflow-resubmit-reason" className="font-bold">
+              <label htmlFor="workflow-resubmit-reason" className="block font-bold">
                 المبررات والتفاصيل بعد التعديل *
               </label>
               <textarea
@@ -1847,7 +1869,7 @@ export const WorkflowView: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="workflow-resubmit-note" className="font-bold text-muted-foreground">
+              <label htmlFor="workflow-resubmit-note" className="block font-bold text-muted-foreground">
                 ملاحظة توضيحية للمعتمد (اختياري)
               </label>
               <input
@@ -1861,7 +1883,17 @@ export const WorkflowView: React.FC = () => {
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isSaving}
+              onClick={() => setIsResubmitOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               disabled={isSaving}
@@ -1888,9 +1920,9 @@ export const WorkflowView: React.FC = () => {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3.5 text-xs py-2">
+          <div className="space-y-4 text-xs py-2">
             <div className="space-y-1.5">
-              <label htmlFor="workflow-withdraw-reason" className="font-bold">
+              <label htmlFor="workflow-withdraw-reason" className="block font-bold">
                 سبب سحب الطلب *
               </label>
               <textarea
@@ -1904,12 +1936,13 @@ export const WorkflowView: React.FC = () => {
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2.5">
             <Button
+              type="button"
               size="sm"
               variant="outline"
               onClick={() => setIsWithdrawOpen(false)}
-              className="rounded-full text-xs px-4"
+              className="rounded-full text-xs font-bold px-4 h-9"
             >
               إلغاء
             </Button>
@@ -1928,7 +1961,7 @@ export const WorkflowView: React.FC = () => {
 
       {/* MODAL: Multi-level Chain Designer */}
       <Dialog open={isNewChainOpen} onOpenChange={setIsNewChainOpen}>
-        <DialogContent className="max-w-lg rounded-3xl p-6" dir="rtl" data-testid="workflow-new-chain-dialog">
+        <DialogContent className="max-w-xl rounded-3xl p-6" dir="rtl" data-testid="workflow-new-chain-dialog">
           <DialogHeader className="text-start">
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <Layers className="h-5 w-5 text-indigo-600" aria-hidden="true" />
@@ -1939,9 +1972,9 @@ export const WorkflowView: React.FC = () => {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3.5 text-xs py-2">
+          <div className="space-y-4 text-xs py-2">
             <div className="space-y-1.5">
-              <label htmlFor="workflow-chain-name" className="font-bold">
+              <label htmlFor="workflow-chain-name" className="block font-bold">
                 اسم مسار الاعتماد *
               </label>
               <input
@@ -1954,9 +1987,9 @@ export const WorkflowView: React.FC = () => {
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1.5">
-                <label htmlFor="workflow-chain-category" className="font-bold">
+                <label htmlFor="workflow-chain-category" className="block font-bold">
                   نوع المعاملة
                 </label>
                 <select
@@ -1974,7 +2007,7 @@ export const WorkflowView: React.FC = () => {
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="workflow-chain-scope" className="font-bold">
+                <label htmlFor="workflow-chain-scope" className="block font-bold">
                   نطاق التطبيق
                 </label>
                 <select
@@ -1990,7 +2023,7 @@ export const WorkflowView: React.FC = () => {
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="workflow-chain-priority" className="font-bold">
+                <label htmlFor="workflow-chain-priority" className="block font-bold">
                   الأولوية (Priority)
                 </label>
                 <input
@@ -2076,7 +2109,17 @@ export const WorkflowView: React.FC = () => {
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isSaving}
+              onClick={() => setIsNewChainOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               disabled={isSaving}
@@ -2092,7 +2135,7 @@ export const WorkflowView: React.FC = () => {
 
       {/* MODAL: New Delegation */}
       <Dialog open={isNewDelegationOpen} onOpenChange={setIsNewDelegationOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6" dir="rtl" data-testid="workflow-new-delegation-dialog">
+        <DialogContent className="max-w-lg rounded-3xl p-6" dir="rtl" data-testid="workflow-new-delegation-dialog">
           <DialogHeader className="text-start">
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <ArrowLeftRight className="h-5 w-5 text-emerald-600" aria-hidden="true" />
@@ -2103,9 +2146,9 @@ export const WorkflowView: React.FC = () => {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3.5 text-xs py-2">
+          <div className="space-y-4 text-xs py-2">
             <div className="space-y-1.5">
-              <label htmlFor="workflow-delegation-delegate" className="font-bold">
+              <label htmlFor="workflow-delegation-delegate" className="block font-bold">
                 الموظف المفوض له (البديل) *
               </label>
               <select
@@ -2123,9 +2166,9 @@ export const WorkflowView: React.FC = () => {
               </select>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label htmlFor="workflow-delegation-start" className="font-bold">
+                <label htmlFor="workflow-delegation-start" className="block font-bold">
                   من تاريخ *
                 </label>
                 <input
@@ -2137,7 +2180,7 @@ export const WorkflowView: React.FC = () => {
                 />
               </div>
               <div className="space-y-1.5">
-                <label htmlFor="workflow-delegation-end" className="font-bold">
+                <label htmlFor="workflow-delegation-end" className="block font-bold">
                   إلى تاريخ *
                 </label>
                 <input
@@ -2151,7 +2194,7 @@ export const WorkflowView: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="workflow-delegation-scope" className="font-bold">
+              <label htmlFor="workflow-delegation-scope" className="block font-bold">
                 نطاق الصلاحيات المفوضة
               </label>
               <select
@@ -2169,7 +2212,7 @@ export const WorkflowView: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="workflow-delegation-reason" className="font-bold">
+              <label htmlFor="workflow-delegation-reason" className="block font-bold">
                 مبرر وسبب التفويض *
               </label>
               <textarea
@@ -2183,7 +2226,17 @@ export const WorkflowView: React.FC = () => {
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isSaving}
+              onClick={() => setIsNewDelegationOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               disabled={isSaving || !!delegationNotice || !delScope || !peers.some(p => p.id === delegateEmpId) || !delStartDate || !delEndDate || delEndDate < delStartDate || !delReason.trim()}

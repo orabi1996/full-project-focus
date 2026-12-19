@@ -1,5 +1,6 @@
 import { validDocumentOwner, normalizeHrSearch } from "../../lib/utils/hr-screen-guards";
 import React, { useState, useMemo, useRef } from "react";
+import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
 import { useApp } from "../../lib/context/AppContext";
 import { IconSymbol } from "../ui/IconSymbol";
 import { OfficialDocumentModal, type DocType } from "./OfficialDocumentModal";
@@ -1410,6 +1411,7 @@ export const DocumentVaultView: React.FC = () => {
           </Button>
         </div>
       </div>
+      <CentralizedSetupRedirectBanner moduleId="documents" compact />
 
       {/* Top 5 High-Impact KPI Badges */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">

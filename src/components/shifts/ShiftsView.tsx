@@ -32,6 +32,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Button } from "../ui/button";
+import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
 import { Badge } from "../ui/badge";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
@@ -467,6 +468,9 @@ export const ShiftsView: React.FC = () => {
           <span className="text-[10px] text-muted-foreground">بانتظار موافقة الزميل أو اعتماد الإدارة</span>
         </div>
       </div>
+
+      {/* Centralized Setup Notice (Unified in /setup) */}
+      <CentralizedSetupRedirectBanner moduleId="shifts" compact />
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full space-y-4">

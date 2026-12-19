@@ -5,6 +5,7 @@ import { eligiblePeer, requestProblem } from "./workflow-form";
 import { canSubmitSelection } from "./inbox-selection";
 import React, { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
+import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
 import { useApp } from "../../lib/context/AppContext";
 import { canManageModule } from "../../lib/auth/permissions";
 import type {
@@ -551,6 +552,7 @@ export const WorkflowView: React.FC = () => {
           </Button>
         </div>
       </div>
+      <CentralizedSetupRedirectBanner moduleId="workflow" compact />
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

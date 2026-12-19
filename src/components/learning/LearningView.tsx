@@ -76,6 +76,7 @@ import { CreateSkillModal } from "./CreateSkillModal";
 import { EmployeeCertificationModal } from "./EmployeeCertificationModal";
 import { VerifyCertificateModal } from "./VerifyCertificateModal";
 import { supabase } from "../../integrations/supabase/client";
+import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
 import { useApp } from "../../lib/context/AppContext";
 import { canManageLearning, canManageModule } from "../../lib/auth/permissions";
 
@@ -364,6 +365,7 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
           </div>
         )}
       </div>
+      <CentralizedSetupRedirectBanner moduleId="learning" compact />
 
       {/* Main Tabs Hub */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">

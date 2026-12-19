@@ -41,6 +41,7 @@ import {
   DialogFooter,
 } from "../ui/dialog";
 import { toast } from "sonner";
+import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
 import {
   usePerformance,
   usePerformanceMutations,
@@ -506,6 +507,7 @@ export const PerformanceView: React.FC = () => {
           )}
         </div>
       </div>
+      <CentralizedSetupRedirectBanner moduleId="performance" compact />
 
       {/* Primary KPI Stats Summary Bar */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">

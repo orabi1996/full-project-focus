@@ -15,6 +15,8 @@ import {
   AttendanceClosePipelineBar,
   type AttendancePipelineTabKey,
 } from "./AttendanceClosePipelineBar";
+import { AttendancePayrollSyncCard } from "./AttendancePayrollSyncCard";
+import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
 import {
   useAttendanceRecords,
   useAttendanceSummary,
@@ -67,6 +69,7 @@ export const AttendanceView: React.FC = () => {
   const companyTz = company?.timezone;
   const {
     employees,
+    requests,
     currentUser,
     currentRole,
     openEmployeeProfile,
@@ -165,6 +168,49 @@ export const AttendanceView: React.FC = () => {
   const pendingOvertimeCount = useMemo(
     () => overtimeRecords.filter((ot) => ot.status === "pending").length,
     [overtimeRecords],
+  );
+
+  const activeSyncPeriodMonth = useMemo(() => {
+    const to = attendanceMonth(companyTz).to;
+    return to ? to.slice(0, 7) : new Date().toISOString().slice(0, 7);
+  }, [companyTz]);
+
+  const bridgeAttendanceRecords = useMemo(
+    () =>
+      effectiveRecords.map((r) => ({
+        id: r.id,
+        employeeId: r.employeeId,
+        workDate: r.workDate,
+        status: r.status,
+        checkIn: r.actualIn ?? null,
+        checkOut: r.actualOut ?? null,
+        lateMinutes: r.lateMinutes,
+        overtimeMinutes: Math.round((r.overtimeHours || 0) * 60),
+      })),
+    [effectiveRecords],
+  );
+
+  const bridgeLeaveRequests = useMemo(
+    () =>
+      requests
+        .filter((req) => req.type === "leave")
+        .map((req) => ({
+          id: req.id,
+          employeeId: req.employeeId ?? req.requesterId,
+          startDate: String(req.payload?.startDate ?? ""),
+          endDate: String(req.payload?.endDate ?? req.payload?.startDate ?? ""),
+          status: req.status,
+          isPaid: req.payload?.isPaid === false ? false : true,
+          chargeableDays:
+            req.payload?.chargeableDays != null
+              ? Number(req.payload.chargeableDays)
+              : req.payload?.days != null
+                ? Number(req.payload.days)
+                : undefined,
+          leaveTypeName: req.payload?.leaveTypeName ? String(req.payload.leaveTypeName) : undefined,
+        }))
+        .filter((req) => Boolean(req.startDate && req.endDate)),
+    [requests],
   );
 
   const { currentPeriodLabel, hasLockedPeriod } = useMemo(() => {
@@ -518,6 +564,9 @@ export const AttendanceView: React.FC = () => {
         </div>
       </div>
 
+      {/* Centralized Setup Notice (Unified in /setup) */}
+      <CentralizedSetupRedirectBanner moduleId="attendance" compact />
+
       {/* Guided 5-Stage Monthly Attendance Close Pipeline */}
       <AttendanceClosePipelineBar
         activeTab={activeTab}
@@ -530,6 +579,22 @@ export const AttendanceView: React.FC = () => {
         canManageAttendance={canManageAttendance}
         onSelectTab={(tab) => setActiveTab(tab)}
         onProceedToPayroll={() => navigate({ to: "/payroll" })}
+      />
+
+      {/* Live Attendance → Leaves & Payroll Auto-Sync Card */}
+      <AttendancePayrollSyncCard
+        periodMonth={activeSyncPeriodMonth}
+        employees={employees.map((e) => ({
+          id: e.id,
+          employeeNo: e.employeeNo,
+          firstNameAr: e.firstNameAr,
+          lastNameAr: e.lastNameAr,
+          basicSalary: e.basicSalary,
+          totalSalary: e.totalSalary,
+          payrollHold: e.payrollHold,
+        }))}
+        attendanceRecords={bridgeAttendanceRecords}
+        leaveRequests={bridgeLeaveRequests}
       />
 
       {/* Main Tabs Hub */}

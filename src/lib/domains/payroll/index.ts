@@ -133,6 +133,7 @@ export function usePayrollMutations() {
         customDaysCount?: number | null;
         periodCalculationMode?: "full_month" | "custom_end_date" | "custom_days";
         selectedEmployeeIds?: string[] | null;
+        unpaidLeaveByEmployee?: Record<string, number>;
         runNotes?: string | null;
       }
     ): Promise<boolean> => {
@@ -180,6 +181,7 @@ export function usePayrollMutations() {
               customDaysCount: options?.customDaysCount,
               periodCalculationMode: options?.periodCalculationMode,
               selectedEmployeeIds: options?.selectedEmployeeIds,
+              unpaidLeaveByEmployee: options?.unpaidLeaveByEmployee,
               runNotes: options?.runNotes,
             },
           });

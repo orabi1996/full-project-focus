@@ -45,6 +45,9 @@ import {
   uploadLeaveAttachmentRecord,
   cleanupStagedLeaveAttachmentRecord,
 } from "../../lib/data/operational-repository";
+import { reconcileLeaveBalancesWithRequests } from "../../lib/domains/leaves/leave-balance-reconciliation";
+import { LeaveBalanceSyncPanel } from "./LeaveBalanceSyncPanel";
+import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
 import {
   getCompanyYear,
   getCompanyMonth,
@@ -85,6 +88,92 @@ export const LeavesView: React.FC = () => {
   const { balances: companyBalances, isLoading: loadingBalances, isError: balancesError, refetch: retryBalances } = useCompanyLeaveBalances(currentYear, undefined, { enabled: canManage });
   const { requests: myLeaveRequests, isError: leaveHistoryError, isLoading: leaveHistoryLoading, refetch: retryLeaveHistory } = useMyLeaveRequests(currentYear);
   const { calendarItems, isLoading: isCalendarLoading } = useLeaveTeamCalendar(startOfMonth, endOfMonth);
+
+  const reconciliationReport = useMemo(() => {
+    const leaveTypePaidMap = new Map(leaveTypes.map((lt) => [lt.id, lt.isPaid]));
+    const sourceBalances = (canManage ? companyBalances : myBalances)
+      .filter((b) => Boolean(b.employeeId || currentUser?.id))
+      .map((b) => ({
+        id: b.id,
+        employeeId: b.employeeId || currentUser?.id || "",
+        leaveTypeId: b.leaveTypeId,
+        leaveTypeName: b.leaveTypeNameAr,
+        annualEntitlement: b.annualEntitlement,
+        entitledDays: b.annualEntitlement,
+        usedDays: b.usedDays,
+        remainingDays: b.availableBalance,
+        balance: b.availableBalance,
+        carryoverDays: b.carriedOverDays,
+        year: b.year,
+      }));
+    const seenIds = new Set<string>();
+    const sourceRequests: Array<{
+      id: string;
+      employeeId: string;
+      employeeName?: string;
+      leaveTypeId?: string;
+      leaveTypeName?: string;
+      startDate?: string;
+      endDate?: string;
+      days?: number;
+      status?: string;
+      isPaid?: boolean;
+    }> = [];
+    for (const req of myLeaveRequests) {
+      if (req.type !== "leave") continue;
+      seenIds.add(req.id);
+      const ltId = req.payload?.leaveTypeId ? String(req.payload.leaveTypeId) : undefined;
+      sourceRequests.push({
+        id: req.id,
+        employeeId: req.employeeId ?? req.requesterId,
+        employeeName: req.requesterName,
+        leaveTypeId: ltId,
+        leaveTypeName: req.payload?.leaveTypeName ? String(req.payload.leaveTypeName) : undefined,
+        startDate: req.payload?.startDate ? String(req.payload.startDate) : undefined,
+        endDate: req.payload?.endDate ? String(req.payload.endDate) : undefined,
+        days:
+          req.payload?.chargeableDays != null
+            ? Number(req.payload.chargeableDays)
+            : req.payload?.days != null
+              ? Number(req.payload.days)
+              : undefined,
+        status: req.status,
+        isPaid:
+          req.payload?.isPaid === false
+            ? false
+            : ltId && leaveTypePaidMap.has(ltId)
+              ? leaveTypePaidMap.get(ltId)
+              : true,
+      });
+    }
+    if (canManage) {
+      for (const item of calendarItems) {
+        const key = item.requestId ?? item.id;
+        if (seenIds.has(key)) continue;
+        seenIds.add(key);
+        sourceRequests.push({
+          id: key,
+          employeeId: item.employeeId,
+          employeeName: item.employeeName,
+          leaveTypeId: item.leaveTypeId,
+          leaveTypeName: item.leaveTypeName,
+          startDate: item.startDate,
+          endDate: item.endDate,
+          days: item.workingDays,
+          status: item.status,
+          isPaid:
+            item.leaveTypeId && leaveTypePaidMap.has(item.leaveTypeId)
+              ? leaveTypePaidMap.get(item.leaveTypeId)
+              : true,
+        });
+      }
+    }
+    return reconcileLeaveBalancesWithRequests({
+      year: currentYear,
+      balances: sourceBalances,
+      requests: sourceRequests,
+    });
+  }, [canManage, companyBalances, myBalances, myLeaveRequests, calendarItems, leaveTypes, currentYear]);
 
   // Dedicated mutations
   const {
@@ -739,6 +828,12 @@ export const LeavesView: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Centralized Setup Notice (Unified in /setup) */}
+      <CentralizedSetupRedirectBanner moduleId="leaves" compact />
+
+      {/* Live Leave Balance Auto-Reconciliation & Payroll Impact Panel */}
+      <LeaveBalanceSyncPanel report={reconciliationReport} />
 
       {/* Tabs Layout */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">

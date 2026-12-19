@@ -32,9 +32,11 @@ import { PayrollLifecycleStepper } from "./PayrollLifecycleStepper";
 import { PayrollRunWizardChrome } from "./PayrollRunWizardChrome";
 import { SaudiBankWpsExportModal } from "./SaudiBankWpsExportModal";
 import { PayrollHoldSummaryBanner } from "./PayrollHoldSummaryBanner";
+import { PayrollAttendanceLeaveBridgeBanner } from "./PayrollAttendanceLeaveBridgeBanner";
 import { SettlementClearanceLetterModal } from "./SettlementClearanceLetterModal";
 import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
 import { evaluatePayrollRunEligibilityAndAdjustments } from "../../lib/domains/payroll/payroll-hold-and-adjustments";
+import { evaluateAttendanceLeavePayrollSync } from "../../lib/domains/attendance/attendance-leave-payroll-bridge";
 import {
   Wallet,
   DollarSign,
@@ -133,6 +135,8 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     orgUnits,
     workLocations,
     company,
+    requests,
+    attendanceRecords,
     currentUser,
     currentRole,
     language,
@@ -541,6 +545,61 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     [employees, activePayrollPeriodMonth],
   );
 
+  const attendanceLeaveSyncReport = useMemo(
+    () =>
+      evaluateAttendanceLeavePayrollSync({
+        periodMonth: activePayrollPeriodMonth,
+        employees: employees.map((e) => ({
+          id: e.id,
+          employeeNo: e.employeeNo,
+          firstNameAr: e.firstNameAr,
+          lastNameAr: e.lastNameAr,
+          basicSalary: e.basicSalary,
+          totalSalary: e.totalSalary,
+          payrollHold: e.payrollHold,
+        })),
+        attendanceRecords: attendanceRecords.map((r) => ({
+          id: r.id,
+          employeeId: r.employeeId,
+          workDate: r.workDate,
+          status: r.status,
+          checkIn: r.actualIn ?? null,
+          checkOut: r.actualOut ?? null,
+          lateMinutes: r.lateMinutes,
+          overtimeMinutes: Math.round((r.overtimeHours || 0) * 60),
+        })),
+        leaveRequests: requests
+          .filter((req) => req.type === "leave")
+          .map((req) => ({
+            id: req.id,
+            employeeId: req.employeeId ?? req.requesterId,
+            startDate: String(req.payload?.startDate ?? ""),
+            endDate: String(req.payload?.endDate ?? req.payload?.startDate ?? ""),
+            status: req.status,
+            isPaid: req.payload?.isPaid === false ? false : true,
+            chargeableDays:
+              req.payload?.chargeableDays != null
+                ? Number(req.payload.chargeableDays)
+                : req.payload?.days != null
+                  ? Number(req.payload.days)
+                  : undefined,
+            leaveTypeName: req.payload?.leaveTypeName ? String(req.payload.leaveTypeName) : undefined,
+          }))
+          .filter((req) => Boolean(req.startDate && req.endDate)),
+      }),
+    [activePayrollPeriodMonth, employees, attendanceRecords, requests],
+  );
+
+  const unpaidLeaveByEmployeePayload = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const row of attendanceLeaveSyncReport.employeeSummaries) {
+      if (row.unpaidLeaveDays > 0) {
+        map[row.employeeId] = row.unpaidLeaveDays;
+      }
+    }
+    return Object.keys(map).length > 0 ? map : undefined;
+  }, [attendanceLeaveSyncReport]);
+
   // Candidates for payroll run based on current modal filters
   const eligibleRunEmployees = useMemo(() => {
     return employees.filter((emp) => {
@@ -645,7 +704,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
         departmentId: runDeptFilter !== "all" ? runDeptFilter : undefined,
         jobCategory: runCategoryFilter !== "all" ? runCategoryFilter : undefined,
         periodCalculationMode: runPeriodMode, periodEndDate: runCustomEndDate, customDaysCount: runCustomDays,
-        selectedEmployeeIds: selectedRunEmpIds, schemeOverrides, registeredWages } });
+        selectedEmployeeIds: selectedRunEmpIds, schemeOverrides, registeredWages, unpaidLeaveByEmployee: unpaidLeaveByEmployeePayload } });
       if (requestedKey === latestPreviewKey.current) setRunPreview(result);
     } catch (cause) { if (requestedKey === latestPreviewKey.current) setPreviewError(cause instanceof Error ? cause.message : "تعذر فحص المسير"); }
     finally { setPreviewPending(false); }
@@ -682,6 +741,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
         periodEndDate: runPeriodMode === "custom_end_date" ? runCustomEndDate : undefined,
         customDaysCount: runPeriodMode === "custom_days" ? runCustomDays : undefined,
         selectedEmployeeIds: selectedRunEmpIds,
+        unpaidLeaveByEmployee: unpaidLeaveByEmployeePayload,
         runNotes: runNotes.trim() || undefined,
       });
       if (ok) {
@@ -1124,6 +1184,18 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                 totalExcelEarnings={payrollHoldReport.totalExcelEarnings}
                 totalExcelDeductions={payrollHoldReport.totalExcelDeductions}
                 adjustmentSummaries={payrollHoldReport.adjustmentSummaries}
+              />
+
+              {/* Live Attendance & Leaves Cross-Module Sync Banner */}
+              <PayrollAttendanceLeaveBridgeBanner
+                periodMonth={activePayrollPeriodMonth}
+                totalRecords={attendanceLeaveSyncReport.totalRecords}
+                absentDays={attendanceLeaveSyncReport.totalAbsentDays}
+                lateMinutes={attendanceLeaveSyncReport.totalLateMinutes}
+                approvedOvertimeHours={attendanceLeaveSyncReport.totalApprovedOvertimeHours}
+                unpaidLeaveDays={attendanceLeaveSyncReport.totalUnpaidLeaveDays}
+                estimatedUnpaidLeaveDeduction={attendanceLeaveSyncReport.totalEstimatedUnpaidLeaveDeduction}
+                anomaliesCount={attendanceLeaveSyncReport.anomalies.length}
               />
 
               {/* Centralized Setup Notice (Unified in /setup) */}

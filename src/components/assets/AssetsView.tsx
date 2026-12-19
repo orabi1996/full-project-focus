@@ -1,5 +1,6 @@
 import { assetConflict } from "../../lib/utils/entry-checks";
 import React, { useState } from "react";
+import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
 import { useApp } from "../../lib/context/AppContext";
 import { canManageModule } from "../../lib/auth/permissions";
 import type { HardwareAsset, CompanyDocument } from "../../types";
@@ -219,6 +220,7 @@ export const AssetsView: React.FC = () => {
           )}
         </div>
       </div>
+      <CentralizedSetupRedirectBanner moduleId="assets" compact />
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">

@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from "react";
+import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
 import { useApp } from "../../lib/context/AppContext";
 import { canManageModule } from "../../lib/auth/permissions";
 import { useNavigate } from "@tanstack/react-router";
@@ -108,6 +109,7 @@ export const RbacView: React.FC = () => {
           </Badge>
         </div>
       </div>
+      <CentralizedSetupRedirectBanner moduleId="rbac" compact />
 
       {/* ========================================================= */}
       {/* 2. Top Metric Cards */}

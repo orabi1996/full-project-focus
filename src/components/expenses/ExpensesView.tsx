@@ -1,6 +1,7 @@
 import { claimTotals, validMoney } from "../../lib/utils/entry-checks";
 import React, { useState, useRef } from "react";
 import { useNavigate } from "@tanstack/react-router";
+import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
 import { useApp } from "../../lib/context/AppContext";
 import { exportToCSV } from "../../lib/utils/export-helpers";
 import { canManageModule } from "../../lib/auth/permissions";
@@ -631,6 +632,7 @@ export const ExpensesView: React.FC = () => {
           </Button>
         </div>
       </div>
+      <CentralizedSetupRedirectBanner moduleId="expenses" compact />
 
       {/* KPI Stats Summary Bar */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">

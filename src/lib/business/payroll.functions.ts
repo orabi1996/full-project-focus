@@ -10,6 +10,10 @@ import { readPayrollRows, readPayrollEmployeeRows } from "./payroll-data";
 import { allocatePayrollLoans } from "./payroll-loans";
 import { payrollPeriod, employeePeriodSalary } from "./payroll-period";
 import { payrollCountry, isNationalOf, requiresGccRegime, resolveCountryPayrollPolicy, countryPayrollCharges, COUNTRY_PACK_CATALOG } from "./payroll-country";
+import {
+  getEmployeeExcelAdjustmentsForMonth,
+  type HeldPayrollEmployeeSummary,
+} from "../domains/payroll/payroll-hold-and-adjustments";
 import type { PayrollCalculationBasis } from "../../types";
 
 export interface RunPayrollInput {
@@ -18,6 +22,8 @@ export interface RunPayrollInput {
   calculationBasis?: PayrollCalculationBasis;
   schemeOverrides?: Record<string, string>;
   registeredWages?: Record<string, number>;
+  /** Optional approved unpaid leave days per employee ID for the payroll period. */
+  unpaidLeaveByEmployee?: Record<string, number>;
   year: number;
   month: number; // 1-12
   payrollGroupId?: string | null;
@@ -68,13 +74,14 @@ export async function computePayrollRun(supabase: any, data: RunPayrollInput, pr
   if (data.selectedEmployeeIds && data.selectedEmployeeIds.length === 0) {
     throw new Error("يجب اختيار موظف واحد على الأقل");
   }
-  for (const overrides of [data.schemeOverrides, data.registeredWages]) {
+  for (const overrides of [data.schemeOverrides, data.registeredWages, data.unpaidLeaveByEmployee]) {
     if (overrides !== undefined && (!overrides || typeof overrides !== "object" || Array.isArray(overrides) || Object.keys(overrides).length > 10000)) {
       throw new Error("اختيارات أنظمة الموظفين غير صالحة");
     }
     for (const id of Object.keys(overrides ?? {})) if (!uuid.test(id)) throw new Error("معرّف الموظف في الاختيارات غير صالح");
   }
   for (const value of Object.values(data.registeredWages ?? {})) if (typeof value !== "number" || !Number.isFinite(value) || value < 0) throw new Error("أجر اشتراك غير صالح");
+  for (const value of Object.values(data.unpaidLeaveByEmployee ?? {})) if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > period.days) throw new Error("عدد أيام الإجازة بدون أجر غير صالح");
   for (const value of Object.values(data.schemeOverrides ?? {})) if (typeof value !== "string" || value.length > 50) throw new Error("رمز اشتراك غير صالح");
   if (data.replaceAll !== undefined && typeof data.replaceAll !== "boolean") throw new Error("طريقة حفظ المسير غير صالحة");
   const groupId = data.payrollGroupId && data.payrollGroupId !== "all" ? data.payrollGroupId : null;
@@ -114,8 +121,25 @@ export async function computePayrollRun(supabase: any, data: RunPayrollInput, pr
   if ((rows ?? []).some((employee: any) => employee.status === "terminated" && !employee.exit_date)) {
     throw new Error("يجب تحديد تاريخ انتهاء الخدمة للموظف المنتهية خدمته قبل الاحتساب");
   }
-  const employees = (rows ?? []).filter((employee: any) => !employee.exit_date || employee.exit_date >= period.start);
-  if (!employees.length) throw new Error("لا يوجد موظفون مؤهلون لهذا المسير ضمن الفترة والنطاق المختارين");
+  const periodEligibleEmployees = (rows ?? []).filter((employee: any) => !employee.exit_date || employee.exit_date >= period.start);
+  if (!periodEligibleEmployees.length) throw new Error("لا يوجد موظفون مؤهلون لهذا المسير ضمن الفترة والنطاق المختارين");
+  // Legacy Lovable Cloud DBs may lack the payroll_hold column prior to migration 0017,
+  // so check the row property and metadata.payrollHold safely without altering the SELECT list.
+  const isEmployeeHeld = (employee: any) =>
+    Boolean((employee as any).payroll_hold) || Boolean(employee.metadata?.payrollHold);
+  const heldEmployees: HeldPayrollEmployeeSummary[] = periodEligibleEmployees
+    .filter(isEmployeeHeld)
+    .map((employee: any) => {
+      const rawReason = employee.payroll_hold_reason ?? employee.metadata?.payrollHoldReason;
+      return {
+        id: String(employee.id),
+        employeeNo: String(employee.employee_no ?? ""),
+        name: String(employee.full_name || employee.employee_no || employee.id),
+        reason: typeof rawReason === "string" && rawReason.trim().length > 0 ? rawReason.trim() : null,
+      };
+    });
+  const employees = periodEligibleEmployees.filter((employee: any) => !isEmployeeHeld(employee));
+  if (!employees.length) throw new Error("جميع الموظفين المختارين موقوفون من مسير الرواتب");
   const companies = new Set(employees.map((employee: any) => employee.company_id));
   if (companies.size !== 1 || !employees[0].company_id) throw new Error("يجب أن يتبع موظفو المسير منشأة واحدة محددة");
   const companyId = employees[0].company_id;
@@ -167,6 +191,7 @@ export async function computePayrollRun(supabase: any, data: RunPayrollInput, pr
     values.push(row); attendanceByEmployee.set(row.employee_id, values);
   }
   const allocations = allocatePayrollLoans(loanRows, pack.decimalPrecision);
+  const periodMonthKey = `${year}-${String(month).padStart(2, "0")}`;
   const runId = crypto.randomUUID();
   const details: Record<string, unknown>[] = [];
   const article93Violations: Array<
@@ -227,13 +252,26 @@ export async function computePayrollRun(supabase: any, data: RunPayrollInput, pr
         overtimeHours += Number(row.overtime_minutes ?? 0) / 60;
         if (row.status === "absent") absentDays++;
       }
-      const gross = round2(salary.earned.reduce((sum, amount) => sum + amount, 0) + overtime);
+      const excelAdjustments = getEmployeeExcelAdjustmentsForMonth(employee, periodMonthKey);
+      const extraEarnings = round2(excelAdjustments.extraEarnings);
+      const extraDeductions = round2(excelAdjustments.extraDeductions);
+      const rawUnpaidLeaveDays = data.unpaidLeaveByEmployee?.[employee.id] ?? employee.metadata?.unpaidLeaveDays ?? 0;
+      const unpaidLeaveDays = Number(rawUnpaidLeaveDays);
+      if (!Number.isFinite(unpaidLeaveDays) || unpaidLeaveDays < 0 || unpaidLeaveDays > period.days) {
+        throw new Error("عدد أيام الإجازة بدون أجر غير صالح");
+      }
+      const monthDivisor = basis === "fixed_30_days" ? 30 : period.days;
+      const monthlyNominalWage = salary.nominal.reduce((sum, amount) => sum + amount, 0);
+      const unpaidLeaveDeduction = unpaidLeaveDays > 0
+        ? round2(round2(monthlyNominalWage / monthDivisor) * unpaidLeaveDays)
+        : 0;
+      const gross = round2(salary.earned.reduce((sum, amount) => sum + amount, 0) + overtime + extraEarnings);
       const charges = policy ? countryPayrollCharges(policy, country, {
         nationality, schemeCode: data.schemeOverrides?.[employee.id] || employee.metadata?.payroll_scheme, nominal: salary.nominal,
         registeredWage: data.registeredWages?.[employee.id] ?? (employee.metadata?.registered_insurance_wage == null ? undefined : Number(employee.metadata.registered_insurance_wage)),
-        taxableGross: Math.max(0, gross - absenceLate),
+        taxableGross: Math.max(0, gross - absenceLate - unpaidLeaveDeduction),
       }) : { employee: statutory!.gosiEmployee, employer: statutory!.gosiEmployer, tax: 0, scheme, breakdown: [] };
-      const deductions = round2(absenceLate + charges.employee + charges.tax + loanInstallment);
+      const deductions = round2(absenceLate + unpaidLeaveDeduction + charges.employee + charges.tax + loanInstallment + extraDeductions);
       if (!Number.isFinite(gross) || !Number.isFinite(deductions) || deductions > gross) {
         throw new Error("الاستقطاعات تتجاوز المستحقات أو توجد قيم غير صالحة؛ راجع الموظف قبل الاحتساب");
       }
@@ -252,23 +290,28 @@ export async function computePayrollRun(supabase: any, data: RunPayrollInput, pr
         payroll_run_id: runId, employee_id: employee.id,
         basic_salary: salary.earned[0], housing_allowance: salary.earned[1],
         transport_allowance: salary.earned[2], other_allowances: salary.earned[3],
-        overtime_amount: round2(overtime), overtime_hours: round2(overtimeHours), bonus_amount: 0,
+        overtime_amount: round2(overtime), overtime_hours: round2(overtimeHours), bonus_amount: extraEarnings,
         gosi_employee_deduction: charges.employee, gosi_employer: charges.employer,
         loan_deduction: loanInstallment, absence_late_deduction: round2(absenceLate),
-        unpaid_leave_deduction: 0, other_deductions: charges.tax, income_tax: charges.tax, total_deductions: deductions,
+        unpaid_leave_deduction: unpaidLeaveDeduction, other_deductions: round2(charges.tax + extraDeductions), income_tax: charges.tax, total_deductions: deductions,
         gross_salary: gross, net_salary: round2(gross - deductions),
         working_days: salary.eligibleDays - absentDays, absent_days: absentDays,
         notes: JSON.stringify({ calculationBasis: basis, periodStart: period.start, periodEnd: period.end,
           eligibleDays: salary.eligibleDays, gosiScheme: charges.scheme, country, currency: pack.currencyCode,
           policyId: policyRecord?.id ?? "SA-legacy", policy: policy ?? null, statutoryBreakdown: charges.breakdown,
-          salaryVersions: (salaryByEmployee.get(employee.id) ?? []) }),
+          salaryVersions: (salaryByEmployee.get(employee.id) ?? []),
+          ...(excelAdjustments.itemsCount > 0 ? { excelAdjustments } : {}),
+          ...(unpaidLeaveDays > 0 ? { unpaidLeaveDays } : {}) }),
       });
     } catch (cause) {
       throw new Error(`الموظف ${employee.employee_no || employee.id} — ${cause instanceof Error ? cause.message : "تعذر الاحتساب"}`);
     }
   }
 
-  const summary = { excludedEmployees: Math.max(0, (data.selectedEmployeeIds?.length ?? rows.length) - details.length), country, currency: pack.currencyCode, policyVersion: policy?.name ?? "السعودية — الإعداد الحالي",
+  const summary = { excludedEmployees: Math.max(0, (data.selectedEmployeeIds?.length ?? rows.length) - details.length),
+    heldEmployeesCount: heldEmployees.length,
+    heldEmployees,
+    country, currency: pack.currencyCode, policyVersion: policy?.name ?? "السعودية — الإعداد الحالي",
     employees: details.length,
     totalNet: round2(details.reduce((sum, row) => sum + Number(row.net_salary), 0)),
     totalDeductions: round2(details.reduce((sum, row) => sum + Number(row.total_deductions), 0)),

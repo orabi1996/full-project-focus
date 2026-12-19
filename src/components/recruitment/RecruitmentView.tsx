@@ -19,6 +19,7 @@ import {
   type EmploymentType,
   type WorkType,
 } from "../../lib/domains/recruitment";
+import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
 import { useApp } from "../../lib/context/AppContext";
 import { PDPL_DSAR_SLA_DAYS, evaluateErasureEligibility } from "../../lib/domains/compliance/pdpl-consent";
 import type { CandidateStage, ContractType, OrgUnit, WorkLocation } from "../../types";
@@ -761,6 +762,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
           )}
         </div>
       </div>
+      <CentralizedSetupRedirectBanner moduleId="recruitment" compact />
 
       {/* Workforce Planning -> ATS Handoff Banner */}
       {workforceHandoff && (

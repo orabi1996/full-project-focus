@@ -8,13 +8,13 @@
 
 ## 1. الملخص التنفيذي (Executive Summary)
 
-يحتوي المستودع حالياً على **مسارين مستقلين للترحيلات (Dual Migration Tracks)** بإجمالي **110 ملف SQL**:
+يحتوي المستودع حالياً على **مسارين مستقلين للترحيلات (Dual Migration Tracks)** بإجمالي **111 ملف SQL**:
 
 | المسار (Directory) | عدد ملفات SQL | أداة التشغيل / التهيئة | جدول تتبع الحالة | النطاق الزمني | الدور الفعلي في المشروع |
 | :--- | :---: | :--- | :--- | :--- | :--- |
 | **`supabase/migrations/`** | **90** | Supabase CLI (`supabase/config.toml` — `project_id = "rdvelndwxluuxryehlds"`) | `supabase_migrations.schema_migrations` | `20260830132500` → `20261216000000` | المخطط المؤسسي الكامل (Core Schema + 25+ وحدة أعمال + RLS + RPCs + ترحيل توحيد أمان Drizzle) |
-| **`drizzle/migrations/`** | **20** (+ `meta/_journal.json` و14 snapshot) | Drizzle Kit (`drizzle.config.ts` → `LOVABLE_DB_MIGRATION_URL`) | `drizzle.__drizzle_migrations` | `0000` → `0019` | ترحيلات تصحيحية وأمنية إضافية (`ALTER`, `RPC`, `RLS`, `Storage`, `Country Payroll Policies`, `Setup Shift/Leave RPCs`, `Employee Directory Status & Payroll Hold`, `Bulk Excel Import Modules`, `Attendance & Leave Setup RPCs`) |
-| **الإجمالي** | **110** | مساران غير متزامنين تلقائياً | جدولان منفصلان | — | يستلزم توحيد المصدر ومنع التطبيق العشوائي |
+| **`drizzle/migrations/`** | **21** (+ `meta/_journal.json` و14 snapshot) | Drizzle Kit (`drizzle.config.ts` → `LOVABLE_DB_MIGRATION_URL`) | `drizzle.__drizzle_migrations` | `0000` → `0020` | ترحيلات تصحيحية وأمنية إضافية (`ALTER`, `RPC`, `RLS`, `Storage`, `Country Payroll Policies`, `Setup Shift/Leave RPCs`, `Employee Directory Status & Payroll Hold`, `Bulk Excel Import Modules`, `Attendance & Leave Setup RPCs`, `Leave Accrual & Carryover RPCs`) |
+| **الإجمالي** | **111** | مساران غير متزامنين تلقائياً | جدولان منفصلان | — | يستلزم توحيد المصدر ومنع التطبيق العشوائي |
 
 > [!WARNING]
 > **خطر الانحراف (Schema & Policy Drift):** لأن `supabase/migrations/` و`drizzle/migrations/` يُسجلان في جدولين مختلفين ولا يتحقق أحدهما من الآخر، فإن تطبيق أحدهما دون الآخر — أو تشغيلهما بترتيب خاطئ — قد يؤدي إلى:
@@ -24,7 +24,7 @@
 
 ---
 
-## 2. الجرد الزمني لمسار `drizzle/migrations/` (20 ملف SQL)
+## 2. الجرد الزمني لمسار `drizzle/migrations/` (21 ملف SQL)
 
 المصدر: `drizzle.config.ts` (`schema: "./drizzle/schema.ts"`, `out: "./drizzle/migrations"`) و `drizzle/migrations/meta/_journal.json`.
 
@@ -50,6 +50,7 @@
 | 17 | `0017_employee_directory_status_and_payroll_hold.sql` | **مفقود** | إضافة أعمدة إيقاف المسير (`payroll_hold`, `payroll_hold_reason`, `payroll_hold_at`, `payroll_hold_by`) وتحديث `get_employee_directory` و`get_employee_directory_kpis` بحالات الموظفين الأربع وإنشاء `set_employee_payroll_hold` | `20261109000000`, `20260928010000` |
 | 18 | `0018_bulk_excel_import_modules.sql` | **مفقود** | إنشاء جداول الرفع الجماعي عبر Excel (`employee_payroll_adjustments`, `employee_contracts`, `employee_dependents`) بصورة متكررة آمنة (`IF NOT EXISTS`) مع سياسات عزل `RLS` صارمة حسب المنشأة والدور | `20260914120000`, `20261015000000` |
 | 19 | `0019_restore_attendance_and_leave_setup_rpcs.sql` | **مفقود** | إنشاء/مواءمة `attendance_policies` بسياسات عزل `RLS` صارمة واستعادة دوال `SECURITY DEFINER` المحصّنة لسياسات الحضور والإجازات (`save_attendance_policy`, `adjust_leave_balance`, `decide_leave_request`) مع إعادة تحميل مخطط PostgREST | `20260921000000`, `20260922000000`, `20260924000000`..`20260924030000` |
+| 20 | `0020_restore_leave_accrual_carryover_rpcs.sql` | **مفقود** | إنشاء/مواءمة جداول تتبع الإجازات (`leave_accrual_runs`, `leave_carryover_runs`, `leave_carryover_expiry_runs`, `leave_attachment_staging`) بسياسات عزل `RLS` صارمة واستعادة دوال `SECURITY DEFINER` المحصّنة لدورة حياة الإجازات (`run_leave_accrual`, `run_leave_carryover`, `run_leave_carryover_expiry`, `get_my_leave_balances`, `get_company_leave_balances`, `get_team_leave_calendar`, `resubmit_leave_request`, `stage_leave_attachment`) مع `NOTIFY pgrst, 'reload schema'` | `20260921000000`..`20260922000000`, `20261110040000` |
 
 ---
 
@@ -171,7 +172,7 @@
 | **لوحة القيادة وملف المنشأة** | `0002`, `0003` | `20260914080000`..`20260914110000`, `20261109010000` | التأكد من أن `20261109010000_restore_dashboard_contract.sql` هو التعريف الفعال الأخير لدوال لوحة القيادة. |
 | **دليل الموظفين وإيقاف المسير** | `0017` | `20261109000000`, `20260928010000` | يوسّع `get_employee_directory` و`get_employee_directory_kpis` بحالات `payroll_hold` و`settled` ويضيف `set_employee_payroll_hold` مع الحفاظ على توقيع الـ 14 معاملاً وسياسات `SECURITY INVOKER`. |
 | **وحدات الرفع الجماعي عبر Excel** | `0018` | `20260914120000`, `20261015000000` | يضيف `employee_payroll_adjustments` ويواءم `employee_contracts` و`employee_dependents` بصورة `IF NOT EXISTS` مع سياسات `RLS` محصّنة (`super_admin` / `HR` / `payroll_officer` + `can_access_core_company` وقراءة ذاتية للموظف). |
-| **سياسات الحضور وقرارات وأرصدة الإجازات** | `0019` | `20260921000000`, `20260922000000`, `20260924000000`..`20260924030000` | ينشئ/يواءم `attendance_policies` بعزل `RLS` صارم ويعيد دوال `save_attendance_policy` و`adjust_leave_balance` و`decide_leave_request` بصيغة `SECURITY DEFINER` مع `SET search_path = public, pg_temp` وتفويض صريح دون `PUBLIC`/`anon`. |
+| **سياسات الحضور وقرارات وأرصدة الإجازات** | `0019`, `0020` | `20260921000000`, `20260922000000`, `20260924000000`..`20260924030000`, `20261110040000` | ينشئ/يواءم `attendance_policies` وجداول تتبع الاستحقاق والترحيل والانقضاء والمرفقات بعزل `RLS` صارم ويعيد جميع دوال الإجازات (`save_attendance_policy`, `adjust_leave_balance`, `decide_leave_request`, `run_leave_accrual`, `run_leave_carryover`, `run_leave_carryover_expiry`, `get_my_leave_balances`, `get_company_leave_balances`, `get_team_leave_calendar`, `resubmit_leave_request`, `stage_leave_attachment`) بصيغة `SECURITY DEFINER` مع `SET search_path = public, pg_temp` وتفويض صريح دون `PUBLIC`/`anon`. |
 | **التفويضات والعمل الإضافي والوثائق** | `0000` | `20260914000000`..`20260914030000` | مطابقة أسماء الأعمدة المضافة بـ `ADD COLUMN IF NOT EXISTS` دون تكرار قيود متعارضة. |
 
 ---

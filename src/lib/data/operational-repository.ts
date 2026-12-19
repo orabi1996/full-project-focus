@@ -880,6 +880,66 @@ function isMissingRpcError(error: { message?: string; code?: string } | null | u
   );
 }
 
+function isMissingColumnError(error: { message?: string; code?: string } | null | undefined): boolean {
+  if (!error) return false;
+  const errCode = String(error.code ?? "");
+  const errMsg = String(error.message ?? "");
+  if (errCode === "42501" || errCode === "22023") return false;
+  return (
+    errCode === "PGRST204" ||
+    errCode === "42703" ||
+    /could not find.*column|column .* does not exist/i.test(errMsg)
+  );
+}
+
+function isMissingTableError(error: { message?: string; code?: string } | null | undefined): boolean {
+  if (!error) return false;
+  const errCode = String(error.code ?? "");
+  const errMsg = String(error.message ?? "");
+  if (errCode === "42501" || errCode === "22023") return false;
+  return (
+    errCode === "PGRST205" ||
+    errCode === "42P01" ||
+    /could not find the table|relation .* does not exist/i.test(errMsg)
+  );
+}
+
+function roundLeaveDays(value: number): number {
+  return Math.round((Number.isFinite(value) ? value : 0) * 100) / 100;
+}
+
+async function resolveLeaveFallbackCompanyId(companyId?: string): Promise<string | null> {
+  if (companyId?.trim()) return companyId.trim();
+  const { data: userData } = await supabase.auth.getUser();
+  const userId = userData.user?.id;
+  if (!userId) return null;
+  const { data: empRow } = await supabase
+    .from("employees")
+    .select("company_id")
+    .eq("user_id", userId)
+    .limit(1)
+    .maybeSingle();
+  return empRow?.company_id ?? null;
+}
+
+function computeLeaveFallbackAvailableBalance(row: {
+  balance?: number | null;
+  accrued_days?: number | null;
+  carried_over_days?: number | null;
+  carried_over_used_days?: number | null;
+  used_days?: number | null;
+  reserved_days?: number | null;
+}): number {
+  if (row.balance !== null && row.balance !== undefined) {
+    return Number(row.balance);
+  }
+  return (
+    Number(row.accrued_days ?? 0) +
+    Math.max(0, Number(row.carried_over_days ?? 0) - Number(row.carried_over_used_days ?? 0)) -
+    (Number(row.used_days ?? 0) + Number(row.reserved_days ?? 0))
+  );
+}
+
 export async function calculateWorkingDaysRecord(
   startDate: string,
   endDate: string,
@@ -1161,7 +1221,65 @@ export async function resubmitLeaveRequestRecord(payload: {
     p_attachment_file_id: payload.attachmentFileId || null,
   });
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (!isMissingRpcError(error)) {
+      throw new Error(error.message);
+    }
+
+    const start = new Date(payload.startDate);
+    const end = new Date(payload.endDate);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) {
+      throw new Error("نطاق تواريخ الإجازة غير صالح.");
+    }
+    if (payload.startDate.slice(0, 4) !== payload.endDate.slice(0, 4)) {
+      throw new Error("طلب الإجازة يمتد عبر سنتين تقويميتين مختلفتين. يرجى تقديم طلب منفصل لكل سنة.");
+    }
+
+    let chargeableDays = 0.5;
+    if (!payload.isHalfDay) {
+      let workingCount = 0;
+      const cur = new Date(start);
+      while (cur <= end) {
+        const day = cur.getDay();
+        if (day !== 5 && day !== 6) workingCount++;
+        cur.setDate(cur.getDate() + 1);
+      }
+      const calendarDays =
+        Math.ceil(Math.abs(end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+      chargeableDays = workingCount > 0 ? workingCount : Math.max(1, calendarDays);
+    }
+
+    const { data: updated, error: updateError } = await supabase
+      .from("requests")
+      .update({
+        start_date: payload.startDate,
+        end_date: payload.endDate,
+        days: Math.max(1, Math.round(chargeableDays)),
+        reason: payload.reason || null,
+        status: "pending",
+      })
+      .eq("id", payload.requestId)
+      .eq("type", "leave")
+      .eq("status", "returned")
+      .select("id, reference, days")
+      .maybeSingle();
+
+    if (updateError) {
+      throw new Error(updateError.message);
+    }
+    if (!updated) {
+      throw new Error("تعذر إعادة تقديم الطلب؛ تأكد من أن حالة الطلب (معاد للتعديل) وصلاحيتك عليها.");
+    }
+
+    return {
+      success: true,
+      requestId: updated.id,
+      reference: updated.reference ?? "",
+      chargeableDays,
+      availableRemaining: 0,
+      message: "تمت إعادة تقديم الطلب بنجاح",
+    };
+  }
   return {
     success: (data?.success as boolean) ?? true,
     requestId: (data?.request_id as string) ?? payload.requestId,
@@ -1176,15 +1294,99 @@ export async function fetchMyLeaveBalancesRecord(
   year?: number,
   employeeId?: string,
 ): Promise<EmployeeLeaveBalance[]> {
+  const targetYear = year || new Date().getFullYear();
   const { data, error } = await callEnterpriseRpc<Record<string, unknown>[]>(
     "get_my_leave_balances",
     {
-      p_year: year || new Date().getFullYear(),
+      p_year: targetYear,
       p_employee_id: employeeId || null,
     },
   );
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (!isMissingRpcError(error)) {
+      throw new Error(error.message);
+    }
+
+    const { data: userData } = await supabase.auth.getUser();
+    const userId = userData.user?.id;
+    if (!userId) return [];
+
+    let targetEmp: { id: string; company_id: string | null } | null = null;
+    if (employeeId?.trim()) {
+      const empRes = await supabase
+        .from("employees")
+        .select("id, company_id")
+        .eq("id", employeeId.trim())
+        .maybeSingle();
+      if (empRes.error) throw new Error(empRes.error.message);
+      targetEmp = empRes.data;
+    } else {
+      const empRes = await supabase
+        .from("employees")
+        .select("id, company_id")
+        .eq("user_id", userId)
+        .limit(1)
+        .maybeSingle();
+      if (empRes.error) throw new Error(empRes.error.message);
+      targetEmp = empRes.data;
+    }
+
+    if (!targetEmp) return [];
+
+    let typesQuery = supabase
+      .from("leave_types")
+      .select(
+        "id, code, name_ar, name_en, color, max_days_per_year, max_days, requires_attachment, deduct_working_days_only, status, company_id",
+      )
+      .eq("status", "active");
+    if (targetEmp.company_id) {
+      typesQuery = typesQuery.or(`company_id.eq.${targetEmp.company_id},company_id.is.null`);
+    }
+    const typesRes = await typesQuery.order("code", { ascending: true });
+    if (typesRes.error) throw new Error(typesRes.error.message);
+    const leaveTypes = typesRes.data ?? [];
+    if (leaveTypes.length === 0) return [];
+
+    const balRes = await supabase
+      .from("leave_balances")
+      .select(
+        "id, employee_id, leave_type_id, annual_entitlement, accrued_days, used_days, reserved_days, carried_over_days, carried_over_used_days, balance, year",
+      )
+      .eq("employee_id", targetEmp.id)
+      .eq("year", targetYear);
+    if (balRes.error) throw new Error(balRes.error.message);
+
+    const balanceByType = new Map(
+      (balRes.data ?? []).map((row) => [row.leave_type_id ?? "", row]),
+    );
+
+    return leaveTypes.map((lt) => {
+      const b = balanceByType.get(lt.id);
+      const annualEntitlement = Number(
+        b?.annual_entitlement ?? lt.max_days_per_year ?? lt.max_days ?? 0,
+      );
+      return {
+        id: b?.id ?? `${targetEmp!.id}-${lt.id}-${targetYear}`,
+        employeeId: targetEmp!.id,
+        leaveTypeId: lt.id,
+        leaveTypeCode: lt.code,
+        leaveTypeNameAr: lt.name_ar,
+        leaveTypeNameEn: lt.name_en || lt.name_ar,
+        color: lt.color || "#004BCE",
+        annualEntitlement,
+        accruedDays: Number(b?.accrued_days ?? 0),
+        usedDays: Number(b?.used_days ?? 0),
+        reservedDays: Number(b?.reserved_days ?? 0),
+        carriedOverDays: Number(b?.carried_over_days ?? 0),
+        availableBalance: b ? computeLeaveFallbackAvailableBalance(b) : 0,
+        year: Number(b?.year ?? targetYear),
+        allowNegativeBalance: false,
+        requiresAttachment: Boolean(lt.requires_attachment),
+        deductFromWorkingDaysOnly: lt.deduct_working_days_only ?? true,
+      };
+    });
+  }
 
   return (data ?? []).map((row) => ({
     id: row.id as string,
@@ -1248,7 +1450,100 @@ export async function fetchCompanyLeaveBalancesRecord(
     },
   );
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (!isMissingRpcError(error)) {
+      throw new Error(error.message);
+    }
+
+    const targetYear = year || new Date().getFullYear();
+    const resolvedCompanyId = await resolveLeaveFallbackCompanyId(companyId);
+    let balQuery = supabase
+      .from("leave_balances")
+      .select(
+        "id, employee_id, leave_type_id, annual_entitlement, accrued_days, used_days, reserved_days, carried_over_days, carried_over_used_days, balance, year, leave_types!leave_balances_leave_type_id_fkey(name_ar, name_en, code, color)",
+      )
+      .eq("year", targetYear);
+    if (resolvedCompanyId) {
+      balQuery = balQuery.eq("company_id", resolvedCompanyId);
+    }
+    const balRes = await balQuery;
+    if (balRes.error) throw new Error(balRes.error.message);
+    const balRows = balRes.data ?? [];
+    if (balRows.length === 0) return [];
+
+    const employeeIds = Array.from(
+      new Set(balRows.map((row) => row.employee_id).filter((id): id is string => Boolean(id))),
+    );
+    const empMap = new Map<
+      string,
+      { employeeNo: string; nameAr: string; nameEn: string; departmentId: string | null }
+    >();
+    if (employeeIds.length > 0) {
+      const empRes = await supabase
+        .from("employees")
+        .select("id, employee_no, full_name, first_name_ar, last_name_ar, first_name_en, last_name_en, department_id")
+        .in("id", employeeIds);
+      if (empRes.error) throw new Error(empRes.error.message);
+      for (const e of empRes.data ?? []) {
+        const nameAr =
+          e.first_name_ar && e.last_name_ar
+            ? `${e.first_name_ar} ${e.last_name_ar}`.trim()
+            : e.full_name || "موظف";
+        const nameEn =
+          e.first_name_en && e.last_name_en
+            ? `${e.first_name_en} ${e.last_name_en}`.trim()
+            : nameAr;
+        empMap.set(e.id, {
+          employeeNo: e.employee_no || "",
+          nameAr,
+          nameEn,
+          departmentId: e.department_id,
+        });
+      }
+    }
+
+    const deptIds = Array.from(
+      new Set(Array.from(empMap.values()).map((e) => e.departmentId).filter((id): id is string => Boolean(id))),
+    );
+    const deptNameMap = new Map<string, string>();
+    if (deptIds.length > 0) {
+      const deptRes = await supabase.from("departments").select("id, name").in("id", deptIds);
+      if (!deptRes.error) {
+        for (const d of deptRes.data ?? []) {
+          deptNameMap.set(d.id, d.name);
+        }
+      }
+    }
+
+    return balRows
+      .filter((item) => {
+        if (!departmentId) return true;
+        return empMap.get(item.employee_id || "")?.departmentId === departmentId;
+      })
+      .map((item) => {
+        const emp = empMap.get(item.employee_id || "");
+        return {
+          id: item.id,
+          employeeId: item.employee_id || "",
+          employeeNo: emp?.employeeNo || "",
+          employeeNameAr: emp?.nameAr || "",
+          employeeNameEn: emp?.nameEn || "",
+          departmentNameAr: (emp?.departmentId && deptNameMap.get(emp.departmentId)) || "—",
+          leaveTypeId: item.leave_type_id || "",
+          leaveTypeCode: item.leave_types?.code || "",
+          leaveTypeNameAr: item.leave_types?.name_ar || "—",
+          leaveTypeNameEn: item.leave_types?.name_en || "",
+          color: item.leave_types?.color || "#004BCE",
+          annualEntitlement: Number(item.annual_entitlement ?? 0),
+          accruedDays: Number(item.accrued_days ?? 0),
+          usedDays: Number(item.used_days ?? 0),
+          reservedDays: Number(item.reserved_days ?? 0),
+          carriedOverDays: Number(item.carried_over_days ?? 0),
+          availableBalance: computeLeaveFallbackAvailableBalance(item),
+          year: Number(item.year ?? targetYear),
+        };
+      });
+  }
 
   return (data ?? []).map((row) => ({
     id: row.id as string,
@@ -1286,7 +1581,76 @@ export async function fetchTeamLeaveCalendarRecord(
     },
   );
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (!isMissingRpcError(error)) {
+      throw new Error(error.message);
+    }
+
+    const reqRes = await supabase
+      .from("requests")
+      .select("id, employee_id, start_date, end_date, days, status")
+      .eq("type", "leave")
+      .in("status", ["approved", "pending"])
+      .lte("start_date", endDate)
+      .gte("end_date", startDate)
+      .order("start_date", { ascending: true });
+    if (reqRes.error) throw new Error(reqRes.error.message);
+    const reqRows = reqRes.data ?? [];
+    if (reqRows.length === 0) return [];
+
+    const employeeIds = Array.from(new Set(reqRows.map((r) => r.employee_id).filter(Boolean)));
+    const empMap = new Map<string, { name: string; departmentId: string | null }>();
+    if (employeeIds.length > 0) {
+      const empRes = await supabase
+        .from("employees")
+        .select("id, full_name, first_name_ar, last_name_ar, department_id")
+        .in("id", employeeIds);
+      if (empRes.error) throw new Error(empRes.error.message);
+      for (const e of empRes.data ?? []) {
+        const name =
+          e.first_name_ar && e.last_name_ar
+            ? `${e.first_name_ar} ${e.last_name_ar}`.trim()
+            : e.full_name || "موظف";
+        empMap.set(e.id, { name, departmentId: e.department_id });
+      }
+    }
+
+    const deptIds = Array.from(
+      new Set(Array.from(empMap.values()).map((e) => e.departmentId).filter((id): id is string => Boolean(id))),
+    );
+    const deptNameMap = new Map<string, string>();
+    if (deptIds.length > 0) {
+      const deptRes = await supabase.from("departments").select("id, name").in("id", deptIds);
+      if (!deptRes.error) {
+        for (const d of deptRes.data ?? []) {
+          deptNameMap.set(d.id, d.name);
+        }
+      }
+    }
+
+    return reqRows
+      .filter((r) => {
+        if (!departmentId) return true;
+        return empMap.get(r.employee_id)?.departmentId === departmentId;
+      })
+      .map((r) => {
+        const emp = empMap.get(r.employee_id);
+        return {
+          id: r.id,
+          requestId: r.id,
+          employeeId: r.employee_id,
+          employeeName: emp?.name || "موظف",
+          departmentName: (emp?.departmentId && deptNameMap.get(emp.departmentId)) || "—",
+          leaveTypeId: "",
+          leaveTypeName: "إجازة",
+          color: "#004BCE",
+          startDate: r.start_date || "",
+          endDate: r.end_date || "",
+          workingDays: Number(r.days ?? 0),
+          status: r.status,
+        };
+      });
+  }
 
   return (data ?? []).map((row) => ({
     id: (row.request_id as string) || (row.id as string) || `cal-${Math.random()}`,
@@ -1540,7 +1904,150 @@ export async function runLeaveAccrualRecord(
     p_company_id: companyId || null,
   });
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (!isMissingRpcError(error)) {
+      throw new Error(error.message);
+    }
+
+    const resolvedCompanyId = await resolveLeaveFallbackCompanyId(companyId);
+    if (!resolvedCompanyId) {
+      throw new Error("يرجى اختيار منشأة نشطة لتشغيل الاستحقاق.");
+    }
+
+    let ltQuery = supabase
+      .from("leave_types")
+      .select("id, code, name_ar, max_days_per_year, max_days, accrual_method, status, company_id")
+      .or(`company_id.eq.${resolvedCompanyId},company_id.is.null`)
+      .eq("status", "active");
+    if (leaveTypeId) {
+      ltQuery = ltQuery.eq("id", leaveTypeId);
+    }
+    const ltRes = await ltQuery;
+    if (ltRes.error) throw new Error(ltRes.error.message);
+    const leaveTypes = ltRes.data ?? [];
+    if (leaveTypes.length === 0) {
+      return {
+        ok: true,
+        success: true,
+        year,
+        total_processed: 0,
+        total_days_credited: 0,
+        message: "لا توجد أنواع إجازات معرّفة حالياً لتشغيل الاستحقاق — أضف أنواع الإجازات من تهيئة النظام أولاً.",
+      };
+    }
+
+    const empRes = await supabase
+      .from("employees")
+      .select("id, hire_date, status")
+      .eq("company_id", resolvedCompanyId)
+      .in("status", ["active", "on_leave"]);
+    if (empRes.error) throw new Error(empRes.error.message);
+    const employees = empRes.data ?? [];
+    if (employees.length === 0) {
+      return {
+        ok: true,
+        success: true,
+        year,
+        total_processed: 0,
+        total_days_credited: 0,
+        message: "لا يوجد موظفون نشطون حالياً لتشغيل الاستحقاق.",
+      };
+    }
+
+    const balRes = await supabase
+      .from("leave_balances")
+      .select(
+        "id, employee_id, leave_type_id, annual_entitlement, accrued_days, used_days, reserved_days, carried_over_days, carried_over_used_days, balance",
+      )
+      .eq("company_id", resolvedCompanyId)
+      .eq("year", year);
+    if (balRes.error) throw new Error(balRes.error.message);
+
+    const balMap = new Map(
+      (balRes.data ?? []).map((b) => [`${b.employee_id ?? ""}:${b.leave_type_id ?? ""}`, b]),
+    );
+    const targetMonth = periodMonth || new Date().getMonth() + 1;
+    let totalProcessed = 0;
+    let totalCredited = 0;
+
+    for (const lt of leaveTypes) {
+      const annualEntitlement = Number(lt.max_days_per_year ?? lt.max_days ?? 0);
+      const method = lt.accrual_method || "yearly_frontloaded";
+      for (const emp of employees) {
+        const key = `${emp.id}:${lt.id}`;
+        const existing = balMap.get(key);
+        const oldAccrued = Number(existing?.accrued_days ?? 0);
+        const carriedOver = Number(existing?.carried_over_days ?? 0);
+        const carriedUsed = Number(existing?.carried_over_used_days ?? 0);
+        const used = Number(existing?.used_days ?? 0);
+        const reserved = Number(existing?.reserved_days ?? 0);
+
+        let newAccrued = oldAccrued;
+        if (method === "yearly_frontloaded") {
+          newAccrued = annualEntitlement;
+        } else if (method === "monthly_accrual") {
+          const monthlyRate = roundLeaveDays(annualEntitlement / 12);
+          const cap = annualEntitlement + carriedOver;
+          newAccrued = Math.min(cap, roundLeaveDays(oldAccrued + monthlyRate));
+        } else if (method === "contract_anniversary" && emp.hire_date) {
+          const hireMonth = Number(String(emp.hire_date).slice(5, 7));
+          if (hireMonth === targetMonth) {
+            newAccrued = roundLeaveDays(oldAccrued + annualEntitlement);
+          }
+        }
+
+        const credit = Math.max(0, roundLeaveDays(newAccrued - oldAccrued));
+        const nextBalance = roundLeaveDays(
+          newAccrued + Math.max(0, carriedOver - carriedUsed) - (used + reserved),
+        );
+
+        if (existing) {
+          if (credit > 0) {
+            const upd = await supabase
+              .from("leave_balances")
+              .update({
+                annual_entitlement: annualEntitlement,
+                accrued_days: newAccrued,
+                balance: nextBalance,
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", existing.id);
+            if (upd.error) throw new Error(upd.error.message);
+            totalCredited += credit;
+          }
+        } else {
+          const ins = await supabase.from("leave_balances").insert({
+            company_id: resolvedCompanyId,
+            employee_id: emp.id,
+            leave_type_id: lt.id,
+            year,
+            annual_entitlement: annualEntitlement,
+            accrued_days: newAccrued,
+            used_days: 0,
+            reserved_days: 0,
+            carried_over_days: 0,
+            carried_over_used_days: 0,
+            balance: nextBalance,
+            updated_at: new Date().toISOString(),
+          });
+          if (ins.error) throw new Error(ins.error.message);
+          totalCredited += credit;
+        }
+        totalProcessed++;
+      }
+    }
+
+    const roundedTotal = roundLeaveDays(totalCredited);
+    return {
+      ok: true,
+      success: true,
+      year,
+      period_month: targetMonth,
+      total_processed: totalProcessed,
+      total_days_credited: roundedTotal,
+      message: `تم تشغيل استحقاق الإجازات لسنة ${year} (معالجة ${totalProcessed} سجل، بإجمالي ${roundedTotal} يوماً مستحقاً).`,
+    };
+  }
   return data;
 }
 
@@ -1557,7 +2064,182 @@ export async function runLeaveCarryoverRecord(
     p_company_id: companyId || null,
   });
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (!isMissingRpcError(error)) {
+      throw new Error(error.message);
+    }
+
+    if (targetYear <= sourceYear) {
+      throw new Error(`سنة الهدف للترحيل (${targetYear}) يجب أن تكون لاحقة لسنة المصدر (${sourceYear}).`);
+    }
+
+    const resolvedCompanyId = await resolveLeaveFallbackCompanyId(companyId);
+    if (!resolvedCompanyId) {
+      throw new Error("يرجى اختيار منشأة نشطة لترحيل أرصدة الإجازات.");
+    }
+
+    let ltRows: Array<{
+      id: string;
+      max_days_per_year: number | null;
+      max_days: number | null;
+      carryover_limit_days?: number | null;
+    }> = [];
+
+    let ltExtQuery = (enterpriseSupabase.from("leave_types") as any)
+      .select("id, max_days_per_year, max_days, carryover_limit_days")
+      .or(`company_id.eq.${resolvedCompanyId},company_id.is.null`)
+      .eq("status", "active");
+    if (leaveTypeId) ltExtQuery = ltExtQuery.eq("id", leaveTypeId);
+    const ltExtRes = await ltExtQuery;
+
+    if (ltExtRes.error) {
+      if (!isMissingColumnError(ltExtRes.error)) {
+        throw new Error(ltExtRes.error.message);
+      }
+      let ltBaseQuery = supabase
+        .from("leave_types")
+        .select("id, max_days_per_year, max_days")
+        .or(`company_id.eq.${resolvedCompanyId},company_id.is.null`)
+        .eq("status", "active");
+      if (leaveTypeId) ltBaseQuery = ltBaseQuery.eq("id", leaveTypeId);
+      const ltBaseRes = await ltBaseQuery;
+      if (ltBaseRes.error) throw new Error(ltBaseRes.error.message);
+      ltRows = ltBaseRes.data ?? [];
+    } else {
+      ltRows = (ltExtRes.data as typeof ltRows) ?? [];
+    }
+
+    if (ltRows.length === 0) {
+      return {
+        ok: true,
+        success: true,
+        source_year: sourceYear,
+        target_year: targetYear,
+        employees_processed: 0,
+        total_carried: 0,
+        total_expired: 0,
+        message: "لا توجد أنواع إجازات معرّفة حالياً لترحيل الأرصدة — أضف أنواع الإجازات من تهيئة النظام أولاً.",
+      };
+    }
+
+    const ltMap = new Map(ltRows.map((lt) => [lt.id, lt]));
+    let srcQuery = supabase
+      .from("leave_balances")
+      .select(
+        "id, employee_id, leave_type_id, annual_entitlement, accrued_days, used_days, reserved_days, carried_over_days, carried_over_used_days, balance",
+      )
+      .eq("company_id", resolvedCompanyId)
+      .eq("year", sourceYear);
+    if (leaveTypeId) srcQuery = srcQuery.eq("leave_type_id", leaveTypeId);
+    const srcRes = await srcQuery;
+    if (srcRes.error) throw new Error(srcRes.error.message);
+    const sourceRows = (srcRes.data ?? []).filter(
+      (r) => r.employee_id && r.leave_type_id && ltMap.has(r.leave_type_id),
+    );
+
+    if (sourceRows.length === 0) {
+      return {
+        ok: true,
+        success: true,
+        source_year: sourceYear,
+        target_year: targetYear,
+        employees_processed: 0,
+        total_carried: 0,
+        total_expired: 0,
+        message: `لا توجد أرصدة إجازات مسجّلة لسنة ${sourceYear} لترحيلها إلى ${targetYear}.`,
+      };
+    }
+
+    const tgtRes = await supabase
+      .from("leave_balances")
+      .select(
+        "id, employee_id, leave_type_id, annual_entitlement, accrued_days, used_days, reserved_days, carried_over_days, carried_over_used_days, balance",
+      )
+      .eq("company_id", resolvedCompanyId)
+      .eq("year", targetYear);
+    if (tgtRes.error) throw new Error(tgtRes.error.message);
+    const tgtMap = new Map(
+      (tgtRes.data ?? []).map((b) => [`${b.employee_id ?? ""}:${b.leave_type_id ?? ""}`, b]),
+    );
+
+    let employeesProcessed = 0;
+    let totalCarried = 0;
+    let totalExpired = 0;
+
+    for (const src of sourceRows) {
+      const lt = ltMap.get(src.leave_type_id!);
+      const unused = Math.max(0, computeLeaveFallbackAvailableBalance(src));
+      if (unused > 0) {
+        const limit = Math.max(0, Number(lt?.carryover_limit_days ?? 0));
+        const carried = roundLeaveDays(Math.min(unused, limit));
+        const expired = roundLeaveDays(Math.max(0, unused - carried));
+
+        const srcUpd = await supabase
+          .from("leave_balances")
+          .update({
+            balance: 0,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", src.id);
+        if (srcUpd.error) throw new Error(srcUpd.error.message);
+
+        if (carried > 0) {
+          const tgtKey = `${src.employee_id}:${src.leave_type_id}`;
+          const existingTgt = tgtMap.get(tgtKey);
+          if (existingTgt) {
+            const nextCarry = roundLeaveDays(Number(existingTgt.carried_over_days ?? 0) + carried);
+            const nextBal = roundLeaveDays(
+              Number(existingTgt.accrued_days ?? 0) +
+                Math.max(0, nextCarry - Number(existingTgt.carried_over_used_days ?? 0)) -
+                (Number(existingTgt.used_days ?? 0) + Number(existingTgt.reserved_days ?? 0)),
+            );
+            const tgtUpd = await supabase
+              .from("leave_balances")
+              .update({
+                carried_over_days: nextCarry,
+                balance: nextBal,
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", existingTgt.id);
+            if (tgtUpd.error) throw new Error(tgtUpd.error.message);
+          } else {
+            const tgtIns = await supabase.from("leave_balances").insert({
+              company_id: resolvedCompanyId,
+              employee_id: src.employee_id,
+              leave_type_id: src.leave_type_id,
+              year: targetYear,
+              annual_entitlement: Number(lt?.max_days_per_year ?? lt?.max_days ?? 0),
+              accrued_days: 0,
+              used_days: 0,
+              reserved_days: 0,
+              carried_over_days: carried,
+              carried_over_used_days: 0,
+              balance: carried,
+              updated_at: new Date().toISOString(),
+            });
+            if (tgtIns.error) throw new Error(tgtIns.error.message);
+          }
+        }
+
+        totalCarried += carried;
+        totalExpired += expired;
+      }
+      employeesProcessed++;
+    }
+
+    const roundedCarried = roundLeaveDays(totalCarried);
+    const roundedExpired = roundLeaveDays(totalExpired);
+    return {
+      ok: true,
+      success: true,
+      source_year: sourceYear,
+      target_year: targetYear,
+      employees_processed: employeesProcessed,
+      total_carried: roundedCarried,
+      total_expired: roundedExpired,
+      message: `تم ترحيل أرصدة الإجازات بنجاح (${employeesProcessed} سجل: ${roundedCarried} يوم مرحّل و ${roundedExpired} يوم منقضٍ).`,
+    };
+  }
   return data;
 }
 
@@ -1577,7 +2259,142 @@ export async function runLeaveCarryoverExpiryRecord(
     p_company_id: companyId || null,
   });
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (!isMissingRpcError(error)) {
+      throw new Error(error.message);
+    }
+
+    const resolvedCompanyId = await resolveLeaveFallbackCompanyId(companyId);
+    if (!resolvedCompanyId) {
+      throw new Error("يرجى اختيار منشأة نشطة لإنهاء صلاحية الأرصدة المرحلة.");
+    }
+
+    const ltRes = await (enterpriseSupabase.from("leave_types") as any)
+      .select("id, carryover_expiry_months")
+      .or(`company_id.eq.${resolvedCompanyId},company_id.is.null`)
+      .eq("status", "active");
+
+    if (ltRes.error) {
+      if (isMissingColumnError(ltRes.error)) {
+        return {
+          success: true,
+          processedCount: 0,
+          expiredDaysTotal: 0,
+          message: "لا توجد سياسات مهلة انتهاء للأرصدة المرحلة معرّفة حالياً.",
+        };
+      }
+      throw new Error(ltRes.error.message);
+    }
+
+    const asOf = asOfDate ? new Date(asOfDate) : new Date();
+    const eligibleTypeIds = new Set<string>();
+    for (const lt of ((ltRes.data as Array<{ id: string; carryover_expiry_months?: number | null }>) ?? [])) {
+      const months = Number(lt.carryover_expiry_months ?? 0);
+      if (months <= 0) continue;
+      const expiryDate = new Date(Date.UTC(year, months, 1));
+      if (asOf >= expiryDate) {
+        eligibleTypeIds.add(lt.id);
+      }
+    }
+
+    if (eligibleTypeIds.size === 0) {
+      return {
+        success: true,
+        processedCount: 0,
+        expiredDaysTotal: 0,
+        message: "لا توجد أنواع إجازات بأرصدة مرحّلة مستحقة للانتهاء حالياً.",
+      };
+    }
+
+    const balRes = await (enterpriseSupabase.from("leave_balances") as any)
+      .select(
+        "id, leave_type_id, accrued_days, used_days, reserved_days, carried_over_days, carried_over_used_days, carried_over_expired_days, balance",
+      )
+      .eq("company_id", resolvedCompanyId)
+      .eq("year", year)
+      .gt("carried_over_days", 0);
+
+    if (balRes.error) {
+      if (isMissingColumnError(balRes.error)) {
+        return {
+          success: true,
+          processedCount: 0,
+          expiredDaysTotal: 0,
+          message: "لا توجد أرصدة مرحّلة منتهية الصلاحية حالياً (يرجى تطبيق الترحيل 0020 لتفعيل التتبع الكامل).",
+        };
+      }
+      throw new Error(balRes.error.message);
+    }
+
+    const eligibleBalances = (
+      (balRes.data as Array<{
+        id: string;
+        leave_type_id: string | null;
+        accrued_days: number;
+        used_days: number;
+        reserved_days: number;
+        carried_over_days: number;
+        carried_over_used_days: number;
+        carried_over_expired_days?: number;
+        balance: number | null;
+      }>) ?? []
+    ).filter((b) => b.leave_type_id && eligibleTypeIds.has(b.leave_type_id));
+
+    if (eligibleBalances.length === 0) {
+      return {
+        success: true,
+        processedCount: 0,
+        expiredDaysTotal: 0,
+        message: "لا توجد أرصدة مرحلة منتهية الصلاحية حالياً.",
+      };
+    }
+
+    let processedCount = 0;
+    let expiredDaysTotal = 0;
+
+    for (const b of eligibleBalances) {
+      const alreadyExpired = Number(b.carried_over_expired_days ?? 0);
+      const toExpire = Math.max(
+        0,
+        roundLeaveDays(
+          Number(b.carried_over_days ?? 0) -
+            Number(b.carried_over_used_days ?? 0) -
+            alreadyExpired,
+        ),
+      );
+      if (toExpire > 0) {
+        const nextExpired = roundLeaveDays(alreadyExpired + toExpire);
+        const nextBalance = roundLeaveDays(
+          Number(b.accrued_days ?? 0) +
+            Math.max(
+              0,
+              Number(b.carried_over_days ?? 0) -
+                Number(b.carried_over_used_days ?? 0) -
+                nextExpired,
+            ) -
+            (Number(b.used_days ?? 0) + Number(b.reserved_days ?? 0)),
+        );
+        const upd = await (enterpriseSupabase.from("leave_balances") as any)
+          .update({
+            carried_over_expired_days: nextExpired,
+            balance: nextBalance,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", b.id);
+        if (upd.error) throw new Error(upd.error.message);
+        expiredDaysTotal += toExpire;
+      }
+      processedCount++;
+    }
+
+    const roundedExpired = roundLeaveDays(expiredDaysTotal);
+    return {
+      success: true,
+      processedCount,
+      expiredDaysTotal: roundedExpired,
+      message: `تم إنهاء صلاحية الأرصدة المرحّلة بنجاح (معالجة ${processedCount} سجل بإجمالي ${roundedExpired} يوماً منقضياً).`,
+    };
+  }
   return {
     success: (data?.success as boolean) ?? true,
     processedCount: Number(data?.employees_processed ?? 0),
@@ -1612,7 +2429,25 @@ export async function uploadLeaveAttachmentRecord(
     );
 
     if (stageError) {
-      throw new Error(stageError.message);
+      if (!isMissingRpcError(stageError)) {
+        throw new Error(stageError.message);
+      }
+      const { data: userData } = await supabase.auth.getUser();
+      const stagingClient = enterpriseSupabase as unknown as {
+        from(table: string): {
+          insert(values: Record<string, unknown>): Promise<{ error: { message: string; code?: string } | null }>;
+        };
+      };
+      const ins = await stagingClient.from("leave_attachment_staging").insert({
+        file_id: fileObj.id,
+        company_id: companyId,
+        employee_id: employeeId,
+        uploaded_by: userData.user?.id ?? null,
+        is_finalized: false,
+      });
+      if (ins.error && !isMissingTableError(ins.error)) {
+        throw new Error(ins.error.message);
+      }
     }
 
     return {

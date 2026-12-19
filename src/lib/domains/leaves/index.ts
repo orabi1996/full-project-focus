@@ -449,20 +449,21 @@ export function useLeaveMutations() {
         return false;
       }
 
-      const result = await executeReliableMutation({
+      const result = await executeReliableMutation<string | undefined>({
         mode,
         mutationKey: `accrue-leaves-${year}-${periodMonth || "all"}`,
         operation: async () => {
-          await runLeaveAccrualRecord(year, periodMonth, leaveTypeId, companyId);
+          const res = (await runLeaveAccrualRecord(year, periodMonth, leaveTypeId, companyId)) as
+            | { message?: string }
+            | null
+            | undefined;
           await queryClient.invalidateQueries({ queryKey: queryKeys.leaves.balances() });
           await queryClient.invalidateQueries({ queryKey: queryKeys.leaves.all });
-          return true;
+          return res?.message;
         },
-        demoOperation: () => {
-          return true;
-        },
-        onCommitted: () => {
-          toast.success(`تم استحقاق وترحيل أرصدة الإجازات بنجاح لسنة ${year}`);
+        demoOperation: () => undefined,
+        onCommitted: (msg) => {
+          toast.success(msg || `تم استحقاق وترحيل أرصدة الإجازات بنجاح لسنة ${year}`);
         },
         onRejected: (err) => {
           toast.error(err.message || "تعذر استحقاق أرصدة الإجازات");
@@ -486,20 +487,21 @@ export function useLeaveMutations() {
         return false;
       }
 
-      const result = await executeReliableMutation({
+      const result = await executeReliableMutation<string | undefined>({
         mode,
         mutationKey: `carryover-leaves-${sourceYear}-${targetYear}`,
         operation: async () => {
-          await runLeaveCarryoverRecord(sourceYear, targetYear, leaveTypeId, companyId);
+          const res = (await runLeaveCarryoverRecord(sourceYear, targetYear, leaveTypeId, companyId)) as
+            | { message?: string }
+            | null
+            | undefined;
           await queryClient.invalidateQueries({ queryKey: queryKeys.leaves.balances() });
           await queryClient.invalidateQueries({ queryKey: queryKeys.leaves.all });
-          return true;
+          return res?.message;
         },
-        demoOperation: () => {
-          return true;
-        },
-        onCommitted: () => {
-          toast.success(`تم ترحيل أرصدة الإجازات بنجاح من ${sourceYear} إلى ${targetYear}`);
+        demoOperation: () => undefined,
+        onCommitted: (msg) => {
+          toast.success(msg || `تم ترحيل أرصدة الإجازات بنجاح من ${sourceYear} إلى ${targetYear}`);
         },
         onRejected: (err) => {
           toast.error(err.message || "تعذر ترحيل أرصدة الإجازات");
@@ -522,20 +524,18 @@ export function useLeaveMutations() {
         return false;
       }
 
-      const result = await executeReliableMutation({
+      const result = await executeReliableMutation<string | undefined>({
         mode,
         mutationKey: `expire-carryover-${year}-${companyId || "all"}`,
         operation: async () => {
-          await runLeaveCarryoverExpiryRecord(year, asOfDate, companyId);
+          const res = await runLeaveCarryoverExpiryRecord(year, asOfDate, companyId);
           await queryClient.invalidateQueries({ queryKey: queryKeys.leaves.balances() });
           await queryClient.invalidateQueries({ queryKey: queryKeys.leaves.all });
-          return true;
+          return res?.message;
         },
-        demoOperation: () => {
-          return true;
-        },
-        onCommitted: () => {
-          toast.success("تم إنهاء صلاحية الأرصدة المرحلة بنجاح");
+        demoOperation: () => undefined,
+        onCommitted: (msg) => {
+          toast.success(msg || "تم إنهاء صلاحية الأرصدة المرحلة بنجاح");
         },
         onRejected: (err) => {
           toast.error(err.message || "تعذر إنهاء صلاحية الأرصدة المرحلة");

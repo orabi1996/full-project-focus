@@ -857,11 +857,14 @@ async function callEnterpriseRpc<T = unknown>(
   fnName: string,
   args: Record<string, unknown>,
 ): Promise<{ data: T | null; error: { message: string; code?: string } | null }> {
-  const rpc = enterpriseSupabase.rpc as unknown as (
-    fn: string,
-    params: Record<string, unknown>,
-  ) => Promise<{ data: T | null; error: { message: string; code?: string } | null }>;
-  return rpc(fnName, args);
+  return (
+    enterpriseSupabase as unknown as {
+      rpc: (
+        fn: string,
+        params: Record<string, unknown>,
+      ) => Promise<{ data: T | null; error: { message: string; code?: string } | null }>;
+    }
+  ).rpc(fnName, args);
 }
 
 function isMissingRpcError(error: { message?: string; code?: string } | null | undefined): boolean {

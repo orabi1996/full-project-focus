@@ -134,6 +134,13 @@
       "when": 1797613200000,
       "tag": "0018_bulk_excel_import_modules",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797616800000,
+      "tag": "0019_restore_attendance_and_leave_setup_rpcs",
+      "breakpoints": true
     }
   ]
 }

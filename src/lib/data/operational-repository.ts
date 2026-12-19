@@ -856,12 +856,25 @@ export async function fetchOperationalSnapshot(
 async function callEnterpriseRpc<T = unknown>(
   fnName: string,
   args: Record<string, unknown>,
-): Promise<{ data: T | null; error: { message: string } | null }> {
+): Promise<{ data: T | null; error: { message: string; code?: string } | null }> {
   const rpc = enterpriseSupabase.rpc as unknown as (
     fn: string,
     params: Record<string, unknown>,
-  ) => Promise<{ data: T | null; error: { message: string } | null }>;
+  ) => Promise<{ data: T | null; error: { message: string; code?: string } | null }>;
   return rpc(fnName, args);
+}
+
+function isMissingRpcError(error: { message?: string; code?: string } | null | undefined): boolean {
+  if (!error) return false;
+  const errCode = String(error.code ?? "");
+  const errMsg = String(error.message ?? "");
+  // Never bypass authorization (42501) or validation (22023) errors
+  if (errCode === "42501" || errCode === "22023") return false;
+  return (
+    errCode === "PGRST202" ||
+    errCode === "42883" ||
+    /could not find the function|schema cache|function .* does not exist/i.test(errMsg)
+  );
 }
 
 export async function calculateWorkingDaysRecord(
@@ -924,6 +937,8 @@ export async function submitLeaveRequestRecord(payload: {
   success: boolean;
   requestId: string;
   reference: string;
+  referenceNo?: string;
+  status?: string;
   chargeableDays: number;
   availableRemaining: number;
   message: string;
@@ -941,7 +956,107 @@ export async function submitLeaveRequestRecord(payload: {
     p_target_employee_id: payload.targetEmployeeId || null,
   });
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (!isMissingRpcError(error)) {
+      throw new Error(error.message);
+    }
+
+    const start = new Date(payload.startDate);
+    const end = new Date(payload.endDate);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) {
+      throw new Error("نطاق تواريخ الإجازة غير صالح.");
+    }
+
+    const { data: userData } = await supabase.auth.getUser();
+    const userId = userData.user?.id ?? null;
+
+    let resolvedEmployeeId = payload.targetEmployeeId?.trim() || "";
+    if (!resolvedEmployeeId && userId) {
+      const { data: empRow, error: empError } = await supabase
+        .from("employees")
+        .select("id")
+        .eq("user_id", userId)
+        .limit(1)
+        .maybeSingle();
+      if (empError) {
+        throw new Error(empError.message);
+      }
+      resolvedEmployeeId = empRow?.id ?? "";
+    }
+
+    if (!resolvedEmployeeId) {
+      throw new Error("تعذر تحديد سجل الموظف لتقديم طلب الإجازة.");
+    }
+
+    let chargeableDays = 0.5;
+    if (!payload.isHalfDay) {
+      let workingCount = 0;
+      const cur = new Date(start);
+      while (cur <= end) {
+        const day = cur.getDay();
+        if (day !== 5 && day !== 6) workingCount++;
+        cur.setDate(cur.getDate() + 1);
+      }
+      const calendarDays =
+        Math.ceil(Math.abs(end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+      chargeableDays = workingCount > 0 ? workingCount : Math.max(1, calendarDays);
+    }
+
+    const persistedDays = Math.max(1, Math.round(chargeableDays));
+
+    const { data: inserted, error: insertError } = await supabase
+      .from("requests")
+      .insert({
+        type: "leave",
+        employee_id: resolvedEmployeeId,
+        start_date: payload.startDate,
+        end_date: payload.endDate,
+        days: persistedDays,
+        reason: payload.reason || null,
+        status: "pending",
+        created_by: userId,
+      })
+      .select("id, reference, status, days")
+      .single();
+
+    if (insertError) {
+      throw new Error(insertError.message);
+    }
+
+    let availableRemaining = 0;
+    const leaveYear = start.getUTCFullYear() || new Date().getFullYear();
+    if (payload.leaveTypeId) {
+      const { data: balanceRow } = await supabase
+        .from("leave_balances")
+        .select("accrued_days, carried_over_days, used_days, reserved_days, balance")
+        .eq("employee_id", resolvedEmployeeId)
+        .eq("leave_type_id", payload.leaveTypeId)
+        .eq("year", leaveYear)
+        .maybeSingle();
+      if (balanceRow) {
+        const currentAvailable =
+          balanceRow.balance !== null && balanceRow.balance !== undefined
+            ? Number(balanceRow.balance)
+            : Number(balanceRow.accrued_days ?? 0) +
+              Number(balanceRow.carried_over_days ?? 0) -
+              (Number(balanceRow.used_days ?? 0) + Number(balanceRow.reserved_days ?? 0));
+        availableRemaining = currentAvailable - chargeableDays;
+      }
+    }
+
+    const referenceNo = inserted?.reference ?? "";
+    return {
+      success: true,
+      requestId: inserted?.id ?? "",
+      reference: referenceNo,
+      referenceNo,
+      status: inserted?.status ?? "pending",
+      chargeableDays,
+      availableRemaining,
+      message: "تم تقديم الطلب بنجاح",
+    };
+  }
+
   return {
     success: (data?.success as boolean) ?? true,
     requestId: (data?.request_id as string) ?? "",
@@ -968,7 +1083,43 @@ export async function decideLeaveRequestRecord(
     p_note: note || null,
   });
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (!isMissingRpcError(error)) {
+      throw new Error(error.message);
+    }
+
+    const { data: userData } = await supabase.auth.getUser();
+    const persistedStatus: "approved" | "rejected" | "returned" =
+      decision === "approved" || (decision as string) === "approve"
+        ? "approved"
+        : decision === "returned"
+          ? "returned"
+          : "rejected";
+
+    const { data: updated, error: updateError } = await supabase
+      .from("requests")
+      .update({
+        status: persistedStatus,
+        decision_note: note || null,
+        decided_by: userData.user?.id ?? null,
+        decided_at: new Date().toISOString(),
+      })
+      .eq("id", requestId)
+      .select("id, status, days")
+      .single();
+
+    if (updateError) {
+      throw new Error(updateError.message);
+    }
+
+    return {
+      success: true,
+      status: updated?.status ?? persistedStatus,
+      chargeableDays: Number(updated?.days ?? 0),
+      message: "تمت معالجة الطلب بنجاح",
+    };
+  }
+
   return {
     success: (data?.success as boolean) ?? true,
     status: (data?.status as string) ?? "",
@@ -1284,15 +1435,92 @@ export async function adjustLeaveBalanceRecord(
   reason?: string,
   year?: number,
 ) {
+  const targetYear = year || new Date().getFullYear();
   const { data, error } = await callEnterpriseRpc("adjust_leave_balance", {
     p_employee_id: employeeId,
     p_leave_type_id: leaveTypeId,
     p_amount: days,
     p_reason: reason || "تسوية يدوية للرصيد",
-    p_year: year || new Date().getFullYear(),
+    p_year: targetYear,
   });
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (!isMissingRpcError(error)) {
+      throw new Error(error.message);
+    }
+
+    const { data: existing, error: selectError } = await supabase
+      .from("leave_balances")
+      .select(
+        "id, company_id, annual_entitlement, accrued_days, used_days, reserved_days, carried_over_days, balance",
+      )
+      .eq("employee_id", employeeId)
+      .eq("leave_type_id", leaveTypeId)
+      .eq("year", targetYear)
+      .maybeSingle();
+
+    if (selectError) {
+      throw new Error(selectError.message);
+    }
+
+    if (existing) {
+      const nextAnnualEntitlement = Number(existing.annual_entitlement ?? 0) + days;
+      const nextAccruedDays = Number(existing.accrued_days ?? 0) + days;
+      const currentBalance =
+        existing.balance !== null && existing.balance !== undefined
+          ? Number(existing.balance)
+          : Number(existing.accrued_days ?? 0) +
+            Number(existing.carried_over_days ?? 0) -
+            (Number(existing.used_days ?? 0) + Number(existing.reserved_days ?? 0));
+      const nextBalance = currentBalance + days;
+
+      const { error: updateError } = await supabase
+        .from("leave_balances")
+        .update({
+          annual_entitlement: nextAnnualEntitlement,
+          accrued_days: nextAccruedDays,
+          balance: nextBalance,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", existing.id);
+
+      if (updateError) {
+        throw new Error(updateError.message);
+      }
+    } else {
+      const { data: empRow } = await supabase
+        .from("employees")
+        .select("company_id")
+        .eq("id", employeeId)
+        .maybeSingle();
+
+      const { error: insertError } = await supabase.from("leave_balances").insert({
+        company_id: empRow?.company_id ?? null,
+        employee_id: employeeId,
+        leave_type_id: leaveTypeId,
+        year: targetYear,
+        annual_entitlement: days,
+        accrued_days: days,
+        used_days: 0,
+        reserved_days: 0,
+        carried_over_days: 0,
+        carried_over_used_days: 0,
+        balance: days,
+        updated_at: new Date().toISOString(),
+      });
+
+      if (insertError) {
+        throw new Error(insertError.message);
+      }
+    }
+
+    return {
+      ok: true,
+      employee_id: employeeId,
+      leave_type_id: leaveTypeId,
+      amount: days,
+    };
+  }
   return data;
 }
 
@@ -1426,6 +1654,88 @@ export async function cleanupStagedLeaveAttachmentRecord(fileId: string): Promis
   }).catch(() => {});
 }
 
+async function fetchMyLeaveRequestsFallback(year?: number): Promise<ServiceRequest[]> {
+  const { data: userData } = await supabase.auth.getUser();
+  const userId = userData.user?.id;
+  if (!userId) return [];
+
+  const { data: ownEmployees, error: empError } = await supabase
+    .from("employees")
+    .select("id, full_name")
+    .eq("user_id", userId);
+
+  if (empError) throw new Error(empError.message);
+  if (!ownEmployees || ownEmployees.length === 0) return [];
+
+  const empNameMap = new Map(ownEmployees.map((e) => [e.id, e.full_name || "موظف"]));
+  const ownEmployeeIds = ownEmployees.map((e) => e.id);
+
+  const { data: rows, error: reqError } = await supabase
+    .from("requests")
+    .select(
+      "id, reference, employee_id, type, status, start_date, end_date, days, reason, decision_note, decided_at, created_at, current_step_index, total_steps, current_approver_role",
+    )
+    .eq("type", "leave")
+    .in("employee_id", ownEmployeeIds)
+    .order("created_at", { ascending: false });
+
+  if (reqError) throw new Error(reqError.message);
+
+  const filteredRows = (rows ?? []).filter((r) => {
+    if (!year) return true;
+    const refYear = (r.start_date || r.created_at || "").slice(0, 4);
+    return refYear === String(year);
+  });
+
+  const requestIds = filteredRows.map((r) => r.id);
+  const timelineByRequest = new Map<string, ServiceRequest["timeline"]>();
+  if (requestIds.length > 0) {
+    const { data: timelineRows } = await supabase
+      .from("request_timeline")
+      .select("id, request_id, step_number, actor_id, actor_name, actor_role, action, note, created_at")
+      .in("request_id", requestIds)
+      .order("created_at", { ascending: true });
+
+    for (const t of timelineRows ?? []) {
+      const list = timelineByRequest.get(t.request_id) ?? [];
+      list.push({
+        id: String(t.id || ""),
+        stepNumber: Number(t.step_number || 1),
+        actorId: String(t.actor_id || ""),
+        actorName: String(t.actor_name || "النظام"),
+        actorRole: String(t.actor_role || "النظام"),
+        action: (t.action as ServiceRequest["timeline"][number]["action"]) || "submitted",
+        note: t.note ? String(t.note) : undefined,
+        timestamp: String(t.created_at || new Date().toISOString()),
+      });
+      timelineByRequest.set(t.request_id, list);
+    }
+  }
+
+  return filteredRows.map((row) => ({
+    id: row.id,
+    referenceNo: row.reference || "",
+    type: "leave" as const,
+    requesterId: row.employee_id || "",
+    requesterName: empNameMap.get(row.employee_id) || "موظف",
+    status: (row.status as ServiceRequest["status"]) || "pending",
+    currentStepIndex: Number(row.current_step_index ?? 1),
+    totalSteps: Number(row.total_steps ?? 1),
+    currentApproverRole: row.current_approver_role || undefined,
+    submittedAt: row.created_at || new Date().toISOString(),
+    updatedAt: row.decided_at || row.created_at || new Date().toISOString(),
+    payload: {
+      startDate: row.start_date || "",
+      endDate: row.end_date || "",
+      totalDays: Number(row.days ?? 0),
+      reason: row.reason || "",
+      decisionNote: row.decision_note || "",
+      decidedAt: row.decided_at || "",
+    },
+    timeline: timelineByRequest.get(row.id) ?? [],
+  }));
+}
+
 export async function fetchMyLeaveRequestsRecord(
   year?: number,
 ): Promise<ServiceRequest[]> {
@@ -1436,7 +1746,12 @@ export async function fetchMyLeaveRequestsRecord(
     },
   );
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (!isMissingRpcError(error)) {
+      throw new Error(error.message);
+    }
+    return fetchMyLeaveRequestsFallback(year);
+  }
 
   return (data ?? []).map((row) => ({
     id: row.id as string,

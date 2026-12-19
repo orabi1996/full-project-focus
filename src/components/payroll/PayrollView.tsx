@@ -31,6 +31,10 @@ import { BankTransferPanel } from "./BankTransferPanel";
 import { PayrollLifecycleStepper } from "./PayrollLifecycleStepper";
 import { PayrollRunWizardChrome } from "./PayrollRunWizardChrome";
 import { SaudiBankWpsExportModal } from "./SaudiBankWpsExportModal";
+import { PayrollHoldSummaryBanner } from "./PayrollHoldSummaryBanner";
+import { SettlementClearanceLetterModal } from "./SettlementClearanceLetterModal";
+import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
+import { evaluatePayrollRunEligibilityAndAdjustments } from "../../lib/domains/payroll/payroll-hold-and-adjustments";
 import {
   Wallet,
   DollarSign,
@@ -521,9 +525,27 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     return Array.from(cats);
   }, [employees]);
 
+  // Printable EOSB Clearance Letter Modal state
+  const [printableSettlement, setPrintableSettlement] = useState<FinalSettlementRecord | null>(null);
+
+  // Evaluate payroll-hold exclusions & Excel-uploaded earnings/deductions for the active period
+  const activePayrollPeriodMonth = useMemo(() => {
+    if (selectedRun?.periodYear && selectedRun?.periodMonth) {
+      return `${selectedRun.periodYear}-${String(selectedRun.periodMonth).padStart(2, "0")}`;
+    }
+    return `${runYear}-${String(runMonth).padStart(2, "0")}`;
+  }, [selectedRun?.periodYear, selectedRun?.periodMonth, runYear, runMonth]);
+
+  const payrollHoldReport = useMemo(
+    () => evaluatePayrollRunEligibilityAndAdjustments(employees, activePayrollPeriodMonth),
+    [employees, activePayrollPeriodMonth],
+  );
+
   // Candidates for payroll run based on current modal filters
   const eligibleRunEmployees = useMemo(() => {
     return employees.filter((emp) => {
+      // 0. Exclude employees explicitly flagged as payroll_hold (موقوف من المسير)
+      if (emp.payrollHold) return false;
       // 1. Status: active or on_leave
       const status = emp.status || "active";
       if (status !== "active" && status !== "on_leave" && status !== "terminated") return false;
@@ -1094,6 +1116,18 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                   )}
                 </div>
               </div>
+
+              {/* Payroll-Hold & Excel Adjustments Executive Banner */}
+              <PayrollHoldSummaryBanner
+                periodMonth={activePayrollPeriodMonth}
+                heldEmployees={payrollHoldReport.heldEmployees}
+                totalExcelEarnings={payrollHoldReport.totalExcelEarnings}
+                totalExcelDeductions={payrollHoldReport.totalExcelDeductions}
+                adjustmentSummaries={payrollHoldReport.adjustmentSummaries}
+              />
+
+              {/* Centralized Setup Notice (Unified in /setup) */}
+              <CentralizedSetupRedirectBanner moduleId="payroll" compact />
 
               {/* 5-Stage Guided Payroll Lifecycle Pipeline */}
               <PayrollLifecycleStepper
@@ -1680,7 +1714,16 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                   </div>
                 </div>
 
-                <div className="pt-2 border-t border-border/60 flex justify-end">
+                <div className="pt-2 border-t border-border/60 flex flex-wrap justify-end gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setPrintableSettlement(s)}
+                    className="h-8 text-xs font-bold gap-1.5 rounded-full border-primary/30 text-primary hover:bg-primary/10 px-3"
+                  >
+                    <FileCheck className="h-3.5 w-3.5" />
+                    شهادة مخالصة رسمية (PDF)
+                  </Button>
                   <Button
                     size="sm"
                     variant="outline"
@@ -2869,6 +2912,19 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
         employees={employees}
         establishmentId={companyEstablishmentId}
         employerBankCode={companyEmployerBankCode}
+      />
+
+      {/* MODAL 10: Printable Saudi Labor Law EOSB Settlement & Clearance Letter */}
+      <SettlementClearanceLetterModal
+        open={Boolean(printableSettlement)}
+        onOpenChange={(open) => {
+          if (!open) setPrintableSettlement(null);
+        }}
+        settlement={printableSettlement}
+        companyNameAr={company.legalNameAr}
+        companyNameEn={company.legalNameEn}
+        crNumber={company.crNumber}
+        currency={company.currency || "SAR"}
       />
     </div>
   );

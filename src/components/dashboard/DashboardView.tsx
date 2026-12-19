@@ -28,6 +28,7 @@ import {
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { toast } from "sonner";
+import { HrProactiveAlertsRadar } from "./HrProactiveAlertsRadar";
 import {
   AreaChart,
   Area,
@@ -430,6 +431,9 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
           </div>
         </div>
       </header>
+
+      {/* Executive Proactive HR Compliance & Payroll-Hold Alerts Radar */}
+      <HrProactiveAlertsRadar employees={employees} />
 
       {analyticsError && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-foreground">

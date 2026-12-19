@@ -29,6 +29,21 @@ import {
   importBulkModuleFromExcel,
   type BulkModuleImportResult,
 } from "../../lib/business/bulk-excel-modules.functions";
+import {
+  BULK_PHASE2_MODULES,
+  buildPhase2ExampleRow,
+  buildPhase2TemplateHeaders,
+  normalizePhase2Row,
+  validatePhase2Rows,
+  type BulkExcelPhase2ModuleId,
+} from "../../lib/business/bulk-excel-phase2-rules";
+import { importBulkPhase2FromExcel } from "../../lib/business/bulk-excel-phase2.functions";
+
+export type AnyBulkExcelModuleId = BulkExcelModuleId | BulkExcelPhase2ModuleId;
+
+function isPhase2Module(id: AnyBulkExcelModuleId): id is BulkExcelPhase2ModuleId {
+  return id === "leave_balances" || id === "loans";
+}
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
@@ -72,23 +87,26 @@ function getSheetRowNumber(row: Record<string, unknown>, fallbackIndex: number):
   return fallbackIndex + 2;
 }
 
-export function BulkModuleExcelPanel({ moduleId }: { moduleId: BulkExcelModuleId }) {
+export function BulkModuleExcelPanel({ moduleId }: { moduleId: AnyBulkExcelModuleId }) {
   const { company } = useApp();
   const cache = useQueryClient();
   const importFn = useServerFn(importBulkModuleFromExcel);
+  const importPhase2Fn = useServerFn(importBulkPhase2FromExcel);
 
   const [mode, setMode] = useState<BulkExcelMode>("insert");
   const [fileName, setFileName] = useState("");
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
   const [lastSubmittedRows, setLastSubmittedRows] = useState<Record<string, unknown>[]>([]);
-  const [result, setResult] = useState<BulkModuleImportResult | null>(null);
+  const [result, setResult] = useState<Omit<BulkModuleImportResult, "moduleId"> & { moduleId: AnyBulkExcelModuleId } | null>(null);
   const [parseError, setParseError] = useState("");
   const [busy, setBusy] = useState(false);
   const [downloadingTemplate, setDownloadingTemplate] = useState(false);
   const [exportingFailed, setExportingFailed] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
 
-  const meta = BULK_EXCEL_MODULES[moduleId];
+  const meta = isPhase2Module(moduleId)
+    ? BULK_PHASE2_MODULES[moduleId]
+    : BULK_EXCEL_MODULES[moduleId];
 
   useEffect(() => {
     setRows([]);
@@ -100,7 +118,13 @@ export function BulkModuleExcelPanel({ moduleId }: { moduleId: BulkExcelModuleId
     setIsDragOver(false);
   }, [moduleId]);
 
-  const preview = useMemo(() => validateBulkModuleRows(moduleId, rows), [moduleId, rows]);
+  const preview = useMemo(
+    () =>
+      isPhase2Module(moduleId)
+        ? validatePhase2Rows(moduleId, rows)
+        : validateBulkModuleRows(moduleId, rows),
+    [moduleId, rows],
+  );
   const activeErrors = result ? result.errors : preview.errors;
   const effectiveMode: BulkExcelMode = meta.supportsUpsert ? mode : "insert";
 
@@ -134,8 +158,12 @@ export function BulkModuleExcelPanel({ moduleId }: { moduleId: BulkExcelModuleId
     setDownloadingTemplate(true);
     try {
       const XLSX = await import("xlsx");
-      const headers = buildBulkModuleTemplateHeaders(moduleId);
-      const exampleRow = buildBulkModuleExampleRow(moduleId);
+      const headers = isPhase2Module(moduleId)
+        ? buildPhase2TemplateHeaders(moduleId)
+        : buildBulkModuleTemplateHeaders(moduleId);
+      const exampleRow = isPhase2Module(moduleId)
+        ? buildPhase2ExampleRow(moduleId)
+        : buildBulkModuleExampleRow(moduleId);
 
       const ws = XLSX.utils.aoa_to_sheet([headers, exampleRow]);
       ws["!cols"] = headers.map(() => ({ wch: 22 }));
@@ -247,7 +275,9 @@ export function BulkModuleExcelPanel({ moduleId }: { moduleId: BulkExcelModuleId
               ? rawRowNum + 1
               : index + 2;
           return {
-            ...normalizeBulkModuleRow(moduleId, row),
+            ...(isPhase2Module(moduleId)
+              ? normalizePhase2Row(moduleId, row)
+              : normalizeBulkModuleRow(moduleId, row)),
             __sheetRow: sheetRow,
           };
         });
@@ -303,14 +333,23 @@ export function BulkModuleExcelPanel({ moduleId }: { moduleId: BulkExcelModuleId
     if (busy || !rows.length || !company.id || preview.errors.length > 0) return;
     setBusy(true);
     try {
-      const response = await importFn({
-        data: {
-          companyId: company.id,
-          moduleId,
-          mode: effectiveMode,
-          rows,
-        },
-      });
+      const response = isPhase2Module(moduleId)
+        ? await importPhase2Fn({
+            data: {
+              companyId: company.id,
+              moduleId,
+              mode: effectiveMode,
+              rows,
+            },
+          })
+        : await importFn({
+            data: {
+              companyId: company.id,
+              moduleId,
+              mode: effectiveMode,
+              rows,
+            },
+          });
       setResult(response);
       if (response.inserted + response.updated > 0) {
         setLastSubmittedRows(rows);

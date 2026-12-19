@@ -6,6 +6,7 @@ import {
   type EmployeeProfileTargetTabKey,
 } from "../../lib/domains/employee-profile-health";
 import { EmployeeProfileOverviewPanel } from "./EmployeeProfileOverviewPanel";
+import { EmployeeExtendedRecordsPanel } from "./EmployeeExtendedRecordsPanel";
 import {
   canAccessModule,
   canEditHrProfile,
@@ -126,7 +127,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
   } = useApp();
 
   // Authoritative 360 query (never fall back to employees.find((e) => e.id === employeeId) || null)
-  const { employee, isLoading: isEmployeeLoading } = useEmployee(employeeId);
+  const { employee, isLoading: isEmployeeLoading, refetch: refetchEmployee } = useEmployee(employeeId);
 
   // Edit Mode & Active Tab state
   const [isEditing, setIsEditing] = useState(false);
@@ -1027,7 +1028,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
         </div>
 
         {/* Tab 0: Executive 360° Overview & Compliance Radar */}
-        <TabsContent value="overview" className="pt-4">
+        <TabsContent value="overview" className="pt-4 space-y-4">
           <EmployeeProfileOverviewPanel
             employee={{ ...employee, ...formData } as Employee}
             health={profileHealth}
@@ -1038,6 +1039,13 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
             canViewPayroll={canViewPayroll}
             canEdit={canEdit}
             onJumpToTab={handleJumpToTab}
+          />
+          <EmployeeExtendedRecordsPanel
+            employee={{ ...employee, ...formData } as Employee}
+            canManagePayrollHold={canEdit || canViewPayroll}
+            onUpdated={() => {
+              void refetchEmployee();
+            }}
           />
         </TabsContent>
 

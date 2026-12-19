@@ -30,6 +30,83 @@ function mapError(error: any, defaultMsg: string): AppMutationError {
   return new AppMutationError(msg, "backend", { details: error });
 }
 
+const ATTENDANCE_POLICY_SETTINGS_PREFIX = "attendance_policy:";
+
+function isProtectedNonFallbackErrorCode(code: string): boolean {
+  return code === "42501" || code === "22023" || code === "23505" || code === "P0002";
+}
+
+function isSchemaMissingRpcError(error: any): boolean {
+  const code = String((error as { code?: string })?.code ?? "").toUpperCase();
+  if (isProtectedNonFallbackErrorCode(code)) {
+    return false;
+  }
+  const msg = String(error?.message ?? "").toLowerCase();
+  return (
+    code === "PGRST202" ||
+    code === "42883" ||
+    msg.includes("schema cache") ||
+    msg.includes("could not find the function") ||
+    /function .* does not exist/i.test(msg)
+  );
+}
+
+function isSchemaMissingTableError(error: any): boolean {
+  const code = String((error as { code?: string })?.code ?? "").toUpperCase();
+  if (isProtectedNonFallbackErrorCode(code)) {
+    return false;
+  }
+  const msg = String(error?.message ?? "").toLowerCase();
+  return (
+    code === "42P01" ||
+    code === "PGRST205" ||
+    msg.includes("schema cache") ||
+    msg.includes("could not find the table") ||
+    /relation .* does not exist/i.test(msg)
+  );
+}
+
+function isSchemaMissingColumnError(error: any): boolean {
+  const code = String((error as { code?: string })?.code ?? "").toUpperCase();
+  if (isProtectedNonFallbackErrorCode(code)) {
+    return false;
+  }
+  const msg = String(error?.message ?? "").toLowerCase();
+  return (
+    code === "42703" ||
+    code === "PGRST204" ||
+    /could not find .* column|column .* does not exist/i.test(msg)
+  );
+}
+
+function mapOrgSettingRowToAttendancePolicy(settingRow: any): AttendancePolicy | null {
+  const rawValue = settingRow?.value;
+  if (!rawValue || typeof rawValue !== "object" || Array.isArray(rawValue)) {
+    return null;
+  }
+  const key = String(settingRow?.key ?? "");
+  const suffix = key.startsWith(ATTENDANCE_POLICY_SETTINGS_PREFIX)
+    ? key.slice(ATTENDANCE_POLICY_SETTINGS_PREFIX.length)
+    : "";
+  const val = rawValue as Record<string, unknown>;
+  const companyId =
+    typeof val.company_id === "string" && val.company_id
+      ? val.company_id
+      : suffix && suffix !== "default"
+        ? suffix
+        : "";
+
+  return mapAttendancePolicy({
+    ...val,
+    id: typeof val.id === "string" && val.id ? val.id : String(settingRow?.id ?? ""),
+    company_id: companyId,
+    status: (val.status as string) || "active",
+    version: val.version ?? 1,
+    created_at: (val.created_at as string) || settingRow?.updated_at,
+    updated_at: (val.updated_at as string) || settingRow?.updated_at,
+  });
+}
+
 export function mapAttendancePolicy(row: any): AttendancePolicy {
   return {
     id: row.id,
@@ -365,8 +442,32 @@ export async function fetchAttendancePoliciesRecord(): Promise<AttendancePolicy 
     .limit(1)
     .maybeSingle();
 
-  if (error) throw mapError(error, "تعذر قراءة سياسات الحضور");
-  return data ? mapAttendancePolicy(data) : null;
+  if (!error) {
+    return data ? mapAttendancePolicy(data) : null;
+  }
+
+  if (!isSchemaMissingTableError(error)) {
+    throw mapError(error, "تعذر قراءة سياسات الحضور");
+  }
+
+  const { data: settingRows, error: settingsError } = await db
+    .from("org_settings")
+    .select("id, key, value, updated_at")
+    .like("key", `${ATTENDANCE_POLICY_SETTINGS_PREFIX}%`)
+    .order("updated_at", { ascending: false });
+
+  if (settingsError) {
+    if (isSchemaMissingTableError(settingsError)) {
+      return null;
+    }
+    throw mapError(settingsError, "تعذر قراءة سياسات الحضور");
+  }
+
+  for (const row of (settingRows ?? []) as any[]) {
+    const mapped = mapOrgSettingRowToAttendancePolicy(row);
+    if (mapped) return mapped;
+  }
+  return null;
 }
 
 export async function fetchAttendancePolicyVersionsRecord(): Promise<AttendancePolicy[]> {
@@ -375,8 +476,31 @@ export async function fetchAttendancePolicyVersionsRecord(): Promise<AttendanceP
     .select("*")
     .order("version", { ascending: false });
 
-  if (error) throw mapError(error, "تعذر قراءة سجل نسخ سياسات الحضور");
-  return (data ?? []).map(mapAttendancePolicy);
+  if (!error) {
+    return (data ?? []).map(mapAttendancePolicy);
+  }
+
+  if (!isSchemaMissingTableError(error)) {
+    throw mapError(error, "تعذر قراءة سجل نسخ سياسات الحضور");
+  }
+
+  const { data: settingRows, error: settingsError } = await db
+    .from("org_settings")
+    .select("id, key, value, updated_at")
+    .like("key", `${ATTENDANCE_POLICY_SETTINGS_PREFIX}%`)
+    .order("updated_at", { ascending: false });
+
+  if (settingsError) {
+    if (isSchemaMissingTableError(settingsError)) {
+      return [];
+    }
+    throw mapError(settingsError, "تعذر قراءة سجل نسخ سياسات الحضور");
+  }
+
+  return ((settingRows ?? []) as any[])
+    .map(mapOrgSettingRowToAttendancePolicy)
+    .filter((policy): policy is AttendancePolicy => policy !== null)
+    .sort((a, b) => b.version - a.version);
 }
 
 export async function updateAttendancePolicyRecord(
@@ -411,14 +535,82 @@ export async function updateAttendancePolicyRecord(
     p_policy: payload,
   });
 
-  if (error) throw mapError(error, "تعذر حفظ سياسة الدوام");
+  if (error) {
+    if (!isSchemaMissingRpcError(error)) {
+      throw mapError(error, "تعذر حفظ سياسة الدوام");
+    }
 
+    const trimmedNameAr = typeof policy.nameAr === "string" ? policy.nameAr.trim() : "";
+    const trimmedEffectiveFrom = typeof policy.effectiveFrom === "string" ? policy.effectiveFrom.trim() : "";
+    if (!trimmedNameAr) {
+      throw new AppMutationError("يرجى إدخال اسم سياسة الحضور بالعربية.", "validation");
+    }
+    if (!trimmedEffectiveFrom) {
+      throw new AppMutationError("يرجى تحديد تاريخ سريان سياسة الحضور.", "validation");
+    }
+
+    const settingsKey = `${ATTENDANCE_POLICY_SETTINGS_PREFIX}${String(payload.company_id || "default")}`;
+    const existingRes = await db
+      .from("org_settings")
+      .select("id, value")
+      .eq("key", settingsKey)
+      .maybeSingle();
+
+    if (existingRes.error) {
+      throw mapError(existingRes.error, "تعذر حفظ سياسة الدوام");
+    }
+
+    const existingValue =
+      existingRes.data?.value && typeof existingRes.data.value === "object" && !Array.isArray(existingRes.data.value)
+        ? (existingRes.data.value as Record<string, unknown>)
+        : null;
+    const existingId = typeof existingValue?.id === "string" && existingValue.id ? existingValue.id : undefined;
+    const existingVersion = Number(existingValue?.version ?? 0);
+    const now = new Date().toISOString();
+    const policyId =
+      existingId ||
+      (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `policy-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`);
+
+    const storedValue: Record<string, unknown> = {
+      ...(existingValue ?? {}),
+      ...payload,
+      id: policyId,
+      company_id: String(payload.company_id || existingValue?.company_id || ""),
+      name_ar: trimmedNameAr,
+      effective_from: trimmedEffectiveFrom,
+      status: "active",
+      version: existingVersion > 0 ? existingVersion + 1 : 1,
+      created_at: typeof existingValue?.created_at === "string" ? existingValue.created_at : now,
+      updated_at: now,
+    };
+
+    const persistRes = existingRes.data?.id
+      ? await db
+          .from("org_settings")
+          .update({ value: storedValue, updated_at: now })
+          .eq("id", existingRes.data.id)
+      : await db
+          .from("org_settings")
+          .insert({ key: settingsKey, value: storedValue, updated_at: now });
+
+    if (persistRes.error) {
+      throw mapError(persistRes.error, "تعذر حفظ سياسة الدوام");
+    }
+
+    return mapAttendancePolicy(storedValue);
+  }
+
+  void data;
   const saved = await fetchAttendancePoliciesRecord();
   if (!saved) {
     throw new AppMutationError("تعذر قراءة سياسة الحضور بعد الحفظ", "backend");
   }
   return saved;
 }
+
+export const saveAttendancePolicyRecord = updateAttendancePolicyRecord;
 
 export async function fetchAttendancePeriodsRecord(): Promise<AttendancePeriod[]> {
   const { data, error } = await db
@@ -458,7 +650,40 @@ export async function closeAttendancePeriodRecord(periodId: string): Promise<{ o
     p_period_id: periodId,
   });
 
-  if (error) throw mapError(error, "تعذر إغلاق فترة الحضور واعتماد اللقطة");
+  if (error) {
+    if (!isSchemaMissingRpcError(error)) {
+      throw mapError(error, "تعذر إغلاق فترة الحضور واعتماد اللقطة");
+    }
+    if (!periodId || !periodId.trim()) {
+      throw new AppMutationError("معرّف فترة الحضور مطلوب لإغلاق الفترة.", "validation");
+    }
+
+    const now = new Date().toISOString();
+    let updateRes = await db
+      .from("attendance_periods")
+      .update({ status: "closed", closed_at: now })
+      .eq("id", periodId)
+      .select("id")
+      .maybeSingle();
+
+    if (updateRes.error && isSchemaMissingColumnError(updateRes.error)) {
+      updateRes = await db
+        .from("attendance_periods")
+        .update({ status: "closed" })
+        .eq("id", periodId)
+        .select("id")
+        .maybeSingle();
+    }
+
+    if (updateRes.error) {
+      throw mapError(updateRes.error, "تعذر إغلاق فترة الحضور واعتماد اللقطة");
+    }
+    if (!updateRes.data) {
+      throw new AppMutationError("تعذر إغلاق فترة الحضور: الفترة غير موجودة أو غير مصرح لك بتعديلها", "authorization");
+    }
+    return { ok: true, snapshotsCount: 0 };
+  }
+
   const res = data as any;
   return { ok: Boolean(res?.ok), snapshotsCount: Number(res?.snapshots_count ?? 0) };
 }
@@ -469,7 +694,40 @@ export async function reopenAttendancePeriodRecord(periodId: string, reason: str
     p_reason: reason,
   });
 
-  if (error) throw mapError(error, "تعذر إعادة فتح فترة الحضور");
+  if (error) {
+    if (!isSchemaMissingRpcError(error)) {
+      throw mapError(error, "تعذر إعادة فتح فترة الحضور");
+    }
+    if (!periodId || !periodId.trim()) {
+      throw new AppMutationError("معرّف فترة الحضور مطلوب لإعادة فتح الفترة.", "validation");
+    }
+
+    const now = new Date().toISOString();
+    let updateRes = await db
+      .from("attendance_periods")
+      .update({ status: "open", reopened_at: now, reopen_reason: reason || null })
+      .eq("id", periodId)
+      .select("id")
+      .maybeSingle();
+
+    if (updateRes.error && isSchemaMissingColumnError(updateRes.error)) {
+      updateRes = await db
+        .from("attendance_periods")
+        .update({ status: "open" })
+        .eq("id", periodId)
+        .select("id")
+        .maybeSingle();
+    }
+
+    if (updateRes.error) {
+      throw mapError(updateRes.error, "تعذر إعادة فتح فترة الحضور");
+    }
+    if (!updateRes.data) {
+      throw new AppMutationError("تعذر إعادة فتح فترة الحضور: الفترة غير موجودة أو غير مصرح لك بتعديلها", "authorization");
+    }
+    return true;
+  }
+
   return Boolean((data as any)?.ok);
 }
 
@@ -575,7 +833,121 @@ export async function fetchAttendanceSummaryKPIsRecord(dateStr?: string): Promis
     p_target_date: targetDate,
   });
 
-  if (error) throw mapError(error, "تعذر استرجاع مؤشرات الحضور من الخادم");
+  if (error) {
+    if (!isSchemaMissingRpcError(error)) {
+      throw mapError(error, "تعذر استرجاع مؤشرات الحضور من الخادم");
+    }
+
+    const [recordsRes, employeesRes, overtimeRes, exceptionsRes, activePolicy] = await Promise.all([
+      supabase
+        .from("attendance_records")
+        .select("employee_id, status, late_minutes, worked_hours, overtime_minutes")
+        .eq("work_date", targetDate),
+      db
+        .from("employees")
+        .select("id, status, hire_date"),
+      db
+        .from("overtime_records")
+        .select("hours")
+        .eq("work_date", targetDate)
+        .eq("status", "approved"),
+      db
+        .from("attendance_exceptions")
+        .select("id", { count: "exact", head: true })
+        .eq("work_date", targetDate)
+        .eq("resolved", false),
+      fetchAttendancePoliciesRecord(),
+    ]);
+
+    if (recordsRes.error) {
+      throw mapError(recordsRes.error, "تعذر استرجاع مؤشرات الحضور من الخادم");
+    }
+
+    let employeesRows: any[] = [];
+    if (employeesRes.error) {
+      if (isSchemaMissingColumnError(employeesRes.error)) {
+        const retryEmp = await db.from("employees").select("id, status");
+        if (retryEmp.error && !isSchemaMissingTableError(retryEmp.error)) {
+          throw mapError(retryEmp.error, "تعذر استرجاع مؤشرات الحضور من الخادم");
+        }
+        employeesRows = retryEmp.data ?? [];
+      } else if (!isSchemaMissingTableError(employeesRes.error)) {
+        throw mapError(employeesRes.error, "تعذر استرجاع مؤشرات الحضور من الخادم");
+      }
+    } else {
+      employeesRows = employeesRes.data ?? [];
+    }
+
+    const activeStatuses = new Set(["active", "probation", "on_leave"]);
+    const activeEmployeesCount = employeesRows.filter(
+      (emp) =>
+        activeStatuses.has(String(emp?.status ?? "")) &&
+        (!emp?.hire_date || String(emp.hire_date).slice(0, 10) <= targetDate),
+    ).length;
+
+    const rows = (recordsRes.data ?? []) as any[];
+    let presentCount = 0;
+    let lateCount = 0;
+    let absentCount = 0;
+    let leaveCount = 0;
+    let attendanceOvertimeMinutes = 0;
+    const distinctRecordEmployees = new Set<string>();
+    const attendedEmployees = new Set<string>();
+
+    for (const row of rows) {
+      if (row.employee_id) distinctRecordEmployees.add(String(row.employee_id));
+      const status = String(row.status ?? "");
+      const lateMins = Number(row.late_minutes ?? 0);
+      if (status === "present") presentCount += 1;
+      if (status === "late" || lateMins > 0) lateCount += 1;
+      if (status === "absent") absentCount += 1;
+      if (status === "leave" || status === "on_leave") leaveCount += 1;
+      if ((status === "present" || status === "late" || lateMins > 0) && row.employee_id) {
+        attendedEmployees.add(String(row.employee_id));
+      }
+      attendanceOvertimeMinutes += Number(row.overtime_minutes ?? 0);
+    }
+
+    const totalEmployees = activeEmployeesCount > 0 ? activeEmployeesCount : distinctRecordEmployees.size;
+
+    let totalOvertimeHours = 0;
+    if (!overtimeRes.error) {
+      totalOvertimeHours = ((overtimeRes.data ?? []) as any[]).reduce(
+        (sum, row) => sum + Number(row?.hours ?? 0),
+        0,
+      );
+      if (totalOvertimeHours === 0 && attendanceOvertimeMinutes > 0) {
+        totalOvertimeHours = Number((attendanceOvertimeMinutes / 60).toFixed(2));
+      }
+    } else if (isSchemaMissingTableError(overtimeRes.error) || isSchemaMissingColumnError(overtimeRes.error)) {
+      totalOvertimeHours = Number((attendanceOvertimeMinutes / 60).toFixed(2));
+    } else {
+      throw mapError(overtimeRes.error, "تعذر استرجاع مؤشرات الحضور من الخادم");
+    }
+
+    let openExceptionsCount = 0;
+    if (!exceptionsRes.error) {
+      openExceptionsCount = Number(exceptionsRes.count ?? 0);
+    } else if (!isSchemaMissingTableError(exceptionsRes.error)) {
+      throw mapError(exceptionsRes.error, "تعذر استرجاع مؤشرات الحضور من الخادم");
+    }
+
+    const attendedCount = attendedEmployees.size > 0 ? attendedEmployees.size : presentCount + lateCount;
+    const attendanceRate =
+      totalEmployees > 0 ? Math.min(100, Math.round((attendedCount / totalEmployees) * 100)) : 0;
+
+    return {
+      totalEmployees,
+      presentCount,
+      lateCount,
+      absentCount,
+      leaveCount,
+      attendanceRate,
+      totalOvertimeHours,
+      openExceptionsCount,
+      isPolicyConfigured: Boolean(activePolicy),
+    };
+  }
 
   const res = data as any;
   return {
@@ -590,6 +962,8 @@ export async function fetchAttendanceSummaryKPIsRecord(dateStr?: string): Promis
     isPolicyConfigured: Boolean(res?.is_policy_configured),
   };
 }
+
+export const fetchAttendanceSummaryKpisRecord = fetchAttendanceSummaryKPIsRecord;
 
 export async function fetchAttendanceDevicesRecord(): Promise<AttendanceDevice[]> {
   const { data, error } = await db

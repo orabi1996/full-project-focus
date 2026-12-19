@@ -18,8 +18,11 @@ import {
   FileSignature,
   Landmark,
   Users,
+  CalendarDays,
+  Wallet,
 } from "lucide-react";
 import type { BulkExcelModuleId } from "../../lib/business/bulk-excel-modules-rules";
+import type { BulkExcelPhase2ModuleId } from "../../lib/business/bulk-excel-phase2-rules";
 
 const BulkModuleExcelPanel = lazy(() =>
   import("./BulkModuleExcelPanel").then((m) => ({
@@ -41,7 +44,7 @@ import {
   type ImportRowInput,
 } from "../../lib/business/employee-import-rules";
 
-type ExcelHubTab = "employees" | BulkExcelModuleId;
+type ExcelHubTab = "employees" | BulkExcelModuleId | BulkExcelPhase2ModuleId;
 
 const EXCEL_HUB_TABS: ReadonlyArray<{
   id: ExcelHubTab;
@@ -84,6 +87,18 @@ const EXCEL_HUB_TABS: ReadonlyArray<{
     labelAr: "بيانات المرافقين",
     hintAr: "التابعون وصلة القرابة والتأمين",
     icon: UserPlus,
+  },
+  {
+    id: "leave_balances",
+    labelAr: "أرصدة الإجازات",
+    hintAr: "الرصيد السنوي والمستخدم والمرحل",
+    icon: CalendarDays,
+  },
+  {
+    id: "loans",
+    labelAr: "السلف والقروض",
+    hintAr: "المبالغ والأقساط وتاريخ الاستقطاع",
+    icon: Wallet,
   },
 ];
 
@@ -224,11 +239,11 @@ export function EmployeeExcelImport() {
         </Link>
       </div>
 
-      {/* 6-Module Compact Excel Hub Tab Switcher */}
+      {/* 8-Module Compact Excel Hub Tab Switcher */}
       <div
         role="tablist"
         aria-label="أنواع رفع البيانات عبر شيت إكسيل"
-        className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2"
+        className="grid grid-cols-2 sm:grid-cols-4 gap-2"
       >
         {EXCEL_HUB_TABS.map((tab) => {
           const Icon = tab.icon;

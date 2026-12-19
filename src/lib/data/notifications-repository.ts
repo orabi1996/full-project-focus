@@ -107,68 +107,18 @@ export const NOTIFICATION_CATEGORIES_CONFIG: Record<
   system: { labelAr: "تنبيهات النظام", labelEn: "System", icon: "settings_suggest", color: "#64748B" },
 };
 
-// ============================================================================
-// DEMO FALLBACK DATA
-// ============================================================================
-const DEMO_TEMPLATES: NotificationTemplate[] = [
-  {
-    id: "tpl-01",
-    eventCode: "approval.request_submitted",
-    category: "approvals",
-    channel: "in_app",
-    titleTemplateAr: "طلب اعتماد جديد: {{request_type}}",
-    titleTemplateEn: "New Approval Request: {{request_type}}",
-    bodyTemplateAr: "قام الموظف {{requester_name}} بتقديم طلب {{request_type}} برقم مرجعي {{ref}}",
-    bodyTemplateEn: "Employee {{requester_name}} submitted request {{ref}}",
-    isSystem: true,
-    isActive: true,
-  },
-  {
-    id: "tpl-02",
-    eventCode: "task.sla_warning",
-    category: "system",
-    channel: "in_app",
-    titleTemplateAr: "تحذير اقتراب انتهاء SLA للمهمة {{task_number}}",
-    titleTemplateEn: "SLA Warning for Task {{task_number}}",
-    bodyTemplateAr: "المهمة تجاوزت 75% من المهلة المحددة لحلها",
-    bodyTemplateEn: "Task has reached 75% of designated SLA time",
-    isSystem: true,
-    isActive: true,
-  },
-  {
-    id: "tpl-03",
-    eventCode: "security.suspicious_login",
-    category: "security",
-    channel: "email",
-    titleTemplateAr: "تنبيه أمني: تسجيل دخول من جهاز جديد",
-    titleTemplateEn: "Security Alert: New Device Login",
-    bodyTemplateAr: "تم رصد تسجيل دخول لحسابك من عنوان IP غير معتاد",
-    bodyTemplateEn: "New login detected from unfamiliar IP address",
-    isSystem: true,
-    isActive: true,
-  },
-];
-
-const DEMO_PREFERENCES: NotificationPreference[] = (
-  Object.keys(NOTIFICATION_CATEGORIES_CONFIG) as NotificationCategory[]
-).flatMap((cat) => [
-  {
-    id: `pref-${cat}-in_app`,
-    userId: "demo-user",
-    category: cat,
-    channel: "in_app",
-    enabled: true,
-    isMandatory: cat === "security" || cat === "system",
-  },
-  {
-    id: `pref-${cat}-email`,
-    userId: "demo-user",
-    category: cat,
-    channel: "email",
-    enabled: cat === "security" || cat === "approvals" || cat === "payroll",
-    isMandatory: cat === "security",
-  },
-]);
+function isMissingRpcError(error: { message?: string; code?: string } | null | undefined): boolean {
+  if (!error) return false;
+  const errCode = String(error.code ?? "");
+  const errMsg = String(error.message ?? "");
+  // Never bypass authorization (42501) or validation (22023) errors
+  if (errCode === "42501" || errCode === "22023") return false;
+  return (
+    errCode === "PGRST202" ||
+    errCode === "42883" ||
+    /could not find the function|schema cache|function .* does not exist/i.test(errMsg)
+  );
+}
 
 // Map database row to domain notification
 export function mapNotificationRow(row: Record<string, any>): EnterpriseNotification {
@@ -252,7 +202,7 @@ export async function fetchNotificationTemplatesServer(companyId?: string): Prom
   const { data, error } = await query;
   if (error) {
     console.warn("[NotificationsRepo] templates error:", error.message);
-    return DEMO_TEMPLATES;
+    throw new Error(`تعذر تحميل قوالب الإشعارات: ${error.message}`);
   }
   return (data || []).map((r: any) => ({
     id: r.id,
@@ -270,13 +220,17 @@ export async function fetchNotificationTemplatesServer(companyId?: string): Prom
 }
 
 export async function fetchNotificationPreferencesServer(userId?: string): Promise<NotificationPreference[]> {
-  if (!userId) return DEMO_PREFERENCES;
+  if (!userId) return [];
   const { data, error } = await db
     .from("notification_preferences")
     .select("*")
     .eq("user_id", userId);
-  if (error || !data || data.length === 0) {
-    return DEMO_PREFERENCES;
+  if (error) {
+    console.warn("[NotificationsRepo] preferences error:", error.message);
+    throw new Error(`تعذر تحميل تفضيلات الإشعارات: ${error.message}`);
+  }
+  if (!data || data.length === 0) {
+    return [];
   }
   return data.map((r: any) => ({
     id: r.id,
@@ -302,14 +256,20 @@ export async function markNotificationStatusRecord(
     p_is_archived: isArchived ?? null,
   });
   if (error) {
-    // Direct table update fallback
-    await db
+    if (!isMissingRpcError(error)) {
+      throw new Error(error.message);
+    }
+    // Direct table update fallback only when RPC is missing from schema cache
+    const { error: fallbackError } = await db
       .from("notifications_inbox")
       .update({
         ...(isRead !== undefined ? { is_read: isRead, read_at: isRead ? new Date().toISOString() : null } : {}),
         ...(isArchived !== undefined ? { is_archived: isArchived, archived_at: isArchived ? new Date().toISOString() : null } : {}),
       })
       .eq("id", id);
+    if (fallbackError) {
+      throw new Error(fallbackError.message);
+    }
   }
 }
 
@@ -318,11 +278,17 @@ export async function markAllNotificationsReadRecord(userId: string): Promise<vo
     p_user_id: userId,
   });
   if (error) {
-    await db
+    if (!isMissingRpcError(error)) {
+      throw new Error(error.message);
+    }
+    const { error: fallbackError } = await db
       .from("notifications_inbox")
       .update({ is_read: true, read_at: new Date().toISOString() })
       .eq("recipient_id", userId)
       .eq("is_read", false);
+    if (fallbackError) {
+      throw new Error(fallbackError.message);
+    }
   }
 }
 
@@ -432,10 +398,10 @@ export function useNotificationPreferences() {
   return useQuery<NotificationPreference[]>({
     queryKey: notificationQueryKeys.preferences(userId),
     queryFn: async () => {
-      if (!isLive) return [];
+      if (!isLive || !userId) return [];
       return fetchNotificationPreferencesServer(userId);
     },
-    enabled: isLive,
+    enabled: isLive && Boolean(userId),
   });
 }
 

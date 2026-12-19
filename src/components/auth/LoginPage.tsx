@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../../lib/auth/AuthContext";
+import { validatePasswordStrength } from "../../lib/auth/security";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { isDemoModeEnabled } from "../../lib/config/runtime-config";
@@ -416,8 +417,9 @@ export function LoginPage() {
   // Real Account Recovery Password Update
   const handleAccountRecoverySubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (recoveryPassword.length < 6) {
-      triggerError("يجب أن لا تقل كلمة المرور الجديدة عن 6 خانات");
+    const strength = validatePasswordStrength(recoveryPassword);
+    if (!strength.valid) {
+      triggerError(strength.error || "كلمة المرور الجديدة لا تستوفي معايير الأمان المطلوبة");
       return;
     }
     if (recoveryPassword !== recoveryConfirmPassword) {

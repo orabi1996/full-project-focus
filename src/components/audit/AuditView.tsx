@@ -22,7 +22,8 @@ import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { IconSymbol } from "../ui/IconSymbol";
 import { exportToCSV } from "../../lib/utils/export-helpers";
-import { useBootstrapData } from "../../lib/domains/bootstrap/use-bootstrap";
+import { useApp } from "../../lib/context/AppContext";
+import { canManageModule } from "../../lib/auth/permissions";
 import {
   EnterpriseAuditEvent,
   AuditSeverity,
@@ -38,8 +39,10 @@ import { NotificationCenter } from "../notifications/NotificationCenter";
 import { toast } from "sonner";
 
 export const AuditView: React.FC = () => {
-  const bootstrap = useBootstrapData();
-  const companyId = bootstrap.company?.id || "demo-company";
+  const { currentRole, company } = useApp();
+  const canManage = canManageModule(currentRole, "audit");
+  const companyId = company?.id ?? "";
+  void companyId;
 
   const [activeTab, setActiveTab] = useState<
     "audit_trail" | "security_events" | "integrity" | "task_center" | "observability" | "notifications"
@@ -84,6 +87,10 @@ export const AuditView: React.FC = () => {
   };
 
   const handleRetryDeadLetter = async (id: string) => {
+    if (!canManage) {
+      toast.error("لا تملك صلاحية إعادة تشغيل الوظائف المتعثرة");
+      return;
+    }
     try {
       await retryDeadLetterJob(id);
       toast.success("تمت إعادة جدولة الوظيفة في قائمة المهام الخلفية بنجاح");
@@ -132,7 +139,16 @@ export const AuditView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {!canManage && (
+            <Badge
+              variant="outline"
+              className="rounded-full px-3 py-1 font-bold text-xs gap-1.5 border-amber-500/40 text-amber-700 dark:text-amber-400 bg-amber-500/10"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              وضع القراءة والمراجعة فقط
+            </Badge>
+          )}
           <Button
             onClick={handleExportAudit}
             variant="outline"
@@ -576,7 +592,7 @@ export const AuditView: React.FC = () => {
                       </span>
                     </div>
 
-                    {!dl.resolved && (
+                    {canManage && !dl.resolved && (
                       <Button
                         size="sm"
                         onClick={() => handleRetryDeadLetter(dl.id)}

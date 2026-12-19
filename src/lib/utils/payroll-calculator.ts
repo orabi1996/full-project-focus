@@ -38,6 +38,8 @@ export interface SaudiGosiRateSchedule {
 }
 
 export const SAUDI_GOSI_WAGE_CEILING = 45000;
+export const SAUDI_GOSI_MIN_WAGE_SAUDI = 1500;
+export const SAUDI_GOSI_MIN_WAGE_EXPAT = 400;
 
 function newSystemPensionRate(asOfDate: string) {
   const date = new Date(`${asOfDate.slice(0, 10)}T00:00:00Z`);
@@ -186,8 +188,14 @@ export function calculateEmployeePayroll(input: PayrollCalculationInput): Payrol
   const penaltiesDeduction = Number(penaltiesAmount.toFixed(2));
 
   // 5. GOSI / Social Insurance calculation (Saudi standard)
-  // Capped at 45,000 SAR on (Basic + Housing)
-  const gosiSubjectAmount = Math.min(basicPlusHousing, SAUDI_GOSI_WAGE_CEILING);
+  // Statutory contributory wage bounds on (Basic + Housing):
+  // - Minimum contributory wage: 1,500 SAR (Saudi national) / 400 SAR (Non-Saudi) when Basic + Housing > 0
+  // - Maximum statutory ceiling: 45,000 SAR
+  const gosiMinWage = isSaudiNational ? SAUDI_GOSI_MIN_WAGE_SAUDI : SAUDI_GOSI_MIN_WAGE_EXPAT;
+  const gosiSubjectAmount =
+    basicPlusHousing > 0
+      ? Math.min(Math.max(basicPlusHousing, gosiMinWage), SAUDI_GOSI_WAGE_CEILING)
+      : 0;
   let gosiEmployee = 0;
   let gosiEmployer = 0;
 

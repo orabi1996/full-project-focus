@@ -3658,7 +3658,7 @@ export async function archiveDocumentRecord(
   type: "company" | "employee",
   _fileId?: string,
 ) {
-  const { error } = await (enterpriseSupabase.rpc as any)("archive_business_document", {
+  const { error } = await callEnterpriseRpc("archive_business_document", {
     p_document_id: docId,
     p_document_type: type,
   });

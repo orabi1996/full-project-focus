@@ -28,11 +28,12 @@ AlertDialogOverlay.displayName = AlertDialogPrimitive.Overlay.displayName;
 const AlertDialogContent = React.forwardRef<
   React.ElementRef<typeof AlertDialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Content>
->(({ className, style, ...props }, ref) => (
+>(({ className, style, dir, ...props }, ref) => (
   <AlertDialogPortal>
     <AlertDialogOverlay />
     <AlertDialogPrimitive.Content
       ref={ref}
+      dir={dir ?? "rtl"}
       className={cn(
         "fixed inset-0 m-auto z-50 grid w-[calc(100%-2rem)] max-w-lg h-fit max-h-[90vh] gap-5 border border-border/80 bg-card text-card-foreground p-6 shadow-2xl duration-200 overflow-y-auto rounded-3xl",
         className,

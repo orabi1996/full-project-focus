@@ -148,6 +148,13 @@
       "when": 1797670800000,
       "tag": "0020_restore_leave_accrual_carryover_rpcs",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797724800000,
+      "tag": "0021_harden_tenant_security_and_pdpl",
+      "breakpoints": true
     }
   ]
 }

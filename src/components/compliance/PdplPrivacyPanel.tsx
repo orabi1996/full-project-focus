@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   ShieldCheck,
   Lock,
@@ -12,6 +12,7 @@ import {
   Scale,
 } from "lucide-react";
 import { toast } from "sonner";
+import { supabase } from "../../integrations/supabase/client";
 import {
   PDPL_DSAR_SLA_DAYS,
   PDPL_REQUEST_TYPE_META,
@@ -29,63 +30,66 @@ import {
 export interface PdplPrivacyPanelProps {
   subjectId: string;
   subjectName: string;
+  companyId?: string;
   companyName?: string;
   dpoEmail?: string;
+  mode?: "live" | "demo";
   onRequestSubmitted?: (request: PdplDsarRequest) => void;
 }
 
-function loadStoredConsents(subjectId: string): PdplConsentRecord[] {
-  const storageKey = `madarx_pdpl_consents_${subjectId}`;
-  if (typeof window !== "undefined") {
-    try {
-      const raw = window.localStorage.getItem(storageKey);
-      if (raw) {
-        const parsed = JSON.parse(raw) as PdplConsentRecord[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch {
-      // Fall back to safe defaults if storage is unavailable
-    }
-  }
-  return createDefaultPdplConsents(subjectId);
-}
+const LEGACY_CONSENT_STORAGE_PREFIX = "madarx_pdpl_consents_";
+const LEGACY_DSAR_STORAGE_PREFIX = "madarx_pdpl_dsar_";
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function saveStoredConsents(subjectId: string, records: PdplConsentRecord[]): void {
+function purgeLegacyLocalStoragePii(subjectId: string): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(`madarx_pdpl_consents_${subjectId}`, JSON.stringify(records));
+    window.localStorage.removeItem(`${LEGACY_CONSENT_STORAGE_PREFIX}${subjectId}`);
+    window.localStorage.removeItem(`${LEGACY_DSAR_STORAGE_PREFIX}${subjectId}`);
   } catch {
-    // Ignore storage quota errors
+    // Ignore storage access errors
   }
 }
 
-function loadStoredDsarRequests(subjectId: string): PdplDsarRequest[] {
-  const storageKey = `madarx_pdpl_dsar_${subjectId}`;
-  if (typeof window !== "undefined") {
-    try {
-      const raw = window.localStorage.getItem(storageKey);
-      if (raw) {
-        const parsed = JSON.parse(raw) as PdplDsarRequest[];
-        if (Array.isArray(parsed)) {
-          return parsed;
-        }
-      }
-    } catch {
-      // Ignore storage errors
-    }
-  }
-  return [];
+function isMissingPdplTableError(
+  error: { code?: string; message?: string } | null | undefined,
+): boolean {
+  if (!error) return false;
+  const code = String(error.code ?? "");
+  const message = String(error.message ?? "");
+  return (
+    code === "PGRST205" ||
+    code === "42P01" ||
+    message.includes("PGRST205") ||
+    message.includes("42P01") ||
+    message.includes("does not exist") ||
+    message.includes("Could not find the table")
+  );
 }
 
-function saveStoredDsarRequests(subjectId: string, records: PdplDsarRequest[]): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(`madarx_pdpl_dsar_${subjectId}`, JSON.stringify(records));
-  } catch {
-    // Ignore storage quota errors
-  }
+function mapDbDsarRow(row: Record<string, unknown>, fallbackSubjectId: string, fallbackSubjectName: string): PdplDsarRequest {
+  const rawType = String(row.request_type ?? row.requestType ?? "access") as PdplRequestType;
+  const requestType: PdplRequestType = VALID_PDPL_REQUEST_TYPES.includes(rawType) ? rawType : "access";
+  const submittedAt = String(row.submitted_at ?? row.submittedAt ?? row.created_at ?? new Date().toISOString());
+  const dueDate = String(row.due_date ?? row.dueDate ?? calculateDsarDueDate(submittedAt));
+
+  return Object.freeze({
+    id: String(row.id ?? `dsar-${Date.now()}`),
+    referenceNo: String(row.reference_no ?? row.referenceNo ?? `DSAR-${new Date(submittedAt).getUTCFullYear()}`),
+    subjectId: String(row.subject_id ?? row.subjectId ?? fallbackSubjectId),
+    subjectName: String(row.subject_name ?? row.subjectName ?? fallbackSubjectName),
+    requestType,
+    details: String(row.details ?? ""),
+    status: "submitted" as const,
+    submittedAt,
+    dueDate,
+    slaDays: PDPL_DSAR_SLA_DAYS,
+    statutoryNoteAr: String(
+      row.statutory_note_ar ??
+        row.statutoryNoteAr ??
+        "تلتزم جهة التحكم بالرد خلال 30 يوماً تقويمياً وفق نظام حماية البيانات الشخصية، مع حقك في التظلم لدى سدايا (sdaia.gov.sa).",
+    ),
+  });
 }
 
 function formatArabicDate(iso: string): string {
@@ -101,49 +105,222 @@ function formatArabicDate(iso: string): string {
 export const PdplPrivacyPanel: React.FC<PdplPrivacyPanelProps> = ({
   subjectId,
   subjectName,
+  companyId,
   companyName,
   dpoEmail = "privacy@company.sa",
+  mode,
   onRequestSubmitted,
 }) => {
   const safeSubjectId = subjectId.trim() || "emp-self";
   const safeSubjectName = subjectName.trim() || "صاحب البيانات";
 
+  const [resolvedMode, setResolvedMode] = useState<"live" | "demo">(mode ?? "demo");
+  const [resolvedCompanyId, setResolvedCompanyId] = useState<string>(companyId ?? "");
   const [consents, setConsents] = useState<PdplConsentRecord[]>(() =>
-    loadStoredConsents(safeSubjectId),
+    createDefaultPdplConsents(safeSubjectId),
   );
-  const [dsarRequests, setDsarRequests] = useState<PdplDsarRequest[]>(() =>
-    loadStoredDsarRequests(safeSubjectId),
-  );
+  const [dsarRequests, setDsarRequests] = useState<PdplDsarRequest[]>([]);
   const [requestType, setRequestType] = useState<PdplRequestType>("access");
   const [details, setDetails] = useState<string>("");
   const [formError, setFormError] = useState<string | null>(null);
+  const [isSubmittingDsar, setIsSubmittingDsar] = useState(false);
+
+  useEffect(() => {
+    if (mode) {
+      setResolvedMode(mode);
+    }
+  }, [mode]);
+
+  useEffect(() => {
+    if (companyId) {
+      setResolvedCompanyId(companyId);
+    }
+  }, [companyId]);
+
+  // In live mode, purge any legacy localStorage PII and load persisted records from Postgres
+  useEffect(() => {
+    let active = true;
+
+    async function hydrateLivePdplRecords() {
+      let effectiveMode: "live" | "demo" = mode ?? "demo";
+      let sessionUserId: string | null = null;
+
+      if (mode !== "demo") {
+        try {
+          const { data } = await supabase.auth.getSession();
+          if (data.session?.user?.id) {
+            sessionUserId = data.session.user.id;
+            if (!mode) {
+              effectiveMode = "live";
+            }
+          }
+        } catch {
+          // Keep explicit mode or fallback safely to demo
+        }
+      }
+
+      if (!active) return;
+      setResolvedMode(effectiveMode);
+
+      if (effectiveMode !== "live") {
+        return;
+      }
+
+      // Never retain live PII/DSAR records in localStorage
+      purgeLegacyLocalStoragePii(safeSubjectId);
+
+      // Resolve company_id if not explicitly supplied via prop
+      if (!companyId && sessionUserId) {
+        try {
+          const empQuery = UUID_REGEX.test(safeSubjectId)
+            ? (supabase as any)
+                .from("employees")
+                .select("company_id")
+                .eq("id", safeSubjectId)
+                .maybeSingle()
+            : (supabase as any)
+                .from("employees")
+                .select("company_id")
+                .eq("user_id", sessionUserId)
+                .maybeSingle();
+          const { data: empRow } = await empQuery;
+          if (active && empRow?.company_id) {
+            setResolvedCompanyId(String(empRow.company_id));
+          }
+        } catch {
+          // Non-fatal company lookup fallback
+        }
+      }
+
+      // Load consents from Postgres `pdpl_consents` with guarded PGRST205/42P01 fallback
+      try {
+        const { data: consentRows, error: consentError } = await (supabase as any)
+          .from("pdpl_consents")
+          .select("*")
+          .eq("subject_id", safeSubjectId);
+
+        if (active && !consentError && Array.isArray(consentRows) && consentRows.length > 0) {
+          const defaults = createDefaultPdplConsents(safeSubjectId);
+          const merged = defaults.map((def) => {
+            const match = consentRows.find(
+              (r: Record<string, unknown>) => String(r.purpose ?? "") === def.purpose,
+            );
+            if (!match) return def;
+            return {
+              ...def,
+              id: String(match.id ?? def.id),
+              granted: Boolean(match.granted),
+              updatedAt: String(match.updated_at ?? match.updatedAt ?? def.updatedAt),
+            };
+          });
+          setConsents(merged);
+        } else if (consentError && !isMissingPdplTableError(consentError)) {
+          console.warn("[PdplPrivacyPanel] failed to load pdpl_consents:", consentError.message);
+        }
+      } catch {
+        // Guarded fallback to in-memory React state
+      }
+
+      // Load DSAR requests from Postgres `pdpl_dsar_requests` with guarded PGRST205/42P01 fallback
+      try {
+        const { data: dsarRows, error: dsarError } = await (supabase as any)
+          .from("pdpl_dsar_requests")
+          .select("*")
+          .eq("subject_id", safeSubjectId)
+          .order("submitted_at", { ascending: false });
+
+        if (active && !dsarError && Array.isArray(dsarRows)) {
+          setDsarRequests(
+            dsarRows.map((row: Record<string, unknown>) =>
+              mapDbDsarRow(row, safeSubjectId, safeSubjectName),
+            ),
+          );
+        } else if (dsarError && !isMissingPdplTableError(dsarError)) {
+          console.warn("[PdplPrivacyPanel] failed to load pdpl_dsar_requests:", dsarError.message);
+        }
+      } catch {
+        // Guarded fallback to in-memory React state
+      }
+    }
+
+    void hydrateLivePdplRecords();
+    return () => {
+      active = false;
+    };
+  }, [mode, companyId, safeSubjectId, safeSubjectName]);
 
   const previewDueDateIso = useMemo(() => calculateDsarDueDate(new Date().toISOString()), []);
   const payrollErasure = useMemo(() => evaluateErasureEligibility("payroll_financial"), []);
   const auditErasure = useMemo(() => evaluateErasureEligibility("employee_relations_audit"), []);
 
-  const handleToggleConsent = (consentId: string) => {
+  const handleToggleConsent = async (consentId: string) => {
+    const target = consents.find((item) => item.id === consentId);
+    if (!target) return;
+
     const nowIso = new Date().toISOString();
-    setConsents((prev) => {
-      const updated = prev.map((item) =>
-        item.id === consentId
-          ? { ...item, granted: !item.granted, updatedAt: nowIso }
-          : item,
-      );
-      saveStoredConsents(safeSubjectId, updated);
-      const changed = updated.find((item) => item.id === consentId);
-      if (changed) {
-        toast.success(
-          changed.granted
-            ? `تم تفعيل الموافقة الاختيارية: ${changed.labelAr}`
-            : `تم سحب الموافقة الاختيارية: ${changed.labelAr}`,
-        );
+    const nextGranted = !target.granted;
+
+    if (resolvedMode === "live") {
+      try {
+        const payload = {
+          company_id: resolvedCompanyId || null,
+          subject_id: safeSubjectId,
+          purpose: target.purpose,
+          granted: nextGranted,
+          legal_basis: target.legalBasis,
+          updated_at: nowIso,
+        };
+
+        const { data: existing, error: selectError } = await (supabase as any)
+          .from("pdpl_consents")
+          .select("id")
+          .eq("subject_id", safeSubjectId)
+          .eq("purpose", target.purpose)
+          .maybeSingle();
+
+        if (selectError) {
+          if (!isMissingPdplTableError(selectError)) {
+            toast.error("تعذر حفظ تفضيلات الموافقة في قاعدة البيانات.");
+            return;
+          }
+          // PGRST205 / 42P01 guarded fallback to React state (never localStorage)
+        } else if (existing?.id) {
+          const { error: updateError } = await (supabase as any)
+            .from("pdpl_consents")
+            .update({ granted: nextGranted, updated_at: nowIso })
+            .eq("id", existing.id);
+          if (updateError && !isMissingPdplTableError(updateError)) {
+            toast.error("تعذر تحديث حالة الموافقة في قاعدة البيانات.");
+            return;
+          }
+        } else {
+          const { error: insertError } = await (supabase as any)
+            .from("pdpl_consents")
+            .insert(payload);
+          if (insertError && !isMissingPdplTableError(insertError)) {
+            toast.error("تعذر تسجيل حالة الموافقة في قاعدة البيانات.");
+            return;
+          }
+        }
+      } catch {
+        toast.error("تعذر الاتصال بقاعدة البيانات لتحديث الموافقة.");
+        return;
       }
-      return updated;
-    });
+    }
+
+    setConsents((prev) =>
+      prev.map((item) =>
+        item.id === consentId ? { ...item, granted: nextGranted, updatedAt: nowIso } : item,
+      ),
+    );
+    toast.success(
+      nextGranted
+        ? `تم تفعيل الموافقة الاختيارية: ${target.labelAr}`
+        : `تم سحب الموافقة الاختيارية: ${target.labelAr}`,
+    );
   };
 
-  const handleSubmitDsar = (e: React.FormEvent) => {
+  const handleSubmitDsar = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
@@ -155,11 +332,47 @@ export const PdplPrivacyPanel: React.FC<PdplPrivacyPanelProps> = ({
         details,
       });
 
-      setDsarRequests((prev) => {
-        const next = [created, ...prev];
-        saveStoredDsarRequests(safeSubjectId, next);
-        return next;
-      });
+      let persistedRecord: PdplDsarRequest = created;
+
+      if (resolvedMode === "live") {
+        setIsSubmittingDsar(true);
+        try {
+          const { data: insertedRow, error: insertError } = await (supabase as any)
+            .from("pdpl_dsar_requests")
+            .insert({
+              company_id: resolvedCompanyId || null,
+              reference_no: created.referenceNo,
+              subject_id: created.subjectId,
+              subject_name: created.subjectName,
+              request_type: created.requestType,
+              details: created.details,
+              status: created.status,
+              submitted_at: created.submittedAt,
+              due_date: created.dueDate,
+              sla_days: created.slaDays,
+              statutory_note_ar: created.statutoryNoteAr,
+            })
+            .select("*")
+            .maybeSingle();
+
+          if (insertError) {
+            if (!isMissingPdplTableError(insertError)) {
+              throw new Error(insertError.message || "تعذر حفظ طلب حماية البيانات في قاعدة البيانات.");
+            }
+            // PGRST205 / 42P01 guarded fallback to React state (never localStorage)
+          } else if (insertedRow) {
+            persistedRecord = mapDbDsarRow(
+              insertedRow as Record<string, unknown>,
+              safeSubjectId,
+              safeSubjectName,
+            );
+          }
+        } finally {
+          setIsSubmittingDsar(false);
+        }
+      }
+
+      setDsarRequests((prev) => [persistedRecord, ...prev]);
       setDetails("");
       onRequestSubmitted?.(created);
       toast.success(
@@ -419,10 +632,11 @@ export const PdplPrivacyPanel: React.FC<PdplPrivacyPanelProps> = ({
             <button
               type="submit"
               data-testid="pdpl-dsar-submit"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold transition shadow-xs"
+              disabled={isSubmittingDsar}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-60 text-primary-foreground text-xs font-bold transition shadow-xs"
             >
               <Send className="h-3.5 w-3.5" />
-              إرسال طلب الخصوصية (DSAR)
+              {isSubmittingDsar ? "جارٍ حفظ الطلب..." : "إرسال طلب الخصوصية (DSAR)"}
             </button>
           </div>
         </form>

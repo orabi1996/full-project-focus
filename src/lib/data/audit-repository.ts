@@ -33,7 +33,7 @@ export interface EnterpriseAuditEvent {
 
 export interface AuditIntegrityResult {
   isValid: boolean;
-  status: "verified" | "tampered";
+  status: "verified" | "tampered" | "verification_unavailable";
   totalRecords: number;
   validRecords: number;
   tamperedEventId?: string;
@@ -156,67 +156,18 @@ export function computeLocalAuditHash(
   return `hash_${Math.abs(hash).toString(16).padStart(8, "0")}`;
 }
 
-// ============================================================================
-// DEMO FALLBACK DATA
-// ============================================================================
-const DEMO_BACKGROUND_JOBS: BackgroundJob[] = [
-  {
-    id: "job-01",
-    companyId: "demo-company",
-    jobType: "notification_dispatch",
-    payload: { batchSize: 25 },
-    status: "completed",
-    priority: 3,
-    attempts: 1,
-    maxAttempts: 5,
-    scheduledFor: new Date(Date.now() - 3600000).toISOString(),
-    startedAt: new Date(Date.now() - 3590000).toISOString(),
-    completedAt: new Date(Date.now() - 3585000).toISOString(),
-    createdAt: new Date(Date.now() - 3600000).toISOString(),
-    updatedAt: new Date(Date.now() - 3585000).toISOString(),
-  },
-  {
-    id: "job-02",
-    companyId: "demo-company",
-    jobType: "sla_monitor",
-    payload: { evaluateBreaches: true },
-    status: "running",
-    priority: 1,
-    attempts: 1,
-    maxAttempts: 3,
-    scheduledFor: new Date().toISOString(),
-    startedAt: new Date(Date.now() - 60000).toISOString(),
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: "job-03",
-    companyId: "demo-company",
-    jobType: "biometric_sync",
-    payload: { deviceIp: "192.168.10.200" },
-    status: "queued",
-    priority: 5,
-    attempts: 0,
-    maxAttempts: 5,
-    scheduledFor: new Date(Date.now() + 600000).toISOString(),
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-];
-
-const DEMO_DEAD_LETTERS: DeadLetterJob[] = [
-  {
-    id: "dl-01",
-    jobId: "job-failed-09",
-    companyId: "demo-company",
-    jobType: "webhook_delivery",
-    payload: { endpoint: "https://erp.partner.sa/webhooks/payroll" },
-    failureReason: "HTTP 504 Gateway Timeout after 5 retries",
-    failedAt: new Date(Date.now() - 86400000).toISOString(),
-    attemptsMade: 5,
-    resolved: false,
-  },
-];
+function isMissingRpcError(error: { message?: string; code?: string } | null | undefined): boolean {
+  if (!error) return false;
+  const errCode = String(error.code ?? "");
+  const errMsg = String(error.message ?? "");
+  // Never bypass authorization (42501) or validation (22023) errors
+  if (errCode === "42501" || errCode === "22023") return false;
+  return (
+    errCode === "PGRST202" ||
+    errCode === "42883" ||
+    /could not find the function|schema cache|function .* does not exist/i.test(errMsg)
+  );
+}
 
 export function mapAuditEventRow(row: Record<string, any>): EnterpriseAuditEvent {
   return {
@@ -290,21 +241,25 @@ export async function verifyAuditIntegrityServer(companyId?: string): Promise<Au
   });
   if (error) {
     console.warn("[AuditRepo] integrity verify error:", error.message);
-    return {
-      isValid: true,
-      status: "verified",
-      totalRecords: 0,
-      validRecords: 0,
-      verifiedAt: new Date().toISOString(),
-    };
+    throw new Error(`تعذر التحقق من سلامة سجل التدقيق: ${error.message}`);
   }
+  if (!data || typeof data !== "object") {
+    throw new Error("تعذر التحقق من سلامة سجل التدقيق: لم يرجع الخادم نتيجة صالحة");
+  }
+  const isValid = Boolean(data.is_valid);
+  const status: AuditIntegrityResult["status"] =
+    data.status === "verified" || data.status === "tampered"
+      ? data.status
+      : isValid
+        ? "verified"
+        : "tampered";
   return {
-    isValid: Boolean(data?.is_valid),
-    status: data?.status || "verified",
-    totalRecords: Number(data?.total_records || 0),
-    validRecords: Number(data?.valid_records || 0),
-    tamperedEventId: data?.tampered_event_id || undefined,
-    verifiedAt: data?.verified_at || new Date().toISOString(),
+    isValid,
+    status,
+    totalRecords: Number(data.total_records || 0),
+    validRecords: Number(data.valid_records || 0),
+    tamperedEventId: data.tampered_event_id || undefined,
+    verifiedAt: data.verified_at || new Date().toISOString(),
   };
 }
 
@@ -318,7 +273,7 @@ export async function fetchBackgroundJobsServer(companyId: string): Promise<Back
 
   if (error) {
     console.warn("[AuditRepo] background jobs fetch error:", error.message);
-    return DEMO_BACKGROUND_JOBS;
+    throw new Error(`تعذر تحميل المهام الخلفية: ${error.message}`);
   }
   return (data || []).map((r: any) => ({
     id: r.id,
@@ -350,7 +305,7 @@ export async function fetchDeadLetterJobsServer(companyId: string): Promise<Dead
 
   if (error) {
     console.warn("[AuditRepo] dead letters fetch error:", error.message);
-    return DEMO_DEAD_LETTERS;
+    throw new Error(`تعذر تحميل سجل المهام المتعثرة: ${error.message}`);
   }
   return (data || []).map((r: any) => ({
     id: r.id,
@@ -374,21 +329,7 @@ export async function fetchOperationsHealthSummaryServer(companyId: string): Pro
   });
   if (error) {
     console.warn("[AuditRepo] health summary error:", error.message);
-    return {
-      companyId,
-      pendingTasks: 2,
-      overdueTasks: 0,
-      slaBreachedTasks: 0,
-      slaComplianceRate: 98.5,
-      queuedJobs: 1,
-      runningJobs: 1,
-      failedJobs: 0,
-      deadLetterCount: 1,
-      unreadNotifications: 3,
-      auditEventsToday: 42,
-      securityEventsToday: 2,
-      observedAt: new Date().toISOString(),
-    };
+    throw new Error(`تعذر تحميل ملخص صحة العمليات: ${error.message}`);
   }
   return {
     companyId: data?.company_id,
@@ -426,7 +367,7 @@ export async function logEnterpriseAuditEventRecord(payload: {
   ipAddress?: string;
   userAgent?: string;
   isSensitive?: boolean;
-}): Promise<{ ok: boolean; eventId?: string; eventHash?: string }> {
+}): Promise<{ ok: boolean; eventId?: string; eventHash?: string; error?: string }> {
   // Mask sensitive fields before persisting
   const maskedBefore = maskSensitiveData(payload.beforeState);
   const maskedAfter = maskSensitiveData(payload.afterState);
@@ -450,8 +391,13 @@ export async function logEnterpriseAuditEventRecord(payload: {
   });
 
   if (error) {
-    console.warn("[AuditRepo] RPC logging error, using fallback insert:", error.message);
-    await db.from("audit_events").insert({
+    if (!isMissingRpcError(error)) {
+      console.error("[AuditRepo] RPC logging error:", error.message);
+      return { ok: false, error: error.message };
+    }
+
+    console.warn("[AuditRepo] RPC logging unavailable, using fallback insert:", error.message);
+    const { error: insertError } = await db.from("audit_events").insert({
       company_id: payload.companyId || null,
       actor_id: payload.actorId || null,
       actor_name: payload.actorName,
@@ -469,6 +415,10 @@ export async function logEnterpriseAuditEventRecord(payload: {
       is_sensitive: Boolean(payload.isSensitive),
       created_at: new Date().toISOString(),
     });
+    if (insertError) {
+      console.error("[AuditRepo] fallback audit insert failed:", insertError.message);
+      return { ok: false, error: insertError.message };
+    }
     return { ok: true };
   }
 
@@ -524,8 +474,8 @@ export function useAuditIntegrityCheck() {
     queryFn: async () => {
       if (!isLive) {
         return {
-          isValid: true,
-          status: "verified",
+          isValid: false,
+          status: "verification_unavailable",
           totalRecords: 0,
           validRecords: 0,
           verifiedAt: new Date().toISOString(),
@@ -542,15 +492,15 @@ export function useBackgroundJobs() {
   const { session } = useAuth();
   const isLive = Boolean(session);
   const bootstrap = useBootstrapData();
-  const companyId = bootstrap.company?.id || "demo-company";
+  const companyId = bootstrap.company?.id;
 
   return useQuery<BackgroundJob[]>({
     queryKey: auditQueryKeys.backgroundJobs(companyId),
     queryFn: async () => {
-      if (!isLive) return [];
+      if (!isLive || !companyId) return [];
       return fetchBackgroundJobsServer(companyId);
     },
-    enabled: isLive,
+    enabled: isLive && Boolean(companyId),
     staleTime: 10_000,
     refetchInterval: 20_000,
   });
@@ -560,15 +510,15 @@ export function useDeadLetterJobs() {
   const { session } = useAuth();
   const isLive = Boolean(session);
   const bootstrap = useBootstrapData();
-  const companyId = bootstrap.company?.id || "demo-company";
+  const companyId = bootstrap.company?.id;
 
   return useQuery<DeadLetterJob[]>({
     queryKey: auditQueryKeys.deadLetterJobs(companyId),
     queryFn: async () => {
-      if (!isLive) return [];
+      if (!isLive || !companyId) return [];
       return fetchDeadLetterJobsServer(companyId);
     },
-    enabled: isLive,
+    enabled: isLive && Boolean(companyId),
     staleTime: 15_000,
   });
 }
@@ -577,12 +527,12 @@ export function useOperationsHealthSummary() {
   const { session } = useAuth();
   const isLive = Boolean(session);
   const bootstrap = useBootstrapData();
-  const companyId = bootstrap.company?.id || "demo-company";
+  const companyId = bootstrap.company?.id;
 
   return useQuery<OperationsHealthSummary>({
     queryKey: auditQueryKeys.healthSummary(companyId),
     queryFn: async () => {
-      if (!isLive) {
+      if (!isLive || !companyId) {
         return {
           companyId,
           pendingTasks: 0,
@@ -601,7 +551,7 @@ export function useOperationsHealthSummary() {
       }
       return fetchOperationsHealthSummaryServer(companyId);
     },
-    enabled: isLive,
+    enabled: isLive && Boolean(companyId),
     staleTime: 15_000,
     refetchInterval: 30_000,
   });
@@ -627,7 +577,7 @@ export function useAuditMutations() {
         isSensitive?: boolean;
       },
     ): Promise<void> => {
-      await logEnterpriseAuditEventRecord({
+      const result = await logEnterpriseAuditEventRecord({
         companyId,
         actorId: actor?.id,
         actorName: actor?.name || "النظام",
@@ -642,6 +592,10 @@ export function useAuditMutations() {
         afterState: options?.afterState,
         isSensitive: options?.isSensitive,
       });
+
+      if (!result.ok) {
+        throw new Error(result.error || "تعذر تسجيل حدث التدقيق");
+      }
 
       await queryClient.invalidateQueries({ queryKey: auditQueryKeys.all });
     },

@@ -46,6 +46,7 @@ interface OfficialDocumentModalProps {
   destinationEntity?: string;
   referenceNumber?: string;
   companyLegalNameAr?: string;
+  companyLegalNameEn?: string;
   companyRegistrationNo?: string;
   companyTaxNo?: string;
   clearanceVerified?: boolean;
@@ -59,6 +60,7 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
   destinationEntity: initialDestination = "إلى من يهمه الأمر (البنوك / السفارات والجهات الرسمية)",
   referenceNumber,
   companyLegalNameAr,
+  companyLegalNameEn,
   companyRegistrationNo,
   companyTaxNo,
   clearanceVerified = false,
@@ -135,9 +137,9 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto p-0 border-0 bg-slate-100 dark:bg-slate-900 rounded-3xl">
+      <DialogContent dir="rtl" className="max-w-3xl max-h-[92vh] overflow-y-auto p-0 border-0 bg-slate-100 dark:bg-slate-900 rounded-3xl">
         {/* Document Actions & Selector Header */}
-        <div className="p-4 bg-card border-b flex flex-col md:flex-row md:items-center justify-between gap-3 no-print sticky top-0 z-20 shadow-xs">
+        <div className="p-4 pe-12 bg-card border-b flex flex-col md:flex-row md:items-center justify-between gap-3 no-print sticky top-0 z-20 shadow-xs">
           <div className="flex items-center gap-2">
             <FileText className="h-5 w-5 text-primary" />
             <div>
@@ -214,7 +216,7 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
               <AppLogo height={44} />
               <div className="space-y-0.5">
                 <h1 className="text-sm font-black text-slate-900">
-                  {companyLegalNameAr || "شركة مدار إكس للحلول والتقنية المتقدمة"}
+                  {companyLegalNameAr || "المنشأة"}
                 </h1>
                 {(companyRegistrationNo || companyTaxNo) ? (
                   <p className="text-[10px] text-slate-600 font-medium">
@@ -252,7 +254,7 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
             <div className="space-y-4 text-justify text-slate-800 text-xs leading-6">
               <p>
                 تحية طيبة وبعد ،،<br />
-                تشهد شركة مدار إكس للحلول والتقنية المتقدمة بأن الموظف الموضحة بياناته أدناه يعمل لدينا
+                تشهد {companyLegalNameAr || "المنشأة"} بأن الموظف الموضحة بياناته أدناه يعمل لدينا
                 وتحت كفالتنا، وما زال على رأس العمل حتى تاريخ إصدار هذه الشهادة:
               </p>
 
@@ -293,32 +295,34 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
 
               <p className="font-bold text-slate-900">تفاصيل الراتب والبدلات الشهرية الثابتة:</p>
 
-              <table className="w-full border border-slate-300 text-center text-xs">
-                <thead className="bg-slate-100 border-b border-slate-300 font-bold">
-                  <tr>
-                    <th className="py-2 border-l border-slate-300">الراتب الأساسي</th>
-                    <th className="py-2 border-l border-slate-300">بدل السكن</th>
-                    <th className="py-2 border-l border-slate-300">بدل النقل</th>
-                    <th className="py-2 font-black bg-slate-200">إجمالي الراتب الشهري</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr className="font-mono font-bold">
-                    <td className="py-2.5 border-l border-slate-300">
-                      {letterBasic?.toLocaleString() ?? "—"} ر.س
-                    </td>
-                    <td className="py-2.5 border-l border-slate-300">
-                      {employee.housingAllowance != null ? employee.housingAllowance.toLocaleString() : "—"} ر.س
-                    </td>
-                    <td className="py-2.5 border-l border-slate-300">
-                      {employee.transportAllowance != null ? employee.transportAllowance.toLocaleString() : "—"} ر.س
-                    </td>
-                    <td className="py-2.5 font-black bg-slate-50 text-slate-900">
-                      {letterTotal?.toLocaleString() ?? "—"} ر.س
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+              <div className="overflow-x-auto">
+                <table className="w-full border border-slate-300 text-center text-xs">
+                  <thead className="bg-slate-100 border-b border-slate-300 font-bold">
+                    <tr>
+                      <th className="py-2 border-e border-slate-300">الراتب الأساسي</th>
+                      <th className="py-2 border-e border-slate-300">بدل السكن</th>
+                      <th className="py-2 border-e border-slate-300">بدل النقل</th>
+                      <th className="py-2 font-black bg-slate-200">إجمالي الراتب الشهري</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr className="font-mono font-bold">
+                      <td className="py-2.5 border-e border-slate-300">
+                        {letterBasic?.toLocaleString() ?? "—"} ر.س
+                      </td>
+                      <td className="py-2.5 border-e border-slate-300">
+                        {employee.housingAllowance != null ? employee.housingAllowance.toLocaleString() : "—"} ر.س
+                      </td>
+                      <td className="py-2.5 border-e border-slate-300">
+                        {employee.transportAllowance != null ? employee.transportAllowance.toLocaleString() : "—"} ر.س
+                      </td>
+                      <td className="py-2.5 font-black bg-slate-50 text-slate-900">
+                        {letterTotal?.toLocaleString() ?? "—"} ر.س
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
 
               <p className="text-[11px] text-slate-600">
                 وقد أُعطيت له هذه الشهادة بناءً على طلبه لتقديمها إلى الجهة المذكورة أعلاه دون أدنى
@@ -368,10 +372,10 @@ export const OfficialDocumentModal: React.FC<OfficialDocumentModalProps> = ({
 
           {/* DOCUMENT BODY 3: EMBASSY VISA LETTER */}
           {currentDocType === "embassy_visa_letter" && (
-            <div className="space-y-4 text-justify text-slate-800 text-xs leading-6">
+            <div dir="ltr" className="space-y-4 text-justify text-slate-800 text-xs leading-6">
               <p>
                 To Whom It May Concern / Embassy Visa Section,<br />
-                This is to certify that Mr./Ms. <strong>{employee.firstNameEn} {employee.lastNameEn}</strong>, holding {employee.nationality} Nationality, Passport No: <strong>{employee.passportNo || "N/A"}</strong> and National/Iqama ID: <strong>{employee.nationalIdOrIqama}</strong>, is currently employed with Focus HRMS (MadarX ERP) as a full-time <strong>{employee.jobTitleEn || employee.jobTitleAr}</strong>.
+                This is to certify that Mr./Ms. <strong>{employee.firstNameEn} {employee.lastNameEn}</strong>, holding {employee.nationality} Nationality, Passport No: <strong>{employee.passportNo || "N/A"}</strong> and National/Iqama ID: <strong>{employee.nationalIdOrIqama}</strong>, is currently employed with {companyLegalNameEn || companyLegalNameAr || "the Company"} as a full-time <strong>{employee.jobTitleEn || employee.jobTitleAr}</strong>.
               </p>
               <p>
                 The employee has been with our company since <strong>{employee.hireDate}</strong> and receives a total monthly salary of <strong>SAR {letterTotal?.toLocaleString() ?? "—"}</strong>.

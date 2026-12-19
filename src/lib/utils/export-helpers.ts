@@ -200,6 +200,30 @@ export type SaudiWpsBankKey =
   | "anb"
   | "bsf";
 
+export type SaudiWpsColumnKey =
+  | "RECORD_TYPE"
+  | "EMPLOYEE_ID_OR_IQAMA"
+  | "IBAN"
+  | "EMPLOYEE_NAME"
+  | "BANK_CODE"
+  | "SARIE_BANK_CODE"
+  | "SWIFT_BIC"
+  | "BASIC_SALARY"
+  | "HOUSING_ALLOWANCE"
+  | "OTHER_EARNINGS"
+  | "DEDUCTIONS"
+  | "NET_SALARY"
+  | "BANK_REFERENCE"
+  | "MUDAD_JUSTIFICATION_CODE"
+  | "MUDAD_JUSTIFICATION_NOTE";
+
+export interface MudadJustificationEntry {
+  code: string;
+  note?: string;
+}
+
+export type MudadJustificationMap = Record<string, MudadJustificationEntry>;
+
 export interface SaudiBankWpsTemplate {
   key: SaudiWpsBankKey;
   bankCode: string;
@@ -215,11 +239,11 @@ export interface SaudiBankWpsTemplate {
   requiresMolId: boolean;
   requiresBankReferenceColumn: boolean;
   maxBatchRecords: number;
-  columns: readonly string[];
+  columns: readonly SaudiWpsColumnKey[];
   formatFileName: (establishmentId: string, salaryYearMonth: string) => string;
 }
 
-const STANDARD_MUDAD_WPS_COLUMNS = [
+const STANDARD_MUDAD_WPS_COLUMNS: readonly SaudiWpsColumnKey[] = [
   "RECORD_TYPE",
   "EMPLOYEE_ID_OR_IQAMA",
   "IBAN",
@@ -230,6 +254,58 @@ const STANDARD_MUDAD_WPS_COLUMNS = [
   "OTHER_EARNINGS",
   "DEDUCTIONS",
   "NET_SALARY",
+] as const;
+
+const SARIE_BASIC_FIRST_WPS_COLUMNS: readonly SaudiWpsColumnKey[] = [
+  "RECORD_TYPE",
+  "EMPLOYEE_ID_OR_IQAMA",
+  "IBAN",
+  "EMPLOYEE_NAME",
+  "SARIE_BANK_CODE",
+  "BASIC_SALARY",
+  "HOUSING_ALLOWANCE",
+  "OTHER_EARNINGS",
+  "DEDUCTIONS",
+  "NET_SALARY",
+] as const;
+
+const SWIFT_BASIC_FIRST_WPS_COLUMNS: readonly SaudiWpsColumnKey[] = [
+  "RECORD_TYPE",
+  "EMPLOYEE_ID_OR_IQAMA",
+  "IBAN",
+  "EMPLOYEE_NAME",
+  "SWIFT_BIC",
+  "BASIC_SALARY",
+  "HOUSING_ALLOWANCE",
+  "OTHER_EARNINGS",
+  "DEDUCTIONS",
+  "NET_SALARY",
+] as const;
+
+const SWIFT_NET_FIRST_WPS_COLUMNS: readonly SaudiWpsColumnKey[] = [
+  "RECORD_TYPE",
+  "EMPLOYEE_ID_OR_IQAMA",
+  "IBAN",
+  "EMPLOYEE_NAME",
+  "SWIFT_BIC",
+  "NET_SALARY",
+  "BASIC_SALARY",
+  "HOUSING_ALLOWANCE",
+  "OTHER_EARNINGS",
+  "DEDUCTIONS",
+] as const;
+
+const BANK_CODE_NET_FIRST_WPS_COLUMNS: readonly SaudiWpsColumnKey[] = [
+  "RECORD_TYPE",
+  "EMPLOYEE_ID_OR_IQAMA",
+  "IBAN",
+  "EMPLOYEE_NAME",
+  "BANK_CODE",
+  "NET_SALARY",
+  "BASIC_SALARY",
+  "HOUSING_ALLOWANCE",
+  "OTHER_EARNINGS",
+  "DEDUCTIONS",
 ] as const;
 
 export const SAUDI_BANK_WPS_TEMPLATES: Record<SaudiWpsBankKey, SaudiBankWpsTemplate> = {
@@ -248,7 +324,7 @@ export const SAUDI_BANK_WPS_TEMPLATES: Record<SaudiWpsBankKey, SaudiBankWpsTempl
     requiresMolId: true,
     requiresBankReferenceColumn: true,
     maxBatchRecords: 20000,
-    columns: STANDARD_MUDAD_WPS_COLUMNS,
+    columns: SARIE_BASIC_FIRST_WPS_COLUMNS,
     formatFileName: (estId, ym) => `WPS_RJHI_${estId}_${ym}.txt`,
   },
   snb: {
@@ -266,7 +342,7 @@ export const SAUDI_BANK_WPS_TEMPLATES: Record<SaudiWpsBankKey, SaudiBankWpsTempl
     requiresMolId: true,
     requiresBankReferenceColumn: true,
     maxBatchRecords: 25000,
-    columns: STANDARD_MUDAD_WPS_COLUMNS,
+    columns: SWIFT_BASIC_FIRST_WPS_COLUMNS,
     formatFileName: (estId, ym) => `WPS_NCBK_${estId}_${ym}.sif`,
   },
   alinma: {
@@ -284,7 +360,7 @@ export const SAUDI_BANK_WPS_TEMPLATES: Record<SaudiWpsBankKey, SaudiBankWpsTempl
     requiresMolId: true,
     requiresBankReferenceColumn: false,
     maxBatchRecords: 15000,
-    columns: STANDARD_MUDAD_WPS_COLUMNS,
+    columns: BANK_CODE_NET_FIRST_WPS_COLUMNS,
     formatFileName: (estId, ym) => `WPS_INMA_${estId}_${ym}.csv`,
   },
   riyad: {
@@ -320,7 +396,7 @@ export const SAUDI_BANK_WPS_TEMPLATES: Record<SaudiWpsBankKey, SaudiBankWpsTempl
     requiresMolId: true,
     requiresBankReferenceColumn: true,
     maxBatchRecords: 20000,
-    columns: STANDARD_MUDAD_WPS_COLUMNS,
+    columns: SWIFT_NET_FIRST_WPS_COLUMNS,
     formatFileName: (estId, ym) => `WPS_SABB_${estId}_${ym}.sif`,
   },
   anb: {
@@ -338,7 +414,7 @@ export const SAUDI_BANK_WPS_TEMPLATES: Record<SaudiWpsBankKey, SaudiBankWpsTempl
     requiresMolId: true,
     requiresBankReferenceColumn: false,
     maxBatchRecords: 15000,
-    columns: STANDARD_MUDAD_WPS_COLUMNS,
+    columns: SARIE_BASIC_FIRST_WPS_COLUMNS,
     formatFileName: (estId, ym) => `WPS_ARNB_${estId}_${ym}.txt`,
   },
   bsf: {
@@ -356,20 +432,257 @@ export const SAUDI_BANK_WPS_TEMPLATES: Record<SaudiWpsBankKey, SaudiBankWpsTempl
     requiresMolId: true,
     requiresBankReferenceColumn: true,
     maxBatchRecords: 15000,
-    columns: STANDARD_MUDAD_WPS_COLUMNS,
+    columns: BANK_CODE_NET_FIRST_WPS_COLUMNS,
     formatFileName: (estId, ym) => `WPS_BSFR_${estId}_${ym}.csv`,
   },
 };
 
+export interface SaudiBankWpsExportOptions
+  extends Omit<WPSExportOptions, "employerBankCode"> {
+  employerBankCode?: string;
+  /** Optional Ministry of Labor (MOL) establishment ID if distinct from establishmentId. */
+  molId?: string;
+  /** Optional delimiter override; defaults to the bank template's configured delimiter. */
+  delimiter?: SaudiBankWpsTemplate["delimiter"];
+  /** Optional flag to emit a column-name header row between SCR and EDR records. */
+  includeColumnHeader?: boolean;
+  /** Optional map of employeeId / employeeNo / nationalId -> Mudad >20% drop justification. */
+  mudadJustifications?: MudadJustificationMap;
+}
+
+export interface SaudiBankWpsBuildResult {
+  content: string;
+  fileName: string;
+  bankKey: SaudiWpsBankKey;
+  template: SaudiBankWpsTemplate;
+  delimiter: SaudiBankWpsTemplate["delimiter"];
+  molId: string;
+  columns: SaudiWpsColumnKey[];
+  recordCount: number;
+  totalNet: number;
+  mudadJustificationsCount: number;
+  mudadJustifiedEmployeeIds: string[];
+  mudadJustificationsApplied: MudadJustificationMap;
+}
+
+function escapeWpsField(
+  value: string,
+  delimiter: SaudiBankWpsTemplate["delimiter"],
+): string {
+  const sanitized =
+    delimiter === "\t"
+      ? value.replace(/[\r\n\t]+/g, " ")
+      : value.replace(/[\r\n]+/g, " ");
+  if (delimiter === "|") {
+    return `"${sanitized.replace(/"/g, '""').replace(/\|/g, "/")}"`;
+  }
+  return `"${sanitized.replace(/"/g, '""')}"`;
+}
+
+function resolveRecordMudadJustification(
+  record: WPSRecord,
+  justifications?: MudadJustificationMap,
+): MudadJustificationEntry | null {
+  if (!justifications) return null;
+  const candidateKeys = [
+    record.employeeId,
+    record.employeeNo,
+    record.nationalIdOrIqama ?? undefined,
+  ].filter((k): k is string => typeof k === "string" && k.trim().length > 0);
+
+  for (const key of candidateKeys) {
+    const entry = justifications[key];
+    if (entry && typeof entry.code === "string" && entry.code.trim().length > 0) {
+      return {
+        code: entry.code.trim().toUpperCase(),
+        note: typeof entry.note === "string" && entry.note.trim().length > 0
+          ? entry.note.trim()
+          : undefined,
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * Builds a complete, bank-specific Saudi WPS export package honoring the target bank's
+ * delimiter, prefix, column layout, MOL ID handling, bank reference column, and optional
+ * Mudad >20% salary reduction justification codes.
+ */
+export function buildSaudiBankWPSPackage(
+  bankKey: SaudiWpsBankKey,
+  options: SaudiBankWpsExportOptions,
+  mudadJustificationsParam?: MudadJustificationMap,
+): SaudiBankWpsBuildResult {
+  const template = SAUDI_BANK_WPS_TEMPLATES[bankKey];
+  const delimiter = options.delimiter ?? template.delimiter;
+  const employerCR = options.establishmentId;
+  const resolvedMolId = options.molId?.trim() || employerCR;
+  const resolvedBankCode = options.employerBankCode || template.bankCode;
+  const resolvedPayrollMonth = options.salaryYearMonth;
+  const records = options.records;
+  const totalEmployees = records.length;
+  const totalNet = records.reduce((sum, r) => sum + toSafeAmount(r.netSalary), 0);
+
+  const mergedJustifications: MudadJustificationMap | undefined =
+    options.mudadJustifications || mudadJustificationsParam
+      ? {
+          ...(options.mudadJustifications ?? {}),
+          ...(mudadJustificationsParam ?? {}),
+        }
+      : undefined;
+
+  const resolvedJustificationsPerRow = records.map((record) =>
+    resolveRecordMudadJustification(record, mergedJustifications),
+  );
+  const mudadJustifiedEmployeeIds: string[] = [];
+  const mudadJustificationsApplied: MudadJustificationMap = {};
+  let hasAnyMudadNote = false;
+
+  resolvedJustificationsPerRow.forEach((entry, index) => {
+    if (entry) {
+      const empKey = records[index].employeeId || records[index].employeeNo || String(index + 1);
+      mudadJustifiedEmployeeIds.push(empKey);
+      mudadJustificationsApplied[empKey] = entry;
+      if (entry.note) {
+        hasAnyMudadNote = true;
+      }
+    }
+  });
+
+  const hasAnyMudadJustification = mudadJustifiedEmployeeIds.length > 0;
+
+  const effectiveColumns: SaudiWpsColumnKey[] = [...template.columns];
+  if (
+    template.requiresBankReferenceColumn &&
+    !effectiveColumns.includes("BANK_REFERENCE")
+  ) {
+    effectiveColumns.push("BANK_REFERENCE");
+  }
+  if (
+    hasAnyMudadJustification &&
+    !effectiveColumns.includes("MUDAD_JUSTIFICATION_CODE")
+  ) {
+    effectiveColumns.push("MUDAD_JUSTIFICATION_CODE");
+  }
+  if (
+    hasAnyMudadNote &&
+    !effectiveColumns.includes("MUDAD_JUSTIFICATION_NOTE")
+  ) {
+    effectiveColumns.push("MUDAD_JUSTIFICATION_NOTE");
+  }
+
+  const creationDate = options.fileCreationDate.replace(/-/g, "");
+  const creationTime = options.fileCreationTime.replace(/:/g, "").substring(0, 4);
+
+  const headerFields = [
+    template.headerPrefix,
+    employerCR,
+    resolvedBankCode,
+    creationDate,
+    creationTime,
+    totalNet.toFixed(2),
+    String(totalEmployees),
+    resolvedPayrollMonth,
+  ];
+  if (
+    template.requiresMolId &&
+    options.molId &&
+    options.molId.trim().length > 0 &&
+    options.molId.trim() !== employerCR.trim()
+  ) {
+    headerFields.push(options.molId.trim());
+  }
+
+  const lines: string[] = [headerFields.join(delimiter)];
+
+  if (options.includeColumnHeader) {
+    lines.push(effectiveColumns.join(delimiter));
+  }
+
+  records.forEach((r, index) => {
+    const resolvedIdentifier =
+      (typeof r.nationalIdOrIqama === "string" && r.nationalIdOrIqama.trim()) ||
+      (typeof r.employeeNo === "string" && r.employeeNo.trim()) ||
+      (typeof r.employeeId === "string" && r.employeeId.trim()) ||
+      "";
+    const basicSalary = toSafeAmount(r.basicSalary);
+    const housingAllowance = toSafeAmount(r.housingAllowance);
+    const otherEarnings =
+      toSafeAmount(r.otherEarnings) +
+      toSafeAmount(r.otherAllowances) +
+      toSafeAmount(r.bonusAmount);
+    const deductions = toSafeAmount(r.deductions);
+    const netSalary = toSafeAmount(r.netSalary);
+    const seq = String(index + 1).padStart(4, "0");
+    const bankReference = `${template.bankCode}-${resolvedPayrollMonth}-${seq}`;
+    const justification = resolvedJustificationsPerRow[index];
+
+    const rowValues = effectiveColumns.map((col) => {
+      switch (col) {
+        case "RECORD_TYPE":
+          return template.recordPrefix;
+        case "EMPLOYEE_ID_OR_IQAMA":
+          return escapeWpsField(resolvedIdentifier, delimiter);
+        case "IBAN":
+          return escapeWpsField(r.iban, delimiter);
+        case "EMPLOYEE_NAME":
+          return escapeWpsField(r.employeeName, delimiter);
+        case "BANK_CODE":
+          return escapeWpsField(resolvedBankCode, delimiter);
+        case "SARIE_BANK_CODE":
+          return escapeWpsField(template.sarieCode, delimiter);
+        case "SWIFT_BIC":
+          return escapeWpsField(template.swiftBic, delimiter);
+        case "BASIC_SALARY":
+          return basicSalary.toFixed(2);
+        case "HOUSING_ALLOWANCE":
+          return housingAllowance.toFixed(2);
+        case "OTHER_EARNINGS":
+          return otherEarnings.toFixed(2);
+        case "DEDUCTIONS":
+          return deductions.toFixed(2);
+        case "NET_SALARY":
+          return netSalary.toFixed(2);
+        case "BANK_REFERENCE":
+          return escapeWpsField(bankReference, delimiter);
+        case "MUDAD_JUSTIFICATION_CODE":
+          return escapeWpsField(justification?.code ?? "", delimiter);
+        case "MUDAD_JUSTIFICATION_NOTE":
+          return escapeWpsField(justification?.note ?? "", delimiter);
+        default:
+          return "";
+      }
+    });
+
+    lines.push(rowValues.join(delimiter));
+  });
+
+  const content = `${lines.join("\n")}\n`;
+  const fileName = template.formatFileName(employerCR, resolvedPayrollMonth);
+
+  return {
+    content,
+    fileName,
+    bankKey,
+    template,
+    delimiter,
+    molId: resolvedMolId,
+    columns: effectiveColumns,
+    recordCount: totalEmployees,
+    totalNet,
+    mudadJustificationsCount: mudadJustifiedEmployeeIds.length,
+    mudadJustifiedEmployeeIds,
+    mudadJustificationsApplied,
+  };
+}
+
 export function buildSaudiBankWPSContent(
   bankKey: SaudiWpsBankKey,
-  options: Omit<WPSExportOptions, "employerBankCode"> & { employerBankCode?: string },
+  options: SaudiBankWpsExportOptions,
+  mudadJustifications?: MudadJustificationMap,
 ): string {
-  const template = SAUDI_BANK_WPS_TEMPLATES[bankKey];
-  return buildWPSSIFContent({
-    ...options,
-    employerBankCode: options.employerBankCode || template.bankCode,
-  });
+  return buildSaudiBankWPSPackage(bankKey, options, mudadJustifications).content;
 }
 
 export const MUDAD_JUSTIFICATION_CODES = {

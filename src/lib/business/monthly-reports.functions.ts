@@ -10,29 +10,101 @@ const REPORT_ROLES = [
   "finance_officer",
 ] as const;
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function resolveReportCompanyId(
+  supabase: any,
+  userId: string,
+  callerRoles: string[],
+  requestedCompanyId?: string,
+): Promise<string> {
+  if (requestedCompanyId) {
+    const { data: canAccess, error: accessError } = await supabase.rpc("can_access_core_company", {
+      p_company_id: requestedCompanyId,
+    });
+    if (accessError || canAccess !== true) {
+      throw new Error("غير مصرح لك بالوصول إلى تقارير هذه المنشأة");
+    }
+    return requestedCompanyId;
+  }
+
+  const { data: callerEmployee, error: callerEmpError } = await supabase
+    .from("employees")
+    .select("company_id")
+    .eq("user_id", userId)
+    .not("company_id", "is", null)
+    .limit(1)
+    .maybeSingle();
+
+  if (callerEmpError) {
+    throw new Error(`تعذر تحديد منشأة المستخدم: ${callerEmpError.message}`);
+  }
+
+  if (callerEmployee?.company_id) {
+    return callerEmployee.company_id;
+  }
+
+  if (callerRoles.includes("super_admin")) {
+    const { data: firstCompany, error: companyError } = await supabase
+      .from("companies")
+      .select("id")
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+
+    if (companyError) {
+      throw new Error(`تعذر تحديد المنشأة: ${companyError.message}`);
+    }
+    if (firstCompany?.id) {
+      return firstCompany.id;
+    }
+  }
+
+  throw new Error("غير مصرح: لم يتم العثور على منشأة تابعة للمستخدم");
+}
+
 /** One-shot monthly pack: payroll settlement, loans, attendance and payroll by department. */
 export const getMonthlyReportServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: { year: number; month: number }) => {
+  .validator((input: { year: number; month: number; companyId?: string }) => {
     if (!input?.year || !input?.month) throw new Error("حدّد الشهر والسنة");
-    return input;
+    const rawCompanyId = typeof input.companyId === "string" ? input.companyId.trim() : undefined;
+    if (rawCompanyId && !UUID_REGEX.test(rawCompanyId)) {
+      throw new Error("معرّف المنشأة غير صالح");
+    }
+    return {
+      year: input.year,
+      month: input.month,
+      companyId: rawCompanyId || undefined,
+    };
   })
   .handler(async ({ data, context }) => {
     const supabase = context.supabase as any;
-    await assertRole(supabase, context.userId, [...REPORT_ROLES]);
+    const callerRoles = await assertRole(supabase, context.userId, [...REPORT_ROLES]);
+    const companyId = await resolveReportCompanyId(
+      supabase,
+      context.userId,
+      callerRoles,
+      data.companyId,
+    );
 
     const from = `${data.year}-${String(data.month).padStart(2, "0")}-01`;
     const toDate = new Date(Date.UTC(data.year, data.month, 0));
     const to = toDate.toISOString().slice(0, 10);
 
-    const { data: run } = await supabase
+    const { data: run, error: runError } = await supabase
       .from("payroll_runs")
       .select(
         "id, status, total_employees, total_basic_salary, total_allowances, total_deductions, total_net_salary, total_employer_gosi, paid_at, locked_at",
       )
+      .eq("company_id", companyId)
       .eq("period_year", data.year)
       .eq("period_month", data.month)
+      .order("created_at", { ascending: false })
+      .limit(1)
       .maybeSingle();
+
+    if (runError) throw new Error(`تعذر قراءة مسيّر الرواتب: ${runError.message}`);
 
     const [detailsRes, employeesRes, departmentsRes, attendanceRes, loansRes, paymentsRes] =
       await Promise.all([
@@ -40,29 +112,50 @@ export const getMonthlyReportServer = createServerFn({ method: "POST" })
           ? supabase
               .from("payroll_details")
               .select(
-                "employee_id, basic_salary, housing_allowance, transport_allowance, other_allowances, gosi_employee_deduction, gosi_employee, loan_deduction, loan_deductions, total_deductions, net_salary, working_days, absent_days",
+                "employee_id, basic_salary, housing_allowance, transport_allowance, other_allowances, gosi_employee_deduction, gosi_employee, loan_deduction, loan_deductions, total_deductions, net_salary, working_days, absent_days, employees!payroll_details_employee_id_fkey!inner(company_id)",
               )
               .eq("payroll_run_id", run.id)
-          : Promise.resolve({ data: [] }),
-        supabase.from("employees").select("id, full_name, employee_no, department_id, status"),
-        supabase.from("departments").select("id, name, code"),
+              .eq("employees.company_id", companyId)
+          : Promise.resolve({ data: [], error: null }),
+        supabase
+          .from("employees")
+          .select("id, full_name, employee_no, department_id, status")
+          .eq("company_id", companyId),
+        supabase
+          .from("departments")
+          .select("id, name, code")
+          .eq("company_id", companyId),
         supabase
           .from("attendance_records")
-          .select("employee_id, status, worked_hours, late_minutes, overtime_minutes, work_date")
+          .select(
+            "employee_id, status, worked_hours, late_minutes, overtime_minutes, work_date, employees!attendance_records_employee_id_fkey!inner(company_id)",
+          )
+          .eq("employees.company_id", companyId)
           .gte("work_date", from)
           .lte("work_date", to),
         supabase
           .from("loans")
           .select(
-            "employee_id, status, principal_amount, approved_amount, installment_amount, monthly_installment, outstanding_amount, remaining_balance",
-          ),
+            "employee_id, status, principal_amount, approved_amount, installment_amount, monthly_installment, outstanding_amount, remaining_balance, employees!loans_employee_id_fkey!inner(company_id)",
+          )
+          .eq("employees.company_id", companyId),
         run
           ? supabase
               .from("payroll_payments")
-              .select("net_amount, status, batch_no")
+              .select(
+                "net_amount, status, batch_no, employees!payroll_payments_employee_id_fkey!inner(company_id)",
+              )
               .eq("payroll_run_id", run.id)
-          : Promise.resolve({ data: [] }),
+              .eq("employees.company_id", companyId)
+          : Promise.resolve({ data: [], error: null }),
       ]);
+
+    if (detailsRes.error) throw new Error(`تعذر قراءة تفاصيل الرواتب: ${detailsRes.error.message}`);
+    if (employeesRes.error) throw new Error(`تعذر قراءة بيانات الموظفين: ${employeesRes.error.message}`);
+    if (departmentsRes.error) throw new Error(`تعذر قراءة بيانات الإدارات: ${departmentsRes.error.message}`);
+    if (attendanceRes.error) throw new Error(`تعذر قراءة سجلات الحضور: ${attendanceRes.error.message}`);
+    if (loansRes.error) throw new Error(`تعذر قراءة بيانات السلف: ${loansRes.error.message}`);
+    if (paymentsRes.error) throw new Error(`تعذر قراءة دفعات الرواتب: ${paymentsRes.error.message}`);
 
     const details = detailsRes.data ?? [];
     const employees = employeesRes.data ?? [];

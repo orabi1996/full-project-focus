@@ -5,6 +5,8 @@
 // ============================================================================
 
 import React, { useState, useMemo } from "react";
+import { useApp } from "../../lib/context/AppContext";
+import { canManageModule } from "../../lib/auth/permissions";
 import { useBootstrapData } from "../../lib/domains/bootstrap/use-bootstrap";
 import {
   useCountryPackKPIs,
@@ -76,6 +78,8 @@ const getCountryFlag = (code: string): string => {
 };
 
 export function CountryPacksView() {
+  const { currentRole } = useApp();
+  const canManage = canManageModule(currentRole, "country_packs");
   const { company, payrollRuns = [] } = useBootstrapData();
   const navigate = useNavigate();
   const companyId = company?.id || "";
@@ -113,6 +117,10 @@ export function CountryPacksView() {
   );
 
   const handleTestGovConnector = async (countryCode: CountryCode, provider: GovernmentProviderCode) => {
+    if (!canManage) {
+      toast.error("لا تملك صلاحية فحص أو تعديل الموصلات الحكومية");
+      return;
+    }
     try {
       const res = await testGovMutation.mutateAsync({
         companyId,
@@ -129,6 +137,10 @@ export function CountryPacksView() {
     countryCode: CountryCode,
     provider: GovernmentProviderCode
   ) => {
+    if (!canManage) {
+      toast.error("لا تملك صلاحية توليد أو إرسال الحزم الحكومية");
+      return;
+    }
     const adapter = govAdapters.find((a) => a.spec.provider === provider);
     if (!adapter) return;
 
@@ -200,6 +212,10 @@ export function CountryPacksView() {
   };
 
   const handleRunCompliance = async () => {
+    if (!canManage) {
+      toast.error("لا تملك صلاحية تشغيل فحص الامتثال للرواتب");
+      return;
+    }
     if (!payrollRuns[0]?.id) {
       toast.info("لا توجد مسيرات رواتب حالية للفحص");
       return;
@@ -241,15 +257,26 @@ export function CountryPacksView() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-1.5 border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
-            onClick={() => navigate({ to: "/setup?tab=payroll_statutory" as any })}
-          >
-            <Settings className="h-4 w-4" />
-            مركز تهيئة الرواتب والأنظمة
-          </Button>
+          {!canManage && (
+            <Badge
+              variant="outline"
+              className="rounded-full px-3 py-1 font-bold text-xs gap-1.5 border-amber-500/40 text-amber-700 dark:text-amber-400 bg-amber-500/10"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              وضع القراءة والمراجعة فقط
+            </Badge>
+          )}
+          {canManage && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5 border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
+              onClick={() => navigate({ to: "/setup?tab=payroll_statutory" as any })}
+            >
+              <Settings className="h-4 w-4" />
+              مركز تهيئة الرواتب والأنظمة
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -259,20 +286,24 @@ export function CountryPacksView() {
             <ExternalLink className="h-4 w-4 text-primary" />
             شاشة مسيرات الرواتب
           </Button>
-          <Button
-            variant="outline"
-            className="gap-2"
-            onClick={handleRunCompliance}
-            disabled={runCheckMutation.isPending}
-          >
-            <ShieldCheck className="h-4 w-4 text-emerald-600" />
-            فحص الامتثال للرواتب
-          </Button>
+          {canManage && (
+            <Button
+              variant="outline"
+              className="gap-2"
+              onClick={handleRunCompliance}
+              disabled={runCheckMutation.isPending}
+            >
+              <ShieldCheck className="h-4 w-4 text-emerald-600" />
+              فحص الامتثال للرواتب
+            </Button>
+          )}
 
-          <Button className="gap-2" onClick={() => setWpsModalOpen(true)}>
-            <FileSpreadsheet className="h-4 w-4" />
-            توليد دفعة حماية أجور (WPS)
-          </Button>
+          {canManage && (
+            <Button className="gap-2" onClick={() => setWpsModalOpen(true)}>
+              <FileSpreadsheet className="h-4 w-4" />
+              توليد دفعة حماية أجور (WPS)
+            </Button>
+          )}
         </div>
       </div>
 
@@ -621,10 +652,12 @@ export function CountryPacksView() {
                 className="pr-9"
               />
             </div>
-            <Button onClick={() => setWpsModalOpen(true)} className="gap-2">
-              <FileSpreadsheet className="h-4 w-4" />
-              توليد ملف WPS جديد
-            </Button>
+            {canManage && (
+              <Button onClick={() => setWpsModalOpen(true)} className="gap-2">
+                <FileSpreadsheet className="h-4 w-4" />
+                توليد ملف WPS جديد
+              </Button>
+            )}
           </div>
 
           <div className="border rounded-xl bg-card overflow-hidden shadow-xs">
@@ -948,39 +981,48 @@ export function CountryPacksView() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      className="w-full h-8 text-xs gap-1"
-                      onClick={() => {
-                        setSelectedOpsProvider(spec.provider);
-                        setOpsModalOpen(true);
-                      }}
-                    >
-                      <Lock className="h-3.5 w-3.5" />
-                      تهيئة الاعتماد والشهادة والتفعيل
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="flex-1 h-8 text-xs gap-1"
-                      onClick={() => handleTestGovConnector(spec.countryCode, spec.provider)}
-                      disabled={testGovMutation.isPending}
-                    >
-                      <PlugZap className="h-3.5 w-3.5" />
-                      فحص الجاهزية
-                    </Button>
-                    <Button
-                      size="sm"
-                      className="flex-1 h-8 text-xs gap-1"
-                      onClick={() =>
-                        handlePrepareAndSubmitGovPackage(spec.countryCode, spec.provider)
-                      }
-                      disabled={submitGovMutation.isPending}
-                    >
-                      <Send className="h-3.5 w-3.5" />
-                      توليد وتوثيق حزمة
-                    </Button>
+                    {canManage ? (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          className="w-full h-8 text-xs gap-1"
+                          onClick={() => {
+                            setSelectedOpsProvider(spec.provider);
+                            setOpsModalOpen(true);
+                          }}
+                        >
+                          <Lock className="h-3.5 w-3.5" />
+                          تهيئة الاعتماد والشهادة والتفعيل
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="flex-1 h-8 text-xs gap-1"
+                          onClick={() => handleTestGovConnector(spec.countryCode, spec.provider)}
+                          disabled={testGovMutation.isPending}
+                        >
+                          <PlugZap className="h-3.5 w-3.5" />
+                          فحص الجاهزية
+                        </Button>
+                        <Button
+                          size="sm"
+                          className="flex-1 h-8 text-xs gap-1"
+                          onClick={() =>
+                            handlePrepareAndSubmitGovPackage(spec.countryCode, spec.provider)
+                          }
+                          disabled={submitGovMutation.isPending}
+                        >
+                          <Send className="h-3.5 w-3.5" />
+                          توليد وتوثيق حزمة
+                        </Button>
+                      </>
+                    ) : (
+                      <div className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-muted/40 text-[11px] font-semibold text-muted-foreground">
+                        <Lock className="h-3.5 w-3.5" />
+                        <span>للقراءة فقط — عمليات التهيئة والإرسال للمخولين</span>
+                      </div>
+                    )}
                   </div>
                 </div>
               );
@@ -1053,12 +1095,14 @@ export function CountryPacksView() {
       </Tabs>
 
       {/* Modals */}
-      <GenerateWpsModal
-        open={wpsModalOpen}
-        onOpenChange={setWpsModalOpen}
-        companyId={companyId}
-        payrollRuns={payrollRuns}
-      />
+      {canManage && (
+        <GenerateWpsModal
+          open={wpsModalOpen}
+          onOpenChange={setWpsModalOpen}
+          companyId={companyId}
+          payrollRuns={payrollRuns}
+        />
+      )}
 
       <ComplianceDrilldownModal
         open={complianceModalOpen}
@@ -1066,12 +1110,14 @@ export function CountryPacksView() {
         checks={complianceChecks}
       />
 
-      <GovernmentConnectorOperationsModal
-        open={opsModalOpen}
-        onOpenChange={setOpsModalOpen}
-        providerCode={selectedOpsProvider}
-        companyId={companyId}
-      />
+      {canManage && (
+        <GovernmentConnectorOperationsModal
+          open={opsModalOpen}
+          onOpenChange={setOpsModalOpen}
+          providerCode={selectedOpsProvider}
+          companyId={companyId}
+        />
+      )}
     </div>
   );
 }

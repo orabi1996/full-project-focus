@@ -36,9 +36,11 @@ import {
   UserPlus,
   Settings,
   Briefcase,
+  Lock,
 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useApp } from "@/lib/context/AppContext";
+import { canManageModule } from "@/lib/auth/permissions";
 import {
   useWorkforcePlans,
   useWorkforcePlanLines,
@@ -458,11 +460,13 @@ interface AtsPrefillRequisitionPayload {
 function PlanDetailPanel({
   plan,
   companyId,
+  canManage,
   onBack,
   onOpenInAts,
 }: {
   plan: WorkforcePlanEnriched;
   companyId: string;
+  canManage: boolean;
   onBack: () => void;
   onOpenInAts: (payload: AtsPrefillRequisitionPayload) => void;
 }) {
@@ -477,10 +481,22 @@ function PlanDetailPanel({
   const forecasts = forecastsQuery.data ?? [];
   const lines = linesQuery.data ?? [];
 
-  const handleSubmit = () => domain.submitPlan(plan.id, companyId);
-  const handleApprove = () => domain.approvePlan(plan.id, companyId, "approve");
-  const handleReject = () => domain.approvePlan(plan.id, companyId, "reject");
-  const handleGenForecast = () => domain.generateForecast(companyId, plan.id, plan.fiscalYear);
+  const handleSubmit = () => {
+    if (!canManage) return;
+    return domain.submitPlan(plan.id, companyId);
+  };
+  const handleApprove = () => {
+    if (!canManage) return;
+    return domain.approvePlan(plan.id, companyId, "approve");
+  };
+  const handleReject = () => {
+    if (!canManage) return;
+    return domain.approvePlan(plan.id, companyId, "reject");
+  };
+  const handleGenForecast = () => {
+    if (!canManage) return;
+    return domain.generateForecast(companyId, plan.id, plan.fiscalYear);
+  };
 
   const statusBadge = planStatusBadge(plan.status);
 
@@ -508,7 +524,16 @@ function PlanDetailPanel({
 
       {/* Plan Action Buttons */}
       <div className="flex flex-wrap gap-2">
-        {plan.status === "draft" && (
+        {!canManage && (
+          <Badge
+            variant="outline"
+            className="rounded-full px-3 py-1 font-bold text-xs gap-1.5 border-amber-500/40 text-amber-700 dark:text-amber-400 bg-amber-500/10"
+          >
+            <Lock className="h-3.5 w-3.5" />
+            وضع القراءة والمراجعة فقط
+          </Badge>
+        )}
+        {canManage && plan.status === "draft" && (
           <Button
             size="sm"
             onClick={handleSubmit}
@@ -519,7 +544,7 @@ function PlanDetailPanel({
             رفع للاعتماد
           </Button>
         )}
-        {plan.status === "pending_approval" && (
+        {canManage && plan.status === "pending_approval" && (
           <>
             <Button
               size="sm"
@@ -541,25 +566,29 @@ function PlanDetailPanel({
             </Button>
           </>
         )}
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={handleGenForecast}
-          disabled={domain.isGeneratingForecast}
-          className="rounded-xl text-xs font-bold"
-        >
-          <Calendar className="h-3.5 w-3.5 me-1" />
-          إنشاء التوقعات الشهرية
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => setShowHcDialog(true)}
-          className="rounded-xl text-xs font-bold"
-        >
-          <UserPlus className="h-3.5 w-3.5 me-1" />
-          رفع احتياج بشري
-        </Button>
+        {canManage && (
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={handleGenForecast}
+              disabled={domain.isGeneratingForecast}
+              className="rounded-xl text-xs font-bold"
+            >
+              <Calendar className="h-3.5 w-3.5 me-1" />
+              إنشاء التوقعات الشهرية
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setShowHcDialog(true)}
+              className="rounded-xl text-xs font-bold"
+            >
+              <UserPlus className="h-3.5 w-3.5 me-1" />
+              رفع احتياج بشري
+            </Button>
+          </>
+        )}
       </div>
 
       {/* Inner Tabs */}
@@ -674,7 +703,7 @@ function PlanDetailPanel({
                         </Badge>
                       </td>
                       <td className="px-3 py-3 text-center">
-                        {line.hiresPlanned > 0 ? (
+                        {canManage && line.hiresPlanned > 0 ? (
                           <Button
                             size="sm"
                             variant="outline"
@@ -759,7 +788,7 @@ function PlanDetailPanel({
                               </span>
                             </td>
                             <td className="px-3 py-3 text-center">
-                              {gap > 0 ? (
+                              {canManage && gap > 0 ? (
                                 <Button
                                   size="sm"
                                   variant="outline"
@@ -903,7 +932,7 @@ function PlanDetailPanel({
         </TabsContent>
       </Tabs>
 
-      {showHcDialog && (
+      {canManage && showHcDialog && (
         <CreateHeadcountRequestDialog
           open={showHcDialog}
           onClose={() => setShowHcDialog(false)}
@@ -924,7 +953,8 @@ interface WorkforcePlanningViewProps {
 
 export function WorkforcePlanningView({ companyId }: WorkforcePlanningViewProps) {
   const navigate = useNavigate();
-  const { company, orgUnits } = useApp();
+  const { company, orgUnits, currentRole } = useApp();
+  const canManage = canManageModule(currentRole, "workforce");
   const effectiveCompanyId = companyId || company?.id;
 
   const handleOpenInAts = useCallback(
@@ -985,6 +1015,7 @@ export function WorkforcePlanningView({ companyId }: WorkforcePlanningViewProps)
       <PlanDetailPanel
         plan={selectedPlan}
         companyId={effectiveCompanyId ?? ""}
+        canManage={canManage}
         onBack={() => setSelectedPlan(null)}
         onOpenInAts={handleOpenInAts}
       />
@@ -1011,16 +1042,27 @@ export function WorkforcePlanningView({ companyId }: WorkforcePlanningViewProps)
             </p>
           </div>
         </div>
-        <div className="flex gap-2 flex-wrap">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => navigate({ to: "/setup?tab=org" as any })}
-            className="rounded-xl text-xs font-bold gap-1.5"
-          >
-            <Settings className="h-3.5 w-3.5 text-primary" />
-            تهيئة الهيكل والمقار
-          </Button>
+        <div className="flex gap-2 flex-wrap items-center">
+          {!canManage && (
+            <Badge
+              variant="outline"
+              className="rounded-full px-3 py-1 font-bold text-xs gap-1.5 border-amber-500/40 text-amber-700 dark:text-amber-400 bg-amber-500/10"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              وضع القراءة والمراجعة فقط
+            </Badge>
+          )}
+          {canManage && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => navigate({ to: "/setup?tab=org" as any })}
+              className="rounded-xl text-xs font-bold gap-1.5"
+            >
+              <Settings className="h-3.5 w-3.5 text-primary" />
+              تهيئة الهيكل والمقار
+            </Button>
+          )}
           <Button
             size="sm"
             variant="outline"
@@ -1030,23 +1072,27 @@ export function WorkforcePlanningView({ companyId }: WorkforcePlanningViewProps)
             <RefreshCw className="h-3.5 w-3.5 me-1" />
             تحديث
           </Button>
-          <Button
-            size="sm"
-            onClick={() => setShowCreateRequest(true)}
-            variant="outline"
-            className="rounded-xl text-xs font-bold"
-          >
-            <UserPlus className="h-3.5 w-3.5 me-1" />
-            رفع احتياج
-          </Button>
-          <Button
-            size="sm"
-            onClick={() => setShowCreatePlan(true)}
-            className="rounded-xl text-xs font-bold"
-          >
-            <PlusCircle className="h-3.5 w-3.5 me-1" />
-            خطة جديدة
-          </Button>
+          {canManage && (
+            <>
+              <Button
+                size="sm"
+                onClick={() => setShowCreateRequest(true)}
+                variant="outline"
+                className="rounded-xl text-xs font-bold"
+              >
+                <UserPlus className="h-3.5 w-3.5 me-1" />
+                رفع احتياج
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => setShowCreatePlan(true)}
+                className="rounded-xl text-xs font-bold"
+              >
+                <PlusCircle className="h-3.5 w-3.5 me-1" />
+                خطة جديدة
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
@@ -1202,10 +1248,12 @@ export function WorkforcePlanningView({ companyId }: WorkforcePlanningViewProps)
               <ClipboardList className="h-12 w-12 mx-auto mb-4 opacity-20" />
               <p className="text-sm font-bold mb-2">لا توجد خطط بعد</p>
               <p className="text-xs mb-4">أنشئ أول خطة للقوى العاملة لهذه السنة</p>
-              <Button size="sm" onClick={() => setShowCreatePlan(true)} className="rounded-xl text-xs font-bold">
-                <PlusCircle className="h-3.5 w-3.5 me-1" />
-                إنشاء خطة
-              </Button>
+              {canManage && (
+                <Button size="sm" onClick={() => setShowCreatePlan(true)} className="rounded-xl text-xs font-bold">
+                  <PlusCircle className="h-3.5 w-3.5 me-1" />
+                  إنشاء خطة
+                </Button>
+              )}
             </div>
           ) : (
             <div className="space-y-3">
@@ -1342,10 +1390,12 @@ export function WorkforcePlanningView({ companyId }: WorkforcePlanningViewProps)
                 </button>
               ))}
             </div>
-            <Button size="sm" onClick={() => setShowCreateRequest(true)} className="rounded-xl text-xs font-bold">
-              <PlusCircle className="h-3.5 w-3.5 me-1" />
-              طلب جديد
-            </Button>
+            {canManage && (
+              <Button size="sm" onClick={() => setShowCreateRequest(true)} className="rounded-xl text-xs font-bold">
+                <PlusCircle className="h-3.5 w-3.5 me-1" />
+                طلب جديد
+              </Button>
+            )}
           </div>
 
           {hcRequestsQuery.isLoading ? (
@@ -1388,7 +1438,7 @@ export function WorkforcePlanningView({ companyId }: WorkforcePlanningViewProps)
                           </Badge>
                         </td>
                         <td className="px-3 py-3 text-center">
-                          {req.status === "draft" && (
+                          {canManage && req.status === "draft" && (
                             <Button
                               size="sm"
                               variant="ghost"
@@ -1398,7 +1448,7 @@ export function WorkforcePlanningView({ companyId }: WorkforcePlanningViewProps)
                               اعتماد
                             </Button>
                           )}
-                          {req.status === "approved" && (
+                          {canManage && req.status === "approved" && (
                             <Button
                               size="sm"
                               variant="outline"
@@ -1418,6 +1468,7 @@ export function WorkforcePlanningView({ companyId }: WorkforcePlanningViewProps)
                               فتح شاغر في التوظيف (ATS)
                             </Button>
                           )}
+                          {!canManage && <span className="text-muted-foreground">—</span>}
                         </td>
                       </tr>
                     );
@@ -1468,14 +1519,14 @@ export function WorkforcePlanningView({ companyId }: WorkforcePlanningViewProps)
       </Tabs>
 
       {/* Dialogs */}
-      {showCreatePlan && effectiveCompanyId && (
+      {canManage && showCreatePlan && effectiveCompanyId && (
         <CreatePlanDialog
           open={showCreatePlan}
           onClose={() => setShowCreatePlan(false)}
           companyId={effectiveCompanyId}
         />
       )}
-      {showCreateRequest && effectiveCompanyId && (
+      {canManage && showCreateRequest && effectiveCompanyId && (
         <CreateHeadcountRequestDialog
           open={showCreateRequest}
           onClose={() => setShowCreateRequest(false)}

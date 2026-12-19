@@ -491,25 +491,25 @@ export async function updateEmployeeWhenRpcUnavailable(
   dbColumns: Record<string, unknown>,
   extendedUpdates?: Partial<Employee>
 ): Promise<{ id: string }> {
+  if (toValidUuidOrNull(employeeId)) {
+    const { error } = await supabase
+      .from("employees")
+      .update({
+        ...dbColumns,
+        updated_at: new Date().toISOString(),
+      } as any)
+      .eq("id", employeeId);
+
+    if (error) {
+      throw new Error(error.message);
+    }
+  }
+
   if (extendedUpdates) {
     saveEmployeeExtendedFields(employeeId, extendedUpdates);
     const existingDemo = getDemoEmployeeById(employeeId);
     if (existingDemo) {
       saveDemoEmployee({ ...existingDemo, ...extendedUpdates });
-    }
-  }
-
-  if (toValidUuidOrNull(employeeId)) {
-    try {
-      await supabase
-        .from("employees")
-        .update({
-          ...dbColumns,
-          updated_at: new Date().toISOString(),
-        } as any)
-        .eq("id", employeeId);
-    } catch {
-      // ignore if offline
     }
   }
 

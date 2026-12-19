@@ -199,14 +199,14 @@ export async function rollbackUploadedFile(options: RollbackFileOptions): Promis
       if (storageDeleted) {
         const { error: delErr } = await supabase.from('file_objects').delete().eq('id', fileId);
         if (delErr) {
-          const { error: rpcErr } = await (supabase.rpc as any)('mark_file_orphaned', { p_file_id: fileId, p_reason: reason });
+          const { error: rpcErr } = await (supabase as any).rpc('mark_file_orphaned', { p_file_id: fileId, p_reason: reason });
           if (rpcErr) {
             console.error('Failed to mark file orphaned:', rpcErr);
             throw new Error(`تعذر تمييز الملف المعزول: ${rpcErr.message}`);
           }
         }
       } else {
-        const { error: rpcErr } = await (supabase.rpc as any)('mark_file_orphaned', { p_file_id: fileId, p_reason: `cleanup_failed: ${reason}` });
+        const { error: rpcErr } = await (supabase as any).rpc('mark_file_orphaned', { p_file_id: fileId, p_reason: `cleanup_failed: ${reason}` });
         if (rpcErr) {
           console.error('Failed to mark file cleanup failed:', rpcErr);
           throw new Error(`تعذر تمييز فشل تنظيف الملف: ${rpcErr.message}`);
@@ -285,7 +285,7 @@ export async function createSignedDownloadUrl(
   // Audit logging if file object is identifiable
   if (options?.trackAudit !== false && fileObjId) {
     try {
-      const { error: auditError } = await (supabase.rpc as any)('log_file_download_access', {
+      const { error: auditError } = await (supabase as any).rpc('log_file_download_access', {
         p_file_id: fileObjId,
         p_access_type: options?.download ? 'download' : 'view',
       });
@@ -353,7 +353,7 @@ export async function replaceSecureFile(
 
   // 4. Live atomic replacement via RPC (TASK 12)
   try {
-    const { data: finalizedRow, error: rpcError } = await (supabase.rpc as any)(
+    const { data: finalizedRow, error: rpcError } = await (supabase as any).rpc(
       'finalize_file_replacement',
       {
         p_previous_file_id: previousFileId,
@@ -392,7 +392,7 @@ export async function archiveSecureFile(fileId: string): Promise<void> {
     return;
   }
 
-  const { error } = await (supabase.rpc as any)('archive_file_object', { p_file_id: fileId });
+  const { error } = await (supabase as any).rpc('archive_file_object', { p_file_id: fileId });
   if (error) {
     throw new Error(`فشل أرشفة بيانات الملف عبر الإجراء المخزن: ${error.message}`);
   }
@@ -410,7 +410,7 @@ export async function archiveBusinessDocument(
     return;
   }
 
-  const { error } = await (supabase.rpc as any)('archive_business_document', {
+  const { error } = await (supabase as any).rpc('archive_business_document', {
     p_document_id: documentId,
     p_document_type: documentType,
   });

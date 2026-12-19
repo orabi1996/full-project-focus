@@ -23,6 +23,15 @@ import {
   Layers,
   Globe,
   Sparkles,
+  SlidersHorizontal,
+  Banknote,
+  UserCheck,
+  ArrowLeftRight,
+  GraduationCap,
+  Trophy,
+  HeartHandshake,
+  Scale,
+  FileSpreadsheet,
 } from "lucide-react";
 import { Dialog, DialogContent } from "../ui/dialog";
 import { Badge as CommandBadge } from "../ui/badge";
@@ -115,6 +124,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       cat: "المالية والرواتب",
     },
     {
+      id: "compensation",
+      labelAr: "التعويضات والمزايا والمكافآت الشاملة",
+      icon: Banknote,
+      cat: "المالية والرواتب",
+    },
+    {
       id: "loans",
       labelAr: "السلف الشهرية ومخالصة نهاية الخدمة EOSB",
       icon: Wallet,
@@ -133,6 +148,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       cat: "استقطاب المواهب",
     },
     {
+      id: "onboarding",
+      labelAr: "التهيئة وفترة التجربة للموظفين الجدد",
+      icon: UserCheck,
+      cat: "المواهب وتطوير الأداء",
+    },
+    {
+      id: "movements",
+      labelAr: "تنقلات الموظفين والترقيات والتغييرات الوظيفية",
+      icon: ArrowLeftRight,
+      cat: "المواهب وتطوير الأداء",
+    },
+    {
       id: "performance",
       labelAr: "تقييمات الأداء ودورات 360° Review",
       icon: Award,
@@ -143,6 +170,24 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       labelAr: "تخطيط القوى العاملة والميزانيات التقديرية",
       icon: Layers,
       cat: "استقطاب المواهب",
+    },
+    {
+      id: "learning",
+      labelAr: "التدريب والمهارات والشهادات المهنية",
+      icon: GraduationCap,
+      cat: "المواهب وتطوير الأداء",
+    },
+    {
+      id: "talent",
+      labelAr: "المواهب والتعاقب الوظيفي والتنقل الداخلي",
+      icon: Trophy,
+      cat: "المواهب وتطوير الأداء",
+    },
+    {
+      id: "engagement",
+      labelAr: "الارتباط المؤسسي واستطلاعات النبض والتقدير",
+      icon: HeartHandshake,
+      cat: "المواهب وتطوير الأداء",
     },
     {
       id: "assets",
@@ -169,6 +214,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       cat: "الأمان والحوكمة",
     },
     {
+      id: "employee-relations",
+      labelAr: "علاقات الموظفين والقضايا والتحقيقات",
+      icon: Scale,
+      cat: "البيئة المؤسسية والحوكمة",
+    },
+    {
       id: "ess",
       labelAr: "بوابة الخدمة الذاتية للموظف (ESS)",
       icon: Smartphone,
@@ -186,11 +237,30 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       icon: Sparkles,
       cat: "الذكاء الاصطناعي",
     },
+    {
+      id: "data-update",
+      labelAr: "استيراد / رفع البيانات عن طريق شيت إكسيل (تحديث البيانات)",
+      icon: FileSpreadsheet,
+      cat: "تحديث البيانات",
+    },
+    {
+      id: "setup",
+      labelAr: "تهيئة النظام والإعدادات الأساسية",
+      icon: SlidersHorizontal,
+      cat: "تهيئة النظام",
+    },
   ];
 
+  const normalizedQuery = query.trim().toLowerCase();
   const filteredNav = quickNav
     .filter((item) => canAccessModule(currentRole, item.id))
-    .filter((item) => item.labelAr.toLowerCase().includes(query.toLowerCase()));
+    .filter(
+      (item) =>
+        !normalizedQuery ||
+        item.labelAr.toLowerCase().includes(normalizedQuery) ||
+        item.cat.toLowerCase().includes(normalizedQuery) ||
+        item.id.toLowerCase().includes(normalizedQuery),
+    );
 
   const filteredEmployees = employees.filter(
     (emp) =>
@@ -204,7 +274,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-xl p-0 overflow-hidden border-2 shadow-2xl">
         {/* Search Input */}
-        <div className="flex items-center border-b px-3.5 bg-muted/20">
+        <div className="flex items-center border-b ps-3.5 pe-12 bg-muted/20">
           <Search className="h-4 w-4 text-muted-foreground shrink-0" />
           <input
             type="text"
@@ -280,7 +350,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                       <span className="font-bold text-foreground">
                         {emp.firstNameAr} {emp.lastNameAr}
                       </span>
-                      <span className="text-[10px] text-muted-foreground mr-2 font-mono">
+                      <span className="text-[10px] text-muted-foreground ms-2 font-mono">
                         ({emp.employeeNo}) • {emp.jobTitleAr}
                       </span>
                     </div>

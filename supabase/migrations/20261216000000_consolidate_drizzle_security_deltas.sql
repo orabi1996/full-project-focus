@@ -64,6 +64,33 @@ BEGIN
 
     REVOKE ALL ON FUNCTION private_sec.current_user_is_org_member() FROM PUBLIC, anon;
     GRANT EXECUTE ON FUNCTION private_sec.current_user_is_org_member() TO authenticated, service_role;
+
+    IF to_regprocedure('private_sec.current_user_is_hr()') IS NOT NULL
+       AND to_regprocedure('public.can_access_core_company(uuid)') IS NOT NULL THEN
+      CREATE OR REPLACE FUNCTION private_sec.hr_can_access_company(p_company_id uuid)
+      RETURNS boolean
+      LANGUAGE sql
+      STABLE
+      SECURITY DEFINER
+      SET search_path = public, pg_temp
+      AS $fn$
+        SELECT auth.role() = 'service_role'
+          OR (
+            auth.uid() IS NOT NULL
+            AND (
+              public.has_role(auth.uid(), 'super_admin'::public.app_role)
+              OR (
+                private_sec.current_user_is_hr()
+                AND p_company_id IS NOT NULL
+                AND public.can_access_core_company(p_company_id)
+              )
+            )
+          );
+      $fn$;
+
+      REVOKE ALL ON FUNCTION private_sec.hr_can_access_company(uuid) FROM PUBLIC, anon;
+      GRANT EXECUTE ON FUNCTION private_sec.hr_can_access_company(uuid) TO authenticated, service_role;
+    END IF;
   END IF;
 END $$;
 
@@ -93,14 +120,16 @@ BEGIN
 END $$;
 
 -- ------------------------------------------------------------------------------
--- 4. Harden `public.log_file_download_access(uuid, text)` (Drizzle 0013)
+-- 4. Harden `public.log_file_download_access(uuid, text)` (Drizzle 0013 / 0021)
 -- ------------------------------------------------------------------------------
 DO $$
 BEGIN
   IF to_regclass('public.file_objects') IS NOT NULL
      AND to_regclass('public.audit_events') IS NOT NULL
      AND to_regclass('public.employees') IS NOT NULL
-     AND to_regprocedure('private_sec.current_user_is_hr()') IS NOT NULL THEN
+     AND to_regprocedure('private_sec.current_user_is_hr()') IS NOT NULL
+     AND to_regprocedure('private_sec.hr_can_access_company(uuid)') IS NOT NULL
+     AND to_regprocedure('public.can_access_core_company(uuid)') IS NOT NULL THEN
 
     CREATE OR REPLACE FUNCTION public.log_file_download_access(
       p_file_id uuid,
@@ -113,9 +142,10 @@ BEGIN
     AS $fn$
     DECLARE
       v_uid uuid := auth.uid();
+      v_is_service boolean := (auth.role() = 'service_role');
       v_type text := COALESCE(p_access_type, 'view');
     BEGIN
-      IF v_uid IS NULL THEN
+      IF NOT v_is_service AND v_uid IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'error', 'unauthenticated');
       END IF;
 
@@ -126,15 +156,22 @@ BEGIN
       IF NOT EXISTS (
         SELECT 1
         FROM public.file_objects f
+        LEFT JOIN public.employees e ON e.id = f.employee_id
         WHERE f.id = p_file_id
           AND (
-            f.uploaded_by = v_uid
-            OR private_sec.current_user_is_hr()
-            OR EXISTS (
-              SELECT 1
-              FROM public.employees e
-              WHERE e.id = f.employee_id
-                AND e.user_id = v_uid
+            v_is_service
+            OR public.has_role(v_uid, 'super_admin'::public.app_role)
+            OR COALESCE(f.uploaded_by, f.created_by) = v_uid
+            OR (
+              e.user_id = v_uid
+              AND (
+                COALESCE(f.company_id, e.company_id) IS NULL
+                OR public.can_access_core_company(COALESCE(f.company_id, e.company_id))
+              )
+            )
+            OR (
+              private_sec.hr_can_access_company(COALESCE(f.company_id, e.company_id))
+              AND public.can_access_core_company(COALESCE(f.company_id, e.company_id))
             )
           )
       ) THEN
@@ -151,17 +188,20 @@ BEGIN
     $fn$;
 
     REVOKE ALL ON FUNCTION public.log_file_download_access(uuid, text) FROM PUBLIC, anon;
-    GRANT EXECUTE ON FUNCTION public.log_file_download_access(uuid, text) TO authenticated;
+    GRANT EXECUTE ON FUNCTION public.log_file_download_access(uuid, text) TO authenticated, service_role;
   END IF;
 END $$;
 
 -- ------------------------------------------------------------------------------
--- 5. Harden `public.finalize_file_replacement(uuid, uuid)` (Drizzle 0009)
+-- 5. Harden `public.finalize_file_replacement(uuid, uuid)` (Drizzle 0009 / 0015 / 0021)
 -- ------------------------------------------------------------------------------
 DO $$
 BEGIN
   IF to_regclass('public.file_objects') IS NOT NULL
-     AND to_regprocedure('private_sec.current_user_is_hr()') IS NOT NULL THEN
+     AND to_regclass('public.employees') IS NOT NULL
+     AND to_regprocedure('private_sec.current_user_is_hr()') IS NOT NULL
+     AND to_regprocedure('private_sec.hr_can_access_company(uuid)') IS NOT NULL
+     AND to_regprocedure('public.can_access_core_company(uuid)') IS NOT NULL THEN
 
     CREATE OR REPLACE FUNCTION public.finalize_file_replacement(
       p_previous_file_id uuid,
@@ -172,18 +212,44 @@ BEGIN
     SECURITY DEFINER
     SET search_path = public, pg_temp
     AS $fn$
+    DECLARE
+      v_uid uuid := auth.uid();
+      v_is_service boolean := (auth.role() = 'service_role');
+      v_company_id uuid;
     BEGIN
-      IF auth.uid() IS NULL THEN
+      IF NOT v_is_service AND v_uid IS NULL THEN
         RAISE EXCEPTION 'not authenticated' USING ERRCODE = '42501';
       END IF;
 
-      IF NOT private_sec.current_user_is_hr() AND EXISTS (
-        SELECT 1
-        FROM public.file_objects
-        WHERE id IN (p_previous_file_id, p_new_file_id)
-          AND COALESCE(uploaded_by, created_by) IS DISTINCT FROM auth.uid()
-      ) THEN
+      IF NOT v_is_service
+         AND NOT public.has_role(v_uid, 'super_admin'::public.app_role)
+         AND NOT private_sec.current_user_is_hr()
+         AND EXISTS (
+           SELECT 1
+           FROM public.file_objects
+           WHERE id IN (p_previous_file_id, p_new_file_id)
+             AND COALESCE(uploaded_by, created_by) IS DISTINCT FROM v_uid
+         ) THEN
         RAISE EXCEPTION 'غير مصرح باستبدال هذا الملف' USING ERRCODE = '42501';
+      END IF;
+
+      IF NOT v_is_service
+         AND NOT public.has_role(v_uid, 'super_admin'::public.app_role)
+         AND private_sec.current_user_is_hr() THEN
+        FOR v_company_id IN
+          SELECT COALESCE(f.company_id, e.company_id)
+          FROM public.file_objects f
+          LEFT JOIN public.employees e ON e.id = f.employee_id
+          WHERE f.id IN (p_previous_file_id, p_new_file_id)
+            AND COALESCE(f.uploaded_by, f.created_by) IS DISTINCT FROM v_uid
+        LOOP
+          IF NOT (
+            private_sec.hr_can_access_company(v_company_id)
+            AND public.can_access_core_company(v_company_id)
+          ) THEN
+            RAISE EXCEPTION 'غير مصرح باستبدال ملف خارج منشأتك' USING ERRCODE = '42501';
+          END IF;
+        END LOOP;
       END IF;
 
       UPDATE public.file_objects
@@ -199,7 +265,7 @@ BEGIN
     $fn$;
 
     REVOKE ALL ON FUNCTION public.finalize_file_replacement(uuid, uuid) FROM PUBLIC, anon;
-    GRANT EXECUTE ON FUNCTION public.finalize_file_replacement(uuid, uuid) TO authenticated;
+    GRANT EXECUTE ON FUNCTION public.finalize_file_replacement(uuid, uuid) TO authenticated, service_role;
   END IF;
 END $$;
 

@@ -54,6 +54,42 @@ const demoModeEnabled = isDemoModeEnabled(
 
 const DEMO_SESSION_KEY = "hrms_demo_session";
 
+const SENSITIVE_LOCAL_STORAGE_KEYS = [
+  "madarx_employee_extended_fields_v1",
+  "madarx_ai_provider_config_v2",
+];
+
+const SENSITIVE_LOCAL_STORAGE_PREFIXES = [
+  "madarx_pdpl_",
+  "focus_hrms_ai_",
+];
+
+function clearSensitiveLocalStorage() {
+  if (typeof window === "undefined") return;
+
+  try {
+    const storage = window.localStorage;
+    if (!storage) return;
+
+    for (const key of SENSITIVE_LOCAL_STORAGE_KEYS) {
+      storage.removeItem(key);
+    }
+
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (key && SENSITIVE_LOCAL_STORAGE_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      storage.removeItem(key);
+    }
+  } catch {
+    // Storage cleanup is best-effort and must never block authentication state transitions.
+  }
+}
+
 function hasPersistedDemoSession() {
   if (typeof window === "undefined" || import.meta.env.PROD || !demoModeEnabled) return false;
 
@@ -207,6 +243,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } else if (event === "SIGNED_OUT") {
         const preserveDemo = !hadActiveSession.current && hasPersistedDemoSession();
         clearSensitiveQueryCache(queryClient);
+        clearSensitiveLocalStorage();
         // Detect unexpected session expiration
         if (hadActiveSession.current && !isExplicitSignOut.current) {
           setSessionExpired(true);
@@ -225,6 +262,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Clear previous user's cached HR data if authenticated identity changes without full reload
         if (previousUserId.current && nextUserId && previousUserId.current !== nextUserId) {
           clearSensitiveQueryCache(queryClient);
+          clearSensitiveLocalStorage();
           roleRequest.current++;
           setAssignment(null);
         }
@@ -435,6 +473,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setNextLevel("aal1");
     setMfaFactors([]);
     clearSensitiveQueryCache(queryClient);
+    clearSensitiveLocalStorage();
     await supabase.auth.signOut();
   }, [queryClient]);
 

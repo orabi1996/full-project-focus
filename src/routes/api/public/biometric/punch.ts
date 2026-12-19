@@ -234,21 +234,41 @@ export const Route = createFileRoute("/api/public/biometric/punch")({
         const payload = rawPayload as BiometricPunchPayload;
 
         const deviceId = String(payload.device_id ?? "").trim();
-        const rateLimitKey = deviceId ? `device:${deviceId}` : `ip:${clientIp}`;
-        const rateLimit = checkBiometricRateLimit(rateLimitKey);
-        if (!rateLimit.allowed) {
+
+        // Always enforce per-IP rate limit first so varying device_id can never bypass IP throttling
+        const ipRateLimit = checkBiometricRateLimit(`ip:${clientIp}`);
+        if (!ipRateLimit.allowed) {
           return json(
             {
               error: "rate limit exceeded",
-              retry_after_seconds: rateLimit.retryAfterSeconds,
+              retry_after_seconds: ipRateLimit.retryAfterSeconds,
             },
             429,
             {
-              "retry-after": String(rateLimit.retryAfterSeconds),
-              "x-ratelimit-limit": String(rateLimit.limit),
+              "retry-after": String(ipRateLimit.retryAfterSeconds),
+              "x-ratelimit-limit": String(ipRateLimit.limit),
               "x-ratelimit-remaining": "0",
             },
           );
+        }
+
+        // Also enforce per-device rate limit when device_id is provided
+        if (deviceId) {
+          const deviceRateLimit = checkBiometricRateLimit(`device:${deviceId}`);
+          if (!deviceRateLimit.allowed) {
+            return json(
+              {
+                error: "rate limit exceeded",
+                retry_after_seconds: deviceRateLimit.retryAfterSeconds,
+              },
+              429,
+              {
+                "retry-after": String(deviceRateLimit.retryAfterSeconds),
+                "x-ratelimit-limit": String(deviceRateLimit.limit),
+                "x-ratelimit-remaining": "0",
+              },
+            );
+          }
         }
 
         const token = String(payload.token ?? request.headers.get("x-device-token") ?? "").trim();

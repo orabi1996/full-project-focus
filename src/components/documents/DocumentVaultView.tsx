@@ -2,6 +2,7 @@ import { validDocumentOwner, normalizeHrSearch } from "../../lib/utils/hr-screen
 import React, { useState, useMemo, useRef } from "react";
 import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
 import { useApp } from "../../lib/context/AppContext";
+import { canManageModule } from "../../lib/auth/permissions";
 import { IconSymbol } from "../ui/IconSymbol";
 import { OfficialDocumentModal, type DocType } from "./OfficialDocumentModal";
 import { exportToCSV } from "../../lib/utils/export-helpers";
@@ -389,6 +390,8 @@ export const DocumentVaultView: React.FC = () => {
   const {
     employees,
     company,
+    currentRole,
+    currentUser,
     language,
     t,
     addCompanyDocument,
@@ -396,6 +399,7 @@ export const DocumentVaultView: React.FC = () => {
     archiveDocument,
     verifyEmployeeDocument,
   } = useApp();
+  const canManage = canManageModule(currentRole, "documents");
 
   const {
     isLive,
@@ -694,11 +698,25 @@ export const DocumentVaultView: React.FC = () => {
   }, [employeeDocs, companyDocs, employees, company]);
 
   const documents = useMemo<StoredDocument[]>(() => {
-    if (isLive) {
-      return mappedLiveDocs;
+    const baseDocs = isLive
+      ? mappedLiveDocs
+      : mappedLiveDocs.length > 0
+        ? mappedLiveDocs
+        : localDocuments;
+
+    if (canManage || currentRole === "auditor") {
+      return baseDocs;
     }
-    return mappedLiveDocs.length > 0 ? mappedLiveDocs : localDocuments;
-  }, [isLive, mappedLiveDocs, localDocuments]);
+
+    // Non-managers (e.g. employees) only view their own documents and company-wide policies/docs
+    return baseDocs.filter(
+      (doc) =>
+        doc.isCompanyDoc ||
+        doc.employeeId === "company-hq" ||
+        doc.category === "policy" ||
+        (currentUser?.id && doc.employeeId === currentUser.id),
+    );
+  }, [isLive, mappedLiveDocs, localDocuments, canManage, currentRole, currentUser?.id]);
 
   // Document Requests Pipeline State
   const [documentRequests, setDocumentRequests] = useState<DocumentRequest[]>([
@@ -983,6 +1001,10 @@ export const DocumentVaultView: React.FC = () => {
   };
 
   const handleDeleteSelected = async () => {
+    if (!canManage) {
+      toast.error("لا تملك صلاحية أرشفة أو حذف الوثائق");
+      return;
+    }
     if (selectedDocIds.length === 0) return;
     const successIds: string[] = [];
     const failedIds: string[] = [];
@@ -1017,6 +1039,10 @@ export const DocumentVaultView: React.FC = () => {
   };
 
   const handleDeleteSingle = async (id: string) => {
+    if (!canManage) {
+      toast.error("لا تملك صلاحية أرشفة أو حذف الوثائق");
+      return;
+    }
     const doc = documents.find((d) => d.id === id);
     const docType = doc?.isCompanyDoc ? "company" : "employee";
     const ok = await archiveDocument(id, docType, doc?.fileId);
@@ -1124,6 +1150,10 @@ export const DocumentVaultView: React.FC = () => {
 
   // Verification Pipeline Actions
   const handleApproveDocument = async (docId: string) => {
+    if (!canManage) {
+      toast.error("لا تملك صلاحية اعتماد وتوثيق مستندات الموظفين");
+      return;
+    }
     const targetDoc = documents.find((d) => d.id === docId);
     if (targetDoc?.isCompanyDoc) {
       toast.error("لا يمكن اعتماد أو تدقيق مستند مؤسسي عبر مسار وثائق الموظفين");
@@ -1147,6 +1177,10 @@ export const DocumentVaultView: React.FC = () => {
   };
 
   const handleOpenRejectModal = (doc: StoredDocument) => {
+    if (!canManage) {
+      toast.error("لا تملك صلاحية رفض أو تعديل حالة الوثائق");
+      return;
+    }
     if (doc.isCompanyDoc) {
       toast.error("لا يمكن رفض المستندات المؤسسية عبر مسار تدقيق وثائق الموظفين");
       return;
@@ -1156,6 +1190,7 @@ export const DocumentVaultView: React.FC = () => {
   };
 
   const handleConfirmReject = async () => {
+    if (!canManage) return;
     if (!rejectReasonModalDoc || rejectReasonModalDoc.isCompanyDoc) return;
     const ok = await verifyEmployeeDocument(rejectReasonModalDoc.id, "rejected", rejectReasonInput);
     if (ok) {
@@ -1176,6 +1211,10 @@ export const DocumentVaultView: React.FC = () => {
 
   // Upload Submit
   const handleUploadSubmit = async () => {
+    if (!canManage) {
+      toast.error("لا تملك صلاحية رفع وأرشفة الوثائق المؤسسية أو وثائق الموظفين");
+      return;
+    }
     if (!newDoc.title.trim()) {
       toast.error("يرجى إدخال عنوان الوثيقة");
       return;
@@ -1253,6 +1292,10 @@ export const DocumentVaultView: React.FC = () => {
 
   // Renew Document
   const handleRenewDocument = () => {
+    if (!canManage) {
+      toast.error("لا تملك صلاحية تجديد الوثائق");
+      return;
+    }
     if (!selectedDocForPreview) return;
     if (!newRenewalExpiry) {
       toast.error("يرجى تحديد تاريخ انتهاء الصلاحية الجديد");
@@ -1304,6 +1347,10 @@ export const DocumentVaultView: React.FC = () => {
 
   // Submit Document Request
   const handleCreateDocumentRequest = () => {
+    if (!canManage) {
+      toast.error("لا تملك صلاحية إرسال طلبات استيفاء الوثائق");
+      return;
+    }
     if (isLive) return;
     if (!newRequest.documentTitle.trim()) {
       toast.error("يرجى إدخال مسمى الوثيقة المطلوبة");
@@ -1340,6 +1387,10 @@ export const DocumentVaultView: React.FC = () => {
   };
 
   const openOfficialGenerator = (type: DocType) => {
+    if (!canManage) {
+      toast.error("لا تملك صلاحية إصدار الخطابات الرسمية لعموم الموظفين");
+      return;
+    }
     setOfficialDocType(type);
     setLetterQuery("");
     setSelectedEmployeeForDoc("");
@@ -1379,36 +1430,49 @@ export const DocumentVaultView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            disabled={isLive}
-            title={isLive ? "إرسال طلبات الاستيفاء غير متاح حاليًا" : undefined}
-            onClick={() => setIsRequestDocModalOpen(true)}
-            variant="outline"
-            size="sm"
-            className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs cursor-pointer"
-          >
-            <Send className="h-4 w-4 text-primary" />
-            طلب وثيقة من موظف
-          </Button>
+          {!canManage && (
+            <Badge
+              variant="outline"
+              className="rounded-full px-3 py-1 font-bold text-xs gap-1.5 border-amber-500/40 text-amber-700 dark:text-amber-400 bg-amber-500/10"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              وضع القراءة والمراجعة فقط
+            </Badge>
+          )}
+          {canManage && (
+            <>
+              <Button
+                disabled={isLive}
+                title={isLive ? "إرسال طلبات الاستيفاء غير متاح حاليًا" : undefined}
+                onClick={() => setIsRequestDocModalOpen(true)}
+                variant="outline"
+                size="sm"
+                className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs cursor-pointer"
+              >
+                <Send className="h-4 w-4 text-primary" />
+                طلب وثيقة من موظف
+              </Button>
 
-          <Button
-            onClick={() => openOfficialGenerator("salary_certificate")}
-            variant="outline"
-            size="sm"
-            className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs cursor-pointer"
-          >
-            <Stamp className="h-4 w-4 text-primary" />
-            إصدار خطاب معتمد
-          </Button>
+              <Button
+                onClick={() => openOfficialGenerator("salary_certificate")}
+                variant="outline"
+                size="sm"
+                className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs cursor-pointer"
+              >
+                <Stamp className="h-4 w-4 text-primary" />
+                إصدار خطاب معتمد
+              </Button>
 
-          <Button
-            onClick={() => setIsUploadModalOpen(true)}
-            size="sm"
-            className="classera-btn-primary rounded-full font-bold text-xs gap-1.5 shadow-xs h-10 px-5 cursor-pointer"
-          >
-            <Upload className="h-4 w-4" />
-            رفع وأرشفة وثيقة
-          </Button>
+              <Button
+                onClick={() => setIsUploadModalOpen(true)}
+                size="sm"
+                className="classera-btn-primary rounded-full font-bold text-xs gap-1.5 shadow-xs h-10 px-5 cursor-pointer"
+              >
+                <Upload className="h-4 w-4" />
+                رفع وأرشفة وثيقة
+              </Button>
+            </>
+          )}
         </div>
       </div>
       <CentralizedSetupRedirectBanner moduleId="documents" compact />
@@ -1809,7 +1873,7 @@ export const DocumentVaultView: React.FC = () => {
                   ? "لم يتم رفع أو حفظ أي وثائق في المستودع بعد. يمكنك رفع وثيقة جديدة للبدء."
                   : "لا توجد وثائق تطابق معايير البحث والفلترة المحددة."}
               </p>
-              {documents.length === 0 && (
+              {canManage && documents.length === 0 && (
                 <Button
                   size="sm"
                   onClick={() => setIsUploadModalOpen(true)}
@@ -1954,19 +2018,21 @@ export const DocumentVaultView: React.FC = () => {
                         <Printer className="h-3.5 w-3.5" />
                       </Button>
 
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setSelectedDocForPreview(doc);
-                          setNewRenewalExpiry("2027-12-31");
-                          setIsRenewModalOpen(true);
-                        }}
-                        className="rounded-full text-xs font-bold h-8 w-8 p-0 border-border/80 hover:bg-secondary"
-                        title="تجديد الصلاحية"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5 text-primary" />
-                      </Button>
+                      {canManage && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setSelectedDocForPreview(doc);
+                            setNewRenewalExpiry("2027-12-31");
+                            setIsRenewModalOpen(true);
+                          }}
+                          className="rounded-full text-xs font-bold h-8 w-8 p-0 border-border/80 hover:bg-secondary"
+                          title="تجديد الصلاحية"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5 text-primary" />
+                        </Button>
+                      )}
 
                       <Button
                         size="sm"
@@ -1978,15 +2044,17 @@ export const DocumentVaultView: React.FC = () => {
                         <Download className="h-3.5 w-3.5 text-emerald-600" />
                       </Button>
 
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => handleDeleteSingle(doc.id)}
-                        className="rounded-full text-xs font-bold h-8 w-8 p-0 text-destructive hover:bg-destructive/10"
-                        title="حذف"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                      {canManage && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleDeleteSingle(doc.id)}
+                          className="rounded-full text-xs font-bold h-8 w-8 p-0 text-destructive hover:bg-destructive/10"
+                          title="حذف"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
                     </div>
                   </div>
                 );
@@ -2152,19 +2220,21 @@ export const DocumentVaultView: React.FC = () => {
                               >
                                 <Printer className="h-4 w-4" />
                               </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => {
-                                  setSelectedDocForPreview(doc);
-                                  setNewRenewalExpiry("2027-12-31");
-                                  setIsRenewModalOpen(true);
-                                }}
-                                className="h-8 w-8 rounded-full text-primary hover:bg-secondary"
-                                title="تجديد الصلاحية"
-                              >
-                                <RefreshCw className="h-4 w-4" />
-                              </Button>
+                              {canManage && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={() => {
+                                    setSelectedDocForPreview(doc);
+                                    setNewRenewalExpiry("2027-12-31");
+                                    setIsRenewModalOpen(true);
+                                  }}
+                                  className="h-8 w-8 rounded-full text-primary hover:bg-secondary"
+                                  title="تجديد الصلاحية"
+                                >
+                                  <RefreshCw className="h-4 w-4" />
+                                </Button>
+                              )}
                               <Button
                                 variant="ghost"
                                 size="icon"
@@ -2174,15 +2244,17 @@ export const DocumentVaultView: React.FC = () => {
                               >
                                 <Download className="h-4 w-4" />
                               </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => handleDeleteSingle(doc.id)}
-                                className="h-8 w-8 rounded-full text-destructive hover:bg-destructive/10"
-                                title="حذف"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
+                              {canManage && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={() => handleDeleteSingle(doc.id)}
+                                  className="h-8 w-8 rounded-full text-destructive hover:bg-destructive/10"
+                                  title="حذف"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -2226,6 +2298,7 @@ export const DocumentVaultView: React.FC = () => {
                 </p>
               </div>
               <Button
+                disabled={!canManage}
                 onClick={() => openOfficialGenerator("salary_certificate")}
                 className="w-full rounded-full text-xs font-bold bg-primary hover:bg-primary/90 text-primary-foreground h-9 shadow-xs"
               >
@@ -2245,6 +2318,7 @@ export const DocumentVaultView: React.FC = () => {
                 </p>
               </div>
               <Button
+                disabled={!canManage}
                 onClick={() => openOfficialGenerator("bank_account_letter")}
                 className="w-full rounded-full text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white h-9 shadow-xs"
               >
@@ -2264,6 +2338,7 @@ export const DocumentVaultView: React.FC = () => {
                 </p>
               </div>
               <Button
+                disabled={!canManage}
                 onClick={() => openOfficialGenerator("embassy_visa_letter")}
                 className="w-full rounded-full text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white h-9 shadow-xs"
               >
@@ -2283,6 +2358,7 @@ export const DocumentVaultView: React.FC = () => {
                 </p>
               </div>
               <Button
+                disabled={!canManage}
                 onClick={() => openOfficialGenerator("employment_contract")}
                 className="w-full rounded-full text-xs font-bold bg-purple-600 hover:bg-purple-700 text-white h-9 shadow-xs"
               >
@@ -2302,6 +2378,7 @@ export const DocumentVaultView: React.FC = () => {
                 </p>
               </div>
               <Button
+                disabled={!canManage}
                 onClick={() => openOfficialGenerator("experience_certificate")}
                 className="w-full rounded-full text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white h-9 shadow-xs"
               >
@@ -2321,6 +2398,7 @@ export const DocumentVaultView: React.FC = () => {
                 </p>
               </div>
               <Button
+                disabled={!canManage}
                 onClick={() => openOfficialGenerator("clearance_letter")}
                 className="w-full rounded-full text-xs font-bold bg-destructive hover:bg-destructive/90 text-destructive-foreground h-9 shadow-xs"
               >
@@ -2382,24 +2460,28 @@ export const DocumentVaultView: React.FC = () => {
                         معاينة الملف
                       </Button>
 
-                      <Button
-                        size="sm"
-                        onClick={() => handleApproveDocument(doc.id)}
-                        className="rounded-full text-xs font-bold gap-1 bg-emerald-600 hover:bg-emerald-700 text-white h-9 px-4 shadow-xs"
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                        اعتماد وتوثيق
-                      </Button>
+                      {canManage && (
+                        <>
+                          <Button
+                            size="sm"
+                            onClick={() => handleApproveDocument(doc.id)}
+                            className="rounded-full text-xs font-bold gap-1 bg-emerald-600 hover:bg-emerald-700 text-white h-9 px-4 shadow-xs"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            اعتماد وتوثيق
+                          </Button>
 
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        onClick={() => handleOpenRejectModal(doc)}
-                        className="rounded-full text-xs font-bold gap-1 h-9 px-3.5 shadow-xs"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                        رفض وتصحيح
-                      </Button>
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            onClick={() => handleOpenRejectModal(doc)}
+                            className="rounded-full text-xs font-bold gap-1 h-9 px-3.5 shadow-xs"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                            رفض وتصحيح
+                          </Button>
+                        </>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -2427,14 +2509,16 @@ export const DocumentVaultView: React.FC = () => {
                 </p>
               </div>
 
-              <Button
-                size="sm"
-                onClick={() => setIsRequestDocModalOpen(true)}
-                className="rounded-full text-xs font-bold gap-1 bg-primary hover:bg-primary/90 text-primary-foreground h-9 px-4"
-              >
-                <Plus className="h-4 w-4" />
-                طلب وثيقة جديدة
-              </Button>
+              {canManage && (
+                <Button
+                  size="sm"
+                  onClick={() => setIsRequestDocModalOpen(true)}
+                  className="rounded-full text-xs font-bold gap-1 bg-primary hover:bg-primary/90 text-primary-foreground h-9 px-4"
+                >
+                  <Plus className="h-4 w-4" />
+                  طلب وثيقة جديدة
+                </Button>
+              )}
             </div>
 
             <div className="overflow-x-auto rounded-2xl border border-border/60">
@@ -2478,15 +2562,19 @@ export const DocumentVaultView: React.FC = () => {
                         </Badge>
                       </td>
                       <td className="py-3 px-4 text-center">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => toast.success(`تم إرسال تذكير عاجل للموظف (${req.employeeName}) بنجاح!`)}
-                          className="rounded-full text-xs font-bold gap-1 border-border/80 hover:bg-secondary h-8 px-3"
-                        >
-                          <Send className="h-3 w-3 text-primary" />
-                          إرسال تذكير
-                        </Button>
+                        {canManage ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => toast.success(`تم إرسال تذكير عاجل للموظف (${req.employeeName}) بنجاح!`)}
+                            className="rounded-full text-xs font-bold gap-1 border-border/80 hover:bg-secondary h-8 px-3"
+                          >
+                            <Send className="h-3 w-3 text-primary" />
+                            إرسال تذكير
+                          </Button>
+                        ) : (
+                          <span className="text-[11px] text-muted-foreground">قراءة فقط</span>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -2554,18 +2642,22 @@ export const DocumentVaultView: React.FC = () => {
                               : "100 ر.س"}
                         </td>
                         <td className="py-3 px-4 text-center">
-                          <Button
-                            size="sm"
-                            onClick={() => {
-                              setSelectedDocForPreview(doc);
-                              setNewRenewalExpiry("2027-12-31");
-                              setIsRenewModalOpen(true);
-                            }}
-                            className="rounded-full text-xs font-bold gap-1 bg-primary hover:bg-primary/90 text-primary-foreground h-8 px-3.5 shadow-xs"
-                          >
-                            <RefreshCw className="h-3 w-3" />
-                            تجديد الآن
-                          </Button>
+                          {canManage ? (
+                            <Button
+                              size="sm"
+                              onClick={() => {
+                                setSelectedDocForPreview(doc);
+                                setNewRenewalExpiry("2027-12-31");
+                                setIsRenewModalOpen(true);
+                              }}
+                              className="rounded-full text-xs font-bold gap-1 bg-primary hover:bg-primary/90 text-primary-foreground h-8 px-3.5 shadow-xs"
+                            >
+                              <RefreshCw className="h-3 w-3" />
+                              تجديد الآن
+                            </Button>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground">قراءة فقط</span>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -2660,15 +2752,17 @@ export const DocumentVaultView: React.FC = () => {
             تنزيل الملفات المحددة
           </Button>
 
-          <Button
-            size="sm"
-            variant="destructive"
-            onClick={handleDeleteSelected}
-            className="rounded-full text-xs font-bold gap-1.5 h-8 px-3.5 shadow-xs"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            حذف المحدد
-          </Button>
+          {canManage && (
+            <Button
+              size="sm"
+              variant="destructive"
+              onClick={handleDeleteSelected}
+              className="rounded-full text-xs font-bold gap-1.5 h-8 px-3.5 shadow-xs"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              حذف المحدد
+            </Button>
+          )}
 
           <button
             type="button"
@@ -2811,18 +2905,20 @@ export const DocumentVaultView: React.FC = () => {
             </div>
 
             <DialogFooter className="flex flex-wrap gap-2 mt-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setNewRenewalExpiry("2027-12-31");
-                  setIsRenewModalOpen(true);
-                }}
-                className="text-xs font-bold gap-1.5 rounded-full border-border/80 h-9"
-              >
-                <RefreshCw className="h-3.5 w-3.5 text-primary" />
-                تجديد الصلاحية
-              </Button>
+              {canManage && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setNewRenewalExpiry("2027-12-31");
+                    setIsRenewModalOpen(true);
+                  }}
+                  className="text-xs font-bold gap-1.5 rounded-full border-border/80 h-9"
+                >
+                  <RefreshCw className="h-3.5 w-3.5 text-primary" />
+                  تجديد الصلاحية
+                </Button>
+              )}
               <Button
                 size="sm"
                 onClick={() => setSidePrintDoc(selectedDocForPreview)}
@@ -2846,7 +2942,7 @@ export const DocumentVaultView: React.FC = () => {
       )}
 
       {/* MODAL 2: Renew Document Expiry Date */}
-      <Dialog open={isRenewModalOpen} onOpenChange={setIsRenewModalOpen}>
+      <Dialog open={canManage && isRenewModalOpen} onOpenChange={setIsRenewModalOpen}>
         <DialogContent className="max-w-sm rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
@@ -2883,7 +2979,7 @@ export const DocumentVaultView: React.FC = () => {
       </Dialog>
 
       {/* MODAL 3: Send Document Request to Employee */}
-      <Dialog open={isRequestDocModalOpen} onOpenChange={setIsRequestDocModalOpen}>
+      <Dialog open={canManage && isRequestDocModalOpen} onOpenChange={setIsRequestDocModalOpen}>
         <DialogContent className="max-w-md rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
@@ -2958,7 +3054,7 @@ export const DocumentVaultView: React.FC = () => {
 
       {/* MODAL 4: Reject Reason Dialog */}
       <Dialog
-        open={!!rejectReasonModalDoc}
+        open={canManage && !!rejectReasonModalDoc}
         onOpenChange={(open) => !open && setRejectReasonModalDoc(null)}
       >
         <DialogContent className="max-w-sm rounded-3xl p-6">
@@ -2998,7 +3094,7 @@ export const DocumentVaultView: React.FC = () => {
       </Dialog>
 
       {/* MODAL 5: Comprehensive Document Upload Modal */}
-      <Dialog open={isUploadModalOpen} onOpenChange={open => open ? setIsUploadModalOpen(true) : resetUpload()}>
+      <Dialog open={canManage && isUploadModalOpen} onOpenChange={open => open ? setIsUploadModalOpen(true) : resetUpload()}>
         <DialogContent className="max-w-lg rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
@@ -3214,7 +3310,7 @@ export const DocumentVaultView: React.FC = () => {
       </Dialog>
 
       {/* MODAL 6: Official Printable PDF Documents Generator Modal */}
-      {isOfficialDocModalOpen && !selectedEmployeeObj && (
+      {canManage && isOfficialDocModalOpen && !selectedEmployeeObj && (
         <Dialog open onOpenChange={open => { if (!open) setIsOfficialDocModalOpen(false); }}>
           <DialogContent dir="rtl" className="max-w-lg">
             <DialogHeader>
@@ -3239,7 +3335,7 @@ export const DocumentVaultView: React.FC = () => {
           </DialogContent>
         </Dialog>
       )}
-      {isOfficialDocModalOpen && selectedEmployeeObj && (
+      {canManage && isOfficialDocModalOpen && selectedEmployeeObj && (
         <OfficialDocumentModal
           key={selectedEmployeeObj.id}
           isOpen={isOfficialDocModalOpen}

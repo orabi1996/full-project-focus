@@ -1,15 +1,22 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { calculateEOSB, type SeparationType } from "../utils/eosb-calculator";
+import {
+  ARTICLE_80_LEGAL_CITATION_AR,
+  calculateEOSB,
+  type SeparationReason,
+  type SeparationType,
+  type TerminationType,
+} from "../utils/eosb-calculator";
 import { assertRole, round2 } from "./guards";
 
-export type { SeparationType };
+export type { SeparationType, SeparationReason, TerminationType };
 
 export interface SettlementInput {
   employeeId: string;
   terminationDate: string;
   separationType: SeparationType;
   unpaidLeaveDays?: number;
+  pendingSalaryAmount?: number;
   notes?: string;
   noticePeriodServed?: boolean;
   assetClearanceComplete?: boolean;
@@ -38,7 +45,74 @@ export interface SettlementCalculationPreview {
   pendingSalaryAmount: number;
   loanDeductionAmount: number;
   netSettlementAmount: number;
+  legalCitationAr?: string;
   calculationSnapshot: Record<string, string | number | boolean | null>;
+}
+
+function parseIsoDateParts(value?: string | null): { year: number; month: number; day: number } | null {
+  if (!value || typeof value !== "string") return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim().slice(0, 10));
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return { year, month, day };
+}
+
+/**
+ * Computes prorated pending salary for worked days in the exit month up to exitDate
+ * using the Saudi 30-day statutory basis: `(totalSalary / 30) * workedDaysInExitMonth`.
+ * Respects explicit `overridePendingSalaryAmount` when provided.
+ */
+export function calculatePendingExitMonthSalary(
+  totalSalary: number,
+  exitDate: string,
+  hireDate?: string | null,
+  overridePendingSalaryAmount?: number,
+): { workedDaysInExitMonth: number; pendingSalaryAmount: number } {
+  if (
+    overridePendingSalaryAmount !== undefined &&
+    Number.isFinite(overridePendingSalaryAmount) &&
+    overridePendingSalaryAmount >= 0
+  ) {
+    return {
+      workedDaysInExitMonth: 0,
+      pendingSalaryAmount: round2(overridePendingSalaryAmount),
+    };
+  }
+  if (!Number.isFinite(totalSalary) || totalSalary <= 0) {
+    return { workedDaysInExitMonth: 0, pendingSalaryAmount: 0 };
+  }
+  const exitParts = parseIsoDateParts(exitDate);
+  if (!exitParts) {
+    return { workedDaysInExitMonth: 0, pendingSalaryAmount: 0 };
+  }
+
+  let startDay = 1;
+  const hireParts = parseIsoDateParts(hireDate);
+  if (hireParts) {
+    const hireIso = `${String(hireParts.year).padStart(4, "0")}-${String(hireParts.month).padStart(2, "0")}-${String(hireParts.day).padStart(2, "0")}`;
+    const exitIso = `${String(exitParts.year).padStart(4, "0")}-${String(exitParts.month).padStart(2, "0")}-${String(exitParts.day).padStart(2, "0")}`;
+    if (hireIso > exitIso) {
+      return { workedDaysInExitMonth: 0, pendingSalaryAmount: 0 };
+    }
+    if (hireParts.year === exitParts.year && hireParts.month === exitParts.month) {
+      startDay = hireParts.day;
+    }
+  }
+
+  const rawWorkedDays = exitParts.day - startDay + 1;
+  const workedDaysInExitMonth = Math.min(30, Math.max(0, rawWorkedDays));
+  const pendingSalaryAmount = round2((totalSalary / 30) * workedDaysInExitMonth);
+  return { workedDaysInExitMonth, pendingSalaryAmount };
 }
 
 /**
@@ -72,6 +146,40 @@ export const calculateSettlementServer = createServerFn({ method: "POST" })
 
     if (!rpcRes.error && rpcRes.data?.ok) {
       const res = rpcRes.data;
+      const isWithCause = data.separationType === "termination_with_cause";
+      const totalMonthlyWage = Number(res.total_monthly_wage);
+      const rpcPendingSalary = Number(res.pending_salary_amount || 0);
+      const pendingCalc =
+        data.pendingSalaryAmount !== undefined
+          ? calculatePendingExitMonthSalary(
+              totalMonthlyWage,
+              String(res.termination_date || data.terminationDate),
+              res.hire_date ? String(res.hire_date) : null,
+              data.pendingSalaryAmount,
+            )
+          : rpcPendingSalary > 0
+            ? { workedDaysInExitMonth: 0, pendingSalaryAmount: round2(rpcPendingSalary) }
+            : calculatePendingExitMonthSalary(
+                totalMonthlyWage,
+                String(res.termination_date || data.terminationDate),
+                res.hire_date ? String(res.hire_date) : null,
+              );
+      const eosbAmount = isWithCause ? 0 : Number(res.eosb_amount);
+      const resignationMultiplier = isWithCause ? 0 : Number(res.resignation_multiplier);
+      const leavePayoutAmount = Number(res.leave_payout_amount);
+      const loanDeductionAmount = Number(res.loan_deduction_amount);
+      const netSettlementAmount = round2(
+        Math.max(
+          0,
+          eosbAmount + leavePayoutAmount + pendingCalc.pendingSalaryAmount - loanDeductionAmount,
+        ),
+      );
+      const legalCitationAr = isWithCause
+        ? ARTICLE_80_LEGAL_CITATION_AR
+        : data.separationType === "resignation"
+          ? "المادة 85 من نظام العمل السعودي — استحقاق مكافأة نهاية الخدمة المتدرج عند الاستقالة"
+          : "المادة 84 من نظام العمل السعودي — استحقاق مكافأة نهاية الخدمة كاملة";
+
       return {
         ok: true,
         employeeId: res.employee_id,
@@ -79,23 +187,32 @@ export const calculateSettlementServer = createServerFn({ method: "POST" })
         employeeName: res.employee_name,
         hireDate: res.hire_date,
         terminationDate: res.termination_date,
-        separationType: res.separation_type,
+        separationType: (res.separation_type || data.separationType) as SeparationType,
         serviceYears: res.service_years,
         serviceMonths: res.service_months,
         serviceDays: res.service_days,
         totalServiceYearsDecimal: Number(res.total_service_years_decimal),
-        totalMonthlyWage: Number(res.total_monthly_wage),
+        totalMonthlyWage,
         dailyRate: Number(res.daily_rate),
         calculationBasis: res.calculation_basis,
         grossEosb: Number(res.gross_eosb),
-        resignationMultiplier: Number(res.resignation_multiplier),
-        eosbAmount: Number(res.eosb_amount),
+        resignationMultiplier,
+        eosbAmount,
         leaveBalancePayoutDays: Number(res.leave_balance_payout_days),
-        leavePayoutAmount: Number(res.leave_payout_amount),
-        pendingSalaryAmount: Number(res.pending_salary_amount || 0),
-        loanDeductionAmount: Number(res.loan_deduction_amount),
-        netSettlementAmount: Number(res.net_settlement_amount),
-        calculationSnapshot: res.calculation_snapshot || {},
+        leavePayoutAmount,
+        pendingSalaryAmount: pendingCalc.pendingSalaryAmount,
+        loanDeductionAmount,
+        netSettlementAmount,
+        legalCitationAr,
+        calculationSnapshot: {
+          ...(res.calculation_snapshot || {}),
+          pending_salary_amount: pendingCalc.pendingSalaryAmount,
+          worked_days_in_exit_month: pendingCalc.workedDaysInExitMonth,
+          eosb_amount: eosbAmount,
+          resignation_multiplier: resignationMultiplier,
+          net_settlement_amount: netSettlementAmount,
+          legal_citation_ar: legalCitationAr,
+        },
       };
     }
 
@@ -189,7 +306,16 @@ export const calculateSettlementServer = createServerFn({ method: "POST" })
       unpaidLeaveDays: data.unpaidLeaveDays ?? 0,
     });
 
-    const net = round2(Math.max(0, eosb.finalEOSBAmount + leavePayout - loanBalance));
+    const { workedDaysInExitMonth, pendingSalaryAmount } = calculatePendingExitMonthSalary(
+      totalWage,
+      data.terminationDate,
+      employee.hire_date ? String(employee.hire_date).slice(0, 10) : null,
+      data.pendingSalaryAmount,
+    );
+
+    const net = round2(
+      Math.max(0, eosb.finalEOSBAmount + leavePayout + pendingSalaryAmount - loanBalance),
+    );
 
     const snapshot = {
       employee_id: employee.id,
@@ -199,16 +325,25 @@ export const calculateSettlementServer = createServerFn({ method: "POST" })
       separation_type: data.separationType,
       service_years: eosb.serviceYears,
       service_months: eosb.serviceMonths,
+      service_days: eosb.serviceDays,
       total_service_years_decimal: eosb.totalServiceYearsDecimal,
       total_monthly_wage: totalWage,
       daily_rate: round2(dailyRate),
       calculation_basis: calcBasis,
+      gross_eosb: eosb.baseEOSB,
+      resignation_multiplier: eosb.resignationMultiplier,
       eosb_amount: eosb.finalEOSBAmount,
       unused_leave_days: unusedDays,
       leave_payout_amount: leavePayout,
+      worked_days_in_exit_month: workedDaysInExitMonth,
+      pending_salary_amount: pendingSalaryAmount,
       loan_deduction_amount: round2(loanBalance),
       net_settlement_amount: net,
-      policy_version: "SA_LABOR_LAW_ARTICLES_84_85",
+      legal_citation_ar: eosb.legalCitationAr,
+      policy_version:
+        data.separationType === "termination_with_cause"
+          ? "SA_LABOR_LAW_ARTICLE_80"
+          : "SA_LABOR_LAW_ARTICLES_84_85",
       calculated_at: new Date().toISOString(),
       calculated_by: context.userId,
     };
@@ -223,19 +358,20 @@ export const calculateSettlementServer = createServerFn({ method: "POST" })
       separationType: data.separationType,
       serviceYears: eosb.serviceYears,
       serviceMonths: eosb.serviceMonths,
-      serviceDays: 0,
+      serviceDays: eosb.serviceDays,
       totalServiceYearsDecimal: eosb.totalServiceYearsDecimal,
       totalMonthlyWage: totalWage,
       dailyRate: round2(dailyRate),
       calculationBasis: calcBasis,
-      grossEosb: eosb.finalEOSBAmount,
+      grossEosb: eosb.baseEOSB,
       resignationMultiplier: eosb.resignationMultiplier,
       eosbAmount: eosb.finalEOSBAmount,
       leaveBalancePayoutDays: unusedDays,
       leavePayoutAmount: leavePayout,
-      pendingSalaryAmount: 0,
+      pendingSalaryAmount,
       loanDeductionAmount: round2(loanBalance),
       netSettlementAmount: net,
+      legalCitationAr: eosb.legalCitationAr,
       calculationSnapshot: snapshot,
     };
   });

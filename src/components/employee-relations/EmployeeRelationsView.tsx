@@ -5,10 +5,11 @@
 // View: src/components/employee-relations/EmployeeRelationsView.tsx
 // ============================================================================
 
-import React, { useState, useEffect } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { supabase } from "../../integrations/supabase/client";
+import React, { useState } from "react";
+import { useApp } from "../../lib/context/AppContext";
+import { canManageModule } from "../../lib/auth/permissions";
 import { Button } from "../ui/button";
+import { Badge } from "../ui/badge";
 import { Input } from "../ui/input";
 import { toast } from "sonner";
 import {
@@ -32,6 +33,7 @@ import {
   Briefcase,
   Users,
   Settings,
+  Lock,
 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -78,8 +80,10 @@ export const EmployeeRelationsView: React.FC<EmployeeRelationsViewProps> = ({
   companyId: propCompanyId,
 }) => {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const [companyId, setCompanyId] = useState<string>(propCompanyId || "");
+  const { company, currentRole } = useApp();
+  const canManage = canManageModule(currentRole, "employee_relations");
+  const isReadOnlyAuditor = currentRole === "auditor";
+  const companyId = propCompanyId || company?.id || "";
   const [activeTab, setActiveTab] = useState<"cases" | "investigations" | "warnings" | "appeals" | "caps">("cases");
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -99,25 +103,6 @@ export const EmployeeRelationsView: React.FC<EmployeeRelationsViewProps> = ({
   const [isAppealOpen, setIsAppealOpen] = useState(false);
   const [isAcknowledgeWarningOpen, setIsAcknowledgeWarningOpen] = useState(false);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
-
-  // Context resolution
-  useEffect(() => {
-    async function resolveCompany() {
-      if (propCompanyId) {
-        setCompanyId(propCompanyId);
-        return;
-      }
-      const { data } = await (supabase as any)
-        .from("companies")
-        .select("id")
-        .limit(1)
-        .maybeSingle();
-      if (data?.id) {
-        setCompanyId(data.id);
-      }
-    }
-    resolveCompany();
-  }, [propCompanyId]);
 
   // Queries
   const { data: kpis, isLoading: isLoadingKpis, refetch: refetchKpis } = useErKpis(companyId);
@@ -182,15 +167,26 @@ export const EmployeeRelationsView: React.FC<EmployeeRelationsViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => navigate({ to: "/setup?tab=learning_er_setup" as any })}
-            className="gap-1.5 h-9 font-bold text-xs"
-          >
-            <Settings className="w-4 h-4 text-primary" />
-            <span>تهيئة لائحة الجزاءات وسياسات SLA</span>
-          </Button>
+          {!canManage && (
+            <Badge
+              variant="outline"
+              className="rounded-full px-3 py-1 font-bold text-xs gap-1.5 border-amber-500/40 text-amber-700 dark:text-amber-400 bg-amber-500/10"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              {isReadOnlyAuditor ? "وضع القراءة والمراجعة فقط" : "عرض الموظف (إقرار وتظلم فقط)"}
+            </Badge>
+          )}
+          {canManage && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => navigate({ to: "/setup?tab=learning_er_setup" as any })}
+              className="gap-1.5 h-9 font-bold text-xs"
+            >
+              <Settings className="w-4 h-4 text-primary" />
+              <span>تهيئة لائحة الجزاءات وسياسات SLA</span>
+            </Button>
+          )}
 
           <Button
             variant="outline"
@@ -202,14 +198,16 @@ export const EmployeeRelationsView: React.FC<EmployeeRelationsViewProps> = ({
             <span>تحديث</span>
           </Button>
 
-          <Button
-            size="sm"
-            onClick={() => setIsCreateCaseOpen(true)}
-            className="gap-1.5 h-9 bg-primary text-primary-foreground shadow-xs font-semibold"
-          >
-            <Plus className="w-4 h-4" />
-            <span>تسجيل قضية / تظلم جديد</span>
-          </Button>
+          {canManage && (
+            <Button
+              size="sm"
+              onClick={() => setIsCreateCaseOpen(true)}
+              className="gap-1.5 h-9 bg-primary text-primary-foreground shadow-xs font-semibold"
+            >
+              <Plus className="w-4 h-4" />
+              <span>تسجيل قضية / تظلم جديد</span>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -446,9 +444,11 @@ export const EmployeeRelationsView: React.FC<EmployeeRelationsViewProps> = ({
                 <p className="text-xs text-muted-foreground max-w-sm mx-auto">
                   يمكنك تسجيل قضية جديدة أو تعديل فلاتر التصفية لعرض السجلات السابقة.
                 </p>
-                <Button size="sm" onClick={() => setIsCreateCaseOpen(true)}>
-                  تسجيل قضية جديدة الآن
-                </Button>
+                {canManage && (
+                  <Button size="sm" onClick={() => setIsCreateCaseOpen(true)}>
+                    تسجيل قضية جديدة الآن
+                  </Button>
+                )}
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -556,17 +556,19 @@ export const EmployeeRelationsView: React.FC<EmployeeRelationsViewProps> = ({
                                 التفاصيل
                               </Button>
 
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                  setSelectedCase(c);
-                                  setIsTriageOpen(true);
-                                }}
-                                className="h-7 px-2 text-xs"
-                              >
-                                فرز
-                              </Button>
+                              {canManage && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setSelectedCase(c);
+                                    setIsTriageOpen(true);
+                                  }}
+                                  className="h-7 px-2 text-xs"
+                                >
+                                  فرز
+                                </Button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -711,18 +713,22 @@ export const EmployeeRelationsView: React.FC<EmployeeRelationsViewProps> = ({
                           </span>
                         </td>
                         <td className="p-3 text-center whitespace-nowrap">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setSelectedWarning(w);
-                              setIsAcknowledgeWarningOpen(true);
-                            }}
-                            className="h-7 text-xs"
-                          >
-                            <PenTool className="w-3 h-3 ml-1" />
-                            توقيع / إثبات
-                          </Button>
+                          {!isReadOnlyAuditor ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setSelectedWarning(w);
+                                setIsAcknowledgeWarningOpen(true);
+                              }}
+                              className="h-7 text-xs"
+                            >
+                              <PenTool className="w-3 h-3 ml-1" />
+                              توقيع / إثبات
+                            </Button>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground">قراءة فقط</span>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -848,88 +854,126 @@ export const EmployeeRelationsView: React.FC<EmployeeRelationsViewProps> = ({
       )}
 
       {/* Modals Container */}
-      <CreateCaseModal
-        isOpen={isCreateCaseOpen}
-        onClose={() => setIsCreateCaseOpen(false)}
-        onSuccess={() => {
-          refetchCases();
-          refetchKpis();
-        }}
-        companyId={companyId}
-      />
+      {canManage && (
+        <>
+          <CreateCaseModal
+            isOpen={isCreateCaseOpen}
+            onClose={() => setIsCreateCaseOpen(false)}
+            onSuccess={() => {
+              refetchCases();
+              refetchKpis();
+            }}
+            companyId={companyId}
+          />
 
-      <CaseTriageModal
-        isOpen={isTriageOpen}
-        onClose={() => setIsTriageOpen(false)}
-        onSuccess={() => {
-          refetchCases();
-          refetchKpis();
-        }}
-        erCase={selectedCase}
-      />
+          <CaseTriageModal
+            isOpen={isTriageOpen}
+            onClose={() => setIsTriageOpen(false)}
+            onSuccess={() => {
+              refetchCases();
+              refetchKpis();
+            }}
+            erCase={selectedCase}
+          />
 
-      <InvestigationModal
-        isOpen={isInvestigationOpen}
-        onClose={() => setIsInvestigationOpen(false)}
-        onSuccess={() => {
-          refetchCases();
-          refetchKpis();
-        }}
-        erCase={selectedCase}
-      />
+          <InvestigationModal
+            isOpen={isInvestigationOpen}
+            onClose={() => setIsInvestigationOpen(false)}
+            onSuccess={() => {
+              refetchCases();
+              refetchKpis();
+            }}
+            erCase={selectedCase}
+          />
 
-      <RecordDecisionModal
-        isOpen={isDecisionOpen}
-        onClose={() => setIsDecisionOpen(false)}
-        onSuccess={() => {
-          refetchCases();
-          refetchKpis();
-        }}
-        erCase={selectedCase}
-      />
+          <RecordDecisionModal
+            isOpen={isDecisionOpen}
+            onClose={() => setIsDecisionOpen(false)}
+            onSuccess={() => {
+              refetchCases();
+              refetchKpis();
+            }}
+            erCase={selectedCase}
+          />
 
-      <IssueDisciplinaryActionModal
-        isOpen={isWarningOpen}
-        onClose={() => setIsWarningOpen(false)}
-        onSuccess={() => {
-          refetchCases();
-          refetchWarnings();
-          refetchKpis();
-        }}
-        erCase={selectedCase}
-      />
+          <IssueDisciplinaryActionModal
+            isOpen={isWarningOpen}
+            onClose={() => setIsWarningOpen(false)}
+            onSuccess={() => {
+              refetchCases();
+              refetchWarnings();
+              refetchKpis();
+            }}
+            erCase={selectedCase}
+          />
+        </>
+      )}
 
-      <SubmitAppealModal
-        isOpen={isAppealOpen}
-        onClose={() => setIsAppealOpen(false)}
-        onSuccess={() => {
-          refetchCases();
-          refetchAppeals();
-          refetchKpis();
-        }}
-        erCase={selectedCase}
-      />
+      {!isReadOnlyAuditor && (
+        <>
+          <SubmitAppealModal
+            isOpen={isAppealOpen}
+            onClose={() => setIsAppealOpen(false)}
+            onSuccess={() => {
+              refetchCases();
+              refetchAppeals();
+              refetchKpis();
+            }}
+            erCase={selectedCase}
+          />
 
-      <AcknowledgeWarningModal
-        isOpen={isAcknowledgeWarningOpen}
-        onClose={() => setIsAcknowledgeWarningOpen(false)}
-        onSuccess={() => {
-          refetchWarnings();
-          refetchKpis();
-        }}
-        warning={selectedWarning}
-      />
+          <AcknowledgeWarningModal
+            isOpen={isAcknowledgeWarningOpen}
+            onClose={() => setIsAcknowledgeWarningOpen(false)}
+            onSuccess={() => {
+              refetchWarnings();
+              refetchKpis();
+            }}
+            warning={selectedWarning}
+          />
+        </>
+      )}
 
       <CaseDetailModal
         isOpen={isDetailModalOpen}
         onClose={() => setIsDetailModalOpen(false)}
         caseId={selectedCase?.id || null}
         companyId={companyId}
-        onOpenTriage={() => setIsTriageOpen(true)}
-        onOpenInvestigation={() => setIsInvestigationOpen(true)}
-        onOpenDecision={() => setIsDecisionOpen(true)}
-        onOpenWarning={() => setIsWarningOpen(true)}
-        onOpenAppeal={() => setIsAppealOpen(true)}
+        onOpenTriage={() => {
+          if (!canManage) {
+            toast.error("لا تملك صلاحية فرز القضايا");
+            return;
+          }
+          setIsTriageOpen(true);
+        }}
+        onOpenInvestigation={() => {
+          if (!canManage) {
+            toast.error("لا تملك صلاحية فتح التحقيقات");
+            return;
+          }
+          setIsInvestigationOpen(true);
+        }}
+        onOpenDecision={() => {
+          if (!canManage) {
+            toast.error("لا تملك صلاحية إصدار القرارات التأديبية");
+            return;
+          }
+          setIsDecisionOpen(true);
+        }}
+        onOpenWarning={() => {
+          if (!canManage) {
+            toast.error("لا تملك صلاحية إصدار الإنذارات والجزاءات");
+            return;
+          }
+          setIsWarningOpen(true);
+        }}
+        onOpenAppeal={() => {
+          if (isReadOnlyAuditor) {
+            toast.error("وضع القراءة والمراجعة فقط");
+            return;
+          }
+          setIsAppealOpen(true);
+        }}
       />
     </div>
   );

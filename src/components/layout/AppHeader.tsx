@@ -83,6 +83,13 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
     lastSavedAt,
   } = useApp();
   const { session, isDemo, signOut, leaveDemo } = useAuth();
+  const isDemoMode = isDemo || dataMode === "demo";
+  const resolvedUserEmail =
+    session?.user?.email ||
+    currentUser.email ||
+    (isDemoMode ? "hr.admin@madarx.com" : "");
+  const resolvedEmployeeNo =
+    currentUser.employeeNo || (isDemoMode ? "MDX-0001" : "—");
 
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [liveTime, setLiveTime] = useState(new Date());
@@ -420,19 +427,17 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                       : `${currentUser.firstNameEn} ${currentUser.lastNameEn}`.replace(/\(مدير النظام\)/g, "").trim()}
                   </h4>
                   <p className="text-[11px] font-mono text-primary font-bold truncate">
-                    {session?.user?.email?.includes("focus-hrms")
-                      ? "hr.admin@madarx.com"
-                      : session?.user?.email || (currentUser.email?.includes("focus-hrms") ? "hr.admin@madarx.com" : currentUser.email) || "hr.admin@madarx.com"}
+                    {resolvedUserEmail || "—"}
                   </p>
                   <p className="text-[10px] text-muted-foreground font-medium truncate">
-                    {currentUser.jobTitleAr || "مدير عام المنظومة"}
+                    {currentUser.jobTitleAr || roleLabels[currentRole][language]}
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center justify-between pt-2 border-t border-border/40 text-[10px]">
                 <span className="font-mono text-muted-foreground">
-                  رقم: {currentUser.employeeNo || "MDX-0001"}
+                  رقم: {resolvedEmployeeNo}
                 </span>
                 <Badge variant="default" className="text-[9px] font-bold rounded-full px-2">
                   {roleLabels[currentRole][language]}
@@ -551,7 +556,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         <AccountSecurityModal
           isOpen={isSecurityModalOpen}
           onClose={() => setIsSecurityModalOpen(false)}
-          userEmail={session?.user?.email || currentUser.email || "hr.admin@madarx.com"}
+          userEmail={resolvedUserEmail}
         />
       </div>
     </header>

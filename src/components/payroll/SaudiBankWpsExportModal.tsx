@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   CreditCard,
   Download,
+  FileCode2,
   FileSpreadsheet,
   Landmark,
   ShieldAlert,
@@ -15,9 +16,11 @@ import {
   MUDAD_JUSTIFICATION_CODES,
   SAUDI_BANK_WPS_TEMPLATES,
   buildSaudiBankWPSContent,
+  buildSaudiBankWPSPackage,
   isValidIbanMod97,
   validateMudadSalaryParity,
   type MudadJustificationCode,
+  type MudadJustificationMap,
   type MudadSalaryParityResult,
   type SaudiBankWpsTemplate,
   type SaudiWpsBankKey,
@@ -43,6 +46,8 @@ export interface SaudiBankWpsExportSuccessPayload {
   fileName: string;
   recordCount: number;
   totalNet: number;
+  mudadJustificationsCount?: number;
+  mudadJustifiedEmployeeIds?: string[];
 }
 
 export interface SaudiBankWpsExportModalProps {
@@ -173,6 +178,9 @@ export const SaudiBankWpsExportModal: React.FC<SaudiBankWpsExportModalProps> = (
   const [justifications, setJustifications] = useState<
     Record<string, MudadJustificationCode | "">
   >({});
+  const [justificationNotes, setJustificationNotes] = useState<
+    Record<string, string>
+  >({});
 
   const selectedBankKey =
     userSelectedBankKey ?? resolveInitialBankKey(defaultBankKey, employerBankCode);
@@ -278,6 +286,77 @@ export const SaudiBankWpsExportModal: React.FC<SaudiBankWpsExportModalProps> = (
     salaryYearMonth || "YYYYMM",
   );
 
+  const mudadJustificationsMap = useMemo<MudadJustificationMap>(() => {
+    const map: MudadJustificationMap = {};
+    for (const [employeeId, code] of Object.entries(justifications)) {
+      if (code) {
+        const note = justificationNotes[employeeId]?.trim();
+        map[employeeId] = note ? { code, note } : { code };
+      }
+    }
+    return map;
+  }, [justifications, justificationNotes]);
+
+  const wpsRecords = useMemo<WPSRecord[]>(
+    () =>
+      evaluatedRows.map(({ detail, employee, normalizedIban }) => ({
+        employeeId: detail.employeeId,
+        employeeNo: detail.employeeNo,
+        nationalIdOrIqama: employee?.nationalIdOrIqama ?? null,
+        employeeName: detail.employeeName,
+        iban: normalizedIban,
+        basicSalary: detail.basicSalary,
+        housingAllowance: detail.housingAllowance,
+        otherEarnings:
+          (detail.transportAllowance || 0) +
+          (detail.overtimeAmount || 0) +
+          (detail.retroAdjustments || 0),
+        otherAllowances: detail.otherAllowances || 0,
+        bonusAmount: detail.bonusAmount || 0,
+        deductions: detail.totalDeductions,
+        netSalary: detail.netSalary,
+      })),
+    [evaluatedRows],
+  );
+
+  const previewSummary = useMemo(() => {
+    const previewDate = run
+      ? `${run.periodYear}-${String(run.periodMonth).padStart(2, "0")}-28`
+      : "2026-01-28";
+    const previewOptions = {
+      establishmentId: resolvedEstablishmentId || "ESTABLISHMENT",
+      employerBankCode: selectedTemplate.bankCode,
+      fileCreationDate: previewDate,
+      fileCreationTime: "09:00",
+      salaryYearMonth: salaryYearMonth || "YYYYMM",
+      records: wpsRecords,
+      mudadJustifications: mudadJustificationsMap,
+    };
+    const pkg = buildSaudiBankWPSPackage(selectedBankKey, previewOptions);
+    const content = buildSaudiBankWPSContent(selectedBankKey, previewOptions);
+    const lines = content.trim().split("\n");
+    return {
+      pkg,
+      previewLines: lines.slice(0, 4),
+      totalLines: lines.length,
+    };
+  }, [
+    run,
+    resolvedEstablishmentId,
+    selectedTemplate.bankCode,
+    salaryYearMonth,
+    wpsRecords,
+    mudadJustificationsMap,
+    selectedBankKey,
+  ]);
+
+  const delimiterLabel =
+    selectedTemplate.delimiter === "|"
+      ? "عمودي (|)"
+      : selectedTemplate.delimiter === "\t"
+        ? "جدولة (TAB)"
+        : "فاصلة (,)";
+
   const handleDownload = () => {
     if (!run || details.length === 0) {
       toast.error("لا توجد سجلات موظفين في المسير المختار لتصدير ملف البنك.");
@@ -319,34 +398,18 @@ export const SaudiBankWpsExportModal: React.FC<SaudiBankWpsExportModalProps> = (
       now.getMinutes(),
     ).padStart(2, "0")}`;
 
-    const records: WPSRecord[] = evaluatedRows.map(
-      ({ detail, employee, normalizedIban }) => ({
-        employeeId: detail.employeeId,
-        employeeNo: detail.employeeNo,
-        nationalIdOrIqama: employee?.nationalIdOrIqama ?? null,
-        employeeName: detail.employeeName,
-        iban: normalizedIban,
-        basicSalary: detail.basicSalary,
-        housingAllowance: detail.housingAllowance,
-        otherEarnings:
-          (detail.transportAllowance || 0) +
-          (detail.overtimeAmount || 0) +
-          (detail.retroAdjustments || 0),
-        otherAllowances: detail.otherAllowances || 0,
-        bonusAmount: detail.bonusAmount || 0,
-        deductions: detail.totalDeductions,
-        netSalary: detail.netSalary,
-      }),
-    );
-
-    const content = buildSaudiBankWPSContent(selectedBankKey, {
+    const exportOptions = {
       establishmentId: resolvedEstablishmentId,
       employerBankCode: selectedTemplate.bankCode,
       fileCreationDate,
       fileCreationTime,
       salaryYearMonth,
-      records,
-    });
+      records: wpsRecords,
+      mudadJustifications: mudadJustificationsMap,
+    };
+
+    const exportPackage = buildSaudiBankWPSPackage(selectedBankKey, exportOptions);
+    const content = buildSaudiBankWPSContent(selectedBankKey, exportOptions);
 
     const fileName = selectedTemplate.formatFileName(
       resolvedEstablishmentId,
@@ -355,16 +418,22 @@ export const SaudiBankWpsExportModal: React.FC<SaudiBankWpsExportModalProps> = (
 
     triggerBankFileDownload(fileName, content, selectedTemplate.fileExtension);
 
+    const justificationSuffix =
+      exportPackage.mudadJustificationsCount > 0
+        ? ` مع تضمين ${exportPackage.mudadJustificationsCount} رمز تبرير مدد.`
+        : ".";
     toast.success(
-      `تم تحميل ملف ${selectedTemplate.nameAr} (${fileName}) بنجاح لعدد ${records.length} موظف.`,
+      `تم تحميل ملف ${selectedTemplate.nameAr} (${fileName}) بنجاح لعدد ${wpsRecords.length} موظف${justificationSuffix}`,
     );
 
     onExportSuccess?.({
       bankKey: selectedBankKey,
       bankNameAr: selectedTemplate.nameAr,
       fileName,
-      recordCount: records.length,
+      recordCount: wpsRecords.length,
       totalNet: readiness.totalNet,
+      mudadJustificationsCount: exportPackage.mudadJustificationsCount,
+      mudadJustifiedEmployeeIds: exportPackage.mudadJustifiedEmployeeIds,
     });
   };
 
@@ -728,26 +797,43 @@ export const SaudiBankWpsExportModal: React.FC<SaudiBankWpsExportModalProps> = (
                             </div>
 
                             {parity.requiresJustification ? (
-                              <select
-                                aria-label={`رمز تبرير مدد للموظف ${detail.employeeName}`}
-                                value={justifications[detail.employeeId] ?? ""}
-                                onChange={(e) =>
-                                  setJustifications((prev) => ({
-                                    ...prev,
-                                    [detail.employeeId]: e.target.value as
-                                      | MudadJustificationCode
-                                      | "",
-                                  }))
-                                }
-                                className="h-8 w-full rounded-lg border border-border/80 bg-background px-2 text-[11px] font-medium focus:outline-none focus:ring-2 focus:ring-primary/40"
-                              >
-                                <option value="">— اختر رمز تبرير مدد المعتمد —</option>
-                                {MUDAD_JUSTIFICATION_ENTRIES.map(([code, label]) => (
-                                  <option key={code} value={code}>
-                                    {label} ({code})
-                                  </option>
-                                ))}
-                              </select>
+                              <div className="space-y-1.5">
+                                <select
+                                  aria-label={`رمز تبرير مدد للموظف ${detail.employeeName}`}
+                                  value={justifications[detail.employeeId] ?? ""}
+                                  onChange={(e) =>
+                                    setJustifications((prev) => ({
+                                      ...prev,
+                                      [detail.employeeId]: e.target.value as
+                                        | MudadJustificationCode
+                                        | "",
+                                    }))
+                                  }
+                                  className="h-8 w-full rounded-lg border border-border/80 bg-background px-2 text-[11px] font-medium focus:outline-none focus:ring-2 focus:ring-primary/40"
+                                >
+                                  <option value="">— اختر رمز تبرير مدد المعتمد —</option>
+                                  {MUDAD_JUSTIFICATION_ENTRIES.map(([code, label]) => (
+                                    <option key={code} value={code}>
+                                      {label} ({code})
+                                    </option>
+                                  ))}
+                                </select>
+                                {justifications[detail.employeeId] && (
+                                  <input
+                                    type="text"
+                                    aria-label={`ملاحظة تبرير مدد للموظف ${detail.employeeName}`}
+                                    value={justificationNotes[detail.employeeId] ?? ""}
+                                    onChange={(e) =>
+                                      setJustificationNotes((prev) => ({
+                                        ...prev,
+                                        [detail.employeeId]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder="ملاحظة تبرير اختيارية لمنصة مدد (مثال: إجازة غير مدفوعة 10 أيام)"
+                                    className="h-7 w-full rounded-lg border border-border/70 bg-background px-2 text-[10px] text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30"
+                                  />
+                                )}
+                              </div>
                             ) : (
                               <p className="text-[10px] text-destructive">{parity.messageAr}</p>
                             )}
@@ -758,6 +844,93 @@ export const SaudiBankWpsExportModal: React.FC<SaudiBankWpsExportModalProps> = (
                   </div>
                 )}
               </div>
+            </div>
+          </div>
+          {/* Live Bank Template & Mudad Justification Preview */}
+          <div
+            data-testid="saudi-wps-file-preview"
+            className="rounded-2xl border border-border/80 bg-muted/20 p-3.5 space-y-2.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-1.5 text-xs font-black text-foreground">
+                <FileCode2 className="h-4 w-4 text-primary" aria-hidden="true" />
+                <span>3. معاينة بنية ملف البنك ورموز تبرير مدد</span>
+              </h3>
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                <Badge variant="outline" className="rounded-md font-mono font-semibold">
+                  الفاصل: {delimiterLabel}
+                </Badge>
+                <Badge variant="outline" className="rounded-md font-semibold">
+                  {selectedTemplate.requiresBankReferenceColumn
+                    ? "يتضمن عمود مرجع البنك"
+                    : "بدون عمود مرجع البنك"}
+                </Badge>
+                <Badge
+                  data-testid="saudi-wps-mudad-summary"
+                  variant="outline"
+                  className={cn(
+                    "rounded-md font-bold tabular-nums",
+                    readiness.unresolvedParityRows.length > 0
+                      ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                      : previewSummary.pkg.mudadJustificationsCount > 0
+                        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                        : "border-border text-muted-foreground",
+                  )}
+                >
+                  تبريرات مدد المرفقة: {previewSummary.pkg.mudadJustificationsCount} /{" "}
+                  {readiness.flaggedParityRows.length}
+                </Badge>
+              </div>
+            </div>
+
+            {readiness.unresolvedParityRows.length > 0 ? (
+              <p
+                role="status"
+                data-testid="saudi-wps-mudad-missing-warning"
+                className="flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] font-bold text-amber-800 dark:text-amber-300"
+              >
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  تنبيه مدد: لا يزال هناك {readiness.unresolvedParityRows.length} موظف بانخفاض
+                  صافي يتجاوز 20% دون رمز تبرير مدد مرفق؛ يرجى تحديد التبرير قبل التحميل.
+                </span>
+              </p>
+            ) : previewSummary.pkg.mudadJustificationsCount > 0 ? (
+              <p
+                data-testid="saudi-wps-mudad-attached-notice"
+                className="flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[11px] font-bold text-emerald-800 dark:text-emerald-300"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  تم إرفاق رموز تبرير مدد لعدد {previewSummary.pkg.mudadJustificationsCount} موظف
+                  وسيتم تضمينها تلقائياً في عمود MUDAD_JUSTIFICATION_CODE داخل الملف البنكي.
+                </span>
+              </p>
+            ) : null}
+
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground">
+                <span>
+                  الأعمدة المعتمدة ({previewSummary.pkg.columns.length}):{" "}
+                  <span dir="ltr" className="font-mono text-foreground">
+                    {previewSummary.pkg.columns.join(" · ")}
+                  </span>
+                </span>
+                {previewSummary.totalLines > previewSummary.previewLines.length && (
+                  <span>
+                    عرض أول {previewSummary.previewLines.length} أسطر من أصل{" "}
+                    {previewSummary.totalLines}
+                  </span>
+                )}
+              </div>
+              <pre
+                dir="ltr"
+                className="max-h-28 overflow-x-auto rounded-xl border border-border/70 bg-card p-2.5 text-left font-mono text-[10px] leading-relaxed text-foreground"
+              >
+                {wpsRecords.length > 0
+                  ? previewSummary.previewLines.join("\n")
+                  : `${selectedTemplate.headerPrefix}${selectedTemplate.delimiter}${resolvedEstablishmentId || "ESTABLISHMENT"}${selectedTemplate.delimiter}${selectedTemplate.bankCode}`}
+              </pre>
             </div>
           </div>
         </div>

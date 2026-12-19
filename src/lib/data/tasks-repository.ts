@@ -225,6 +225,19 @@ const DEMO_OPERATIONAL_TASKS: OperationalTask[] = [
   },
 ];
 
+function isMissingRpcError(error: { message?: string; code?: string } | null | undefined): boolean {
+  if (!error) return false;
+  const errCode = String(error.code ?? "");
+  const errMsg = String(error.message ?? "");
+  // Never bypass authorization (42501) or validation (22023) errors
+  if (errCode === "42501" || errCode === "22023") return false;
+  return (
+    errCode === "PGRST202" ||
+    errCode === "42883" ||
+    /could not find the function|schema cache|function .* does not exist/i.test(errMsg)
+  );
+}
+
 // Mapping DB row to domain task
 export function mapTaskRow(row: Record<string, any>): OperationalTask {
   return {
@@ -305,7 +318,7 @@ export async function fetchSlaPoliciesServer(companyId: string): Promise<SlaPoli
 
   if (error) {
     console.warn("[TasksRepo] sla policies fetch error:", error.message);
-    return DEMO_SLA_POLICIES;
+    throw new Error(`تعذر تحميل سياسات مستوى الخدمة: ${error.message}`);
   }
   return (data || []).map((r: any) => ({
     id: r.id,
@@ -334,7 +347,10 @@ export async function claimOperationalTaskRecord(taskId: string, userId: string)
     p_user_id: userId,
   });
   if (error) {
-    await db
+    if (!isMissingRpcError(error)) {
+      throw new Error(error.message);
+    }
+    const { error: updateError } = await db
       .from("operational_tasks")
       .update({
         status: "in_progress",
@@ -344,6 +360,9 @@ export async function claimOperationalTaskRecord(taskId: string, userId: string)
         updated_at: new Date().toISOString(),
       })
       .eq("id", taskId);
+    if (updateError) {
+      throw new Error(updateError.message);
+    }
   }
 }
 
@@ -358,7 +377,10 @@ export async function completeOperationalTaskRecord(
     p_note: note || null,
   });
   if (error) {
-    await db
+    if (!isMissingRpcError(error)) {
+      throw new Error(error.message);
+    }
+    const { error: updateError } = await db
       .from("operational_tasks")
       .update({
         status: "completed",
@@ -368,6 +390,9 @@ export async function completeOperationalTaskRecord(
         updated_at: new Date().toISOString(),
       })
       .eq("id", taskId);
+    if (updateError) {
+      throw new Error(updateError.message);
+    }
   }
 }
 
@@ -386,7 +411,10 @@ export async function escalateOperationalTaskRecord(payload: {
     p_reason: payload.reason,
   });
   if (error) {
-    await db
+    if (!isMissingRpcError(error)) {
+      throw new Error(error.message);
+    }
+    const { error: updateError } = await db
       .from("operational_tasks")
       .update({
         status: "escalated",
@@ -394,6 +422,9 @@ export async function escalateOperationalTaskRecord(payload: {
         updated_at: new Date().toISOString(),
       })
       .eq("id", payload.taskId);
+    if (updateError) {
+      throw new Error(updateError.message);
+    }
   }
 }
 
@@ -404,7 +435,9 @@ export async function evaluateTaskSlasRecord(companyId: string): Promise<{
   const { data, error } = await db.rpc("evaluate_task_slas", {
     p_company_id: companyId,
   });
-  if (error) return { breachedCount: 0, warningCount: 0 };
+  if (error) {
+    throw new Error(error.message);
+  }
   return {
     breachedCount: Number(data?.breached_count || 0),
     warningCount: Number(data?.warning_count || 0),
@@ -422,10 +455,10 @@ export function useOperationalTasks(filters?: {
   const { session, isDemo } = useAuth();
   const isLive = Boolean(session && !isDemo);
   const bootstrap = useBootstrapData();
-  const companyId = bootstrap.company?.id || "demo-company";
+  const companyId = bootstrap.company?.id;
 
   return useQuery<OperationalTask[]>({
-    queryKey: taskQueryKeys.list(companyId, filters),
+    queryKey: taskQueryKeys.list(companyId || (isLive ? "" : "demo-company"), filters),
     queryFn: async () => {
       if (!isLive) {
         let tasks = [...DEMO_OPERATIONAL_TASKS];
@@ -440,8 +473,10 @@ export function useOperationalTasks(filters?: {
         }
         return tasks;
       }
+      if (!companyId) return [];
       return fetchTasksServer(companyId, filters);
     },
+    enabled: !isLive || Boolean(companyId),
     staleTime: 15_000,
     refetchInterval: 30_000,
   });
@@ -451,14 +486,16 @@ export function useSlaPolicies() {
   const { session, isDemo } = useAuth();
   const isLive = Boolean(session && !isDemo);
   const bootstrap = useBootstrapData();
-  const companyId = bootstrap.company?.id || "demo-company";
+  const companyId = bootstrap.company?.id;
 
   return useQuery<SlaPolicy[]>({
-    queryKey: taskQueryKeys.slaPolicies(companyId),
+    queryKey: taskQueryKeys.slaPolicies(companyId || (isLive ? "" : "demo-company")),
     queryFn: async () => {
       if (!isLive) return DEMO_SLA_POLICIES;
+      if (!companyId) return [];
       return fetchSlaPoliciesServer(companyId);
     },
+    enabled: !isLive || Boolean(companyId),
   });
 }
 

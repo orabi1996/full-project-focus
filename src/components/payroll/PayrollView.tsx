@@ -137,6 +137,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     company,
     requests,
     attendanceRecords,
+    assets,
     currentUser,
     currentRole,
     language,
@@ -277,6 +278,18 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   const [settlementPreview, setSettlementPreview] = useState<SettlementCalculationPreview | null>(null);
   const [isCalculatingSettlement, setIsCalculatingSettlement] = useState(false);
   const [settlementCalcError, setSettlementCalcError] = useState<string | null>(null);
+
+  const settlementUnreturnedAssets = useMemo(() => {
+    if (!settlementEmpId) return [];
+    return (assets ?? []).filter(
+      (asset) =>
+        asset.assignedToEmployeeId === settlementEmpId &&
+        asset.status !== "available" &&
+        asset.status !== "retired",
+    );
+  }, [assets, settlementEmpId]);
+
+  const isSettlementAssetClearanceComplete = settlementUnreturnedAssets.length === 0;
 
   const selectedRun = payrollRuns.find((r) => r.id === selectedRunId) || payrollRuns[0];
   const [isVarianceExpanded, setIsVarianceExpanded] = useState(false);
@@ -943,7 +956,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
         terminationDate,
         separationType,
         noticePeriodServed: true,
-        assetClearanceComplete: false,
+        assetClearanceComplete: isSettlementAssetClearanceComplete,
         notes: `مخالصة نهاية خدمة - سبب الإنهاء: ${separationType}`,
       });
       if (ok) {
@@ -2646,7 +2659,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               حاسبة ومخالصة مكافأة نهاية الخدمة (EOSB)
             </DialogTitle>
             <DialogDescription className="text-xs font-medium text-muted-foreground">
-              وفق المادتين 84 و 85 من نظام العمل السعودي
+              وفق المواد 80 و 84 و 85 من نظام العمل السعودي
             </DialogDescription>
           </DialogHeader>
 
@@ -2680,12 +2693,13 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               <label className="block font-bold text-foreground">سبب انتهاء العلاقة العمالية *</label>
               <select
                 value={separationType}
-                onChange={(e) => setSeparationType(e.target.value as any)}
+                onChange={(e) => setSeparationType(e.target.value as SeparationType)}
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 font-semibold"
               >
                 <option value="contract_expiration">انتهاء مدة العقد المحدد (مكافأة كاملة)</option>
                 <option value="termination_by_employer">إنهاء من صاحب العمل بموجب م77 (مكافأة كاملة)</option>
                 <option value="resignation">استقالة العامل (م85 - متدرجة حسب مدة الخدمة)</option>
+                <option value="termination_with_cause">فصل بموجب المادة 80 (فسخ العقد لسبب مشروع — 0% مكافأة)</option>
                 <option value="force_majeure">قوة قاهرة أو ترك العمل لظروف استثنائية (كاملة)</option>
               </select>
             </div>
@@ -2721,9 +2735,34 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                   </span>
                 </div>
                 <div className="flex justify-between items-center text-xs pb-1.5 border-b border-border/50">
-                  <span className="text-muted-foreground font-medium">مكافأة نهاية الخدمة (م84 وم85):</span>
-                  <span className="font-bold text-emerald-600 font-mono">
+                  <span className="text-muted-foreground font-medium">
+                    {separationType === "termination_with_cause"
+                      ? "مكافأة نهاية الخدمة (المادة 80 — فصل لسبب مشروع):"
+                      : "مكافأة نهاية الخدمة (م84 وم85):"}
+                  </span>
+                  <span className={`font-bold font-mono ${separationType === "termination_with_cause" ? "text-amber-700" : "text-emerald-600"}`}>
                     {Math.round(settlementPreview.eosbAmount).toLocaleString("ar-SA")} ر.س ({settlementPreview.resignationMultiplier}%)
+                  </span>
+                </div>
+                {separationType === "termination_with_cause" && (
+                  <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+                    {settlementPreview.legalCitationAr || "المادة 80 من نظام العمل السعودي — لا يستحق مكافأة نهاية خدمة عند الفسخ لسبب مشروع"}
+                  </div>
+                )}
+                {settlementPreview.pendingSalaryAmount > 0 && (
+                  <div className="flex justify-between items-center text-xs pb-1.5 border-b border-border/50">
+                    <span className="text-muted-foreground font-medium">أجر أيام العمل المستحقة في شهر الخروج:</span>
+                    <span className="font-bold text-emerald-600 font-mono">
+                      +{Math.round(settlementPreview.pendingSalaryAmount).toLocaleString("ar-SA")} ر.س
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between items-center text-xs pb-1.5 border-b border-border/50">
+                  <span className="text-muted-foreground font-medium">حالة إخلاء العهد والأصول:</span>
+                  <span className={`font-bold ${isSettlementAssetClearanceComplete ? "text-emerald-600" : "text-amber-700"}`}>
+                    {isSettlementAssetClearanceComplete
+                      ? "مكتمل (لا توجد عهد غير مُعادة)"
+                      : `معلق (${settlementUnreturnedAssets.length} عهدة غير مُعادة)`}
                   </span>
                 </div>
                 <div className="flex justify-between items-center text-xs pb-1.5 border-b border-border/50">

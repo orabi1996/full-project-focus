@@ -38,6 +38,72 @@ export interface RunPayrollInput {
   runNotes?: string | null;
 }
 
+async function readOptionalPayrollRows<T>(buildQuery: () => any): Promise<T[]> {
+  try {
+    const result: T[] = [];
+    const pageSize = 1000;
+    for (let start = 0; ; start += pageSize) {
+      const res = await buildQuery()
+        .order("id", { ascending: true })
+        .range(start, start + pageSize - 1);
+      if (!res || res.error || !Array.isArray(res.data)) return result;
+      result.push(...res.data);
+      if (res.data.length < pageSize) return result;
+    }
+  } catch {
+    return [];
+  }
+}
+
+async function readOptionalPayrollEmployeeRows<T>(
+  ids: string[],
+  buildQuery: (batch: string[]) => any,
+): Promise<T[]> {
+  const result: T[] = [];
+  for (let start = 0; start < ids.length; start += 100) {
+    const batch = ids.slice(start, start + 100);
+    result.push(...(await readOptionalPayrollRows<T>(() => buildQuery(batch))));
+  }
+  return result;
+}
+
+function normalizeAdjustmentMonth(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const match = /^(\d{4})-(\d{1,2})/.exec(value.trim());
+  return match ? `${match[1]}-${match[2].padStart(2, "0")}` : value.trim();
+}
+
+function parseIsoDayUtc(iso: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.slice(0, 10));
+  if (!match) return null;
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const utc = Date.UTC(y, m - 1, d);
+  const dt = new Date(utc);
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  return utc;
+}
+
+function diffDaysInclusiveIso(startIso: string, endIso: string): number {
+  const s = parseIsoDayUtc(startIso);
+  const e = parseIsoDayUtc(endIso);
+  if (s === null || e === null || e < s) return 0;
+  return Math.floor((e - s) / 86_400_000) + 1;
+}
+
+/**
+ * Saudi Labor Law Article 117 cumulative sick leave unpaid-equivalent days:
+ * - First 30 days: 0% deduction (full pay)
+ * - Days 31..90 (60 days): 25% deduction (75% pay)
+ * - Days 91+: 100% deduction (unpaid)
+ */
+function article117CumulativeSickDeductionDays(totalSickDays: number): number {
+  if (!Number.isFinite(totalSickDays) || totalSickDays <= 30) return 0;
+  if (totalSickDays <= 90) return (totalSickDays - 30) * 0.25;
+  return 60 * 0.25 + (totalSickDays - 90);
+}
+
 /**
  * Computes and persists a full payroll run from live database records.
  * Sensitive: role-checked server-side; the browser never decides eligibility.
@@ -172,16 +238,31 @@ export async function computePayrollRun(supabase: any, data: RunPayrollInput, pr
     }
   }
   const employeeIds = employees.map((employee: any) => employee.id);
-  const [salaryRows, attendanceRows, loanRows] = await Promise.all([
+  const yearStart = `${year}-01-01`;
+  const [salaryRows, attendanceRows, loanRows, dbAdjustmentRows, approvedLeaveRows, leaveTypeRows] = await Promise.all([
     readPayrollEmployeeRows<any>(employeeIds, ids => supabase.from("salary_profiles").select("*").in("employee_id", ids)
       .lte("effective_from", period.end), "تعذر قراءة الرواتب"),
     readPayrollEmployeeRows<any>(employeeIds, ids => supabase.from("attendance_records").select("id,employee_id,work_date,status,late_minutes,overtime_minutes")
       .in("employee_id", ids).gte("work_date", period.start).lte("work_date", period.end), "تعذر قراءة الحضور"),
     readPayrollEmployeeRows<any>(employeeIds, ids => supabase.from("loans").select("id,employee_id,monthly_installment,remaining_balance")
       .in("employee_id", ids).eq("status", "active"), "تعذر قراءة السلف"),
+    readOptionalPayrollEmployeeRows<any>(employeeIds, ids => supabase.from("employee_payroll_adjustments")
+      .select("id,employee_id,adjustment_type,title_ar,category,amount,recurrence,effective_date,payroll_month,status")
+      .in("employee_id", ids).eq("status", "active")),
+    readOptionalPayrollEmployeeRows<any>(employeeIds, ids => supabase.from("requests")
+      .select("id,employee_id,start_date,end_date,days,payload,status,type")
+      .in("employee_id", ids).eq("type", "leave").eq("status", "approved")
+      .lte("start_date", period.end).gte("end_date", yearStart)),
+    readOptionalPayrollRows<any>(() => supabase.from("leave_types")
+      .select("id,code,name_ar,name_en,is_paid")),
   ]);
   const salaryByEmployee = new Map<string, any[]>();
   const attendanceByEmployee = new Map<string, any[]>();
+  const dbAdjustmentsByEmployee = new Map<string, any[]>();
+  const leaveTypeById = new Map<string, any>();
+  const dbUnpaidLeaveByEmployee = new Map<string, number>();
+  const dbSickLeavePeriodByEmployee = new Map<string, number>();
+  const dbSickLeavePriorYtdByEmployee = new Map<string, number>();
   for (const row of salaryRows) {
     const values = salaryByEmployee.get(row.employee_id) ?? [];
     values.push(row); salaryByEmployee.set(row.employee_id, values);
@@ -189,6 +270,87 @@ export async function computePayrollRun(supabase: any, data: RunPayrollInput, pr
   for (const row of attendanceRows) {
     const values = attendanceByEmployee.get(row.employee_id) ?? [];
     values.push(row); attendanceByEmployee.set(row.employee_id, values);
+  }
+  for (const row of dbAdjustmentRows) {
+    if (!row?.employee_id) continue;
+    const values = dbAdjustmentsByEmployee.get(row.employee_id) ?? [];
+    values.push(row); dbAdjustmentsByEmployee.set(row.employee_id, values);
+  }
+  for (const lt of leaveTypeRows) {
+    if (lt?.id) leaveTypeById.set(String(lt.id), lt);
+  }
+  const periodStartUtc = parseIsoDayUtc(period.start);
+  const dayBeforePeriodStartIso =
+    periodStartUtc !== null
+      ? new Date(periodStartUtc - 86_400_000).toISOString().slice(0, 10)
+      : "";
+  for (const req of approvedLeaveRows) {
+    if (!req?.employee_id) continue;
+    if (req.type && req.type !== "leave") continue;
+    if (req.status && req.status !== "approved") continue;
+    const payload = (req.payload && typeof req.payload === "object" ? req.payload : {}) as Record<string, any>;
+    const reqStart = String(req.start_date ?? payload.startDate ?? payload.start_date ?? "").slice(0, 10);
+    const reqEnd = String(req.end_date ?? payload.endDate ?? payload.end_date ?? reqStart).slice(0, 10);
+    if (!parseIsoDayUtc(reqStart) || !parseIsoDayUtc(reqEnd) || reqEnd < yearStart || reqStart > period.end) {
+      continue;
+    }
+    const ltId = String(payload.leaveTypeId ?? payload.leave_type_id ?? req.leave_type_id ?? "");
+    const lt = ltId ? leaveTypeById.get(ltId) : undefined;
+    const label = [
+      payload.leaveTypeCode,
+      payload.leave_type_code,
+      payload.leaveTypeName,
+      payload.leave_type_name,
+      lt?.code,
+      lt?.name_ar,
+      lt?.name_en,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const isUnpaid =
+      payload.isPaid === false ||
+      payload.is_paid === false ||
+      lt?.is_paid === false ||
+      /unpaid|بدون\s*أجر|بدون\s*راتب/i.test(label);
+    const isSick = !isUnpaid && /sick|مرضية|مرضي/i.test(label);
+    if (!isUnpaid && !isSick) continue;
+
+    const overlapStart = reqStart > period.start ? reqStart : period.start;
+    const overlapEnd = reqEnd < period.end ? reqEnd : period.end;
+    let periodOverlapDays = 0;
+    if (overlapStart <= overlapEnd) {
+      const calendarDays = diffDaysInclusiveIso(overlapStart, overlapEnd);
+      const declaredDays = Number(req.days ?? payload.chargeableDays ?? payload.days ?? 0);
+      periodOverlapDays =
+        reqStart >= period.start && reqEnd <= period.end && Number.isFinite(declaredDays) && declaredDays > 0
+          ? Math.min(calendarDays, declaredDays)
+          : calendarDays;
+    }
+
+    if (isUnpaid && periodOverlapDays > 0) {
+      dbUnpaidLeaveByEmployee.set(
+        req.employee_id,
+        (dbUnpaidLeaveByEmployee.get(req.employee_id) ?? 0) + periodOverlapDays,
+      );
+    } else if (isSick) {
+      if (periodOverlapDays > 0) {
+        dbSickLeavePeriodByEmployee.set(
+          req.employee_id,
+          (dbSickLeavePeriodByEmployee.get(req.employee_id) ?? 0) + periodOverlapDays,
+        );
+      }
+      if (dayBeforePeriodStartIso && reqStart < period.start && dayBeforePeriodStartIso >= yearStart) {
+        const priorStart = reqStart > yearStart ? reqStart : yearStart;
+        const priorEnd = reqEnd < dayBeforePeriodStartIso ? reqEnd : dayBeforePeriodStartIso;
+        if (priorStart <= priorEnd) {
+          const priorDays = diffDaysInclusiveIso(priorStart, priorEnd);
+          dbSickLeavePriorYtdByEmployee.set(
+            req.employee_id,
+            (dbSickLeavePriorYtdByEmployee.get(req.employee_id) ?? 0) + priorDays,
+          );
+        }
+      }
+    }
   }
   const allocations = allocatePayrollLoans(loanRows, pack.decimalPrecision);
   const periodMonthKey = `${year}-${String(month).padStart(2, "0")}`;
@@ -253,25 +415,88 @@ export async function computePayrollRun(supabase: any, data: RunPayrollInput, pr
         if (row.status === "absent") absentDays++;
       }
       const excelAdjustments = getEmployeeExcelAdjustmentsForMonth(employee, periodMonthKey);
-      const extraEarnings = round2(excelAdjustments.extraEarnings);
-      const extraDeductions = round2(excelAdjustments.extraDeductions);
-      const rawUnpaidLeaveDays = data.unpaidLeaveByEmployee?.[employee.id] ?? employee.metadata?.unpaidLeaveDays ?? 0;
+      const seenMetadataAdjustmentIds = new Set<string>();
+      for (const rawList of [employee.metadata?.earnings, employee.metadata?.deductions]) {
+        if (Array.isArray(rawList)) {
+          for (const item of rawList) {
+            if (item && typeof item === "object" && typeof (item as any).id === "string" && (item as any).id.trim()) {
+              seenMetadataAdjustmentIds.add((item as any).id.trim());
+            }
+          }
+        }
+      }
+      let dbExtraEarnings = 0;
+      let dbExtraDeductions = 0;
+      let dbAdjustmentItemsCount = 0;
+      for (const adj of dbAdjustmentsByEmployee.get(employee.id) ?? []) {
+        if (adj.status && adj.status !== "active") continue;
+        if (adj.id && seenMetadataAdjustmentIds.has(String(adj.id).trim())) continue;
+        const amount = Number(adj.amount ?? 0);
+        if (!Number.isFinite(amount) || amount <= 0) continue;
+        const recurrence = String(adj.recurrence ?? "one_time").trim().toLowerCase();
+        const effectiveDate = adj.effective_date ? String(adj.effective_date).slice(0, 10) : "";
+        const adjMonth = normalizeAdjustmentMonth(adj.payroll_month);
+        const matchesMonth =
+          recurrence === "monthly"
+            ? !effectiveDate || effectiveDate <= period.end
+            : adjMonth === periodMonthKey || (effectiveDate.length >= 7 && effectiveDate.slice(0, 7) === periodMonthKey);
+        if (!matchesMonth) continue;
+        if (adj.adjustment_type === "earning") {
+          dbExtraEarnings += amount;
+          dbAdjustmentItemsCount += 1;
+        } else if (adj.adjustment_type === "deduction") {
+          dbExtraDeductions += amount;
+          dbAdjustmentItemsCount += 1;
+        }
+      }
+      const extraEarnings = round2(excelAdjustments.extraEarnings + dbExtraEarnings);
+      const extraDeductions = round2(excelAdjustments.extraDeductions + dbExtraDeductions);
+      const mergedAdjustments = {
+        extraEarnings,
+        extraDeductions,
+        itemsCount: excelAdjustments.itemsCount + dbAdjustmentItemsCount,
+      };
+      const dbUnpaidDays = Math.min(period.days, dbUnpaidLeaveByEmployee.get(employee.id) ?? 0);
+      const rawUnpaidLeaveDays =
+        data.unpaidLeaveByEmployee?.[employee.id] ??
+        (dbUnpaidDays > 0 ? dbUnpaidDays : employee.metadata?.unpaidLeaveDays ?? 0);
       const unpaidLeaveDays = Number(rawUnpaidLeaveDays);
       if (!Number.isFinite(unpaidLeaveDays) || unpaidLeaveDays < 0 || unpaidLeaveDays > period.days) {
         throw new Error("عدد أيام الإجازة بدون أجر غير صالح");
       }
       const monthDivisor = basis === "fixed_30_days" ? 30 : period.days;
       const monthlyNominalWage = salary.nominal.reduce((sum, amount) => sum + amount, 0);
+      const dailyNominalWage = round2(monthlyNominalWage / monthDivisor);
       const unpaidLeaveDeduction = unpaidLeaveDays > 0
-        ? round2(round2(monthlyNominalWage / monthDivisor) * unpaidLeaveDays)
+        ? round2(dailyNominalWage * unpaidLeaveDays)
         : 0;
+      const dbSickPeriodDays = dbSickLeavePeriodByEmployee.get(employee.id) ?? 0;
+      const sickLeaveDays =
+        dbSickPeriodDays > 0
+          ? dbSickPeriodDays
+          : Number(employee.metadata?.sickLeaveDays ?? 0);
+      const priorYtdSickDays =
+        dbSickPeriodDays > 0
+          ? dbSickLeavePriorYtdByEmployee.get(employee.id) ?? 0
+          : Number(employee.metadata?.priorYtdSickLeaveDays ?? 0);
+      const sickDeductibleDays =
+        Number.isFinite(sickLeaveDays) && sickLeaveDays > 0
+          ? Math.max(
+              0,
+              article117CumulativeSickDeductionDays(Math.max(0, priorYtdSickDays) + sickLeaveDays) -
+                article117CumulativeSickDeductionDays(Math.max(0, priorYtdSickDays)),
+            )
+          : 0;
+      const sickLeaveDeduction =
+        sickDeductibleDays > 0 ? round2(dailyNominalWage * sickDeductibleDays) : 0;
+      const totalLeaveDeduction = round2(unpaidLeaveDeduction + sickLeaveDeduction);
       const gross = round2(salary.earned.reduce((sum, amount) => sum + amount, 0) + overtime + extraEarnings);
       const charges = policy ? countryPayrollCharges(policy, country, {
         nationality, schemeCode: data.schemeOverrides?.[employee.id] || employee.metadata?.payroll_scheme, nominal: salary.nominal,
         registeredWage: data.registeredWages?.[employee.id] ?? (employee.metadata?.registered_insurance_wage == null ? undefined : Number(employee.metadata.registered_insurance_wage)),
-        taxableGross: Math.max(0, gross - absenceLate - unpaidLeaveDeduction),
+        taxableGross: Math.max(0, gross - absenceLate - totalLeaveDeduction),
       }) : { employee: statutory!.gosiEmployee, employer: statutory!.gosiEmployer, tax: 0, scheme, breakdown: [] };
-      const deductions = round2(absenceLate + unpaidLeaveDeduction + charges.employee + charges.tax + loanInstallment + extraDeductions);
+      const deductions = round2(absenceLate + totalLeaveDeduction + charges.employee + charges.tax + loanInstallment + extraDeductions);
       if (!Number.isFinite(gross) || !Number.isFinite(deductions) || deductions > gross) {
         throw new Error("الاستقطاعات تتجاوز المستحقات أو توجد قيم غير صالحة؛ راجع الموظف قبل الاحتساب");
       }
@@ -293,15 +518,16 @@ export async function computePayrollRun(supabase: any, data: RunPayrollInput, pr
         overtime_amount: round2(overtime), overtime_hours: round2(overtimeHours), bonus_amount: extraEarnings,
         gosi_employee_deduction: charges.employee, gosi_employer: charges.employer,
         loan_deduction: loanInstallment, absence_late_deduction: round2(absenceLate),
-        unpaid_leave_deduction: unpaidLeaveDeduction, other_deductions: round2(charges.tax + extraDeductions), income_tax: charges.tax, total_deductions: deductions,
+        unpaid_leave_deduction: totalLeaveDeduction, other_deductions: round2(charges.tax + extraDeductions), income_tax: charges.tax, total_deductions: deductions,
         gross_salary: gross, net_salary: round2(gross - deductions),
         working_days: salary.eligibleDays - absentDays, absent_days: absentDays,
         notes: JSON.stringify({ calculationBasis: basis, periodStart: period.start, periodEnd: period.end,
           eligibleDays: salary.eligibleDays, gosiScheme: charges.scheme, country, currency: pack.currencyCode,
           policyId: policyRecord?.id ?? "SA-legacy", policy: policy ?? null, statutoryBreakdown: charges.breakdown,
           salaryVersions: (salaryByEmployee.get(employee.id) ?? []),
-          ...(excelAdjustments.itemsCount > 0 ? { excelAdjustments } : {}),
-          ...(unpaidLeaveDays > 0 ? { unpaidLeaveDays } : {}) }),
+          ...(mergedAdjustments.itemsCount > 0 ? { excelAdjustments: mergedAdjustments } : {}),
+          ...(unpaidLeaveDays > 0 ? { unpaidLeaveDays } : {}),
+          ...(sickLeaveDays > 0 ? { sickLeaveDays, sickLeaveDeduction } : {}) }),
       });
     } catch (cause) {
       throw new Error(`الموظف ${employee.employee_no || employee.id} — ${cause instanceof Error ? cause.message : "تعذر الاحتساب"}`);
@@ -381,7 +607,7 @@ export const updatePayrollRunStatusServer = createServerFn({ method: "POST" })
       throw new Error("سجّل تأكيد التحويل ومرجع البنك من شاشة دفعات الرواتب");
     }
 
-    if (data.status === "approved") {
+    if (data.status === "approved" || data.status === "locked") {
       const { data: runMeta } = await supabase
         .from("payroll_runs")
         .select("country_code")
@@ -389,11 +615,21 @@ export const updatePayrollRunStatusServer = createServerFn({ method: "POST" })
         .maybeSingle();
       const isSaudiRun = !runMeta?.country_code || String(runMeta.country_code).toUpperCase() === "SA";
       if (isSaudiRun) {
-        const { data: runRows } = await supabase
-          .from("payroll_run_employees")
-          .select("employee_id, employee_no, employee_name_ar, gross_salary, total_deductions")
+        // Query payroll_details first (written by save_payroll_run_atomic);
+        // fall back to legacy payroll_run_employees only when payroll_details has 0 rows.
+        const { data: detailRows, error: detailError } = await supabase
+          .from("payroll_details")
+          .select("employee_id, gross_salary, total_deductions")
           .eq("payroll_run_id", data.runId);
-        const blockingViolations = (runRows ?? [])
+        let runRows: any[] = !detailError && Array.isArray(detailRows) ? detailRows : [];
+        if (runRows.length === 0) {
+          const { data: legacyRows } = await supabase
+            .from("payroll_run_employees")
+            .select("employee_id, employee_no, employee_name_ar, gross_salary, total_deductions")
+            .eq("payroll_run_id", data.runId);
+          runRows = Array.isArray(legacyRows) ? legacyRows : [];
+        }
+        const blockingViolations = runRows
           .map((row: any) => ({
             row,
             check: evaluateArticle93DeductionCap(
@@ -404,9 +640,18 @@ export const updatePayrollRunStatusServer = createServerFn({ method: "POST" })
           .filter((item: any) => item.check.exceedsStatutoryCap);
         if (blockingViolations.length > 0) {
           const first = blockingViolations[0];
-          const empLabel = first.row.employee_name_ar || first.row.employee_no || first.row.employee_id;
+          let empLabel = first.row.employee_name_ar || first.row.employee_no || "";
+          if (!empLabel && first.row.employee_id) {
+            const { data: empRow } = await supabase
+              .from("employees")
+              .select("employee_no, full_name")
+              .eq("id", first.row.employee_id)
+              .maybeSingle();
+            empLabel = empRow?.full_name || empRow?.employee_no || first.row.employee_id;
+          }
+          const actionLabel = data.status === "locked" ? "إقفال" : "اعتماد";
           throw new Error(
-            `تعذر اعتماد المسير لوجود ${blockingViolations.length} مخالفة للمادة 93 من نظام العمل السعودي — ${empLabel}: ${first.check.messageAr}`,
+            `تعذر ${actionLabel} المسير لوجود ${blockingViolations.length} مخالفة للمادة 93 من نظام العمل السعودي — ${empLabel}: ${first.check.messageAr}`,
           );
         }
       }

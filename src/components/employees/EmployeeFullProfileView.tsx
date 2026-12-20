@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { useApp } from "../../lib/context/AppContext";
 import {
   evaluateEmployeeProfileHealth,
@@ -23,7 +24,7 @@ import {
   deleteStorageFile,
   rollbackUploadedFile,
 } from "../../lib/storage/storage-service";
-import { useEmployee, useEmployeeAvatar } from "../../lib/domains/employees";
+import { useEmployee, useEmployeeAvatar, useChangeEmployeeStatus } from "../../lib/domains/employees";
 import { transliterateArabicName } from "../../lib/utils/arabic-transliteration";
 import type { Employee, ContractType, Gender, MaritalStatus } from "../../types";
 import {
@@ -83,12 +84,22 @@ import {
   Trash2,
   GitCommit,
   ChevronLeft,
+  RefreshCw,
+  LogOut,
+  Loader2,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { toast } from "sonner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../ui/dialog";
 
 interface EmployeeFullProfileViewProps {
   employeeId: string;
@@ -112,6 +123,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
   employeeId,
   onBack,
 }) => {
+  const navigate = useNavigate();
   const {
     employees,
     orgUnits,
@@ -128,12 +140,21 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
 
   // Authoritative 360 query (never fall back to employees.find((e) => e.id === employeeId) || null)
   const { employee, isLoading: isEmployeeLoading, refetch: refetchEmployee } = useEmployee(employeeId);
+  const { changeStatus } = useChangeEmployeeStatus();
 
   // Edit Mode & Active Tab state
   const [isEditing, setIsEditing] = useState(false);
   const [activeTab, setActiveTab] = useState<EmployeeProfileTabKey>("overview");
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [formData, setFormData] = useState<Partial<Employee>>({});
+
+  // Lifecycle Status Change Dialog state
+  const [isStatusDialogOpen, setIsStatusDialogOpen] = useState(false);
+  const [targetStatus, setTargetStatus] = useState<"active" | "on_leave" | "suspended" | "terminated">("active");
+  const [statusEffectiveDate, setStatusEffectiveDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [statusReason, setStatusReason] = useState("");
+  const [statusTerminationType, setStatusTerminationType] = useState("resignation");
+  const [isChangingStatus, setIsChangingStatus] = useState(false);
 
   // Avatar Changer Modal state
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false);
@@ -328,7 +349,51 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
   const canEditBnk = canEditBank(currentRole);
   const canEditLifecycle = canChangeLifecycle(currentRole);
   const canEdit = canEditHr || canEditAssign || canEditPay || canEditBnk;
+  const canManage = canEditLifecycle || canEdit;
   const canViewPayroll = canAccessModule(currentRole, "payroll");
+
+  const handleOpenStatusDialog = () => {
+    const initialStatus: "active" | "on_leave" | "suspended" | "terminated" =
+      employee.status === "on_leave" ||
+      employee.status === "suspended" ||
+      employee.status === "terminated"
+        ? employee.status
+        : "active";
+    setTargetStatus(initialStatus);
+    setStatusEffectiveDate(new Date().toISOString().slice(0, 10));
+    setStatusReason("");
+    setStatusTerminationType("resignation");
+    setIsStatusDialogOpen(true);
+  };
+
+  const handleConfirmStatusChange = async () => {
+    if (!canManage || isChangingStatus) return;
+    if (targetStatus === employee.status) {
+      toast.info("الموظف بالفعل على نفس الحالة الوظيفية المحددة");
+      return;
+    }
+    if (!statusReason.trim()) {
+      toast.error("يرجى كتابة سبب تغيير الحالة الوظيفية لتوثيقه في السجل");
+      return;
+    }
+    setIsChangingStatus(true);
+    try {
+      const ok = await changeStatus(
+        employee.id,
+        targetStatus,
+        statusEffectiveDate || undefined,
+        statusReason.trim(),
+        targetStatus === "terminated" ? statusTerminationType : undefined,
+      );
+      if (ok) {
+        setFormData((prev) => ({ ...prev, status: targetStatus }));
+        setIsStatusDialogOpen(false);
+        void refetchEmployee();
+      }
+    } finally {
+      setIsChangingStatus(false);
+    }
+  };
   const maskIban = (iban?: string) => {
     if (!iban) return "غير مسجل";
     const clean = iban.replace(/\s+/g, "");
@@ -631,6 +696,32 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
             </>
           )}
 
+          {canManage && canEditLifecycle && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={handleOpenStatusDialog}
+              data-testid="employee-change-status-btn"
+              className="rounded-full text-xs font-bold gap-1.5 border-amber-400/60 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 px-4 h-9 shadow-xs cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              تغيير الحالة الوظيفية
+            </Button>
+          )}
+
+          {(canEditLifecycle || canViewPayroll) && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => navigate({ to: "/payroll" })}
+              data-testid="employee-start-termination-btn"
+              className="rounded-full text-xs font-bold gap-1.5 border-rose-400/60 bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 px-4 h-9 shadow-xs cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              بدء إجراءات إنهاء الخدمة والتصفية
+            </Button>
+          )}
+
           <Button
             size="sm"
             variant="outline"
@@ -747,7 +838,13 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                     ? "bg-emerald-500"
                     : employee.status === "probation"
                       ? "bg-amber-500"
-                      : "bg-blue-500"
+                      : employee.status === "on_leave"
+                        ? "bg-blue-500"
+                        : employee.status === "suspended"
+                          ? "bg-orange-500"
+                          : employee.status === "terminated"
+                            ? "bg-rose-600"
+                            : "bg-slate-400"
                 }`}
               />
             </div>
@@ -766,14 +863,28 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                       ? "bg-emerald-500/10 text-emerald-700 border-emerald-300"
                       : employee.status === "probation"
                         ? "bg-amber-500/10 text-amber-700 border-amber-300"
-                        : "bg-blue-500/10 text-blue-700 border-blue-300"
+                        : employee.status === "on_leave"
+                          ? "bg-blue-500/10 text-blue-700 border-blue-300"
+                          : employee.status === "suspended"
+                            ? "bg-orange-500/10 text-orange-700 border-orange-300"
+                            : employee.status === "terminated"
+                              ? "bg-rose-500/10 text-rose-700 border-rose-300"
+                              : "bg-muted text-muted-foreground border-border"
                   }`}
                 >
                   {employee.status === "active"
                     ? "نشط على رأس العمل"
                     : employee.status === "probation"
                       ? "فترة التجربة"
-                      : "في إجازة رسمية"}
+                      : employee.status === "on_leave"
+                        ? "في إجازة رسمية"
+                        : employee.status === "suspended"
+                          ? "موقوف عن العمل"
+                          : employee.status === "terminated"
+                            ? "منتهية خدمته"
+                            : employee.status === "preboarding"
+                              ? "ما قبل المباشرة"
+                              : "مسودة"}
                 </Badge>
                 <Badge
                   variant="secondary"
@@ -1042,6 +1153,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
           />
           <EmployeeExtendedRecordsPanel
             employee={{ ...employee, ...formData } as Employee}
+            canManage={canManage}
             canManagePayrollHold={canEdit || canViewPayroll}
             onUpdated={() => {
               void refetchEmployee();
@@ -2494,6 +2606,169 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
           </div>
         </div>
       )}
+
+      {/* Lifecycle Status Change Dialog */}
+      <Dialog
+        open={canManage && canEditLifecycle && isStatusDialogOpen}
+        onOpenChange={(open) => {
+          if (!isChangingStatus) setIsStatusDialogOpen(open);
+        }}
+      >
+        <DialogContent dir="rtl" className="max-w-lg rounded-3xl p-6">
+          <DialogHeader className="text-right sm:text-right ps-7 space-y-1.5 border-b border-border/60 pb-4">
+            <DialogTitle className="text-base font-black flex items-center gap-2 text-foreground">
+              <span className="h-9 w-9 rounded-2xl bg-amber-500/15 text-amber-700 flex items-center justify-center shrink-0">
+                <RefreshCw className="h-4.5 w-4.5" />
+              </span>
+              تغيير الحالة الوظيفية للموظف
+            </DialogTitle>
+            <DialogDescription className="text-xs font-medium text-muted-foreground">
+              تحديث الحالة الوظيفية لـ {employee.firstNameAr} {employee.lastNameAr} ({employee.employeeNo}) وتوثيق القرار في سجل دورة الحياة الوظيفية
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2 text-xs">
+            <div className="space-y-2">
+              <label className="block font-bold text-foreground">الحالة الوظيفية الجديدة *</label>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    {
+                      value: "active",
+                      label: "نشط على رأس العمل",
+                      desc: "عودة للعمل أو تفعيل كامل",
+                      tone: "border-emerald-400 bg-emerald-500/10 text-emerald-700",
+                    },
+                    {
+                      value: "on_leave",
+                      label: "في إجازة رسمية",
+                      desc: "إجازة طويلة أو استثنائية",
+                      tone: "border-blue-400 bg-blue-500/10 text-blue-700",
+                    },
+                    {
+                      value: "suspended",
+                      label: "موقوف عن العمل",
+                      desc: "إيقاف مؤقت أو تحقيق إداري",
+                      tone: "border-orange-400 bg-orange-500/10 text-orange-700",
+                    },
+                    {
+                      value: "terminated",
+                      label: "منتهية خدمته",
+                      desc: "استقالة أو إنهاء علاقة تعاقدية",
+                      tone: "border-rose-400 bg-rose-500/10 text-rose-700",
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const isSelected = targetStatus === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setTargetStatus(opt.value)}
+                      className={`rounded-2xl border p-3 text-right transition-all cursor-pointer ${
+                        isSelected
+                          ? `${opt.tone} shadow-xs ring-1 ring-inset ring-current/30`
+                          : "border-border/70 bg-muted/20 text-foreground hover:bg-muted/40"
+                      }`}
+                    >
+                      <span className="block font-black text-xs">{opt.label}</span>
+                      <span className="block text-[10px] opacity-80 mt-0.5">{opt.desc}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="block font-bold text-foreground">تاريخ السريان *</label>
+                <input
+                  type="date"
+                  value={statusEffectiveDate}
+                  onChange={(e) => setStatusEffectiveDate(e.target.value)}
+                  className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+              </div>
+
+              {targetStatus === "terminated" && (
+                <div className="space-y-1.5">
+                  <label className="block font-bold text-foreground">نوع إنهاء الخدمة *</label>
+                  <select
+                    value={statusTerminationType}
+                    onChange={(e) => setStatusTerminationType(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  >
+                    <option value="resignation">استقالة الموظف (م85)</option>
+                    <option value="termination_by_employer">إنهاء من قِبل المنشأة (م84)</option>
+                    <option value="contract_expiration">انتهاء مدة العقد (م84)</option>
+                    <option value="mutual_agreement">إنهاء بالتراضي (م74)</option>
+                    <option value="retirement">التقاعد النظامي</option>
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block font-bold text-foreground">سبب ومبرر التغيير *</label>
+              <textarea
+                rows={3}
+                value={statusReason}
+                onChange={(e) => setStatusReason(e.target.value)}
+                placeholder="اكتب القرار الإداري أو سبب تغيير الحالة الوظيفية..."
+                className="w-full rounded-2xl border border-border/80 bg-muted/25 p-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+            </div>
+
+            {targetStatus === "terminated" && (
+              <div className="rounded-2xl border border-rose-300/80 bg-rose-500/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-rose-800 dark:text-rose-200">
+                <span className="text-[11px] font-semibold">
+                  بعد إنهاء الخدمة، يمكنك الانتقال مباشرة لحساب مكافأة نهاية الخدمة والمخالصة المالية.
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setIsStatusDialogOpen(false);
+                    navigate({ to: "/payroll" });
+                  }}
+                  className="rounded-full text-[11px] font-bold h-8 px-3 border-rose-400 text-rose-700 hover:bg-rose-500/20 shrink-0"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  بدء إجراءات إنهاء الخدمة والتصفية
+                </Button>
+              </div>
+            )}
+          </div>
+
+          <DialogFooter className="mt-2 gap-2 border-t border-border/60 pt-4">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isChangingStatus}
+              onClick={() => setIsStatusDialogOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={isChangingStatus || targetStatus === employee.status}
+              onClick={handleConfirmStatusChange}
+              className={`rounded-full text-xs font-bold px-5 h-9 gap-1.5 ${
+                targetStatus === "terminated"
+                  ? "bg-rose-600 hover:bg-rose-700 text-white"
+                  : "bg-primary hover:bg-primary/90 text-primary-foreground"
+              }`}
+            >
+              {isChangingStatus && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {isChangingStatus ? "جاري التحديث..." : "تأكيد تغيير الحالة"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Official PDF Document Modal */}
       {docModalType && employee && (

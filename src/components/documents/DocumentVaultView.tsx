@@ -1,5 +1,10 @@
 import { validDocumentOwner, normalizeHrSearch } from "../../lib/utils/hr-screen-guards";
 import React, { useState, useMemo, useRef } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { queryKeys } from "../../lib/query/query-keys";
+import { useCompanyDocs } from "../../lib/data/documents-repository";
+import { renderPrintDocument, buildPrintTitle } from "../../lib/utils/print-window";
 import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
 import { useApp } from "../../lib/context/AppContext";
 import { canManageModule } from "../../lib/auth/permissions";
@@ -63,6 +68,7 @@ import {
   Award,
   CreditCard,
   Globe,
+  Edit3,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -147,10 +153,15 @@ export interface CompanyPolicy {
   category: "hr_bylaws" | "penalties" | "security" | "remote_work" | "compliance";
   version: string;
   effectiveDate: string;
+  expiryDate?: string;
   fileSize: string;
   status: "active" | "draft" | "under_review";
   approvedByMinistry: boolean;
   description: string;
+  fileId?: string;
+  fileUrl?: string;
+  requiresAcknowledgment?: boolean;
+  acknowledgedCount?: number;
 }
 
 type MainTab = "vault" | "letters" | "audit_pipeline" | "compliance_radar" | "company_policies";
@@ -410,6 +421,55 @@ export const DocumentVaultView: React.FC = () => {
     error: docsError,
     refetch: refetchDocs,
   } = useDocuments();
+  const queryClient = useQueryClient();
+  const {
+    data: liveCompanyDocRows = [],
+    isLoading: isLiveCompanyDocsLoading,
+  } = useCompanyDocs(company.id || undefined);
+
+  // Live Document Requests Query (from public.requests where type = 'document')
+  const {
+    data: liveDocumentRequests = [],
+    isLoading: isLiveDocRequestsLoading,
+    refetch: refetchLiveDocRequests,
+  } = useQuery<DocumentRequest[]>({
+    queryKey: [...queryKeys.documents.all, "document-requests", company.id],
+    enabled: isLive,
+    queryFn: async (): Promise<DocumentRequest[]> => {
+      const { data, error } = await (supabase as any)
+        .from("requests")
+        .select("id, employee_id, type, status, reason, end_date, created_at, decision_note")
+        .eq("type", "document")
+        .order("created_at", { ascending: false });
+      if (error) {
+        if (/invalid input value for enum/i.test(String(error.message ?? ""))) {
+          return [];
+        }
+        throw new Error(error.message || "تعذر تحميل طلبات استيفاء الوثائق");
+      }
+      const todayIso = new Date().toISOString().slice(0, 10);
+      return ((data ?? []) as Array<Record<string, any>>).map((row) => {
+        const emp = employees.find((e) => e.id === row.employee_id);
+        const rawReason = String(row.reason ?? "").trim();
+        const [titlePart, ...notesParts] = rawReason.split(" — ");
+        const dueDate = row.end_date ? String(row.end_date).slice(0, 10) : "";
+        const rawStatus = String(row.status ?? "pending");
+        const isFulfilled = rawStatus === "approved";
+        const isOverdue = !isFulfilled && Boolean(dueDate) && dueDate < todayIso;
+        return {
+          id: String(row.id),
+          employeeId: String(row.employee_id ?? ""),
+          employeeName: emp ? `${emp.firstNameAr} ${emp.lastNameAr}` : "موظف",
+          documentTitle: titlePart || "طلب استيفاء وثيقة",
+          category: "document",
+          dueDate: dueDate || "غير محدد",
+          requestedAt: row.created_at ? String(row.created_at).slice(0, 10) : todayIso,
+          status: isFulfilled ? "fulfilled" : isOverdue ? "overdue" : "pending",
+          notes: notesParts.join(" — ") || (row.decision_note ? String(row.decision_note) : undefined),
+        };
+      });
+    },
+  });
 
   // Navigation State
   const [mainTab, setMainTab] = useState<MainTab>("vault");
@@ -437,6 +497,17 @@ export const DocumentVaultView: React.FC = () => {
   const [sidePrintDoc, setSidePrintDoc] = useState<StoredDocument | null>(null);
   const [isRenewModalOpen, setIsRenewModalOpen] = useState(false);
   const [newRenewalExpiry, setNewRenewalExpiry] = useState("2027-12-31");
+  const [newRenewalDocNumber, setNewRenewalDocNumber] = useState("");
+  const [isRenewingDoc, setIsRenewingDoc] = useState(false);
+  const [isSubmittingDocRequest, setIsSubmittingDocRequest] = useState(false);
+  const [editingDoc, setEditingDoc] = useState<StoredDocument | null>(null);
+  const [editDocForm, setEditDocForm] = useState({
+    documentNumber: "",
+    issueDate: "",
+    expiryDate: "",
+    notes: "",
+  });
+  const [isSavingEditDoc, setIsSavingEditDoc] = useState(false);
   const [rejectReasonModalDoc, setRejectReasonModalDoc] = useState<StoredDocument | null>(null);
   const [rejectReasonInput, setRejectReasonInput] = useState("");
 
@@ -655,6 +726,7 @@ export const DocumentVaultView: React.FC = () => {
           fileName: d.titleAr.replace(/\s+/g, "_") + ".pdf",
           fileSize: d.fileSize || "1.4 MB",
           uploadDate: d.issueDate || new Date().toISOString().split("T")[0],
+          issueDate: d.issueDate || "",
           expiryDate: d.expiryDate,
           status: (d.status as any) || "valid",
           confidentiality: (d.confidentiality as any) || "confidential",
@@ -802,6 +874,79 @@ export const DocumentVaultView: React.FC = () => {
       description: "حدود الاعتمادات المالية والمشتريات والتوظيف والترقيات وسلسلة الموافقات المعتمدة من مجلس الإدارة.",
     },
   ]);
+
+  const activeDocumentRequests = useMemo<DocumentRequest[]>(
+    () => (isLive ? liveDocumentRequests : documentRequests),
+    [isLive, liveDocumentRequests, documentRequests],
+  );
+
+  const displayedPolicies = useMemo<CompanyPolicy[]>(() => {
+    if (!isLive) return companyPolicies;
+    const categoryLabelMap: Record<string, string> = {
+      policy: "سياسة معتمدة",
+      regulation: "لائحة تنظيمية",
+      handbook: "دليل إرشادي ومؤسسي",
+      form: "نموذج رسمي",
+      announcement: "تعميم إداري",
+    };
+    const mapCategory = (cat?: string): CompanyPolicy["category"] => {
+      if (cat === "policy" || cat === "regulation") return "hr_bylaws";
+      if (cat === "handbook") return "compliance";
+      if (cat === "form") return "security";
+      return "compliance";
+    };
+
+    if (liveCompanyDocRows.length > 0) {
+      return liveCompanyDocRows
+        .filter((doc) => doc.docState !== "archived")
+        .map((doc) => ({
+          id: doc.id,
+          title: doc.titleAr || doc.titleEn || "لائحة مؤسسية",
+          category: mapCategory(doc.category),
+          version: doc.version || "v1.0",
+          effectiveDate:
+            doc.effectiveDate ||
+            (doc.createdAt ? doc.createdAt.slice(0, 10) : new Date().toISOString().slice(0, 10)),
+          expiryDate: doc.expiryDate || undefined,
+          fileSize: doc.fileSize || "PDF",
+          status:
+            doc.docState === "draft"
+              ? "draft"
+              : doc.docState === "superseded"
+                ? "under_review"
+                : "active",
+          approvedByMinistry: doc.category === "policy" || doc.category === "regulation",
+          description: `${categoryLabelMap[doc.category] || "وثيقة مؤسسية"} — نطاق الإتاحة: ${
+            doc.visibilityScope === "hr_only" ? "الموارد البشرية فقط" : "جميع الموظفين"
+          }${doc.requiresAcknowledgment ? ` • إقرارات الاطلاع: ${doc.acknowledgedCount}` : ""}`,
+          fileId: doc.fileId || undefined,
+          fileUrl: doc.fileUrl || undefined,
+          requiresAcknowledgment: doc.requiresAcknowledgment,
+          acknowledgedCount: doc.acknowledgedCount,
+        }));
+    }
+
+    return (companyDocs || [])
+      .filter((doc) => doc.status !== "archived")
+      .map((doc) => ({
+        id: doc.id,
+        title: doc.titleAr || doc.titleEn || "لائحة مؤسسية",
+        category: mapCategory(doc.category),
+        version: doc.version || "v1.0",
+        effectiveDate: doc.expiryDate || new Date().toISOString().slice(0, 10),
+        expiryDate: doc.expiryDate,
+        fileSize: "PDF",
+        status: doc.status === "inactive" ? "draft" : "active",
+        approvedByMinistry: doc.category === "policy" || doc.category === "regulation",
+        description: `${categoryLabelMap[doc.category] || "وثيقة مؤسسية"} — نطاق الإتاحة: ${
+          doc.visibilityScope === "hr_only" ? "الموارد البشرية فقط" : "جميع الموظفين"
+        }${doc.requiresAcknowledgment ? ` • إقرارات الاطلاع: ${doc.acknowledgedCount}` : ""}`,
+        fileId: doc.fileId,
+        fileUrl: doc.fileUrl,
+        requiresAcknowledgment: doc.requiresAcknowledgment,
+        acknowledgedCount: doc.acknowledgedCount,
+      }));
+  }, [isLive, liveCompanyDocRows, companyDocs, companyPolicies]);
 
   // Upload Form State
   const [newDoc, setNewDoc] = useState({
@@ -1290,8 +1435,282 @@ export const DocumentVaultView: React.FC = () => {
     });
   };
 
+  // Open Metadata Edit Modal (Employee Documents)
+  const openEditDocModal = (doc: StoredDocument) => {
+    if (!canManage) {
+      toast.error("لا تملك صلاحية تعديل بيانات الوثائق");
+      return;
+    }
+    if (doc.isCompanyDoc) {
+      toast.error("تعديل البيانات الوصفية متاح لوثائق الموظفين فقط");
+      return;
+    }
+    setEditingDoc(doc);
+    setEditDocForm({
+      documentNumber: doc.docNumber || "",
+      issueDate: doc.issueDate || doc.uploadDate || "",
+      expiryDate: doc.expiryDate || "",
+      notes: doc.notes || "",
+    });
+  };
+
+  // Save Employee Document Metadata Edits
+  const handleSaveEditDocument = async () => {
+    if (!canManage) {
+      toast.error("لا تملك صلاحية تعديل بيانات الوثائق");
+      return;
+    }
+    if (!editingDoc || editingDoc.isCompanyDoc) return;
+
+    const trimmedDocNumber = editDocForm.documentNumber.trim();
+    const trimmedNotes = editDocForm.notes.trim();
+    const nextIssueDate = editDocForm.issueDate.trim() || undefined;
+    const nextExpiryDate = editDocForm.expiryDate.trim() || undefined;
+
+    let nextStatus: StoredDocument["status"] = editingDoc.status;
+    if (nextExpiryDate && editingDoc.status !== "pending_review" && editingDoc.status !== "rejected") {
+      const expiryTs = new Date(nextExpiryDate).getTime();
+      const nowTs = Date.now();
+      nextStatus =
+        expiryTs < nowTs
+          ? "expired"
+          : expiryTs - nowTs < 30 * 24 * 60 * 60 * 1000
+            ? "expiring_soon"
+            : "valid";
+    }
+
+    setIsSavingEditDoc(true);
+    try {
+      if (isLive) {
+        const { error } = await (supabase as any)
+          .from("employee_documents")
+          .update({
+            document_number: trimmedDocNumber || null,
+            doc_number: trimmedDocNumber || null,
+            issue_date: nextIssueDate ?? null,
+            issued_at: nextIssueDate ?? null,
+            expiry_date: nextExpiryDate ?? null,
+            expires_at: nextExpiryDate ?? null,
+            notes: trimmedNotes || null,
+            status: nextStatus,
+          })
+          .eq("id", editingDoc.id);
+        if (error) {
+          throw new Error(error.message || "تعذر تحديث بيانات الوثيقة في قاعدة البيانات");
+        }
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: queryKeys.documents.all }),
+          queryClient.invalidateQueries({ queryKey: queryKeys.bootstrap.all }),
+        ]);
+      } else {
+        setLocalDocuments((prev) =>
+          prev.map((d) =>
+            d.id === editingDoc.id
+              ? {
+                  ...d,
+                  docNumber: trimmedDocNumber || undefined,
+                  issueDate: nextIssueDate,
+                  uploadDate: nextIssueDate || d.uploadDate,
+                  expiryDate: nextExpiryDate,
+                  notes: trimmedNotes || undefined,
+                  status: nextStatus,
+                }
+              : d,
+          ),
+        );
+      }
+
+      if (selectedDocForPreview?.id === editingDoc.id) {
+        setSelectedDocForPreview({
+          ...selectedDocForPreview,
+          docNumber: trimmedDocNumber || undefined,
+          issueDate: nextIssueDate,
+          uploadDate: nextIssueDate || selectedDocForPreview.uploadDate,
+          expiryDate: nextExpiryDate,
+          notes: trimmedNotes || undefined,
+          status: nextStatus,
+        });
+      }
+
+      toast.success(`تم تحديث بيانات الوثيقة (${editingDoc.title}) بنجاح`);
+      setEditingDoc(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذر تحديث بيانات الوثيقة");
+    } finally {
+      setIsSavingEditDoc(false);
+    }
+  };
+
+  // Download Real Company Policy File OR Print Isolated A4 Policy Sheet
+  const handleDownloadOrPrintPolicy = async (policy: CompanyPolicy) => {
+    const safeFileName = `${policy.title.replace(/\s+/g, "_")}.pdf`;
+    try {
+      if (policy.fileId) {
+        toast.info("جاري إنشاء رابط التنزيل الآمن للائحة...");
+        const result = await getSignedUrlForFileId(policy.fileId, { download: safeFileName });
+        const link = document.createElement("a");
+        link.href = result.signedUrl;
+        link.download = safeFileName;
+        link.target = "_blank";
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        toast.success(`تم بدء تنزيل اللائحة (${policy.title}) بنجاح`);
+        return;
+      }
+
+      if (policy.fileUrl && policy.fileUrl.trim()) {
+        if (!policy.fileUrl.startsWith("http") && !policy.fileUrl.startsWith("blob:")) {
+          toast.info("جاري إنشاء رابط التنزيل الآمن للائحة...");
+          const result = await createSignedDownloadUrl("company-documents", policy.fileUrl, {
+            download: safeFileName,
+          });
+          const link = document.createElement("a");
+          link.href = result.signedUrl;
+          link.download = safeFileName;
+          link.target = "_blank";
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          toast.success(`تم بدء تنزيل اللائحة (${policy.title}) بنجاح`);
+          return;
+        }
+        const link = document.createElement("a");
+        link.href = policy.fileUrl;
+        link.download = safeFileName;
+        link.target = "_blank";
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        toast.success(`تم بدء تنزيل اللائحة (${policy.title}) بنجاح`);
+        return;
+      }
+
+      // Fallback: Open isolated A4 printable policy sheet via renderPrintDocument
+      const printWin = window.open("", "_blank", "width=860,height=1100");
+      if (!printWin) {
+        toast.error("يرجى السماح بالنوافذ المنبثقة لفتح وثيقة الطباعة الرسمية A4");
+        return;
+      }
+
+      const container = document.createElement("div");
+      container.className = "policy-sheet";
+
+      const header = document.createElement("div");
+      header.className = "policy-header";
+      const headerRight = document.createElement("div");
+      const orgTitle = document.createElement("h1");
+      orgTitle.textContent = company.legalNameAr || "مدار إكس لحلول رأس المال البشري";
+      const orgMeta = document.createElement("p");
+      orgMeta.textContent = [
+        company.crNumber ? `السجل التجاري: ${company.crNumber}` : "",
+        company.taxNumber ? `الرقم الضريبي: ${company.taxNumber}` : "",
+      ]
+        .filter(Boolean)
+        .join(" • ") || "المملكة العربية السعودية — الإدارة العامة والموارد البشرية";
+      headerRight.appendChild(orgTitle);
+      headerRight.appendChild(orgMeta);
+
+      const headerLeft = document.createElement("div");
+      headerLeft.className = "policy-meta";
+      const verP = document.createElement("p");
+      verP.textContent = `الإصدار: ${policy.version}`;
+      const dateP = document.createElement("p");
+      dateP.textContent = `تاريخ السريان: ${policy.effectiveDate}`;
+      headerLeft.appendChild(verP);
+      headerLeft.appendChild(dateP);
+      header.appendChild(headerRight);
+      header.appendChild(headerLeft);
+
+      const banner = document.createElement("div");
+      banner.className = "policy-banner";
+      const bannerTitle = document.createElement("h2");
+      bannerTitle.textContent = policy.title;
+      banner.appendChild(bannerTitle);
+
+      const detailsGrid = document.createElement("div");
+      detailsGrid.className = "policy-grid";
+      const pairs: Array<[string, string]> = [
+        ["الحالة التنظيمية", policy.status === "active" ? "سارية ومعتمدة" : policy.status === "draft" ? "مسودة" : "قيد المراجعة"],
+        ["الإصدار", policy.version],
+        ["تاريخ السريان", policy.effectiveDate],
+        ["الاعتماد الوزاري", policy.approvedByMinistry ? "معتمدة وفق نظام العمل السعودي" : "سياسة داخلية معتمدة"],
+      ];
+      for (const [label, value] of pairs) {
+        const row = document.createElement("div");
+        const lSpan = document.createElement("span");
+        lSpan.className = "label";
+        lSpan.textContent = `${label}:`;
+        const vSpan = document.createElement("span");
+        vSpan.className = "val";
+        vSpan.textContent = value;
+        row.appendChild(lSpan);
+        row.appendChild(vSpan);
+        detailsGrid.appendChild(row);
+      }
+
+      const bodyBox = document.createElement("div");
+      bodyBox.className = "policy-body";
+      const descP = document.createElement("p");
+      descP.textContent = policy.description;
+      const legalP = document.createElement("p");
+      legalP.textContent =
+        "تُعد هذه الوثيقة نسخة معتمدة من سجل اللوائح والسياسات المؤسسية في نظام Focus HRMS، ويلتزم جميع منسوبي المنشأة بالعمل بموجب أحكامها اعتباراً من تاريخ السريان الموضح أعلاه.";
+      bodyBox.appendChild(descP);
+      bodyBox.appendChild(legalP);
+
+      const footer = document.createElement("div");
+      footer.className = "policy-footer";
+      const sigP = document.createElement("p");
+      sigP.textContent = "إدارة الموارد البشرية والامتثال — Focus HRMS (مدار إكس ERP)";
+      const stamp = document.createElement("span");
+      stamp.className = "stamp";
+      stamp.textContent = "نسخة رسمية معتمدة للطباعة A4";
+      footer.appendChild(sigP);
+      footer.appendChild(stamp);
+
+      container.appendChild(header);
+      container.appendChild(banner);
+      container.appendChild(detailsGrid);
+      container.appendChild(bodyBox);
+      container.appendChild(footer);
+
+      const css = `
+        @page { size: A4; margin: 16mm; }
+        body { font-family: system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif; margin: 0; padding: 24px; background: #fff; color: #0f172a; direction: rtl; }
+        .policy-sheet { max-width: 780px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 12px; padding: 32px; }
+        .policy-header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f172a; padding-bottom: 14px; margin-bottom: 18px; }
+        .policy-header h1 { margin: 0 0 4px 0; font-size: 18px; font-weight: 900; }
+        .policy-header p { margin: 2px 0; font-size: 12px; color: #475569; }
+        .policy-meta { text-align: left; font-family: monospace; font-size: 11px; }
+        .policy-banner { background: #f1f5f9; border-top: 1px solid #cbd5e1; border-bottom: 1px solid #cbd5e1; padding: 12px; text-align: center; margin-bottom: 18px; }
+        .policy-banner h2 { margin: 0; font-size: 16px; font-weight: 800; }
+        .policy-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 20px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; margin-bottom: 18px; font-size: 12px; }
+        .policy-grid div { display: flex; justify-content: space-between; border-bottom: 1px dashed #cbd5e1; padding-bottom: 4px; }
+        .policy-grid .label { color: #64748b; font-weight: 600; }
+        .policy-grid .val { color: #0f172a; font-weight: 700; }
+        .policy-body { font-size: 13px; line-height: 1.9; color: #1e293b; margin-bottom: 24px; }
+        .policy-footer { display: flex; justify-content: space-between; align-items: center; border-top: 2px solid #0f172a; padding-top: 14px; font-size: 11px; color: #475569; }
+        .stamp { border: 2px dashed #059669; color: #059669; padding: 4px 12px; border-radius: 6px; font-weight: 800; }
+        @media print { body { padding: 0; } .policy-sheet { border: none; padding: 8px; } }
+      `;
+
+      renderPrintDocument(printWin.document, {
+        title: buildPrintTitle(policy.title, company.legalNameAr || "Focus HRMS"),
+        css,
+        body: container,
+      });
+      printWin.focus();
+      setTimeout(() => {
+        printWin.print();
+      }, 350);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذر تنزيل أو طباعة اللائحة");
+    }
+  };
+
   // Renew Document
-  const handleRenewDocument = () => {
+  const handleRenewDocument = async () => {
     if (!canManage) {
       toast.error("لا تملك صلاحية تجديد الوثائق");
       return;
@@ -1302,6 +1721,7 @@ export const DocumentVaultView: React.FC = () => {
       return;
     }
 
+    const updatedDocNumber = newRenewalDocNumber.trim() || selectedDocForPreview.docNumber || undefined;
     const isExpiringSoon =
       new Date(newRenewalExpiry).getTime() - new Date().getTime() <
       30 * 24 * 60 * 60 * 1000;
@@ -1323,35 +1743,77 @@ export const DocumentVaultView: React.FC = () => {
       notes: `نسخة سابقة انتهت في ${selectedDocForPreview.expiryDate || "غير محدد"}`,
     };
 
-    const updated = documents.map((d) =>
-      d.id === selectedDocForPreview.id
-        ? {
-            ...d,
-            expiryDate: newRenewalExpiry,
-            status: newStatus,
-            versions: [previousVersion, ...(d.versions || [])],
+    setIsRenewingDoc(true);
+    try {
+      if (isLive) {
+        if (selectedDocForPreview.isCompanyDoc) {
+          const { error } = await (supabase as any)
+            .from("company_documents")
+            .update({
+              expiry_date: newRenewalExpiry,
+              version: updatedDocNumber || selectedDocForPreview.docNumber || "v1.0",
+              status: "active",
+            })
+            .eq("id", selectedDocForPreview.id);
+          if (error) {
+            throw new Error(error.message || "تعذر حفظ تجديد المستند المؤسسي");
           }
-        : d,
-    );
+        } else {
+          const { error } = await (supabase as any)
+            .from("employee_documents")
+            .update({
+              expiry_date: newRenewalExpiry,
+              expires_at: newRenewalExpiry,
+              document_number: updatedDocNumber ?? null,
+              doc_number: updatedDocNumber ?? null,
+              status: "valid",
+            })
+            .eq("id", selectedDocForPreview.id);
+          if (error) {
+            throw new Error(error.message || "تعذر حفظ تجديد الوثيقة في قاعدة البيانات");
+          }
+        }
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: queryKeys.documents.all }),
+          queryClient.invalidateQueries({ queryKey: queryKeys.bootstrap.all }),
+        ]);
+      } else {
+        const updated = documents.map((d) =>
+          d.id === selectedDocForPreview.id
+            ? {
+                ...d,
+                docNumber: updatedDocNumber,
+                expiryDate: newRenewalExpiry,
+                status: newStatus,
+                versions: [previousVersion, ...(d.versions || [])],
+              }
+            : d,
+        );
+        setLocalDocuments(updated);
+      }
 
-    setLocalDocuments(updated);
-    setSelectedDocForPreview({
-      ...selectedDocForPreview,
-      expiryDate: newRenewalExpiry,
-      status: newStatus,
-      versions: [previousVersion, ...(selectedDocForPreview.versions || [])],
-    });
-    setIsRenewModalOpen(false);
-    toast.success(`تم تجديد صلاحية (${selectedDocForPreview.title}) حتى ${newRenewalExpiry} وأرشفة النسخة السابقة بنجاح!`);
+      setSelectedDocForPreview({
+        ...selectedDocForPreview,
+        docNumber: updatedDocNumber,
+        expiryDate: newRenewalExpiry,
+        status: isLive ? "valid" : newStatus,
+        versions: [previousVersion, ...(selectedDocForPreview.versions || [])],
+      });
+      setIsRenewModalOpen(false);
+      toast.success(`تم تجديد صلاحية (${selectedDocForPreview.title}) حتى ${newRenewalExpiry} وحفظ التحديث بنجاح!`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذر حفظ تجديد الوثيقة");
+    } finally {
+      setIsRenewingDoc(false);
+    }
   };
 
   // Submit Document Request
-  const handleCreateDocumentRequest = () => {
+  const handleCreateDocumentRequest = async () => {
     if (!canManage) {
       toast.error("لا تملك صلاحية إرسال طلبات استيفاء الوثائق");
       return;
     }
-    if (isLive) return;
     if (!newRequest.documentTitle.trim()) {
       toast.error("يرجى إدخال مسمى الوثيقة المطلوبة");
       return;
@@ -1362,28 +1824,102 @@ export const DocumentVaultView: React.FC = () => {
       return;
     }
 
-    const reqItem: DocumentRequest = {
-      id: `req-${Date.now()}`,
-      employeeId: emp.id,
-      employeeName: `${emp.firstNameAr} ${emp.lastNameAr}`,
-      documentTitle: newRequest.documentTitle,
-      category: newRequest.category,
-      dueDate: newRequest.dueDate,
-      requestedAt: new Date().toISOString().split("T")[0],
-      status: "pending",
-      notes: newRequest.notes,
-    };
+    const formattedReason = newRequest.notes.trim()
+      ? `${newRequest.documentTitle.trim()} — ${newRequest.notes.trim()}`
+      : newRequest.documentTitle.trim();
 
-    setDocumentRequests([reqItem, ...documentRequests]);
-    toast.success(`تم إرسال طلب استيفاء (${newRequest.documentTitle}) للموظف (${emp.firstNameAr}) بنجاح!`);
-    setIsRequestDocModalOpen(false);
-    setNewRequest({
-      employeeId: employees[0]?.id || "",
-      documentTitle: "",
-      category: "iqama_id",
-      dueDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
-      notes: "",
-    });
+    setIsSubmittingDocRequest(true);
+    try {
+      if (isLive) {
+        const { data: authData } = await supabase.auth.getUser();
+        const createdBy = authData.user?.id ?? null;
+
+        const { error } = await (supabase as any).from("requests").insert({
+          type: "document",
+          employee_id: emp.id,
+          reason: formattedReason,
+          status: "pending",
+          created_by: createdBy,
+          end_date: newRequest.dueDate || null,
+        });
+        if (error) {
+          throw new Error(error.message || "تعذر حفظ طلب استيفاء الوثيقة في قاعدة البيانات");
+        }
+
+        // Best-effort employee notification (non-blocking if RLS restricts direct notification insert)
+        try {
+          const targetUserId = (emp as { userId?: string }).userId;
+          if (targetUserId) {
+            await (supabase as any).from("notifications").insert({
+              user_id: targetUserId,
+              title: `طلب استيفاء وثيقة: ${newRequest.documentTitle.trim()}`,
+              body: `يرجى رفع الوثيقة المطلوبة قبل تاريخ ${newRequest.dueDate || "أقرب وقت"}.`,
+              category: "documents",
+              is_read: false,
+            });
+          }
+        } catch {
+          // Notification delivery is optional and must not fail the persisted request
+        }
+
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: queryKeys.documents.all }),
+          queryClient.invalidateQueries({ queryKey: queryKeys.workflow.all }),
+          queryClient.invalidateQueries({ queryKey: queryKeys.bootstrap.all }),
+        ]);
+        await refetchLiveDocRequests();
+      } else {
+        const reqItem: DocumentRequest = {
+          id: `req-${Date.now()}`,
+          employeeId: emp.id,
+          employeeName: `${emp.firstNameAr} ${emp.lastNameAr}`,
+          documentTitle: newRequest.documentTitle,
+          category: newRequest.category,
+          dueDate: newRequest.dueDate,
+          requestedAt: new Date().toISOString().split("T")[0],
+          status: "pending",
+          notes: newRequest.notes,
+        };
+        setDocumentRequests([reqItem, ...documentRequests]);
+      }
+
+      toast.success(`تم إرسال طلب استيفاء (${newRequest.documentTitle}) للموظف (${emp.firstNameAr}) بنجاح!`);
+      setIsRequestDocModalOpen(false);
+      setNewRequest({
+        employeeId: employees[0]?.id || "",
+        documentTitle: "",
+        category: "iqama_id",
+        dueDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
+        notes: "",
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذر إرسال طلب استيفاء الوثيقة");
+    } finally {
+      setIsSubmittingDocRequest(false);
+    }
+  };
+
+  // Send Follow-up Reminder for Document Request
+  const handleSendRequestReminder = async (req: DocumentRequest) => {
+    if (!canManage) return;
+    if (isLive) {
+      try {
+        const reminderNote = `تم إرسال تذكير بتاريخ ${new Date().toISOString().slice(0, 10)}`;
+        const { error } = await (supabase as any)
+          .from("requests")
+          .update({ decision_note: reminderNote })
+          .eq("id", req.id);
+        if (error) {
+          throw new Error(error.message || "تعذر تسجيل التذكير");
+        }
+        await refetchLiveDocRequests();
+        toast.success(`تم تسجيل وإرسال تذكير عاجل للموظف (${req.employeeName}) بنجاح!`);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "تعذر إرسال التذكير");
+      }
+      return;
+    }
+    toast.success(`تم إرسال تذكير عاجل للموظف (${req.employeeName}) بنجاح!`);
   };
 
   const openOfficialGenerator = (type: DocType) => {
@@ -1442,8 +1978,6 @@ export const DocumentVaultView: React.FC = () => {
           {canManage && (
             <>
               <Button
-                disabled={isLive}
-                title={isLive ? "إرسال طلبات الاستيفاء غير متاح حاليًا" : undefined}
                 onClick={() => setIsRequestDocModalOpen(true)}
                 variant="outline"
                 size="sm"
@@ -1620,7 +2154,7 @@ export const DocumentVaultView: React.FC = () => {
             }`}
           >
             <BookOpen className="h-4 w-4" />
-            اللوائح والسياسات المؤسسية ({companyPolicies.length})
+            اللوائح والسياسات المؤسسية ({displayedPolicies.length})
           </button>
         </nav>
       </div>
@@ -2018,13 +2552,26 @@ export const DocumentVaultView: React.FC = () => {
                         <Printer className="h-3.5 w-3.5" />
                       </Button>
 
+                      {canManage && !doc.isCompanyDoc && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openEditDocModal(doc)}
+                          className="rounded-full text-xs font-bold h-8 w-8 p-0 border-border/80 hover:bg-secondary"
+                          title="تعديل بيانات الوثيقة"
+                        >
+                          <Edit3 className="h-3.5 w-3.5 text-primary" />
+                        </Button>
+                      )}
+
                       {canManage && (
                         <Button
                           size="sm"
                           variant="outline"
                           onClick={() => {
                             setSelectedDocForPreview(doc);
-                            setNewRenewalExpiry("2027-12-31");
+                            setNewRenewalExpiry(doc.expiryDate || "2027-12-31");
+                            setNewRenewalDocNumber(doc.docNumber || "");
                             setIsRenewModalOpen(true);
                           }}
                           className="rounded-full text-xs font-bold h-8 w-8 p-0 border-border/80 hover:bg-secondary"
@@ -2220,13 +2767,25 @@ export const DocumentVaultView: React.FC = () => {
                               >
                                 <Printer className="h-4 w-4" />
                               </Button>
+                              {canManage && !doc.isCompanyDoc && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={() => openEditDocModal(doc)}
+                                  className="h-8 w-8 rounded-full text-primary hover:bg-secondary"
+                                  title="تعديل بيانات الوثيقة"
+                                >
+                                  <Edit3 className="h-4 w-4" />
+                                </Button>
+                              )}
                               {canManage && (
                                 <Button
                                   variant="ghost"
                                   size="icon"
                                   onClick={() => {
                                     setSelectedDocForPreview(doc);
-                                    setNewRenewalExpiry("2027-12-31");
+                                    setNewRenewalExpiry(doc.expiryDate || "2027-12-31");
+                                    setNewRenewalDocNumber(doc.docNumber || "");
                                     setIsRenewModalOpen(true);
                                   }}
                                   className="h-8 w-8 rounded-full text-primary hover:bg-secondary"
@@ -2494,15 +3053,13 @@ export const DocumentVaultView: React.FC = () => {
             </div>
           </div>
 
-          {isLive ? <p className="rounded-xl border p-4 text-sm" role="status">
-            إرسال طلبات استيفاء الوثائق والتذكيرات غير متاح حاليًا. يمكنك مراجعة الوثائق المرفوعة أعلاه.
-          </p> : (
+          {/* Section B: Follow-up on Document Requests Sent to Employees */}
           <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
             <div className="flex items-center justify-between border-b border-border/60 pb-3">
               <div>
                 <h2 className="text-base font-black text-foreground flex items-center gap-2">
                   <Send className="h-5 w-5 text-primary" />
-                  متابعة طلبات استيفاء الوثائق المرسلة للموظفين ({documentRequests.length})
+                  متابعة طلبات استيفاء الوثائق المرسلة للموظفين ({activeDocumentRequests.length})
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   تتبع مهام رفع المستندات المفقودة أو المجددة والمواعيد النهائية المحددة للموظفين
@@ -2521,6 +3078,15 @@ export const DocumentVaultView: React.FC = () => {
               )}
             </div>
 
+            {isLive && isLiveDocRequestsLoading ? (
+              <div className="py-10 text-center text-xs text-muted-foreground font-medium">
+                جاري تحميل طلبات استيفاء الوثائق...
+              </div>
+            ) : activeDocumentRequests.length === 0 ? (
+              <div className="py-10 text-center text-xs text-muted-foreground font-medium">
+                لا توجد طلبات استيفاء وثائق معلقة حالياً.
+              </div>
+            ) : (
             <div className="overflow-x-auto rounded-2xl border border-border/60">
               <table className="w-full text-xs">
                 <thead className="bg-muted/40 font-bold text-muted-foreground border-b border-border/60">
@@ -2534,7 +3100,7 @@ export const DocumentVaultView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
-                  {documentRequests.map((req) => (
+                  {activeDocumentRequests.map((req) => (
                     <tr key={req.id} className="hover:bg-muted/20 transition-colors">
                       <td className="py-3 px-4 font-bold text-foreground">{req.employeeName}</td>
                       <td className="py-3 px-4">
@@ -2566,7 +3132,7 @@ export const DocumentVaultView: React.FC = () => {
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => toast.success(`تم إرسال تذكير عاجل للموظف (${req.employeeName}) بنجاح!`)}
+                            onClick={() => void handleSendRequestReminder(req)}
                             className="rounded-full text-xs font-bold gap-1 border-border/80 hover:bg-secondary h-8 px-3"
                           >
                             <Send className="h-3 w-3 text-primary" />
@@ -2581,7 +3147,8 @@ export const DocumentVaultView: React.FC = () => {
                 </tbody>
               </table>
             </div>
-          </div>)}
+            )}
+          </div>
         </div>
       )}
 
@@ -2647,7 +3214,8 @@ export const DocumentVaultView: React.FC = () => {
                               size="sm"
                               onClick={() => {
                                 setSelectedDocForPreview(doc);
-                                setNewRenewalExpiry("2027-12-31");
+                                setNewRenewalExpiry(doc.expiryDate || "2027-12-31");
+                                setNewRenewalDocNumber(doc.docNumber || "");
                                 setIsRenewModalOpen(true);
                               }}
                               className="rounded-full text-xs font-bold gap-1 bg-primary hover:bg-primary/90 text-primary-foreground h-8 px-3.5 shadow-xs"
@@ -2683,45 +3251,81 @@ export const DocumentVaultView: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {companyPolicies.map((policy) => (
-              <div
-                key={policy.id}
-                className="rounded-3xl border border-border/80 bg-card p-5 shadow-xs space-y-3 flex flex-col justify-between hover:border-primary/50 transition-all"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Badge variant="secondary" className="rounded-full font-mono text-[10px] font-bold">
-                      {policy.version}
-                    </Badge>
-                    {policy.approvedByMinistry && (
-                      <Badge className="bg-emerald-500/10 text-emerald-700 border-emerald-200 text-[10px] font-bold rounded-full">
-                        ✓ معتمدة من وزارة الموارد البشرية
+          {isLive && isLiveCompanyDocsLoading && displayedPolicies.length === 0 ? (
+            <div className="py-12 text-center space-y-2 text-xs text-muted-foreground">
+              <RefreshCw className="h-6 w-6 animate-spin text-primary mx-auto" />
+              <p className="font-bold">جاري تحميل لوائح وسياسات المنشأة المعتمدة...</p>
+            </div>
+          ) : displayedPolicies.length === 0 ? (
+            <div className="py-12 px-4 rounded-3xl border border-dashed border-border bg-muted/20 text-center space-y-3">
+              <BookOpen className="h-10 w-10 text-muted-foreground/50 mx-auto" />
+              <h3 className="font-bold text-sm text-foreground">لا توجد لوائح أو سياسات مؤسسية مرفوعة حالياً</h3>
+              <p className="text-xs text-muted-foreground max-w-md mx-auto">
+                قم برفع لائحة تنظيم العمل أو السياسات الداخلية المعتمدة للمنشأة لإتاحتها للموظفين وللطباعة الرسمية.
+              </p>
+              {canManage && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setNewDoc((prev) => ({
+                      ...prev,
+                      employeeId: "company-hq",
+                      category: "policy",
+                    }));
+                    setIsUploadModalOpen(true);
+                  }}
+                  className="rounded-full text-xs font-bold gap-1.5"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  رفع لائحة أو سياسة جديدة
+                </Button>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {displayedPolicies.map((policy) => (
+                <div
+                  key={policy.id}
+                  className="rounded-3xl border border-border/80 bg-card p-5 shadow-xs space-y-3 flex flex-col justify-between hover:border-primary/50 transition-all"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <Badge variant="secondary" className="rounded-full font-mono text-[10px] font-bold">
+                        {policy.version}
                       </Badge>
-                    )}
+                      {policy.approvedByMinistry && (
+                        <Badge className="bg-emerald-500/10 text-emerald-700 border-emerald-200 text-[10px] font-bold rounded-full">
+                          ✓ معتمدة من وزارة الموارد البشرية
+                        </Badge>
+                      )}
+                    </div>
+
+                    <h3 className="font-black text-sm text-foreground">{policy.title}</h3>
+                    <p className="text-xs text-muted-foreground leading-5">{policy.description}</p>
                   </div>
 
-                  <h3 className="font-black text-sm text-foreground">{policy.title}</h3>
-                  <p className="text-xs text-muted-foreground leading-5">{policy.description}</p>
+                  <div className="pt-2 border-t border-border/60 flex items-center justify-between text-xs">
+                    <span className="font-mono text-muted-foreground text-[11px]">
+                      سارية من: {policy.effectiveDate} • {policy.fileSize}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleDownloadOrPrintPolicy(policy)}
+                      className="rounded-full text-xs font-bold gap-1 border-border/80 hover:bg-secondary h-8 px-3.5"
+                    >
+                      {policy.fileId || policy.fileUrl ? (
+                        <Download className="h-3.5 w-3.5 text-primary" />
+                      ) : (
+                        <Printer className="h-3.5 w-3.5 text-primary" />
+                      )}
+                      تحميل اللائحة PDF
+                    </Button>
+                  </div>
                 </div>
-
-                <div className="pt-2 border-t border-border/60 flex items-center justify-between text-xs">
-                  <span className="font-mono text-muted-foreground text-[11px]">
-                    سارية من: {policy.effectiveDate} • {policy.fileSize}
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => toast.success(`جارٍ تحميل وثيقة: ${policy.title}`)}
-                    className="rounded-full text-xs font-bold gap-1 border-border/80 hover:bg-secondary h-8 px-3.5"
-                  >
-                    <Download className="h-3.5 w-3.5 text-primary" />
-                    تحميل اللائحة PDF
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -2905,12 +3509,24 @@ export const DocumentVaultView: React.FC = () => {
             </div>
 
             <DialogFooter className="flex flex-wrap gap-2 mt-2">
+              {canManage && !selectedDocForPreview.isCompanyDoc && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => openEditDocModal(selectedDocForPreview)}
+                  className="text-xs font-bold gap-1.5 rounded-full border-border/80 h-9"
+                >
+                  <Edit3 className="h-3.5 w-3.5 text-primary" />
+                  تعديل البيانات
+                </Button>
+              )}
               {canManage && (
                 <Button
                   size="sm"
                   variant="outline"
                   onClick={() => {
-                    setNewRenewalExpiry("2027-12-31");
+                    setNewRenewalExpiry(selectedDocForPreview.expiryDate || "2027-12-31");
+                    setNewRenewalDocNumber(selectedDocForPreview.docNumber || "");
                     setIsRenewModalOpen(true);
                   }}
                   className="text-xs font-bold gap-1.5 rounded-full border-border/80 h-9"
@@ -2964,15 +3580,28 @@ export const DocumentVaultView: React.FC = () => {
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
               />
             </div>
+            <div className="space-y-1.5">
+              <label className="font-bold">
+                {selectedDocForPreview?.isCompanyDoc ? "رقم الإصدار الجديد" : "رقم الوثيقة المحدّث"}
+              </label>
+              <input
+                type="text"
+                value={newRenewalDocNumber}
+                onChange={(e) => setNewRenewalDocNumber(e.target.value)}
+                placeholder={selectedDocForPreview?.docNumber || "أدخل رقم الوثيقة الجديد (اختياري)"}
+                className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+            </div>
           </div>
 
           <DialogFooter className="mt-2">
             <Button
               size="sm"
-              onClick={handleRenewDocument}
+              disabled={isRenewingDoc}
+              onClick={() => void handleRenewDocument()}
               className="w-full rounded-full text-xs font-bold bg-primary hover:bg-primary/90 text-primary-foreground h-9 shadow-xs"
             >
-              حفظ التجديد وتحديث السجل
+              {isRenewingDoc ? "جاري حفظ التجديد..." : "حفظ التجديد وتحديث السجل"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -3043,10 +3672,11 @@ export const DocumentVaultView: React.FC = () => {
           <DialogFooter className="mt-2">
             <Button
               size="sm"
-              onClick={handleCreateDocumentRequest}
+              disabled={isSubmittingDocRequest}
+              onClick={() => void handleCreateDocumentRequest()}
               className="w-full rounded-full text-xs font-bold bg-primary hover:bg-primary/90 text-primary-foreground h-9 shadow-xs"
             >
-              إرسال الطلب والتنبيه للموظف
+              {isSubmittingDocRequest ? "جاري حفظ وإرسال الطلب..." : "إرسال الطلب والتنبيه للموظف"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -3189,7 +3819,12 @@ export const DocumentVaultView: React.FC = () => {
                   }
                   className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 font-semibold"
                 >
-                  {newDoc.employeeId === "company-hq" ? <option value="company">مستندات وسجلات الشركة</option> : <>
+                  {newDoc.employeeId === "company-hq" ? (
+                    <>
+                      <option value="company">مستندات وسجلات الشركة</option>
+                      <option value="policy">لوائح وسياسات المنشأة</option>
+                    </>
+                  ) : <>
                   <option value="iqama_id">هوية وطنية / إقامة</option>
                   <option value="passport">جواز سفر</option>
                   <option value="contract">عقد عمل موثق (قوى)</option>
@@ -3347,6 +3982,97 @@ export const DocumentVaultView: React.FC = () => {
           companyTaxNo={company.taxNumber}
         />
       )}
+
+      {/* MODAL 7: Edit Employee Document Metadata */}
+      <Dialog
+        open={canManage && Boolean(editingDoc)}
+        onOpenChange={(open) => !open && setEditingDoc(null)}
+      >
+        <DialogContent className="max-w-md rounded-3xl p-6">
+          <DialogHeader>
+            <DialogTitle className="text-base font-black flex items-center gap-2">
+              <Edit3 className="h-5 w-5 text-primary" />
+              تعديل بيانات الوثيقة
+            </DialogTitle>
+            <DialogDescription className="text-xs font-medium">
+              {editingDoc ? `${editingDoc.title} — ${editingDoc.employeeName}` : "تحديث البيانات الوصفية لوثيقة الموظف"}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 text-xs py-2">
+            <div className="space-y-1.5">
+              <label className="font-bold">رقم الوثيقة / المرجع</label>
+              <input
+                type="text"
+                value={editDocForm.documentNumber}
+                onChange={(e) =>
+                  setEditDocForm((prev) => ({ ...prev, documentNumber: e.target.value }))
+                }
+                placeholder="مثال: 24XXXXXXXX"
+                className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1.5">
+                <label className="font-bold">تاريخ الإصدار</label>
+                <input
+                  type="date"
+                  value={editDocForm.issueDate}
+                  onChange={(e) =>
+                    setEditDocForm((prev) => ({ ...prev, issueDate: e.target.value }))
+                  }
+                  className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold">تاريخ الانتهاء</label>
+                <input
+                  type="date"
+                  value={editDocForm.expiryDate}
+                  onChange={(e) =>
+                    setEditDocForm((prev) => ({ ...prev, expiryDate: e.target.value }))
+                  }
+                  className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-bold">ملاحظات الوثيقة</label>
+              <textarea
+                rows={3}
+                value={editDocForm.notes}
+                onChange={(e) =>
+                  setEditDocForm((prev) => ({ ...prev, notes: e.target.value }))
+                }
+                placeholder="ملاحظات إضافية حول الوثيقة أو حالة المطابقة..."
+                className="w-full rounded-2xl border border-border/80 bg-muted/40 p-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="flex gap-2 mt-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setEditingDoc(null)}
+              className="rounded-full text-xs font-bold h-9 px-4"
+            >
+              إلغاء
+            </Button>
+            <Button
+              size="sm"
+              disabled={isSavingEditDoc}
+              onClick={() => void handleSaveEditDocument()}
+              className="flex-1 rounded-full text-xs font-bold bg-primary hover:bg-primary/90 text-primary-foreground h-9 shadow-xs"
+            >
+              {isSavingEditDoc ? "جاري حفظ التعديلات..." : "حفظ التعديلات"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* SIDE DRAWER: Full Document Side Preview & Isolated Print Panel */}
       {sidePrintDoc && (

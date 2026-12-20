@@ -1,5 +1,5 @@
 import { useBootstrapData } from "../../lib/domains/bootstrap/use-bootstrap";
-import { isValidTimezone } from "../../lib/utils/timezone-dates";
+import { getCompanyMonthBoundaries, isValidTimezone } from "../../lib/utils/timezone-dates";
 import { attendanceLabel, attendanceLabels, attendanceMonth } from "./attendance-display";
 import React, { useState, useMemo } from "react";
 import { useNavigate } from "@tanstack/react-router";
@@ -21,6 +21,7 @@ import {
   useAttendanceRecords,
   useAttendanceSummary,
   useAttendancePeriods,
+  useAttendancePolicies,
   useAttendanceMutations,
   useOvertimeRecords,
   useAttendanceCorrections,
@@ -48,6 +49,8 @@ import {
   UserCheck,
   Lock,
   Settings,
+  ChevronRight,
+  ChevronLeft,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -78,11 +81,40 @@ export const AttendanceView: React.FC = () => {
     isSaving,
   } = useApp();
 
-  const { records: liveAttendanceRecords, isLoading: recordsLoading, isError: recordsError, refetch: retryRecords } = useAttendanceRecords();
+  const currentMonthKey = attendanceMonth(companyTz).to.slice(0, 7);
+  const [timesheetMonth, setTimesheetMonth] = useState<string>(() => currentMonthKey);
+
+  const timesheetRange = useMemo(() => {
+    if (!timesheetMonth || !/^\d{4}-\d{2}$/.test(timesheetMonth)) return undefined;
+    const [yearPart, monthPart] = timesheetMonth.split("-");
+    const y = Number(yearPart);
+    const m = Number(monthPart);
+    if (!Number.isInteger(y) || !Number.isInteger(m) || m < 1 || m > 12) return undefined;
+    const { startDate, endDate } = getCompanyMonthBoundaries(y, m, companyTz);
+    return { fromDate: startDate, toDate: endDate };
+  }, [timesheetMonth, companyTz]);
+
+  const stepTimesheetMonth = (delta: number) => {
+    const base = /^\d{4}-\d{2}$/.test(timesheetMonth) ? timesheetMonth : currentMonthKey;
+    const [yStr, mStr] = base.split("-");
+    let y = Number(yStr);
+    let m = Number(mStr) + delta;
+    if (m < 1) {
+      m = 12;
+      y -= 1;
+    } else if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+    setTimesheetMonth(`${y}-${String(m).padStart(2, "0")}`);
+  };
+
+  const { records: liveAttendanceRecords, isLoading: recordsLoading, isError: recordsError, refetch: retryRecords } = useAttendanceRecords(timesheetRange);
   const { overtimeRecords } = useOvertimeRecords();
   const { attendanceCorrections } = useAttendanceCorrections();
   const { summary: attendanceSummary } = useAttendanceSummary(attendanceMonth(companyTz).to);
   const { periods: attendancePeriods } = useAttendancePeriods();
+  const { policy: activeAttendancePolicy } = useAttendancePolicies();
   const attendanceMutations = useAttendanceMutations();
   const effectiveRecords = liveAttendanceRecords;
 
@@ -121,7 +153,22 @@ export const AttendanceView: React.FC = () => {
     [employees, otEmpId],
   );
 
-  const otMultiplier = otRateType === "regular_150" ? 1.5 : 2.0;
+  const regularOtMultiplier =
+    typeof activeAttendancePolicy?.overtimeRegularMultiplier === "number" &&
+    Number.isFinite(activeAttendancePolicy.overtimeRegularMultiplier) &&
+    activeAttendancePolicy.overtimeRegularMultiplier > 0
+      ? activeAttendancePolicy.overtimeRegularMultiplier
+      : 1.5;
+
+  const holidayOtMultiplier =
+    typeof activeAttendancePolicy?.overtimeHolidayMultiplier === "number" &&
+    Number.isFinite(activeAttendancePolicy.overtimeHolidayMultiplier) &&
+    activeAttendancePolicy.overtimeHolidayMultiplier > 0
+      ? activeAttendancePolicy.overtimeHolidayMultiplier
+      : 2.0;
+
+  const otMultiplier =
+    otRateType === "regular_150" ? regularOtMultiplier : holidayOtMultiplier;
 
   // Filtered Attendance Records
   const filteredRecords = useMemo(() => {
@@ -135,9 +182,14 @@ export const AttendanceView: React.FC = () => {
 
       const matchesDept = deptFilter === "all" || rec.departmentName === deptFilter;
 
-      return matchesSearch && matchesStatus && matchesDept;
+      const matchesMonth =
+        !timesheetRange ||
+        !rec.workDate ||
+        (rec.workDate >= timesheetRange.fromDate && rec.workDate <= timesheetRange.toDate);
+
+      return matchesSearch && matchesStatus && matchesDept && matchesMonth;
     });
-  }, [effectiveRecords, searchTerm, statusFilter, deptFilter]);
+  }, [effectiveRecords, searchTerm, statusFilter, deptFilter, timesheetRange]);
 
   // Unique departments for filter dropdown
   const uniqueDepartments = useMemo(() => {
@@ -171,9 +223,12 @@ export const AttendanceView: React.FC = () => {
   );
 
   const activeSyncPeriodMonth = useMemo(() => {
+    if (timesheetMonth && /^\d{4}-\d{2}$/.test(timesheetMonth)) {
+      return timesheetMonth;
+    }
     const to = attendanceMonth(companyTz).to;
     return to ? to.slice(0, 7) : new Date().toISOString().slice(0, 7);
-  }, [companyTz]);
+  }, [timesheetMonth, companyTz]);
 
   const bridgeAttendanceRecords = useMemo(
     () =>
@@ -294,7 +349,7 @@ export const AttendanceView: React.FC = () => {
       "السياج الجغرافي": r.geofenceValid == null ? "—" : r.geofenceValid ? "داخل المقر" : "خارج النطاق",
       الحالة: attendanceLabel(r.status),
     }));
-    exportToCSV(`Attendance_Report_${attendanceMonth(companyTz).to}`, data);
+    exportToCSV(`Attendance_Report_${timesheetMonth || attendanceMonth(companyTz).to}`, data);
   };
 
   const handleSubmitCorrection = async () => {
@@ -723,6 +778,48 @@ export const AttendanceView: React.FC = () => {
                   ))}
                 </div>
 
+                {/* Month / Date Range Selector */}
+                <div className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-muted/40 px-1.5 h-9">
+                  <button
+                    type="button"
+                    onClick={() => stepTimesheetMonth(-1)}
+                    title="الشهر السابق"
+                    aria-label="الشهر السابق"
+                    className="h-7 w-7 rounded-full inline-flex items-center justify-center text-muted-foreground hover:bg-card hover:text-foreground transition-colors cursor-pointer"
+                  >
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                  <div className="inline-flex items-center gap-1.5 px-1">
+                    <Calendar className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <input
+                      type="month"
+                      value={timesheetMonth}
+                      onChange={(e) => setTimesheetMonth(e.target.value)}
+                      data-testid="timesheet-month-filter"
+                      aria-label="تصفية سجل الدوام حسب الشهر"
+                      className="bg-transparent text-xs font-mono font-bold text-foreground focus:outline-none cursor-pointer"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => stepTimesheetMonth(1)}
+                    title="الشهر التالي"
+                    aria-label="الشهر التالي"
+                    className="h-7 w-7 rounded-full inline-flex items-center justify-center text-muted-foreground hover:bg-card hover:text-foreground transition-colors cursor-pointer"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                  </button>
+                  {timesheetMonth !== currentMonthKey && (
+                    <button
+                      type="button"
+                      onClick={() => setTimesheetMonth(currentMonthKey)}
+                      className="px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-bold hover:bg-primary/20 transition-colors cursor-pointer"
+                    >
+                      الشهر الحالي
+                    </button>
+                  )}
+                </div>
+
                 {/* Department Filter */}
                 <select
                   value={deptFilter}
@@ -793,6 +890,7 @@ export const AttendanceView: React.FC = () => {
                         </button>
                         <span className="text-[10px] text-muted-foreground font-mono">
                           {rec.employeeNo} • {rec.departmentName}
+                          {rec.workDate ? ` • ${rec.workDate}` : ""}
                         </span>
                       </td>
                       <td className="py-3 px-4">
@@ -1000,7 +1098,8 @@ export const AttendanceView: React.FC = () => {
                               : "bg-purple-500/10 text-purple-700 border-purple-300"
                           }`}
                         >
-                          {ot.rateMultiplier === 1.5 ? "150% (دوام عادي)" : "200% (عطلة/عيد)"}
+                          {Math.round(ot.rateMultiplier * 100)}% (
+                          {ot.rateType === "regular_150" ? "دوام عادي" : "عطلة/عيد"})
                         </Badge>
                       </td>
                       <td className="py-3 px-4 text-center font-mono text-[11px] text-muted-foreground">
@@ -1379,8 +1478,12 @@ export const AttendanceView: React.FC = () => {
                   onChange={(e) => setOtRateType(e.target.value as any)}
                   className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                 >
-                  <option value="regular_150">يوم عمل عادي (معدل 150%)</option>
-                  <option value="holiday_200">عطلة أسبوعية أو رسمية (معدل 200%)</option>
+                  <option value="regular_150">
+                    يوم عمل عادي (معدل {Math.round(regularOtMultiplier * 100)}% — {regularOtMultiplier}x)
+                  </option>
+                  <option value="holiday_200">
+                    عطلة أسبوعية أو رسمية (معدل {Math.round(holidayOtMultiplier * 100)}% — {holidayOtMultiplier}x)
+                  </option>
                 </select>
               </div>
             </div>
@@ -1430,6 +1533,12 @@ export const AttendanceView: React.FC = () => {
                   {otMultiplier}x ({otRateType === "regular_150" ? "يوم عمل عادي" : "عطلة / عيد"})
                 </span>
               </div>
+              {activeAttendancePolicy?.nameAr && (
+                <div className="flex justify-between items-center text-xs">
+                  <span className="text-muted-foreground">السياسة المطبقة:</span>
+                  <span className="font-bold text-primary">{activeAttendancePolicy.nameAr}</span>
+                </div>
+              )}
               <div className="flex justify-between items-center text-xs pt-1.5 border-t border-border/60">
                 <span className="text-muted-foreground text-[11px]">
                   * يتم احتساب وتأكيد المقابل المالي النهائي آلياً ضمن محرك مسير الرواتب بناءً على بنود عقد الموظف وسجل الأجور.

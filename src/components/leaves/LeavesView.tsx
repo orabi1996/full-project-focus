@@ -22,6 +22,9 @@ import {
   Trash2,
   AlertTriangle,
   Loader2,
+  XCircle,
+  ChevronRight,
+  ChevronLeft,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -220,11 +223,49 @@ export const LeavesView: React.FC = () => {
   const hasValidTimezone = isValidTimezone(companyTz);
   const currentYear = getCompanyYear(companyTz);
   const currentMonth = getCompanyMonth(companyTz);
+  const [calendarYear, setCalendarYear] = useState<number>(() => currentYear);
+  const [calendarMonth, setCalendarMonth] = useState<number>(() => currentMonth);
   const { startDate: startOfMonth, endDate: endOfMonth } = getCompanyMonthBoundaries(
-    currentYear,
-    currentMonth,
+    calendarYear,
+    calendarMonth,
     companyTz,
   );
+
+  const ARABIC_MONTH_NAMES = [
+    "يناير",
+    "فبراير",
+    "مارس",
+    "أبريل",
+    "مايو",
+    "يونيو",
+    "يوليو",
+    "أغسطس",
+    "سبتمبر",
+    "أكتوبر",
+    "نوفمبر",
+    "ديسمبر",
+  ];
+  const isCurrentCalendarMonth = calendarYear === currentYear && calendarMonth === currentMonth;
+  const handlePrevCalendarMonth = () => {
+    if (calendarMonth === 1) {
+      setCalendarMonth(12);
+      setCalendarYear((y) => y - 1);
+    } else {
+      setCalendarMonth((m) => m - 1);
+    }
+  };
+  const handleNextCalendarMonth = () => {
+    if (calendarMonth === 12) {
+      setCalendarMonth(1);
+      setCalendarYear((y) => y + 1);
+    } else {
+      setCalendarMonth((m) => m + 1);
+    }
+  };
+  const handleResetCalendarMonth = () => {
+    setCalendarYear(currentYear);
+    setCalendarMonth(currentMonth);
+  };
 
   const canManage = canManageModule(currentRole, "leaves");
 
@@ -325,6 +366,7 @@ export const LeavesView: React.FC = () => {
   const {
     applyLeave,
     resubmitLeave,
+    decideLeave,
     addLeaveType,
     updateLeaveType,
     archiveLeaveType,
@@ -340,6 +382,26 @@ export const LeavesView: React.FC = () => {
   const [archivingLeaveType, setArchivingLeaveType] = useState<LeaveTypePolicy | null>(null);
   const [isArchivingType, setIsArchivingType] = useState(false);
   const [isDeduplicatingTypes, setIsDeduplicatingTypes] = useState(false);
+  const [withdrawingRequest, setWithdrawingRequest] = useState<ServiceRequest | null>(null);
+  const [isWithdrawingRequest, setIsWithdrawingRequest] = useState(false);
+
+  const handleConfirmWithdrawRequest = async () => {
+    if (!withdrawingRequest || isWithdrawingRequest) return;
+    setIsWithdrawingRequest(true);
+    try {
+      const ok = await decideLeave(
+        withdrawingRequest.id,
+        "withdrawn",
+        "تم سحب الطلب من قبل الموظف",
+      );
+      if (ok) {
+        setWithdrawingRequest(null);
+        void retryLeaveHistory();
+      }
+    } finally {
+      setIsWithdrawingRequest(false);
+    }
+  };
 
   const duplicateCount = useMemo(() => {
     const counts = new Map<string, number>();
@@ -1175,17 +1237,23 @@ export const LeavesView: React.FC = () => {
                   const statusColors: Record<string, string> = {
                     approved: "bg-emerald-500/10 text-emerald-700 border-emerald-200",
                     pending: "bg-amber-500/10 text-amber-700 border-amber-200",
+                    pending_approval: "bg-amber-500/10 text-amber-700 border-amber-200",
                     returned: "bg-rose-500/10 text-rose-700 border-rose-200",
                     rejected: "bg-destructive/10 text-destructive border-destructive/20",
                     cancelled: "bg-muted text-muted-foreground border-border",
+                    withdrawn: "bg-muted text-muted-foreground border-border",
                   };
                   const statusLabels: Record<string, string> = {
                     approved: "معتمد",
                     pending: "قيد الاعتماد",
+                    pending_approval: "قيد الاعتماد",
                     returned: "معاد للتعديل",
                     rejected: "مرفوض",
                     cancelled: "ملغي",
+                    withdrawn: "تم سحبه",
                   };
+                  const canWithdraw =
+                    req.status === "pending" || req.status === "pending_approval";
 
                   return (
                     <div
@@ -1202,7 +1270,7 @@ export const LeavesView: React.FC = () => {
                             {String(req.payload?.leaveTypeName || "إجازة")}
                           </span>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <Badge
                             variant="outline"
                             className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
@@ -1211,6 +1279,19 @@ export const LeavesView: React.FC = () => {
                           >
                             {statusLabels[req.status] || req.status}
                           </Badge>
+                          {canWithdraw && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              data-testid="leave-withdraw-btn"
+                              onClick={() => setWithdrawingRequest(req)}
+                              className="rounded-full text-[11px] font-bold h-7 px-3 border-rose-300/80 bg-rose-500/5 text-rose-700 hover:bg-rose-500/15 hover:text-rose-800 gap-1 cursor-pointer"
+                            >
+                              <XCircle className="h-3 w-3" />
+                              إلغاء / سحب الطلب
+                            </Button>
+                          )}
                           {req.status === "returned" && (
                             <Button
                               size="sm"
@@ -1271,14 +1352,65 @@ export const LeavesView: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Team Leaves Calendar List */}
             <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs lg:col-span-2 space-y-4">
-              <div className="flex items-center justify-between border-b border-border/60 pb-3">
-                <h2 className="text-sm font-black text-foreground flex items-center gap-2">
-                  <Users className="h-4 w-4 text-primary" />
-                  {t.leaves.teamCalendar}
-                </h2>
-                <Badge variant="outline" className="text-[10px] rounded-full px-2.5 font-bold">
-                  {calendarItems.length} {calendarItems.length === 1 ? "إجازة مسجلة" : "إجازات مسجلة"}
-                </Badge>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-3">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-black text-foreground flex items-center gap-2">
+                    <Users className="h-4 w-4 text-primary" />
+                    {t.leaves.teamCalendar}
+                  </h2>
+                  <Badge variant="outline" className="text-[10px] rounded-full px-2.5 font-bold">
+                    {calendarItems.length} {calendarItems.length === 1 ? "إجازة مسجلة" : "إجازات مسجلة"}
+                  </Badge>
+                </div>
+
+                {/* Month Navigation Controls */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handlePrevCalendarMonth}
+                    data-testid="calendar-prev-month-btn"
+                    title="الشهر السابق"
+                    aria-label="الشهر السابق"
+                    className="h-8 w-8 rounded-xl p-0 cursor-pointer"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </Button>
+                  <span
+                    data-testid="calendar-current-label"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-border/70 bg-muted/40 px-3 h-8 text-xs font-bold text-foreground min-w-[120px] justify-center"
+                  >
+                    <Calendar className="h-3.5 w-3.5 text-primary" />
+                    <span>
+                      {ARABIC_MONTH_NAMES[calendarMonth - 1] || calendarMonth} {calendarYear}
+                    </span>
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleNextCalendarMonth}
+                    data-testid="calendar-next-month-btn"
+                    title="الشهر التالي"
+                    aria-label="الشهر التالي"
+                    className="h-8 w-8 rounded-xl p-0 cursor-pointer"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </Button>
+                  {!isCurrentCalendarMonth && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={handleResetCalendarMonth}
+                      data-testid="calendar-reset-month-btn"
+                      className="h-8 rounded-xl px-3 text-[11px] font-bold cursor-pointer"
+                    >
+                      الشهر الحالي
+                    </Button>
+                  )}
+                </div>
               </div>
 
               {isCalendarLoading ? (
@@ -2668,6 +2800,51 @@ export const LeavesView: React.FC = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Withdraw / Cancel Pending Leave Confirmation Dialog */}
+      <AlertDialog
+        open={Boolean(withdrawingRequest)}
+        onOpenChange={(open) => {
+          if (!open && !isWithdrawingRequest) {
+            setWithdrawingRequest(null);
+          }
+        }}
+      >
+        <AlertDialogContent dir="rtl" className="max-w-md rounded-3xl p-6">
+          <AlertDialogHeader className="text-right sm:text-right">
+            <AlertDialogTitle className="text-base font-black text-rose-700 flex items-center gap-2">
+              <XCircle className="h-5 w-5" />
+              تأكيد إلغاء وسحب طلب الإجازة
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-xs leading-relaxed">
+              هل أنت متأكد من سحب طلب الإجازة رقم{" "}
+              <span className="font-mono font-bold text-foreground">
+                {withdrawingRequest?.referenceNo || withdrawingRequest?.id.slice(0, 8)}
+              </span>
+              ؟ سيتم إلغاء الطلب وإعادة الأيام المحجوزة إلى رصيدك المتاح فوراً.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="mt-3 gap-2">
+            <AlertDialogCancel
+              disabled={isWithdrawingRequest}
+              className="rounded-full text-xs font-bold h-9 px-4"
+            >
+              تراجع
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={isWithdrawingRequest}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleConfirmWithdrawRequest();
+              }}
+              className="rounded-full text-xs font-bold h-9 px-5 bg-rose-600 text-white hover:bg-rose-700 gap-2 cursor-pointer"
+            >
+              {isWithdrawingRequest && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {isWithdrawingRequest ? "جاري السحب..." : "تأكيد سحب الطلب"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };

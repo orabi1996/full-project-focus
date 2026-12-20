@@ -46,6 +46,19 @@ import {
 } from "../ui/dialog";
 import { toast } from "sonner";
 import { latestEmployeePayroll, employeeLeaveBalances } from "../../lib/utils/ess-records";
+import { renderPrintDocument, buildPrintTitle } from "../../lib/utils/print-window";
+import {
+  useAttendancePolicies,
+  useAttendanceRecords,
+  useAttendanceMutations,
+} from "../../lib/domains/attendance";
+import { useApprovalInbox, useMyRequests } from "../../lib/domains/workflow";
+import type {
+  AttendanceCorrectionRequest,
+  EmployeePayrollDetail,
+  PayrollRun,
+  ServiceRequest,
+} from "../../types";
 import {
   PROFILE_CHANGE_FIELDS_CATALOG,
   type ProfileChangeRequest,
@@ -99,6 +112,57 @@ export function computeHaversineMeters(
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
 
   return Math.round(EARTH_RADIUS_METERS * c);
+}
+
+const ARABIC_MONTH_NAMES = [
+  "يناير",
+  "فبراير",
+  "مارس",
+  "أبريل",
+  "مايو",
+  "يونيو",
+  "يوليو",
+  "أغسطس",
+  "سبتمبر",
+  "أكتوبر",
+  "نوفمبر",
+  "ديسمبر",
+];
+
+function computeInclusiveLeaveDays(startDate: string, endDate: string): number {
+  if (!startDate || !endDate) return 1;
+  const startMs = Date.parse(`${startDate}T00:00:00Z`);
+  const endMs = Date.parse(`${endDate}T00:00:00Z`);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) {
+    return 1;
+  }
+  const diffDays = Math.round((endMs - startMs) / (1000 * 60 * 60 * 24));
+  return Math.max(1, diffDays + 1);
+}
+
+function isPendingStatus(status: string | undefined | null): boolean {
+  return status === "pending" || status === "pending_approval";
+}
+
+function getRequestTypeLabelAr(type: string): string {
+  switch (type) {
+    case "leave":
+      return "طلب إجازة";
+    case "attendance_correction":
+      return "تصحيح بصمة";
+    case "overtime":
+      return "عمل إضافي";
+    case "loan_advance":
+      return "طلب سلفة";
+    case "expense_claim":
+      return "مطالبة مصروفات";
+    case "salary_certificate":
+      return "شهادة تعريف بالراتب";
+    case "profile_change":
+      return "تعديل بيانات";
+    default:
+      return "طلب إداري";
+  }
 }
 
 type GpsCheckStatus = "idle" | "locating" | "ready" | "error" | "unsupported";
@@ -182,12 +246,18 @@ function EssLoadedView({
     workLocations,
     leaveBalances,
     leaveTypes,
+    attendanceRecords,
+    attendanceCorrections,
     punchInOut,
     requests,
     payrollDetails,
     payrollRuns,
     dataMode,
     submitRequest,
+    approveRequest,
+    rejectRequest,
+    approveAttendanceCorrection,
+    rejectAttendanceCorrection,
     company,
     applyLeave,
     submitAttendanceCorrection,
@@ -224,6 +294,29 @@ function EssLoadedView({
     undefined,
     isManagerUser
   );
+  const { data: approvalInboxResult, refetch: refetchApprovalInbox } = useApprovalInbox({
+    pageSize: 50,
+  });
+  const { data: myLiveRequestsResult, refetch: refetchMyLiveRequests } = useMyRequests({
+    pageSize: 50,
+  });
+
+  // Active Attendance Policy & Today's Actual Attendance Record
+  const { policy: attendancePolicy } = useAttendancePolicies();
+  const { punchInOut: punchInOutWithAccuracy } = useAttendanceMutations();
+  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const {
+    records: liveTodayAttendanceRecords,
+    refetch: refetchTodayAttendance,
+  } = useAttendanceRecords({
+    employeeId: empProfile.id,
+    fromDate: todayIso,
+    toDate: todayIso,
+  });
+  const [lastPunchToday, setLastPunchToday] = useState<{
+    type: "in" | "out";
+    time: string;
+  } | null>(null);
 
   const submitPcrMutation = useSubmitProfileChangeRequest();
   const updateDirectProfileMutation = useUpdateMyDirectProfileFields();
@@ -232,6 +325,7 @@ function EssLoadedView({
   // Dialog States
   const [isCertificateModalOpen, setIsCertificateModalOpen] = useState(false);
   const [isPayslipModalOpen, setIsPayslipModalOpen] = useState(false);
+  const [selectedPayslipRunId, setSelectedPayslipRunId] = useState<string>("");
   const [isQuickLeaveModalOpen, setIsQuickLeaveModalOpen] = useState(false);
   const [isPunchCorrectionModalOpen, setIsPunchCorrectionModalOpen] = useState(false);
   const [isProfileChangeModalOpen, setIsProfileChangeModalOpen] = useState(false);
@@ -239,6 +333,9 @@ function EssLoadedView({
   const [isPdplModalOpen, setIsPdplModalOpen] = useState(false);
   const [reviewingPcr, setReviewingPcr] = useState<ProfileChangeRequest | null>(null);
   const [reviewNote, setReviewNote] = useState("");
+  const [reviewingWorkflowReq, setReviewingWorkflowReq] = useState<ServiceRequest | null>(null);
+  const [workflowReviewNote, setWorkflowReviewNote] = useState("");
+  const [decidingRequestId, setDecidingRequestId] = useState<string | null>(null);
 
   // Certificate State
   const [certificateDestination, setCertificateDestination] = useState("سفارة / جهة حكومية / بنك");
@@ -247,8 +344,17 @@ function EssLoadedView({
   const [leaveTypeId, setLeaveTypeId] = useState(leaveTypes[0]?.id || "");
   const [leaveStart, setLeaveStart] = useState(new Date().toISOString().slice(0, 10));
   const [leaveEnd, setLeaveEnd] = useState(new Date().toISOString().slice(0, 10));
-  const [leaveDays, setLeaveDays] = useState(3);
+  const [leaveDays, setLeaveDays] = useState(() =>
+    computeInclusiveLeaveDays(
+      new Date().toISOString().slice(0, 10),
+      new Date().toISOString().slice(0, 10),
+    ),
+  );
   const [leaveReason, setLeaveReason] = useState("");
+
+  useEffect(() => {
+    setLeaveDays(computeInclusiveLeaveDays(leaveStart, leaveEnd));
+  }, [leaveStart, leaveEnd]);
 
   // Punch Correction Form State
   const [corrDate, setCorrDate] = useState(new Date().toISOString().slice(0, 10));
@@ -274,20 +380,128 @@ function EssLoadedView({
   const myPayroll = latestEmployeePayroll(empProfile.id, payrollDetails, payrollRuns);
   const myRun = payrollRuns.find((r) => r.id === myPayroll?.payrollRunId);
 
-  // Unified Requests Track
+  const availablePayslips = useMemo<
+    Array<{ detail: EmployeePayrollDetail; run: PayrollRun }>
+  >(() => {
+    if (!empProfile.id) return [];
+    const publishedRunMap = new Map(
+      payrollRuns
+        .filter((run) => ["confirmed_locked", "paid", "closed"].includes(run.status))
+        .map((run) => [run.id, run]),
+    );
+    return payrollDetails
+      .filter((row) => row.employeeId === empProfile.id && publishedRunMap.has(row.payrollRunId))
+      .map((detail) => ({ detail, run: publishedRunMap.get(detail.payrollRunId)! }))
+      .sort(
+        (a, b) =>
+          b.run.periodYear - a.run.periodYear || b.run.periodMonth - a.run.periodMonth,
+      );
+  }, [empProfile.id, payrollDetails, payrollRuns]);
+
+  useEffect(() => {
+    if (availablePayslips.length === 0) {
+      if (selectedPayslipRunId) setSelectedPayslipRunId("");
+      return;
+    }
+    const stillExists = availablePayslips.some((p) => p.run.id === selectedPayslipRunId);
+    if (!stillExists) {
+      setSelectedPayslipRunId(availablePayslips[0].run.id);
+    }
+  }, [availablePayslips, selectedPayslipRunId]);
+
+  const selectedPayslipEntry = useMemo(
+    () =>
+      availablePayslips.find((entry) => entry.run.id === selectedPayslipRunId) ??
+      availablePayslips[0] ??
+      null,
+    [availablePayslips, selectedPayslipRunId],
+  );
+
+  // Today's Actual Attendance Status (Truthful, computed from today's actual punch record)
+  const todayAttendanceRecord = useMemo(() => {
+    const liveMatch = liveTodayAttendanceRecords.find(
+      (r) => r.employeeId === empProfile.id && r.workDate === todayIso,
+    );
+    if (liveMatch) return liveMatch;
+    return attendanceRecords.find(
+      (r) => r.employeeId === empProfile.id && r.workDate === todayIso,
+    );
+  }, [liveTodayAttendanceRecords, attendanceRecords, empProfile.id, todayIso]);
+
+  const todayAttendanceDisplay = useMemo(() => {
+    const checkInTime =
+      todayAttendanceRecord?.actualIn ||
+      (lastPunchToday?.type === "in" ? lastPunchToday.time : undefined);
+    const checkOutTime =
+      todayAttendanceRecord?.actualOut ||
+      (lastPunchToday?.type === "out" ? lastPunchToday.time : undefined);
+
+    if (checkOutTime) {
+      return {
+        label: "تم تسجيل الانصراف",
+        dotClass: "bg-sky-500",
+        timeNote: checkInTime
+          ? `دخول ${checkInTime} • خروج ${checkOutTime}`
+          : `وقت الانصراف: ${checkOutTime}`,
+      };
+    }
+    if (
+      checkInTime ||
+      todayAttendanceRecord?.status === "present" ||
+      todayAttendanceRecord?.status === "late"
+    ) {
+      const lateSuffix =
+        todayAttendanceRecord && todayAttendanceRecord.lateMinutes > 0
+          ? ` (تأخر ${todayAttendanceRecord.lateMinutes} د)`
+          : "";
+      return {
+        label: "تم تسجيل الحضور",
+        dotClass: "bg-emerald-500 animate-pulse",
+        timeNote: checkInTime ? `وقت الدخول: ${checkInTime}${lateSuffix}` : undefined,
+      };
+    }
+    if (todayAttendanceRecord?.status === "on_leave") {
+      return {
+        label: "في إجازة معتمدة",
+        dotClass: "bg-sky-500",
+        timeNote: undefined,
+      };
+    }
+    return {
+      label: "لم تُسجل بصمة اليوم بعد",
+      dotClass: "bg-amber-500",
+      timeNote: undefined,
+    };
+  }, [todayAttendanceRecord, lastPunchToday]);
+
+  // Unified Requests Track (merging AppContext + live workflow myRequests, deduplicated by id)
   const myPendingWorkflowRequests = useMemo(() => {
-    return requests
-      .filter((r) => !empProfile.id || r.employeeId === empProfile.id)
-      .map((r) => ({
-        id: r.id,
-        referenceNo: r.referenceNo,
-        type: r.type,
-        title: r.payload.leaveTypeNameAr || r.payload.categoryNameAr || r.payload.reason || r.type,
-        status: r.status,
-        date: r.createdAt ? r.createdAt.slice(0, 10) : new Date().toISOString().slice(0, 10),
-        raw: r,
-      }));
-  }, [requests, empProfile.id]);
+    const mergedById = new Map<string, ServiceRequest>();
+    for (const r of myLiveRequestsResult?.data ?? []) {
+      mergedById.set(r.id, r);
+    }
+    for (const r of requests) {
+      if (!empProfile.id || r.employeeId === empProfile.id || r.requesterId === empProfile.id) {
+        if (!mergedById.has(r.id)) {
+          mergedById.set(r.id, r);
+        }
+      }
+    }
+    return Array.from(mergedById.values()).map((r) => ({
+      id: r.id,
+      referenceNo: r.referenceNo,
+      type: r.type,
+      title: String(
+        r.payload.leaveTypeNameAr ||
+          r.payload.categoryNameAr ||
+          r.payload.reason ||
+          getRequestTypeLabelAr(r.type),
+      ),
+      status: r.status,
+      date: (r.createdAt || r.submittedAt || new Date().toISOString()).slice(0, 10),
+      raw: r,
+    }));
+  }, [requests, myLiveRequestsResult?.data, empProfile.id]);
 
   const unifiedRequests = useMemo(() => {
     const pcrItems = profileChangeRequests.map((p) => ({
@@ -304,10 +518,91 @@ function EssLoadedView({
     );
   }, [myPendingWorkflowRequests, profileChangeRequests]);
 
+  const pendingEssRequestsCount = useMemo(
+    () =>
+      unifiedRequests.filter(
+        (r) => r.status === "pending" || r.status === "pending_approval",
+      ).length,
+    [unifiedRequests],
+  );
+
   const filteredRequests = useMemo(() => {
     if (requestsFilter === "all") return unifiedRequests;
+    if (requestsFilter === "pending") {
+      return unifiedRequests.filter(
+        (r) => r.status === "pending" || r.status === "pending_approval",
+      );
+    }
     return unifiedRequests.filter((r) => r.status === requestsFilter);
   }, [unifiedRequests, requestsFilter]);
+
+  // MSS Manager Approval Queue: Pending PCRs + Team Leave & Attendance Correction Requests
+  const teamMemberIdSet = useMemo(
+    () => new Set(teamMembers.map((m) => m.id)),
+    [teamMembers],
+  );
+
+  const pendingTeamWorkflowRequests = useMemo<ServiceRequest[]>(() => {
+    if (!isManagerUser) return [];
+    const byId = new Map<string, ServiceRequest>();
+    for (const req of approvalInboxResult?.data ?? []) {
+      if (isPendingStatus(req.status) && req.requesterId !== empProfile.id) {
+        byId.set(req.id, req);
+      }
+    }
+    for (const req of requests) {
+      if (!isPendingStatus(req.status)) continue;
+      const ownerId = req.employeeId || req.requesterId;
+      if (!ownerId || ownerId === empProfile.id) continue;
+      if (
+        (teamMemberIdSet.size > 0 && teamMemberIdSet.has(ownerId)) ||
+        (teamMemberIdSet.size === 0 &&
+          (req.type === "leave" || req.type === "attendance_correction"))
+      ) {
+        if (!byId.has(req.id)) {
+          byId.set(req.id, req);
+        }
+      }
+    }
+    return Array.from(byId.values()).sort(
+      (a, b) =>
+        new Date(b.submittedAt || b.createdAt || 0).getTime() -
+        new Date(a.submittedAt || a.createdAt || 0).getTime(),
+    );
+  }, [isManagerUser, approvalInboxResult?.data, requests, teamMemberIdSet, empProfile.id]);
+
+  const pendingTeamCorrections = useMemo<AttendanceCorrectionRequest[]>(() => {
+    if (!isManagerUser) return [];
+    const workflowReqIds = new Set(pendingTeamWorkflowRequests.map((r) => r.id));
+    return attendanceCorrections.filter((c) => {
+      if (!isPendingStatus(c.status)) return false;
+      if (c.employeeId === empProfile.id) return false;
+      if (workflowReqIds.has(c.id)) return false;
+      return teamMemberIdSet.size === 0 || teamMemberIdSet.has(c.employeeId);
+    });
+  }, [isManagerUser, attendanceCorrections, pendingTeamWorkflowRequests, teamMemberIdSet, empProfile.id]);
+
+  const pendingPcrRequests = useMemo(
+    () => profileChangeRequests.filter((p) => p.status === "pending"),
+    [profileChangeRequests],
+  );
+
+  const mssPendingApprovalsCount = useMemo(() => {
+    const summaryCount =
+      (teamSummary?.pending_leaves_count ?? 0) +
+      (teamSummary?.pending_profile_changes_count ?? 0);
+    const liveQueueCount =
+      pendingPcrRequests.length +
+      pendingTeamWorkflowRequests.length +
+      pendingTeamCorrections.length;
+    return Math.max(summaryCount, liveQueueCount);
+  }, [
+    teamSummary?.pending_leaves_count,
+    teamSummary?.pending_profile_changes_count,
+    pendingPcrRequests.length,
+    pendingTeamWorkflowRequests.length,
+    pendingTeamCorrections.length,
+  ]);
 
   // Real GPS Geofence Resolution & Haversine Distance Verification
   const assignedWorkLocation = useMemo(() => {
@@ -343,10 +638,20 @@ function EssLoadedView({
     );
   }, [workLocations, currentUser.workLocationId, currentUser.workLocationName]);
 
+  const mobilePunchDisabled = attendancePolicy?.allowMobilePunch === false;
+  const geofenceEnforced = attendancePolicy?.geofenceEnforced ?? true;
+  const maxGpsAccuracyMeters =
+    attendancePolicy?.maxGpsAccuracyMeters && attendancePolicy.maxGpsAccuracyMeters > 0
+      ? attendancePolicy.maxGpsAccuracyMeters
+      : GPS_LOW_ACCURACY_WARNING_METERS;
+  const gpsAccuracyAction = attendancePolicy?.gpsAccuracyAction ?? "flag";
+
   const allowedRadiusMeters =
-    assignedWorkLocation?.radiusMeters && assignedWorkLocation.radiusMeters > 0
-      ? assignedWorkLocation.radiusMeters
-      : DEFAULT_ALLOWED_RADIUS_METERS;
+    attendancePolicy?.geofenceRadiusMeters && attendancePolicy.geofenceRadiusMeters > 0
+      ? attendancePolicy.geofenceRadiusMeters
+      : assignedWorkLocation?.radiusMeters && assignedWorkLocation.radiusMeters > 0
+        ? assignedWorkLocation.radiusMeters
+        : DEFAULT_ALLOWED_RADIUS_METERS;
 
   const hasWorkLocationCoords =
     typeof assignedWorkLocation?.latitude === "number" &&
@@ -442,11 +747,27 @@ function EssLoadedView({
   }, [refreshGpsLocation]);
 
   const isLowGpsAccuracy =
-    gpsReading !== null && gpsReading.accuracyMeters > GPS_LOW_ACCURACY_WARNING_METERS;
+    gpsReading !== null &&
+    (gpsReading.accuracyMeters > maxGpsAccuracyMeters ||
+      gpsReading.accuracyMeters > GPS_LOW_ACCURACY_WARNING_METERS);
 
-  // Punch actions
+  // Punch actions (enforcing active AttendancePolicy: mobile punch toggle, geofence radius & GPS accuracy action)
   const handlePunch = (type: "in" | "out") => {
     if (isSaving) return;
+    if (mobilePunchDisabled) {
+      toast.error("تم تعطيل بصمة الجوال في سياسة الحضور المعتمدة للمنشأة");
+      return;
+    }
+
+    const recordPunchLocalSuccess = () => {
+      const timeNow = new Date().toLocaleTimeString("ar-SA", {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      setLastPunchToday({ type, time: timeNow });
+      void refetchTodayAttendance();
+    };
+
     if (typeof navigator !== "undefined" && navigator.geolocation) {
       setGpsStatus("locating");
       navigator.geolocation.getCurrentPosition(
@@ -456,31 +777,65 @@ function EssLoadedView({
           setGpsStatus("ready");
           setGpsError(null);
 
-          const res = await punchInOut(type, {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-          });
+          const exceedsPolicyAccuracy = reading.accuracyMeters > maxGpsAccuracyMeters;
+          if (exceedsPolicyAccuracy && gpsAccuracyAction === "reject") {
+            const rejectMsg = `تم رفض البصمة وفق سياسة الحضور: دقة إشارة GPS (±${reading.accuracyMeters} متر) تتجاوز الحد الأقصى المسموح (${maxGpsAccuracyMeters} متر)`;
+            setGpsError(rejectMsg);
+            toast.error(rejectMsg);
+            return;
+          }
+
+          if (geofenceEnforced && reading.withinGeofence === false) {
+            const fenceMsg = `تعذر تسجيل البصمة: موقعك خارج السياج الجغرافي المعتمد (${reading.distanceMeters} متر من المقر، النطاق المسموح ${allowedRadiusMeters} متر)`;
+            setGpsError(fenceMsg);
+            toast.error(fenceMsg);
+            return;
+          }
+
+          const res = await punchInOutWithAccuracy(
+            type,
+            {
+              lat: pos.coords.latitude,
+              lng: pos.coords.longitude,
+            },
+            reading.accuracyMeters,
+          );
           if (res.success) {
+            recordPunchLocalSuccess();
             const effectiveInFence =
               reading.withinGeofence !== null ? reading.withinGeofence : res.geofenceValid;
             const distanceNote =
               reading.distanceMeters !== null
                 ? ` — ${reading.distanceMeters} متر من المقر المعتمد، دقة الإشارة: ±${reading.accuracyMeters} متر`
                 : ` — دقة الإشارة: ±${reading.accuracyMeters} متر`;
-            toast.success(
-              `${res.message} (${effectiveInFence ? "داخل السياج الجغرافي" : "خارج السياج الجغرافي"}${distanceNote})`
-            );
+            if (exceedsPolicyAccuracy && gpsAccuracyAction === "flag") {
+              toast.warning(
+                `${res.message} [موسوم للمراجعة: دقة GPS ضعيفة ±${reading.accuracyMeters}م > ${maxGpsAccuracyMeters}م] (${effectiveInFence ? "داخل السياج الجغرافي" : "خارج السياج الجغرافي"}${distanceNote})`,
+              );
+            } else {
+              toast.success(
+                `${res.message} (${effectiveInFence ? "داخل السياج الجغرافي" : "خارج السياج الجغرافي"}${distanceNote})`,
+              );
+            }
           }
         },
         async (err) => {
           setGpsStatus("error");
-          setGpsError(
+          const errText =
             err.code === 1
               ? "تم رفض إذن الموقع الجغرافي أثناء تسجيل البصمة"
-              : "تعذر التقاط إحداثيات GPS أثناء تسجيل البصمة"
-          );
+              : "تعذر التقاط إحداثيات GPS أثناء تسجيل البصمة";
+          setGpsError(errText);
+
+          if (geofenceEnforced) {
+            toast.error("تعذر تسجيل البصمة: سياسة الحضور المعتمدة تشترط التحقق من الموقع الجغرافي (GPS)");
+            return;
+          }
           const res = await punchInOut(type);
-          if (res.success) toast.success(res.message);
+          if (res.success) {
+            recordPunchLocalSuccess();
+            toast.success(res.message);
+          }
         },
         {
           enableHighAccuracy: true,
@@ -489,9 +844,267 @@ function EssLoadedView({
         },
       );
     } else {
+      if (geofenceEnforced) {
+        toast.error("تعذر تسجيل البصمة: المتصفح لا يدعم GPS وسياسة الحضور تشترط السياج الجغرافي");
+        return;
+      }
       void punchInOut(type).then((res) => {
-        if (res.success) toast.success(res.message);
+        if (res.success) {
+          recordPunchLocalSuccess();
+          toast.success(res.message);
+        }
       });
+    }
+  };
+
+  // Payslip Modal Opener + Isolated A4 Print/PDF
+  const handleOpenPayslipModal = () => {
+    setIsPayslipModalOpen(true);
+    if (availablePayslips.length === 0) {
+      toast.info("لا توجد قسائم رواتب معتمدة متاحة لحسابك حتى الآن");
+    }
+  };
+
+  const handlePrintPayslipA4 = (detail: EmployeePayrollDetail, run: PayrollRun) => {
+    const printWin = window.open("", "_blank", "width=860,height=1100");
+    if (!printWin) {
+      toast.error("يرجى السماح بالنوافذ المنبثقة لإتمام الطباعة أو الحفظ بصيغة PDF");
+      return;
+    }
+
+    const monthName = ARABIC_MONTH_NAMES[(run.periodMonth || 1) - 1] || String(run.periodMonth);
+    const periodLabel = `${monthName} ${run.periodYear} (${String(run.periodMonth).padStart(2, "0")}/${run.periodYear})`;
+
+    const sheet = document.createElement("div");
+    sheet.className = "payslip-sheet";
+
+    const header = document.createElement("div");
+    header.className = "ps-header";
+    const orgCol = document.createElement("div");
+    const orgH1 = document.createElement("h1");
+    orgH1.textContent = company.legalNameAr || "مدار إكس لحلول رأس المال البشري";
+    const orgSub = document.createElement("p");
+    orgSub.textContent =
+      [
+        company.crNumber ? `السجل التجاري: ${company.crNumber}` : "",
+        company.taxNumber ? `الرقم الضريبي: ${company.taxNumber}` : "",
+      ]
+        .filter(Boolean)
+        .join(" • ") || "المملكة العربية السعودية — إدارة الرواتب والموارد البشرية";
+    orgCol.appendChild(orgH1);
+    orgCol.appendChild(orgSub);
+
+    const periodCol = document.createElement("div");
+    periodCol.className = "ps-meta";
+    const pTitle = document.createElement("p");
+    pTitle.textContent = `قسيمة راتب شهرية — ${periodLabel}`;
+    const pStatus = document.createElement("p");
+    pStatus.textContent = `الحالة: ${run.status === "paid" ? "تم الصرف" : "مسيّر معتمد"}`;
+    periodCol.appendChild(pTitle);
+    periodCol.appendChild(pStatus);
+    header.appendChild(orgCol);
+    header.appendChild(periodCol);
+
+    const empGrid = document.createElement("div");
+    empGrid.className = "ps-grid";
+    const maskedIban = empProfile.bank_iban
+      ? `SA***${empProfile.bank_iban.slice(-6)}`
+      : "غير مسجل";
+    const empFields: Array<[string, string]> = [
+      ["اسم الموظف", `${empProfile.first_name_ar} ${empProfile.last_name_ar}`],
+      ["الرقم الوظيفي", empProfile.employee_no],
+      ["المسمى الوظيفي", empProfile.job_title_ar || "—"],
+      ["الإدارة / القسم", empProfile.department_name || "—"],
+      ["البنك", empProfile.bank_name || "—"],
+      ["رقم الآيبان (IBAN)", maskedIban],
+    ];
+    for (const [label, value] of empFields) {
+      const item = document.createElement("div");
+      const lEl = document.createElement("span");
+      lEl.className = "label";
+      lEl.textContent = `${label}:`;
+      const vEl = document.createElement("span");
+      vEl.className = "val";
+      vEl.textContent = value;
+      item.appendChild(lEl);
+      item.appendChild(vEl);
+      empGrid.appendChild(item);
+    }
+
+    const table = document.createElement("table");
+    table.className = "ps-table";
+    const thead = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    for (const colTitle of ["البند", "النوع", "المبلغ (ر.س)"]) {
+      const th = document.createElement("th");
+      th.textContent = colTitle;
+      headRow.appendChild(th);
+    }
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+
+    const tbody = document.createElement("tbody");
+    const rows: Array<[string, string, string, string]> = [
+      ["الراتب الأساسي", "استحقاق", detail.basicSalary.toLocaleString(), "earn"],
+      ["بدل السكن", "استحقاق", detail.housingAllowance.toLocaleString(), "earn"],
+      ["بدل النقل", "استحقاق", detail.transportAllowance.toLocaleString(), "earn"],
+    ];
+    if (detail.otherAllowances > 0) {
+      rows.push(["بدلات أخرى", "استحقاق", detail.otherAllowances.toLocaleString(), "earn"]);
+    }
+    if (detail.overtimeAmount > 0) {
+      rows.push(["بدل الساعات الإضافية (المادة 107)", "استحقاق", `+${detail.overtimeAmount.toLocaleString()}`, "earn"]);
+    }
+    if (detail.bonusAmount > 0) {
+      rows.push(["مكافآت وحوافز", "استحقاق", `+${detail.bonusAmount.toLocaleString()}`, "earn"]);
+    }
+    rows.push([
+      "حصة الموظف في التأمينات الاجتماعية (GOSI)",
+      "استقطاع",
+      `-${detail.gosiEmployeeDeduction.toLocaleString()}`,
+      "deduct",
+    ]);
+    if (detail.loanInstallmentDeduction > 0) {
+      rows.push(["استقطاع قسط السلفة الشهرية", "استقطاع", `-${detail.loanInstallmentDeduction.toLocaleString()}`, "deduct"]);
+    }
+    if (detail.absenceLateDeduction > 0) {
+      rows.push(["خصم الغياب والتأخير", "استقطاع", `-${detail.absenceLateDeduction.toLocaleString()}`, "deduct"]);
+    }
+    if (detail.unpaidLeaveDeduction > 0) {
+      rows.push(["خصم الإجازة بدون أجر", "استقطاع", `-${detail.unpaidLeaveDeduction.toLocaleString()}`, "deduct"]);
+    }
+    if (detail.otherDeductions > 0) {
+      rows.push(["استقطاعات أخرى", "استقطاع", `-${detail.otherDeductions.toLocaleString()}`, "deduct"]);
+    }
+
+    for (const [label, kind, amount, cls] of rows) {
+      const tr = document.createElement("tr");
+      const td1 = document.createElement("td");
+      td1.textContent = label;
+      const td2 = document.createElement("td");
+      td2.textContent = kind;
+      const td3 = document.createElement("td");
+      td3.className = `amount ${cls}`;
+      td3.textContent = `${amount} ر.س`;
+      tr.appendChild(td1);
+      tr.appendChild(td2);
+      tr.appendChild(td3);
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+
+    const summaryBox = document.createElement("div");
+    summaryBox.className = "ps-summary";
+    const grossDiv = document.createElement("div");
+    grossDiv.textContent = `إجمالي الاستحقاقات: ${detail.grossSalary.toLocaleString()} ر.س`;
+    const deductDiv = document.createElement("div");
+    deductDiv.textContent = `إجمالي الاستقطاعات: ${detail.totalDeductions.toLocaleString()} ر.س`;
+    const netDiv = document.createElement("div");
+    netDiv.className = "net";
+    netDiv.textContent = `صافي الراتب المستحق: ${detail.netSalary.toLocaleString()} ر.س`;
+    summaryBox.appendChild(grossDiv);
+    summaryBox.appendChild(deductDiv);
+    summaryBox.appendChild(netDiv);
+
+    const footer = document.createElement("div");
+    footer.className = "ps-footer";
+    const footLeft = document.createElement("p");
+    footLeft.textContent = `تاريخ الاستخراج: ${new Date().toLocaleDateString("ar-SA")} • مستخرج آلياً من نظام Focus HRMS`;
+    const stamp = document.createElement("span");
+    stamp.className = "stamp";
+    stamp.textContent = "قسيمة راتب رسمية معتمدة";
+    footer.appendChild(footLeft);
+    footer.appendChild(stamp);
+
+    sheet.appendChild(header);
+    sheet.appendChild(empGrid);
+    sheet.appendChild(table);
+    sheet.appendChild(summaryBox);
+    sheet.appendChild(footer);
+
+    const css = `
+      @page { size: A4; margin: 15mm; }
+      body { font-family: system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif; margin: 0; padding: 20px; background: #fff; color: #0f172a; direction: rtl; }
+      .payslip-sheet { max-width: 780px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 12px; padding: 28px; }
+      .ps-header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f172a; padding-bottom: 14px; margin-bottom: 18px; }
+      .ps-header h1 { margin: 0 0 4px 0; font-size: 18px; font-weight: 900; }
+      .ps-header p { margin: 2px 0; font-size: 12px; color: #475569; }
+      .ps-meta { text-align: left; font-size: 12px; font-weight: 700; }
+      .ps-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; margin-bottom: 18px; font-size: 12px; }
+      .ps-grid div { display: flex; justify-content: space-between; border-bottom: 1px dashed #cbd5e1; padding-bottom: 4px; }
+      .ps-grid .label { color: #64748b; font-weight: 600; }
+      .ps-grid .val { color: #0f172a; font-weight: 700; }
+      .ps-table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 12px; }
+      .ps-table th, .ps-table td { border: 1px solid #e2e8f0; padding: 8px 12px; text-align: right; }
+      .ps-table th { background: #f1f5f9; font-weight: 800; color: #0f172a; }
+      .ps-table .amount { font-family: monospace; font-weight: 700; text-align: left; }
+      .ps-table .earn { color: #047857; }
+      .ps-table .deduct { color: #be123c; }
+      .ps-summary { background: #f8fafc; border: 2px solid #0f172a; border-radius: 10px; padding: 14px 18px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; font-size: 13px; font-weight: 700; margin-bottom: 20px; }
+      .ps-summary .net { color: #047857; font-size: 15px; font-weight: 900; }
+      .ps-footer { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #cbd5e1; padding-top: 12px; font-size: 11px; color: #64748b; }
+      .stamp { border: 2px dashed #059669; color: #059669; padding: 4px 10px; border-radius: 6px; font-weight: 800; }
+      @media print { body { padding: 0; } .payslip-sheet { border: none; padding: 6px; } }
+    `;
+
+    renderPrintDocument(printWin.document, {
+      title: buildPrintTitle("قسيمة الراتب", empProfile.employee_no, periodLabel),
+      css,
+      body: sheet,
+    });
+    printWin.focus();
+    setTimeout(() => {
+      printWin.print();
+    }, 350);
+  };
+
+  // MSS Manager Approval Actions for Team Leave & Attendance Correction Requests
+  const handleDecideTeamWorkflowRequest = async (
+    req: ServiceRequest,
+    decision: "approved" | "rejected",
+    note?: string,
+  ) => {
+    if (decidingRequestId) return;
+    setDecidingRequestId(req.id);
+    try {
+      const ok =
+        decision === "approved"
+          ? await approveRequest(req.id, note?.trim() || "تم الاعتماد من بوابة المدير المباشر (MSS)")
+          : await rejectRequest(req.id, note?.trim() || "تم الرفض من بوابة المدير المباشر (MSS)");
+      if (ok) {
+        setReviewingWorkflowReq(null);
+        setWorkflowReviewNote("");
+        await Promise.all([
+          refetchApprovalInbox(),
+          refetchTeamSummary(),
+          refetchTeamMembers(),
+        ]);
+      }
+    } finally {
+      setDecidingRequestId(null);
+    }
+  };
+
+  const handleDecideTeamCorrection = async (
+    corr: AttendanceCorrectionRequest,
+    decision: "approved" | "rejected",
+  ) => {
+    if (decidingRequestId) return;
+    setDecidingRequestId(corr.id);
+    try {
+      const ok =
+        decision === "approved"
+          ? await approveAttendanceCorrection(corr.id)
+          : await rejectAttendanceCorrection(corr.id);
+      if (ok) {
+        await Promise.all([
+          refetchApprovalInbox(),
+          refetchTeamSummary(),
+          refetchTeamMembers(),
+        ]);
+      }
+    } finally {
+      setDecidingRequestId(null);
     }
   };
 
@@ -508,6 +1121,7 @@ function EssLoadedView({
     if (ok) {
       toast.success("تم حفظ طلب شهادة الراتب وإرساله للاعتماد");
       setIsCertificateModalOpen(false);
+      void refetchMyLiveRequests();
     }
   };
 
@@ -528,6 +1142,7 @@ function EssLoadedView({
       toast.success("تم إرسال طلب الإجازة بنجاح وهو قيد اعتماد المدير المباشر");
       setIsQuickLeaveModalOpen(false);
       setLeaveReason("");
+      void refetchMyLiveRequests();
     } else {
       toast.error("تعذر إرسال طلب الإجازة");
     }
@@ -549,6 +1164,7 @@ function EssLoadedView({
       toast.success("تم رفع طلب تصحيح البصمة للاعتماد");
       setIsPunchCorrectionModalOpen(false);
       setCorrReason("");
+      void refetchMyLiveRequests();
     } else {
       toast.error("تعذر إرسال طلب تصحيح البصمة");
     }
@@ -722,9 +1338,9 @@ function EssLoadedView({
               >
                 <Users className="h-3.5 w-3.5" />
                 بوابة المدير (MSS)
-                {((teamSummary?.pending_leaves_count ?? 0) + (teamSummary?.pending_profile_changes_count ?? 0)) > 0 && (
+                {mssPendingApprovalsCount > 0 && (
                   <Badge className="h-4 px-1.5 text-[9px] bg-destructive text-destructive-foreground">
-                    {(teamSummary?.pending_leaves_count ?? 0) + (teamSummary?.pending_profile_changes_count ?? 0)}
+                    {mssPendingApprovalsCount}
                   </Badge>
                 )}
               </Button>
@@ -797,9 +1413,9 @@ function EssLoadedView({
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 موافقات تنتظر اعتمادي
-                {((teamSummary?.pending_leaves_count ?? 0) + (teamSummary?.pending_profile_changes_count ?? 0)) > 0 && (
+                {mssPendingApprovalsCount > 0 && (
                   <Badge className="h-4 px-1.5 text-[9px] bg-amber-500 text-white">
-                    {(teamSummary?.pending_leaves_count ?? 0) + (teamSummary?.pending_profile_changes_count ?? 0)}
+                    {mssPendingApprovalsCount}
                   </Badge>
                 )}
               </Button>
@@ -865,24 +1481,31 @@ function EssLoadedView({
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setIsPayslipModalOpen(true)}
+                onClick={handleOpenPayslipModal}
                 className="h-7 p-0 text-[11px] font-bold text-primary hover:text-primary/80 justify-start"
               >
                 عرض قسيمة الراتب
               </Button>
             </div>
 
-            {/* Metric 3: GPS Punch Status */}
+            {/* Metric 3: GPS Punch Status (Truthful daily punch state) */}
             <div className="rounded-3xl border border-border/80 bg-card p-3.5 sm:p-4 shadow-xs flex flex-col justify-between">
               <div className="flex items-center justify-between text-muted-foreground text-xs font-semibold">
                 <span>حالة الحضور اليوم</span>
                 <Clock className="h-4 w-4 text-amber-500" />
               </div>
-              <div className="my-2 flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span className="text-sm sm:text-base font-black text-foreground">
-                  دوام منتظم
-                </span>
+              <div className="my-2 space-y-0.5">
+                <div className="flex items-center gap-1.5">
+                  <span className={`h-2.5 w-2.5 rounded-full shrink-0 ${todayAttendanceDisplay.dotClass}`} />
+                  <span className="text-sm sm:text-base font-black text-foreground">
+                    {todayAttendanceDisplay.label}
+                  </span>
+                </div>
+                {todayAttendanceDisplay.timeNote && (
+                  <span className="text-[10px] font-mono text-muted-foreground block">
+                    {todayAttendanceDisplay.timeNote}
+                  </span>
+                )}
               </div>
               <span className="text-[10px] text-muted-foreground truncate">
                 المقر: {currentUser.workLocationName || company.city || company.headquartersAddress || company.legalNameAr || "المقر الرئيسي"}
@@ -897,7 +1520,7 @@ function EssLoadedView({
               </div>
               <div className="my-2">
                 <span className="text-xl sm:text-2xl font-black text-foreground font-mono">
-                  {unifiedRequests.filter((r) => r.status === "pending").length}
+                  {pendingEssRequestsCount}
                 </span>
                 <span className="text-xs text-muted-foreground mr-1">قيد الاعتماد</span>
               </div>
@@ -1022,7 +1645,7 @@ function EssLoadedView({
                     </span>
                   )}
                   <span className="text-[11px] font-mono text-muted-foreground/80">
-                    • النطاق المسموح: {allowedRadiusMeters} متر
+                    • النطاق المسموح: {allowedRadiusMeters} متر{!geofenceEnforced ? " (السياج غير إلزامي)" : ""}
                   </span>
                   {assignedWorkLocation?.nameAr && (
                     <span className="text-[11px] text-muted-foreground/80">
@@ -1031,7 +1654,18 @@ function EssLoadedView({
                   )}
                 </div>
 
-                {/* Low GPS Accuracy Warning (> 150m) */}
+                {/* Mobile Punch Disabled Policy Banner */}
+                {mobilePunchDisabled && (
+                  <div
+                    data-testid="ess-mobile-punch-disabled-banner"
+                    className="flex items-center gap-1.5 rounded-xl border border-rose-300/80 bg-rose-50/90 dark:bg-rose-950/40 px-3 py-2 text-[11px] font-bold text-rose-800 dark:text-rose-200"
+                  >
+                    <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+                    <span>تم تعطيل بصمة الجوال في سياسة الحضور المعتمدة للمنشأة</span>
+                  </div>
+                )}
+
+                {/* Low GPS Accuracy Warning */}
                 {isLowGpsAccuracy && gpsReading && (
                   <div
                     data-testid="ess-gps-low-accuracy-warning"
@@ -1039,7 +1673,12 @@ function EssLoadedView({
                   >
                     <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
                     <span>
-                      تحذير: دقة إشارة GPS ضعيفة (±{gpsReading.accuracyMeters} متر، الحد الموصى به ≤ {GPS_LOW_ACCURACY_WARNING_METERS} متر) — يُنصح بتحديث الموقع في مكان مفتوح قبل البصمة.
+                      تحذير: دقة إشارة GPS ضعيفة (±{gpsReading.accuracyMeters} متر، الحد المعتمد ≤ {Math.min(maxGpsAccuracyMeters, GPS_LOW_ACCURACY_WARNING_METERS)} متر)
+                      {gpsAccuracyAction === "reject"
+                        ? " — سيتم منع تسجيل البصمة حتى تتحسن دقة الإشارة."
+                        : gpsAccuracyAction === "flag"
+                          ? " — سيتم وسم البصمة للمراجعة الإدارية."
+                          : " — يُنصح بتحديث الموقع في مكان مفتوح قبل البصمة."}
                     </span>
                   </div>
                 )}
@@ -1062,7 +1701,7 @@ function EssLoadedView({
                   variant="ghost"
                   size="sm"
                   onClick={refreshGpsLocation}
-                  disabled={gpsStatus === "locating" || isSaving}
+                  disabled={gpsStatus === "locating" || isSaving || mobilePunchDisabled}
                   className="rounded-2xl h-10 px-3 text-xs font-bold gap-1.5 text-muted-foreground hover:text-foreground"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${gpsStatus === "locating" ? "animate-spin" : ""}`} />
@@ -1070,7 +1709,7 @@ function EssLoadedView({
                 </Button>
                 <Button
                   onClick={() => handlePunch("in")}
-                  disabled={isSaving}
+                  disabled={isSaving || mobilePunchDisabled}
                   className="rounded-2xl h-10 px-5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs gap-1.5 shadow-xs"
                 >
                   <Clock className="h-4 w-4" />
@@ -1078,7 +1717,7 @@ function EssLoadedView({
                 </Button>
                 <Button
                   onClick={() => handlePunch("out")}
-                  disabled={isSaving}
+                  disabled={isSaving || mobilePunchDisabled}
                   variant="outline"
                   className="rounded-2xl h-10 px-5 border-border/80 hover:bg-muted font-bold text-xs gap-1.5"
                 >
@@ -1121,7 +1760,7 @@ function EssLoadedView({
 
               <button
                 type="button"
-                onClick={() => setIsPayslipModalOpen(true)}
+                onClick={handleOpenPayslipModal}
                 className="rounded-3xl border border-border/80 bg-card p-4 text-start hover:border-primary/50 transition-all hover:bg-muted/40 cursor-pointer shadow-xs group"
               >
                 <div className="h-10 w-10 rounded-2xl bg-purple-50 dark:bg-purple-950/40 flex items-center justify-center text-purple-600 mb-2.5 group-hover:scale-105 transition-transform">
@@ -1235,7 +1874,7 @@ function EssLoadedView({
                 onClick={() => setRequestsFilter("pending")}
                 className="h-8 rounded-full text-xs font-bold px-3.5 text-amber-600 border-amber-300"
               >
-                قيد الاعتماد ({unifiedRequests.filter((r) => r.status === "pending").length})
+                قيد الاعتماد ({pendingEssRequestsCount})
               </Button>
               <Button
                 size="sm"
@@ -1381,7 +2020,7 @@ function EssLoadedView({
               </p>
               <Button
                 size="sm"
-                onClick={() => setIsPayslipModalOpen(true)}
+                onClick={handleOpenPayslipModal}
                 className="w-full rounded-2xl text-xs font-bold h-9 bg-purple-600 hover:bg-purple-700 text-white"
               >
                 عرض وطباعة القسيمة
@@ -1697,7 +2336,7 @@ function EssLoadedView({
               onClick={() => setMssTab("team_approvals")}
               className="rounded-xl text-xs font-bold h-7 px-3"
             >
-              الموافقات ({((teamSummary?.pending_leaves_count ?? 0) + (teamSummary?.pending_profile_changes_count ?? 0))})
+              الموافقات ({mssPendingApprovalsCount})
             </Button>
             <Button
               variant={mssTab === "team_attendance" ? "default" : "ghost"}
@@ -1741,7 +2380,7 @@ function EssLoadedView({
                 <div className="rounded-3xl border border-border/80 bg-card p-4 shadow-xs">
                   <span className="text-xs text-muted-foreground font-semibold block">طلبات تنتظر اعتمادك</span>
                   <h3 className="text-2xl font-black text-amber-600 mt-1 font-mono">
-                    {(teamSummary?.pending_leaves_count ?? 0) + (teamSummary?.pending_profile_changes_count ?? 0)}
+                    {mssPendingApprovalsCount}
                   </h3>
                   <Button
                     variant="ghost"
@@ -1808,17 +2447,37 @@ function EssLoadedView({
             </div>
           )}
 
-          {/* Subtab 2: Team Approvals Queue */}
+          {/* Subtab 2: Team Approvals Queue (Team Leaves + Attendance Corrections + Profile Change Requests) */}
           {mssTab === "team_approvals" && (
             <div className="space-y-4">
-              <div>
-                <h3 className="text-base font-black text-foreground">طابور الموافقات واعتماد طلبات الفريق</h3>
-                <p className="text-xs text-muted-foreground">
-                  الطلبات الإدارية وتحديثات البيانات الموجهة لك بصفتك مديراً مباشراً
-                </p>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-black text-foreground">طابور الموافقات واعتماد طلبات الفريق</h3>
+                  <p className="text-xs text-muted-foreground">
+                    طلبات الإجازات، تصحيحات الحضور، وتحديثات البيانات الموجهة لك بصفتك مديراً مباشراً
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    void Promise.all([
+                      refetchApprovalInbox(),
+                      refetchPcr(),
+                      refetchTeamSummary(),
+                    ]);
+                    toast.success("تم تحديث طابور موافقات الفريق");
+                  }}
+                  className="rounded-2xl text-xs font-bold h-8 gap-1 border-border/80 self-start sm:self-center"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  تحديث الطابور
+                </Button>
               </div>
 
-              {profileChangeRequests.filter((p) => p.status === "pending").length === 0 ? (
+              {pendingPcrRequests.length === 0 &&
+              pendingTeamWorkflowRequests.length === 0 &&
+              pendingTeamCorrections.length === 0 ? (
                 <div className="rounded-3xl border border-border/80 bg-card p-10 text-center space-y-2 text-xs text-muted-foreground shadow-xs">
                   <CheckCircle2 className="h-10 w-10 text-emerald-500 mx-auto opacity-70" />
                   <p className="font-bold text-foreground">لا توجد طلبات معلقة تنتظر اعتمادك</p>
@@ -1826,9 +2485,170 @@ function EssLoadedView({
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {profileChangeRequests
-                    .filter((p) => p.status === "pending")
-                    .map((pcr) => {
+                  {/* 1. Team Leave & Attendance Correction Workflow Requests */}
+                  {pendingTeamWorkflowRequests.map((req) => {
+                    const reqEmployee = teamMembers.find(
+                      (m) => m.id === (req.employeeId || req.requesterId),
+                    );
+                    const empName = reqEmployee?.full_name || req.requesterName || "موظف الفريق";
+                    const empNo = reqEmployee?.employee_no || "";
+                    const startDate = req.payload.startDate ? String(req.payload.startDate) : "";
+                    const endDate = req.payload.endDate ? String(req.payload.endDate) : "";
+                    const totalDays = req.payload.totalDays ? Number(req.payload.totalDays) : null;
+                    const reasonText = String(
+                      req.payload.reason || req.payload.leaveTypeNameAr || "طلب مقدم للاعتماد",
+                    );
+                    const isBusy = decidingRequestId === req.id;
+
+                    return (
+                      <div
+                        key={`wf-${req.id}`}
+                        className="rounded-3xl border border-border/80 bg-card p-4 sm:p-5 shadow-xs space-y-3"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div className="space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge className="bg-sky-500/10 text-sky-700 border-sky-200 text-[10px]">
+                                {getRequestTypeLabelAr(req.type)}
+                              </Badge>
+                              <Badge variant="outline" className="text-[10px] font-mono">
+                                {req.referenceNo}
+                              </Badge>
+                              <span className="font-bold text-foreground text-sm">
+                                {String(req.payload.leaveTypeNameAr || getRequestTypeLabelAr(req.type))}
+                              </span>
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                              الموظف: <strong>{empName}</strong>
+                              {empNo ? ` (${empNo})` : ""}
+                            </p>
+                          </div>
+
+                          <span className="text-[11px] text-muted-foreground font-mono">
+                            {(req.submittedAt || req.createdAt || "").slice(0, 10)}
+                          </span>
+                        </div>
+
+                        <div className="rounded-2xl border border-border/60 bg-muted/20 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                          {(startDate || endDate) && (
+                            <div>
+                              <span className="text-muted-foreground text-[11px] block">الفترة:</span>
+                              <span className="font-mono font-bold text-foreground">
+                                {startDate}{endDate && endDate !== startDate ? ` ← ${endDate}` : ""}
+                              </span>
+                            </div>
+                          )}
+                          {totalDays !== null && totalDays > 0 && (
+                            <div>
+                              <span className="text-muted-foreground text-[11px] block">المدة:</span>
+                              <span className="font-mono font-bold text-primary">{totalDays} يوم</span>
+                            </div>
+                          )}
+                          <div className="sm:col-span-2">
+                            <span className="text-muted-foreground text-[11px] block">التفاصيل / السبب:</span>
+                            <span className="text-foreground">{reasonText}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2 pt-1">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={isBusy}
+                            onClick={() => {
+                              setReviewingWorkflowReq(req);
+                              setWorkflowReviewNote("");
+                            }}
+                            className="rounded-2xl text-xs font-bold h-8 text-destructive border-destructive/30 hover:bg-destructive/10"
+                          >
+                            <X className="h-3.5 w-3.5 ml-1" />
+                            رفض الطلب
+                          </Button>
+                          <Button
+                            size="sm"
+                            disabled={isBusy}
+                            onClick={() => void handleDecideTeamWorkflowRequest(req, "approved")}
+                            className="rounded-2xl text-xs font-bold h-8 bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
+                          >
+                            <Check className="h-3.5 w-3.5 ml-1" />
+                            اعتماد الطلب
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {/* 2. Team Pending Attendance Corrections */}
+                  {pendingTeamCorrections.map((corr) => {
+                    const corrEmp = teamMembers.find((m) => m.id === corr.employeeId);
+                    const isBusy = decidingRequestId === corr.id;
+                    return (
+                      <div
+                        key={`corr-${corr.id}`}
+                        className="rounded-3xl border border-border/80 bg-card p-4 sm:p-5 shadow-xs space-y-3"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-2">
+                              <Badge className="bg-amber-500/10 text-amber-700 border-amber-200 text-[10px]">
+                                تصحيح بصمة
+                              </Badge>
+                              <span className="font-bold text-foreground text-sm">
+                                تصحيح حضور ليوم {corr.workDate}
+                              </span>
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                              الموظف: <strong>{corrEmp?.full_name || corr.employeeName}</strong>
+                              {corrEmp?.employee_no || corr.employeeNo ? ` (${corrEmp?.employee_no || corr.employeeNo})` : ""}
+                            </p>
+                          </div>
+                          <span className="text-[11px] text-muted-foreground font-mono">
+                            {corr.workDate}
+                          </span>
+                        </div>
+
+                        <div className="rounded-2xl border border-border/60 bg-muted/20 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                          <div>
+                            <span className="text-muted-foreground text-[11px] block">الوقت المقترح:</span>
+                            <span className="font-mono font-bold text-primary">
+                              {corr.correctInTime ? `دخول ${corr.correctInTime}` : ""}
+                              {corr.correctInTime && corr.correctOutTime ? " • " : ""}
+                              {corr.correctOutTime ? `خروج ${corr.correctOutTime}` : ""}
+                            </span>
+                          </div>
+                          <div className="sm:col-span-2">
+                            <span className="text-muted-foreground text-[11px] block">مبرر التصحيح:</span>
+                            <span className="text-foreground">{corr.reason}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2 pt-1">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={isBusy}
+                            onClick={() => void handleDecideTeamCorrection(corr, "rejected")}
+                            className="rounded-2xl text-xs font-bold h-8 text-destructive border-destructive/30 hover:bg-destructive/10"
+                          >
+                            <X className="h-3.5 w-3.5 ml-1" />
+                            رفض الطلب
+                          </Button>
+                          <Button
+                            size="sm"
+                            disabled={isBusy}
+                            onClick={() => void handleDecideTeamCorrection(corr, "approved")}
+                            className="rounded-2xl text-xs font-bold h-8 bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
+                          >
+                            <Check className="h-3.5 w-3.5 ml-1" />
+                            اعتماد الطلب
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {/* 3. Team Pending Profile Change Requests */}
+                  {pendingPcrRequests.map((pcr) => {
                       const pcrEmployee = teamMembers.find((m) => m.id === pcr.employee_id);
                       const requesterName =
                         pcrEmployee?.full_name ||
@@ -2042,7 +2862,7 @@ function EssLoadedView({
               >
                 <FileText className="h-5 w-5 mb-0.5" />
                 طلباتي
-                {unifiedRequests.filter((r) => r.status === "pending").length > 0 && (
+                {pendingEssRequestsCount > 0 && (
                   <span className="absolute top-1 right-3 h-2 w-2 rounded-full bg-amber-500" />
                 )}
               </button>
@@ -2099,7 +2919,7 @@ function EssLoadedView({
               >
                 <CheckCircle2 className="h-5 w-5 mb-0.5" />
                 الموافقات
-                {((teamSummary?.pending_leaves_count ?? 0) + (teamSummary?.pending_profile_changes_count ?? 0)) > 0 && (
+                {mssPendingApprovalsCount > 0 && (
                   <span className="absolute top-1 right-3 h-2 w-2 rounded-full bg-amber-500" />
                 )}
               </button>
@@ -2173,7 +2993,13 @@ function EssLoadedView({
                 <input
                   type="date"
                   value={leaveStart}
-                  onChange={(e) => setLeaveStart(e.target.value)}
+                  onChange={(e) => {
+                    const nextStart = e.target.value;
+                    setLeaveStart(nextStart);
+                    const nextEnd = nextStart > leaveEnd ? nextStart : leaveEnd;
+                    if (nextEnd !== leaveEnd) setLeaveEnd(nextEnd);
+                    setLeaveDays(computeInclusiveLeaveDays(nextStart, nextEnd));
+                  }}
                   className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                 />
               </div>
@@ -2181,8 +3007,13 @@ function EssLoadedView({
                 <label className="font-bold">تاريخ النهاية *</label>
                 <input
                   type="date"
+                  min={leaveStart}
                   value={leaveEnd}
-                  onChange={(e) => setLeaveEnd(e.target.value)}
+                  onChange={(e) => {
+                    const nextEnd = e.target.value;
+                    setLeaveEnd(nextEnd);
+                    setLeaveDays(computeInclusiveLeaveDays(leaveStart, nextEnd));
+                  }}
                   className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                 />
               </div>
@@ -2351,52 +3182,98 @@ function EssLoadedView({
         </DialogContent>
       </Dialog>
 
-      {/* MODAL 4: Mobile Payslip Modal with Overtime & Print */}
-      {myPayroll && (
-        <Dialog open={isPayslipModalOpen} onOpenChange={setIsPayslipModalOpen}>
-          <DialogContent className="max-w-md rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
-            <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
-            <DialogHeader className="pt-1">
-              <DialogTitle className="text-base font-black flex items-center gap-2">
-                <FileText className="h-5 w-5 text-primary" />
-                قسيمة الراتب الرسمية
-              </DialogTitle>
-              <DialogDescription className="text-xs font-medium text-muted-foreground">
-                {company.legalNameAr} • {myRun?.periodMonth}/{myRun?.periodYear}
-              </DialogDescription>
-            </DialogHeader>
+      {/* MODAL 4: Mobile Payslip Modal with Month Selector, Empty State & Isolated A4 Print/PDF */}
+      <Dialog open={isPayslipModalOpen} onOpenChange={setIsPayslipModalOpen}>
+        <DialogContent className="max-w-md rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
+          <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
+          <DialogHeader className="pt-1">
+            <DialogTitle className="text-base font-black flex items-center gap-2">
+              <FileText className="h-5 w-5 text-primary" />
+              قسيمة الراتب الرسمية
+            </DialogTitle>
+            <DialogDescription className="text-xs font-medium text-muted-foreground">
+              {selectedPayslipEntry
+                ? `${company.legalNameAr} • ${ARABIC_MONTH_NAMES[(selectedPayslipEntry.run.periodMonth || 1) - 1] || selectedPayslipEntry.run.periodMonth} ${selectedPayslipEntry.run.periodYear}`
+                : company.legalNameAr || "كشف الراتب الشهري المعتمد"}
+            </DialogDescription>
+          </DialogHeader>
 
+          {availablePayslips.length === 0 || !selectedPayslipEntry ? (
+            <div className="py-8 px-4 text-center space-y-2.5 text-xs">
+              <div className="h-12 w-12 rounded-2xl bg-muted/60 text-muted-foreground flex items-center justify-center mx-auto">
+                <FileText className="h-6 w-6 opacity-60" />
+              </div>
+              <p className="font-black text-sm text-foreground">
+                لا توجد قسيمة راتب معتمدة للشهر المحدد
+              </p>
+              <p className="text-muted-foreground leading-5">
+                تظهر قسائم الرواتب هنا تلقائياً فور اعتماد وإغلاق مسيّر الرواتب الشهري من إدارة الموارد البشرية والمالية.
+              </p>
+            </div>
+          ) : (
             <div className="space-y-3.5 text-xs py-2 font-mono">
+              {/* Month Selector across available published payroll runs */}
+              <div className="space-y-1.5 font-sans">
+                <label className="font-bold text-foreground block">اختر شهر قسيمة الراتب</label>
+                <select
+                  aria-label="اختر شهر قسيمة الراتب"
+                  value={selectedPayslipEntry.run.id}
+                  onChange={(e) => setSelectedPayslipRunId(e.target.value)}
+                  className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                >
+                  {availablePayslips.map(({ run, detail }) => {
+                    const monthAr = ARABIC_MONTH_NAMES[(run.periodMonth || 1) - 1] || String(run.periodMonth);
+                    return (
+                      <option key={run.id} value={run.id}>
+                        {monthAr} {run.periodYear} ({String(run.periodMonth).padStart(2, "0")}/{run.periodYear}) — صافي {detail.netSalary.toLocaleString()} ر.س
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
               <div className="rounded-2xl border border-border/60 bg-muted/20 p-4 space-y-2">
                 <div className="flex justify-between">
                   <span>الراتب الأساسي:</span>
-                  <span className="font-bold">{myPayroll.basicSalary.toLocaleString()} ر.س</span>
+                  <span className="font-bold">{selectedPayslipEntry.detail.basicSalary.toLocaleString()} ر.س</span>
                 </div>
                 <div className="flex justify-between text-emerald-600 font-bold">
                   <span>بدل السكن + النقل:</span>
                   <span>
-                    +{(myPayroll.housingAllowance + myPayroll.transportAllowance).toLocaleString()} ر.س
+                    +{(selectedPayslipEntry.detail.housingAllowance + selectedPayslipEntry.detail.transportAllowance).toLocaleString()} ر.س
                   </span>
                 </div>
-                {myPayroll.overtimeAmount > 0 && (
+                {selectedPayslipEntry.detail.otherAllowances > 0 && (
+                  <div className="flex justify-between text-emerald-600 font-bold">
+                    <span>بدلات أخرى:</span>
+                    <span>+{selectedPayslipEntry.detail.otherAllowances.toLocaleString()} ر.س</span>
+                  </div>
+                )}
+                {selectedPayslipEntry.detail.overtimeAmount > 0 && (
                   <div className="flex justify-between text-primary font-bold">
                     <span>بدل ساعات إضافية (المادة 107):</span>
-                    <span>+{myPayroll.overtimeAmount.toLocaleString()} ر.س</span>
+                    <span>+{selectedPayslipEntry.detail.overtimeAmount.toLocaleString()} ر.س</span>
                   </div>
                 )}
                 <div className="flex justify-between text-destructive font-bold">
                   <span>التأمينات الاجتماعية (GOSI):</span>
-                  <span>-{myPayroll.gosiEmployeeDeduction.toLocaleString()} ر.س</span>
+                  <span>-{selectedPayslipEntry.detail.gosiEmployeeDeduction.toLocaleString()} ر.س</span>
                 </div>
-                {myPayroll.loanInstallmentDeduction > 0 && (
+                {selectedPayslipEntry.detail.loanInstallmentDeduction > 0 && (
                   <div className="flex justify-between text-destructive font-bold">
                     <span>استقطاع السلفة الشهرية:</span>
-                    <span>-{myPayroll.loanInstallmentDeduction.toLocaleString()} ر.س</span>
+                    <span>-{selectedPayslipEntry.detail.loanInstallmentDeduction.toLocaleString()} ر.س</span>
+                  </div>
+                )}
+                {selectedPayslipEntry.detail.absenceLateDeduction > 0 && (
+                  <div className="flex justify-between text-destructive font-bold">
+                    <span>خصم الغياب والتأخير:</span>
+                    <span>-{selectedPayslipEntry.detail.absenceLateDeduction.toLocaleString()} ر.س</span>
                   </div>
                 )}
                 <div className="border-t border-border/60 pt-2 flex justify-between font-black text-sm text-primary font-sans">
                   <span>صافي الراتب:</span>
-                  <span className="font-mono">{myPayroll.netSalary.toLocaleString()} ر.س</span>
+                  <span className="font-mono">{selectedPayslipEntry.detail.netSalary.toLocaleString()} ر.س</span>
                 </div>
               </div>
 
@@ -2410,32 +3287,36 @@ function EssLoadedView({
                   variant="outline"
                   className="font-mono text-[9px] border-emerald-300 text-emerald-700 bg-emerald-500/10 font-bold"
                 >
-                  {myRun?.status === "paid" ? "تم تسجيل الصرف" : "مسيّر معتمد"}
+                  {selectedPayslipEntry.run.status === "paid" ? "تم تسجيل الصرف" : "مسيّر معتمد"}
                 </Badge>
               </div>
             </div>
+          )}
 
-            <DialogFooter className="flex gap-2 mt-2">
+          <DialogFooter className="flex gap-2 mt-2">
+            {selectedPayslipEntry && (
               <Button
                 size="sm"
-                onClick={() => window.print()}
+                onClick={() =>
+                  handlePrintPayslipA4(selectedPayslipEntry.detail, selectedPayslipEntry.run)
+                }
                 variant="outline"
                 className="flex-1 text-xs font-bold gap-1.5 rounded-full h-10 border-border/80 hover:bg-secondary cursor-pointer"
               >
                 <Printer className="h-4 w-4" />
-                طباعة
+                طباعة / حفظ PDF
               </Button>
-              <Button
-                size="sm"
-                onClick={() => setIsPayslipModalOpen(false)}
-                className="flex-1 text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold rounded-full h-10 shadow-xs cursor-pointer"
-              >
-                إغلاق
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      )}
+            )}
+            <Button
+              size="sm"
+              onClick={() => setIsPayslipModalOpen(false)}
+              className="flex-1 text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold rounded-full h-10 shadow-xs cursor-pointer"
+            >
+              إغلاق
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* MODAL 5: Official Profile Change Request */}
       <Dialog open={isProfileChangeModalOpen} onOpenChange={setIsProfileChangeModalOpen}>
@@ -2675,6 +3556,72 @@ function EssLoadedView({
           </DialogContent>
         </Dialog>
       )}
+      {/* MODAL 7B: Manager Reject Note Modal for Team Leave / Attendance Workflow Requests */}
+      {reviewingWorkflowReq && (
+        <Dialog
+          open={Boolean(reviewingWorkflowReq)}
+          onOpenChange={(open) => !open && setReviewingWorkflowReq(null)}
+        >
+          <DialogContent className="max-w-md rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
+            <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
+            <DialogHeader className="pt-1">
+              <DialogTitle className="text-base font-black flex items-center gap-2">
+                <ShieldCheck className="h-5 w-5 text-primary" />
+                اتخاذ قرار بشأن طلب الفريق
+              </DialogTitle>
+              <DialogDescription className="text-xs font-medium text-muted-foreground">
+                {getRequestTypeLabelAr(reviewingWorkflowReq.type)} • {reviewingWorkflowReq.referenceNo} ({reviewingWorkflowReq.requesterName})
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-3 text-xs py-2">
+              <div className="space-y-1.5">
+                <label className="font-bold">ملاحظات القرار / سبب الرفض (اختياري)</label>
+                <textarea
+                  rows={3}
+                  value={workflowReviewNote}
+                  onChange={(e) => setWorkflowReviewNote(e.target.value)}
+                  placeholder="أدخل ملاحظات توضيحية للموظف..."
+                  className="w-full rounded-2xl border border-border/80 bg-muted/40 p-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+              </div>
+            </div>
+
+            <DialogFooter className="flex gap-2 mt-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  void handleDecideTeamWorkflowRequest(
+                    reviewingWorkflowReq,
+                    "rejected",
+                    workflowReviewNote,
+                  )
+                }
+                disabled={decidingRequestId === reviewingWorkflowReq.id}
+                className="flex-1 rounded-full text-xs font-bold h-10 text-destructive border-destructive/30"
+              >
+                تأكيد الرفض
+              </Button>
+              <Button
+                size="sm"
+                onClick={() =>
+                  void handleDecideTeamWorkflowRequest(
+                    reviewingWorkflowReq,
+                    "approved",
+                    workflowReviewNote,
+                  )
+                }
+                disabled={decidingRequestId === reviewingWorkflowReq.id}
+                className="flex-1 rounded-full text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-10 shadow-xs"
+              >
+                تأكيد الاعتماد
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+
       {/* MODAL 8: SDAIA PDPL Privacy Notice, Consent Tracker & DSAR Portal */}
       <Dialog open={isPdplModalOpen} onOpenChange={setIsPdplModalOpen}>
         <DialogContent className="max-w-3xl rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">

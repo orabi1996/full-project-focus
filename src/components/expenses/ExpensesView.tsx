@@ -4,6 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
 import { useApp } from "../../lib/context/AppContext";
 import { exportToCSV } from "../../lib/utils/export-helpers";
+import { buildPrintTitle, renderPrintDocument } from "../../lib/utils/print-window";
 import { canManageModule } from "../../lib/auth/permissions";
 import { IconSymbol } from "../ui/IconSymbol";
 import {
@@ -32,6 +33,7 @@ import {
   Trash2,
   Send,
   Wallet,
+  Printer,
 } from "lucide-react";
 import { createSignedDownloadUrl, getSignedUrlForFileId } from "../../lib/storage";
 import { Button } from "../ui/button";
@@ -61,6 +63,8 @@ import { useQuery } from "@tanstack/react-query";
 import { queryKeys } from "../../lib/query/query-keys";
 import { supabase } from "@/integrations/supabase/client";
 
+type VatMode = "inclusive_15" | "exempt" | "exclusive_15";
+
 interface NewItemLine {
   id: string;
   categoryId: string;
@@ -69,13 +73,149 @@ interface NewItemLine {
   amount: number;
   currency: string;
   description: string;
+  vatMode: VatMode;
+  vendorTaxNumber: string;
   taxAmount: number;
   receiptFile: File | null;
 }
 
+function roundMoney2(val: number): number {
+  return Math.round((val + Number.EPSILON) * 100) / 100;
+}
+
+function computeVatBreakdown(inputAmount: number, vatMode: VatMode) {
+  const safe = Number.isFinite(inputAmount) && inputAmount > 0 ? inputAmount : 0;
+  if (vatMode === "inclusive_15") {
+    const netAmount = roundMoney2(safe / 1.15);
+    const taxAmount = roundMoney2(safe - netAmount);
+    return { netAmount, taxAmount, grossAmount: roundMoney2(safe) };
+  }
+  if (vatMode === "exclusive_15") {
+    const taxAmount = roundMoney2(safe * 0.15);
+    return {
+      netAmount: roundMoney2(safe),
+      taxAmount,
+      grossAmount: roundMoney2(safe + taxAmount),
+    };
+  }
+  return { netAmount: roundMoney2(safe), taxAmount: 0, grossAmount: roundMoney2(safe) };
+}
+
+const EXPENSE_VOUCHER_PRINT_CSS = `
+@page { size: A4; margin: 14mm; }
+* { box-sizing: border-box; }
+body {
+  font-family: "Tajawal", "Cairo", "Segoe UI", Tahoma, Arial, sans-serif;
+  direction: rtl;
+  color: #0f172a;
+  background: #ffffff;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.ev-sheet { max-width: 780px; margin: 0 auto; padding: 8px; }
+.ev-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  border-bottom: 2px solid #0f172a;
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+}
+.ev-company { font-size: 18px; font-weight: 900; color: #0f172a; margin: 0; }
+.ev-subtitle { font-size: 11px; color: #475569; margin: 2px 0 0; }
+.ev-title-box { text-align: left; }
+.ev-doc-title { font-size: 16px; font-weight: 900; color: #0f4c81; margin: 0; }
+.ev-doc-no { font-family: monospace; font-size: 12px; font-weight: 700; color: #334155; margin-top: 2px; }
+.ev-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 12px;
+  margin-bottom: 16px;
+}
+.ev-meta-label { display: block; font-size: 10px; color: #64748b; font-weight: 700; }
+.ev-meta-val { display: block; font-size: 12px; color: #0f172a; font-weight: 800; }
+.ev-table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+.ev-table th, .ev-table td {
+  border: 1px solid #cbd5e1;
+  padding: 8px 10px;
+  text-align: right;
+  font-size: 11.5px;
+}
+.ev-table th { background: #f1f5f9; font-weight: 800; color: #1e293b; }
+.ev-mono { font-family: monospace; direction: ltr; text-align: left; }
+.ev-summary {
+  margin-right: auto;
+  width: 280px;
+  border: 1px solid #94a3b8;
+  border-radius: 10px;
+  overflow: hidden;
+  margin-bottom: 16px;
+}
+.ev-summary-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 7px 12px;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 11.5px;
+}
+.ev-summary-row.total {
+  background: #0f172a;
+  color: #ffffff;
+  font-weight: 900;
+  font-size: 13px;
+  border-bottom: none;
+}
+.ev-justification {
+  border: 1px solid #cbd5e1;
+  border-right: 4px solid #0f4c81;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 10px 12px;
+  margin-bottom: 20px;
+}
+.ev-signatures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 24px;
+  padding-top: 14px;
+  border-top: 2px solid #0f172a;
+  page-break-inside: avoid;
+}
+.ev-sig-box {
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 10px;
+  text-align: center;
+  min-height: 96px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.ev-sig-role { font-size: 11px; font-weight: 800; color: #0f172a; }
+.ev-sig-line { border-bottom: 1px dashed #64748b; height: 28px; margin: 10px 8px 4px; }
+.ev-sig-date { font-size: 10px; color: #64748b; }
+.ev-footer {
+  margin-top: 14px;
+  padding-top: 8px;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: #64748b;
+}
+`;
+
 export const ExpensesView: React.FC = () => {
-  const { currentUser, currentRole, language, t } = useApp();
+  const { company, currentUser, currentRole, language, t } = useApp();
   const navigate = useNavigate();
+  const voucherPrintRef = useRef<HTMLDivElement | null>(null);
   const canManage = canManageModule(currentRole, "expenses");
   const isFinanceOrAdmin = [
     "super_admin",
@@ -209,6 +349,8 @@ export const ExpensesView: React.FC = () => {
       amount: 0,
       currency: "SAR",
       description: "",
+      vatMode: "inclusive_15",
+      vendorTaxNumber: "",
       taxAmount: 0,
       receiptFile: null,
     },
@@ -238,6 +380,8 @@ export const ExpensesView: React.FC = () => {
         amount: 0,
         currency: "SAR",
         description: "",
+        vatMode: "inclusive_15",
+        vendorTaxNumber: "",
         taxAmount: 0,
         receiptFile: null,
       },
@@ -254,17 +398,75 @@ export const ExpensesView: React.FC = () => {
 
   const handleUpdateItemLine = (id: string, field: keyof NewItemLine, val: any) => {
     setItemLines((prev) =>
-      prev.map((line) => (line.id === id ? { ...line, [field]: val } : line))
+      prev.map((line) => {
+        if (line.id !== id) return line;
+        const nextLine = { ...line, [field]: val };
+        if (field === "amount" || field === "vatMode") {
+          const breakdown = computeVatBreakdown(Number(nextLine.amount), nextLine.vatMode);
+          nextLine.taxAmount = breakdown.taxAmount;
+        }
+        return nextLine;
+      })
     );
   };
 
-  // Calculations
-  const totals = claimTotals(itemLines);
+  // Calculations (gross amount incl. ZATCA 15% VAT + separate VAT summary)
+  const totals = claimTotals(
+    itemLines.map((line) => ({
+      currency: line.currency,
+      amount: computeVatBreakdown(line.amount, line.vatMode).grossAmount,
+    })),
+  );
+  const taxTotals = claimTotals(
+    itemLines
+      .filter((line) => line.taxAmount > 0)
+      .map((line) => ({
+        currency: line.currency,
+        amount: line.taxAmount,
+      })),
+  );
   const claimReady = !!claimTitle.trim() && itemLines.length > 0 && itemLines.every(line => {
     const category = categories.find(c => c.id === line.categoryId);
     return category && !!line.itemDate && !!line.merchantName.trim() && validMoney(line.amount)
       && (!category.requiresReceipt || !!line.receiptFile);
   });
+
+  // Isolated A4 Expense Voucher PDF Print
+  const handlePrintExpenseVoucher = () => {
+    if (!selectedClaimForDetail) return;
+    const sheetNode = voucherPrintRef.current;
+    if (!sheetNode) {
+      toast.error("تعذر تجهيز نموذج سند المصروف للطباعة");
+      return;
+    }
+    const printWindow = window.open("", "_blank", "width=920,height=1100");
+    if (!printWindow) {
+      toast.error("يرجى السماح بالنوافذ المنبثقة لإتمام طباعة أو حفظ سند المصروف PDF");
+      return;
+    }
+    try {
+      renderPrintDocument(printWindow.document, {
+        title: buildPrintTitle(
+          "سند صرف مصروفات",
+          selectedClaimForDetail.claimNumber,
+          selectedClaimForDetail.employeeName,
+        ),
+        css: EXPENSE_VOUCHER_PRINT_CSS,
+        body: sheetNode,
+      });
+      printWindow.focus();
+      window.setTimeout(() => {
+        try {
+          printWindow.print();
+        } catch {
+          toast.error("تعذر فتح نافذة الطباعة التلقائية، يمكنك الطباعة مباشرة من النافذة المفتوحة.");
+        }
+      }, 250);
+    } catch {
+      printWindow.close();
+      toast.error("تعذر تجهيز سند المصروف للطباعة.");
+    }
+  };
 
   // Secure Receipt Viewer
   const handleViewReceipt = async (receiptFileId?: string | null, receiptUrl?: string | null) => {
@@ -325,7 +527,16 @@ export const ExpensesView: React.FC = () => {
         return;
       }
 
-      if (cat?.maxLimitBlock && item.amount > cat.maxLimitBlock) {
+      const cleanVendorVat = item.vendorTaxNumber.replace(/\s+/g, "");
+      if (cleanVendorVat && !/^\d{15}$/.test(cleanVendorVat)) {
+        toast.error(
+          `الرقم الضريبي للمورد في البند رقم ${idx + 1} يجب أن يتكون من 15 رقماً بالضبط (ZATCA)`,
+        );
+        return;
+      }
+
+      const breakdown = computeVatBreakdown(Number(item.amount), item.vatMode);
+      if (cat?.maxLimitBlock && breakdown.grossAmount > cat.maxLimitBlock) {
         toast.error(`المبلغ في البند رقم ${idx + 1} يتجاوز الحد المانع لفئة (${cat.nameAr}) البالغ ${cat.maxLimitBlock} ر.س`);
         return;
       }
@@ -337,16 +548,24 @@ export const ExpensesView: React.FC = () => {
         justification: businessJustification,
         paymentMethod: claimPaymentMethod,
         projectCode: projectCode || undefined,
-        items: itemLines.map((line) => ({
-          categoryId: line.categoryId,
-          itemDate: line.itemDate,
-          merchantName: line.merchantName,
-          amount: Number(line.amount),
-          currency: line.currency,
-          description: line.description || claimTitle,
-          receiptFile: line.receiptFile || undefined,
-          taxAmount: Number(line.taxAmount) || 0,
-        })),
+        items: itemLines.map((line) => {
+          const breakdown = computeVatBreakdown(Number(line.amount), line.vatMode);
+          const cleanVendorVat = line.vendorTaxNumber.replace(/\s+/g, "");
+          const baseDesc = line.description || claimTitle;
+          const descWithVat = cleanVendorVat
+            ? `${baseDesc} | الرقم الضريبي للمورد: ${cleanVendorVat}`
+            : baseDesc;
+          return {
+            categoryId: line.categoryId,
+            itemDate: line.itemDate,
+            merchantName: line.merchantName,
+            amount: breakdown.grossAmount,
+            currency: line.currency,
+            description: descWithVat,
+            receiptFile: line.receiptFile || undefined,
+            taxAmount: breakdown.taxAmount,
+          };
+        }),
       });
 
       setIsClaimModalOpen(false);
@@ -361,6 +580,8 @@ export const ExpensesView: React.FC = () => {
           amount: 0,
           currency: "SAR",
           description: "",
+          vatMode: "inclusive_15",
+          vendorTaxNumber: "",
           taxAmount: 0,
           receiptFile: null,
         },
@@ -1513,7 +1734,13 @@ export const ExpensesView: React.FC = () => {
 
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
                       <div className="space-y-1">
-                        <label className="text-[11px] font-bold">المبلغ *</label>
+                        <label className="text-[11px] font-bold">
+                          {line.vatMode === "exclusive_15"
+                            ? "المبلغ قبل الضريبة *"
+                            : line.vatMode === "inclusive_15"
+                              ? "المبلغ شامل الضريبة *"
+                              : "المبلغ *"}
+                        </label>
                         <input
                           type="number"
                           min="0.01" step="0.01" value={line.amount || ""}
@@ -1557,14 +1784,94 @@ export const ExpensesView: React.FC = () => {
                         />
                       </div>
                     </div>
+
+                    {/* ZATCA 15% VAT Toggle & Vendor Tax Number */}
+                    {(() => {
+                      const vatInfo = computeVatBreakdown(Number(line.amount), line.vatMode);
+                      return (
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-2 border-t border-border/40 items-end">
+                          <div className="sm:col-span-7 space-y-1">
+                            <label className="text-[11px] font-bold text-foreground block">
+                              ضريبة القيمة المضافة 15% (ZATCA)
+                            </label>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {(
+                                [
+                                  { value: "inclusive_15", label: "شامل ضريبة 15%" },
+                                  { value: "exempt", label: "غير خاضع للضريبة" },
+                                  { value: "exclusive_15", label: "مضاف 15%" },
+                                ] as const
+                              ).map((opt) => (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  onClick={() => handleUpdateItemLine(line.id, "vatMode", opt.value)}
+                                  className={`h-8 rounded-xl border px-2 text-[10px] font-bold transition-colors cursor-pointer ${
+                                    line.vatMode === opt.value
+                                      ? "border-primary bg-primary/10 text-primary shadow-xs"
+                                      : "border-border/70 bg-card text-muted-foreground hover:text-foreground"
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="sm:col-span-5 space-y-1">
+                            <label className="text-[11px] font-bold text-foreground block">
+                              الرقم الضريبي للمورد (15 رقماً — اختياري)
+                            </label>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={15}
+                              value={line.vendorTaxNumber}
+                              onChange={(e) =>
+                                handleUpdateItemLine(
+                                  line.id,
+                                  "vendorTaxNumber",
+                                  e.target.value.replace(/[^\d]/g, "").slice(0, 15),
+                                )
+                              }
+                              placeholder="300xxxxxxxxxxx3"
+                              className="w-full h-8 rounded-xl border border-border/80 bg-card px-2.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary/30"
+                            />
+                          </div>
+
+                          {line.amount > 0 && (
+                            <div className="sm:col-span-12 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/40 border border-border/50 px-3 py-1.5 text-[11px]">
+                              <span className="text-muted-foreground">
+                                صافي قبل الضريبة:{" "}
+                                <strong className="font-mono text-foreground">
+                                  {vatInfo.netAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {line.currency}
+                                </strong>
+                              </span>
+                              <span className="text-amber-700 dark:text-amber-400 font-bold">
+                                ضريبة القيمة المضافة (15%):{" "}
+                                <strong className="font-mono">
+                                  {vatInfo.taxAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {line.currency}
+                                </strong>
+                              </span>
+                              <span className="text-primary font-black">
+                                الإجمالي:{" "}
+                                <strong className="font-mono">
+                                  {vatInfo.grossAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {line.currency}
+                                </strong>
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 ))}
               </div>
 
               {/* Live Totals Card */}
-              <div className="p-3.5 rounded-2xl bg-primary/5 border border-primary/20 flex items-center justify-between">
+              <div className="p-3.5 rounded-2xl bg-primary/5 border border-primary/20 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <span className="text-[11px] font-bold text-muted-foreground block">الإجمالي حسب العملة</span>
+                  <span className="text-[11px] font-bold text-muted-foreground block">الإجمالي حسب العملة (شامل الضريبة)</span>
                   <span className="text-lg font-black text-primary font-mono font-tabular-nums">
                     {totals.map(total => (
                       <span key={total.currency} dir="ltr" className="block">
@@ -1573,6 +1880,18 @@ export const ExpensesView: React.FC = () => {
                     ))}
                   </span>
                 </div>
+                {taxTotals.length > 0 && (
+                  <div>
+                    <span className="text-[10px] font-bold text-muted-foreground block">إجمالي ضريبة القيمة المضافة (15%)</span>
+                    <span className="text-sm font-black text-amber-700 dark:text-amber-400 font-mono font-tabular-nums">
+                      {taxTotals.map((tx) => (
+                        <span key={tx.currency} dir="ltr" className="block">
+                          {tx.amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {tx.currency}
+                        </span>
+                      ))}
+                    </span>
+                  </div>
+                )}
                 <div className="text-end">
                   <span className="text-[10px] text-muted-foreground block font-medium">عدد البنود: {itemLines.length}</span>
                   <span className="text-[10px] text-emerald-700 font-bold">
@@ -1662,6 +1981,7 @@ export const ExpensesView: React.FC = () => {
                         <th className="py-2 px-3 text-start">التصنيف</th>
                         <th className="py-2 px-3 text-start">المورد</th>
                         <th className="py-2 px-3 text-start">التاريخ</th>
+                        <th className="py-2 px-3 text-start">الضريبة (15%)</th>
                         <th className="py-2 px-3 text-start">المبلغ</th>
                         <th className="py-2 px-3 text-center">الإيصال</th>
                       </tr>
@@ -1669,7 +1989,7 @@ export const ExpensesView: React.FC = () => {
                     <tbody className="divide-y divide-border/60">
                       {claimItems.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className="py-4 text-center text-muted-foreground">
+                          <td colSpan={6} className="py-4 text-center text-muted-foreground">
                             {selectedClaimForDetail.merchantName} - {selectedClaimForDetail.amount.toLocaleString()} {selectedClaimForDetail.currency}
                           </td>
                         </tr>
@@ -1679,6 +1999,9 @@ export const ExpensesView: React.FC = () => {
                             <td className="py-2 px-3 font-bold">{item.categoryNameAr || selectedClaimForDetail.categoryNameAr}</td>
                             <td className="py-2 px-3">{item.merchantName}</td>
                             <td className="py-2 px-3 font-mono">{item.itemDate}</td>
+                            <td className="py-2 px-3 font-mono text-amber-700 dark:text-amber-400">
+                              {Number(item.taxAmount || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {item.currency}
+                            </td>
                             <td className="py-2 px-3 font-mono font-bold text-primary">
                               {item.amount.toLocaleString()} {item.currency}
                             </td>
@@ -1712,7 +2035,214 @@ export const ExpensesView: React.FC = () => {
                 </div>
               )}
 
-              <DialogFooter className="mt-2 gap-2.5">
+              {/* Isolated Printable A4 Expense Voucher Template (cloned via renderPrintDocument) */}
+              <div className="hidden" aria-hidden="true">
+                <div ref={voucherPrintRef} className="ev-sheet">
+                  {(() => {
+                    const totalVat = claimItems.reduce(
+                      (acc, item) => acc + (Number(item.taxAmount) || 0),
+                      0,
+                    );
+                    const totalGross = Number(selectedClaimForDetail.amount || 0);
+                    const totalSubtotal = Math.max(0, roundMoney2(totalGross - totalVat));
+                    const cur = selectedClaimForDetail.currency || "SAR";
+                    const payLabel =
+                      selectedClaimForDetail.paymentMethod === "employee_paid"
+                        ? "مدفوع من حساب الموظف (مستحق تعويض)"
+                        : selectedClaimForDetail.paymentMethod === "corporate_card"
+                          ? "بطاقة ائتمان مؤسسية"
+                          : "فاتورة شركة مباشرة";
+                    return (
+                      <>
+                        <div className="ev-header">
+                          <div>
+                            <h1 className="ev-company">
+                              {company?.legalNameAr || "المنشأة"}
+                            </h1>
+                            <p className="ev-subtitle">
+                              {company?.legalNameEn || ""}
+                              {company?.crNumber ? ` • س.ت: ${company.crNumber}` : ""}
+                            </p>
+                          </div>
+                          <div className="ev-title-box">
+                            <h2 className="ev-doc-title">سند صرف ومطالبة مصروفات</h2>
+                            <div className="ev-doc-no">
+                              رقم السند: {selectedClaimForDetail.claimNumber}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="ev-meta-grid">
+                          <div>
+                            <span className="ev-meta-label">اسم الموظف</span>
+                            <span className="ev-meta-val">
+                              {selectedClaimForDetail.employeeName || "—"}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="ev-meta-label">الرقم الوظيفي / الإدارة</span>
+                            <span className="ev-meta-val">
+                              {selectedClaimForDetail.employeeNo || "—"} •{" "}
+                              {selectedClaimForDetail.departmentName || "—"}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="ev-meta-label">تاريخ الصرف</span>
+                            <span className="ev-meta-val">{selectedClaimForDetail.spentAt}</span>
+                          </div>
+                          <div>
+                            <span className="ev-meta-label">موضوع المطالبة</span>
+                            <span className="ev-meta-val">{selectedClaimForDetail.title}</span>
+                          </div>
+                          <div>
+                            <span className="ev-meta-label">طريقة الدفع</span>
+                            <span className="ev-meta-val">{payLabel}</span>
+                          </div>
+                          <div>
+                            <span className="ev-meta-label">رمز المشروع / التكلفة</span>
+                            <span className="ev-meta-val">
+                              {selectedClaimForDetail.projectCode || "—"}
+                            </span>
+                          </div>
+                        </div>
+
+                        <table className="ev-table">
+                          <thead>
+                            <tr>
+                              <th>#</th>
+                              <th>التصنيف</th>
+                              <th>المورد / الجهة</th>
+                              <th>التاريخ</th>
+                              <th>الضريبة (15%)</th>
+                              <th>الإجمالي</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {claimItems.length > 0 ? (
+                              claimItems.map((item, i) => (
+                                <tr key={item.id}>
+                                  <td>{i + 1}</td>
+                                  <td>
+                                    {item.categoryNameAr || selectedClaimForDetail.categoryNameAr}
+                                  </td>
+                                  <td>{item.merchantName}</td>
+                                  <td className="ev-mono">{item.itemDate}</td>
+                                  <td className="ev-mono">
+                                    {Number(item.taxAmount || 0).toLocaleString("en-US", {
+                                      minimumFractionDigits: 2,
+                                      maximumFractionDigits: 2,
+                                    })}{" "}
+                                    {item.currency}
+                                  </td>
+                                  <td className="ev-mono">
+                                    {Number(item.amount || 0).toLocaleString("en-US", {
+                                      minimumFractionDigits: 2,
+                                      maximumFractionDigits: 2,
+                                    })}{" "}
+                                    {item.currency}
+                                  </td>
+                                </tr>
+                              ))
+                            ) : (
+                              <tr>
+                                <td>1</td>
+                                <td>{selectedClaimForDetail.categoryNameAr}</td>
+                                <td>{selectedClaimForDetail.merchantName}</td>
+                                <td className="ev-mono">{selectedClaimForDetail.spentAt}</td>
+                                <td className="ev-mono">0.00 {cur}</td>
+                                <td className="ev-mono">
+                                  {totalGross.toLocaleString("en-US", {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  })}{" "}
+                                  {cur}
+                                </td>
+                              </tr>
+                            )}
+                          </tbody>
+                        </table>
+
+                        <div className="ev-summary">
+                          <div className="ev-summary-row">
+                            <span>الإجمالي قبل الضريبة</span>
+                            <span className="ev-mono">
+                              {totalSubtotal.toLocaleString("en-US", {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}{" "}
+                              {cur}
+                            </span>
+                          </div>
+                          <div className="ev-summary-row">
+                            <span>ضريبة القيمة المضافة (15%)</span>
+                            <span className="ev-mono">
+                              {totalVat.toLocaleString("en-US", {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}{" "}
+                              {cur}
+                            </span>
+                          </div>
+                          <div className="ev-summary-row total">
+                            <span>الإجمالي المستحق</span>
+                            <span className="ev-mono">
+                              {totalGross.toLocaleString("en-US", {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}{" "}
+                              {cur}
+                            </span>
+                          </div>
+                        </div>
+
+                        {selectedClaimForDetail.businessJustification && (
+                          <div className="ev-justification">
+                            <strong>المبرر العملي: </strong>
+                            <span>{selectedClaimForDetail.businessJustification}</span>
+                          </div>
+                        )}
+
+                        <div className="ev-signatures">
+                          <div className="ev-sig-box">
+                            <span className="ev-sig-role">مقدم المطالبة</span>
+                            <div className="ev-sig-line" />
+                            <span className="ev-sig-date">
+                              {selectedClaimForDetail.employeeName || "التوقيع والتاريخ"}
+                            </span>
+                          </div>
+                          <div className="ev-sig-box">
+                            <span className="ev-sig-role">اعتماد المدير المباشر</span>
+                            <div className="ev-sig-line" />
+                            <span className="ev-sig-date">التوقيع والختم</span>
+                          </div>
+                          <div className="ev-sig-box">
+                            <span className="ev-sig-role">المراجعة والصرف المالي</span>
+                            <div className="ev-sig-line" />
+                            <span className="ev-sig-date">الإدارة المالية</span>
+                          </div>
+                        </div>
+
+                        <div className="ev-footer">
+                          <span>تاريخ الطباعة: {new Date().toISOString().slice(0, 10)}</span>
+                          <span>وثيقة صادرة إلكترونياً من نظام إدارة المصروفات</span>
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+              </div>
+
+              <DialogFooter className="mt-2 gap-2.5 flex-wrap">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handlePrintExpenseVoucher}
+                  data-testid="expense-print-voucher-btn"
+                  className="rounded-full text-xs font-bold px-5 h-9 gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
+                >
+                  <Printer className="h-4 w-4" />
+                  طباعة سند المصروف PDF
+                </Button>
                 <Button
                   type="button"
                   size="sm"

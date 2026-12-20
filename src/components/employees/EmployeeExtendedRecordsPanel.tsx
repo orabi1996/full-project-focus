@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDownCircle,
   ArrowUpCircle,
@@ -11,17 +12,41 @@ import {
   HeartHandshake,
   Loader2,
   PauseCircle,
+  Pencil,
   PlayCircle,
+  Plus,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   Users,
   Wallet,
 } from "lucide-react";
+import { toast } from "sonner";
 import type { Employee } from "../../types";
 import { useSetEmployeePayrollHold } from "../../lib/domains/employees";
+import { queryKeys } from "../../lib/query/query-keys";
+import { supabase } from "@/integrations/supabase/client";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
 
 // ============================================================================
 // Public Types
@@ -33,6 +58,7 @@ export type EmployeeWithMetadata = Employee & {
 
 export interface EmployeeExtendedRecordsPanelProps {
   employee: EmployeeWithMetadata;
+  canManage?: boolean;
   canManagePayrollHold?: boolean;
   onUpdated?: () => void;
 }
@@ -221,20 +247,79 @@ function getContractStatusBadge(status: string): { labelAr: string; className: s
   );
 }
 
+function generateRecordId(prefix: string): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `${prefix}-${crypto.randomUUID()}`;
+  }
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 // ============================================================================
 // Component
 // ============================================================================
 
 export const EmployeeExtendedRecordsPanel: React.FC<EmployeeExtendedRecordsPanelProps> = ({
   employee,
+  canManage,
   canManagePayrollHold = false,
   onUpdated,
 }) => {
+  const queryClient = useQueryClient();
   const { setPayrollHold } = useSetEmployeePayrollHold();
+  const canManageRecords = canManage ?? canManagePayrollHold;
 
   const [activeTab, setActiveTab] = useState<PanelTabKey>("all");
   const [holdReasonInput, setHoldReasonInput] = useState<string>(employee.payrollHoldReason ?? "");
   const [isUpdatingHold, setIsUpdatingHold] = useState(false);
+  const [isSavingMetadata, setIsSavingMetadata] = useState(false);
+
+  // Dependent CRUD modal state
+  const [isDepModalOpen, setIsDepModalOpen] = useState(false);
+  const [editingDepId, setEditingDepId] = useState<string | null>(null);
+  const [depForm, setDepForm] = useState({
+    fullNameAr: "",
+    relationship: "spouse",
+    nationalIdOrIqama: "",
+    birthDate: "",
+    insuranceClass: "",
+    passportNo: "",
+  });
+
+  // Contract CRUD modal state
+  const [isContractModalOpen, setIsContractModalOpen] = useState(false);
+  const [editingContractId, setEditingContractId] = useState<string | null>(null);
+  const [contractForm, setContractForm] = useState({
+    contractType: "full_time",
+    qiwaContractNo: "",
+    contractStartDate: "",
+    contractEndDate: "",
+    basicSalary: "",
+    totalSalary: "",
+    status: "active",
+    notes: "",
+  });
+
+  // Recurring Adjustment (Earning / Deduction) CRUD modal state
+  const [isAdjModalOpen, setIsAdjModalOpen] = useState(false);
+  const [editingAdjId, setEditingAdjId] = useState<string | null>(null);
+  const [editingAdjOrigKind, setEditingAdjOrigKind] = useState<"earning" | "deduction">("earning");
+  const [adjForm, setAdjForm] = useState({
+    kind: "earning" as "earning" | "deduction",
+    titleAr: "",
+    amount: "",
+    recurrence: "monthly",
+    category: "allowance",
+    effectiveDate: "",
+    payrollMonth: "",
+    notes: "",
+  });
+
+  // Delete confirmation state
+  const [deleteTarget, setDeleteTarget] = useState<{
+    section: "dependent" | "contract" | "earning" | "deduction";
+    id: string;
+    label: string;
+  } | null>(null);
 
   useEffect(() => {
     setHoldReasonInput(employee.payrollHoldReason ?? "");
@@ -327,6 +412,281 @@ export const EmployeeExtendedRecordsPanel: React.FC<EmployeeExtendedRecordsPanel
       }
     } finally {
       setIsUpdatingHold(false);
+    }
+  };
+
+  const persistMetadata = async (
+    nextMetadata: Record<string, unknown>,
+    successMessage: string,
+  ): Promise<boolean> => {
+    setIsSavingMetadata(true);
+    try {
+      const { error } = await (supabase as any)
+        .from("employees")
+        .update({ metadata: nextMetadata })
+        .eq("id", employee.id);
+      if (error) {
+        throw new Error(error.message || "تعذر حفظ السجل في قاعدة البيانات");
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.employees.detail(employee.id) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.employees.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.bootstrap.all }),
+      ]);
+      toast.success(successMessage);
+      onUpdated?.();
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذر تحديث السجلات الممتدة للموظف");
+      return false;
+    } finally {
+      setIsSavingMetadata(false);
+    }
+  };
+
+  // --- Dependents CRUD handlers ---
+  const openAddDependent = () => {
+    setEditingDepId(null);
+    setDepForm({
+      fullNameAr: "",
+      relationship: "spouse",
+      nationalIdOrIqama: "",
+      birthDate: "",
+      insuranceClass: "",
+      passportNo: "",
+    });
+    setIsDepModalOpen(true);
+  };
+
+  const openEditDependent = (dep: NormalizedDependent) => {
+    setEditingDepId(dep.id);
+    setDepForm({
+      fullNameAr: dep.fullNameAr === "—" ? "" : dep.fullNameAr,
+      relationship: dep.relationship || "spouse",
+      nationalIdOrIqama: dep.nationalIdOrIqama ?? "",
+      birthDate: dep.birthDate ?? "",
+      insuranceClass: dep.insuranceClass ?? "",
+      passportNo: dep.passportNo ?? "",
+    });
+    setIsDepModalOpen(true);
+  };
+
+  const handleSaveDependent = async () => {
+    if (!canManageRecords || isSavingMetadata) return;
+    if (!depForm.fullNameAr.trim()) {
+      toast.error("يرجى إدخال الاسم الكامل للمرافق");
+      return;
+    }
+    const nextItem: NormalizedDependent = {
+      id: editingDepId ?? generateRecordId("dep"),
+      fullNameAr: depForm.fullNameAr.trim(),
+      relationship: depForm.relationship || "other",
+      nationalIdOrIqama: depForm.nationalIdOrIqama.trim() || null,
+      birthDate: depForm.birthDate.trim() || null,
+      insuranceClass: depForm.insuranceClass.trim() || null,
+      passportNo: depForm.passportNo.trim() || null,
+    };
+    const nextList = editingDepId
+      ? dependents.map((d) => (d.id === editingDepId ? nextItem : d))
+      : [...dependents, nextItem];
+
+    const ok = await persistMetadata(
+      { ...metadata, dependents: nextList },
+      editingDepId ? "تم تحديث بيانات المرافق بنجاح" : "تمت إضافة المرافق بنجاح",
+    );
+    if (ok) {
+      setIsDepModalOpen(false);
+      setEditingDepId(null);
+    }
+  };
+
+  // --- Contracts CRUD handlers ---
+  const openAddContract = () => {
+    setEditingContractId(null);
+    setContractForm({
+      contractType: "full_time",
+      qiwaContractNo: "",
+      contractStartDate: "",
+      contractEndDate: "",
+      basicSalary: employee.basicSalary ? String(employee.basicSalary) : "",
+      totalSalary: employee.totalSalary ? String(employee.totalSalary) : "",
+      status: "active",
+      notes: "",
+    });
+    setIsContractModalOpen(true);
+  };
+
+  const openEditContract = (contract: NormalizedContract) => {
+    setEditingContractId(contract.id);
+    setContractForm({
+      contractType: contract.contractType || "full_time",
+      qiwaContractNo: contract.qiwaContractNo ?? "",
+      contractStartDate: contract.contractStartDate ?? "",
+      contractEndDate: contract.contractEndDate ?? "",
+      basicSalary: contract.basicSalary != null ? String(contract.basicSalary) : "",
+      totalSalary: contract.totalSalary != null ? String(contract.totalSalary) : "",
+      status: contract.status || "active",
+      notes: contract.notes ?? "",
+    });
+    setIsContractModalOpen(true);
+  };
+
+  const handleSaveContract = async () => {
+    if (!canManageRecords || isSavingMetadata) return;
+    if (!contractForm.contractStartDate.trim()) {
+      toast.error("يرجى تحديد تاريخ بداية العقد");
+      return;
+    }
+    if (
+      contractForm.contractEndDate.trim() &&
+      contractForm.contractEndDate < contractForm.contractStartDate
+    ) {
+      toast.error("تاريخ نهاية العقد يجب أن يكون بعد تاريخ البداية");
+      return;
+    }
+    const parsedBasic = contractForm.basicSalary.trim() ? Number(contractForm.basicSalary) : null;
+    const parsedTotal = contractForm.totalSalary.trim() ? Number(contractForm.totalSalary) : null;
+    const nextItem: NormalizedContract = {
+      id: editingContractId ?? generateRecordId("contract"),
+      contractType: contractForm.contractType || "full_time",
+      qiwaContractNo: contractForm.qiwaContractNo.trim() || null,
+      contractStartDate: contractForm.contractStartDate.trim() || null,
+      contractEndDate: contractForm.contractEndDate.trim() || null,
+      basicSalary: parsedBasic !== null && Number.isFinite(parsedBasic) ? parsedBasic : null,
+      totalSalary: parsedTotal !== null && Number.isFinite(parsedTotal) ? parsedTotal : null,
+      status: contractForm.status || "active",
+      notes: contractForm.notes.trim() || null,
+    };
+    const nextList = editingContractId
+      ? contracts.map((c) => (c.id === editingContractId ? nextItem : c))
+      : [...contracts, nextItem];
+
+    const ok = await persistMetadata(
+      { ...metadata, contracts: nextList },
+      editingContractId ? "تم تحديث سجل العقد بنجاح" : "تمت إضافة العقد بنجاح",
+    );
+    if (ok) {
+      setIsContractModalOpen(false);
+      setEditingContractId(null);
+    }
+  };
+
+  // --- Recurring Adjustments (Earnings & Deductions) CRUD handlers ---
+  const openAddAdjustment = (kind: "earning" | "deduction" = "earning") => {
+    setEditingAdjId(null);
+    setEditingAdjOrigKind(kind);
+    setAdjForm({
+      kind,
+      titleAr: "",
+      amount: "",
+      recurrence: "monthly",
+      category: kind === "earning" ? "allowance" : "penalty",
+      effectiveDate: new Date().toISOString().slice(0, 10),
+      payrollMonth: new Date().toISOString().slice(0, 7),
+      notes: "",
+    });
+    setIsAdjModalOpen(true);
+  };
+
+  const openEditAdjustment = (kind: "earning" | "deduction", item: NormalizedAdjustment) => {
+    setEditingAdjId(item.id);
+    setEditingAdjOrigKind(kind);
+    setAdjForm({
+      kind,
+      titleAr: item.titleAr,
+      amount: String(item.amount),
+      recurrence: item.recurrence || "monthly",
+      category: item.category || (kind === "earning" ? "allowance" : "other"),
+      effectiveDate: item.effectiveDate ?? "",
+      payrollMonth: item.payrollMonth ?? "",
+      notes: item.notes ?? "",
+    });
+    setIsAdjModalOpen(true);
+  };
+
+  const handleSaveAdjustment = async () => {
+    if (!canManageRecords || isSavingMetadata) return;
+    if (!adjForm.titleAr.trim()) {
+      toast.error("يرجى إدخال وصف البدل أو الاستقطاع");
+      return;
+    }
+    const numericAmount = Number(adjForm.amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      toast.error("يرجى إدخال مبلغ صحيح أكبر من الصفر");
+      return;
+    }
+    const nextItem: NormalizedAdjustment = {
+      id: editingAdjId ?? generateRecordId(adjForm.kind),
+      titleAr: adjForm.titleAr.trim(),
+      amount: Math.round((numericAmount + Number.EPSILON) * 100) / 100,
+      recurrence: adjForm.recurrence || "monthly",
+      category: adjForm.category || null,
+      effectiveDate: adjForm.effectiveDate.trim() || null,
+      payrollMonth: adjForm.payrollMonth.trim() || null,
+      notes: adjForm.notes.trim() || null,
+    };
+
+    let nextEarnings = [...earnings];
+    let nextDeductions = [...deductions];
+
+    if (editingAdjId) {
+      if (editingAdjOrigKind === "earning") {
+        nextEarnings = nextEarnings.filter((x) => x.id !== editingAdjId);
+      } else {
+        nextDeductions = nextDeductions.filter((x) => x.id !== editingAdjId);
+      }
+    }
+
+    if (adjForm.kind === "earning") {
+      nextEarnings = [...nextEarnings, nextItem];
+    } else {
+      nextDeductions = [...nextDeductions, nextItem];
+    }
+
+    const ok = await persistMetadata(
+      { ...metadata, earnings: nextEarnings, deductions: nextDeductions },
+      editingAdjId ? "تم تحديث البند المالي بنجاح" : "تمت إضافة البند المالي بنجاح",
+    );
+    if (ok) {
+      setIsAdjModalOpen(false);
+      setEditingAdjId(null);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || !canManageRecords || isSavingMetadata) return;
+    let nextMetadata: Record<string, unknown> = { ...metadata };
+    let msg = "تم حذف السجل بنجاح";
+
+    if (deleteTarget.section === "dependent") {
+      nextMetadata = {
+        ...metadata,
+        dependents: dependents.filter((d) => d.id !== deleteTarget.id),
+      };
+      msg = "تم حذف المرافق من سجل الموظف";
+    } else if (deleteTarget.section === "contract") {
+      nextMetadata = {
+        ...metadata,
+        contracts: contracts.filter((c) => c.id !== deleteTarget.id),
+      };
+      msg = "تم حذف العقد من السجل التاريخي";
+    } else if (deleteTarget.section === "earning") {
+      nextMetadata = {
+        ...metadata,
+        earnings: earnings.filter((e) => e.id !== deleteTarget.id),
+      };
+      msg = "تم حذف بند الاستحقاق بنجاح";
+    } else if (deleteTarget.section === "deduction") {
+      nextMetadata = {
+        ...metadata,
+        deductions: deductions.filter((d) => d.id !== deleteTarget.id),
+      };
+      msg = "تم حذف بند الاستقطاع بنجاح";
+    }
+
+    const ok = await persistMetadata(nextMetadata, msg);
+    if (ok) {
+      setDeleteTarget(null);
     }
   };
 
@@ -536,9 +896,23 @@ export const EmployeeExtendedRecordsPanel: React.FC<EmployeeExtendedRecordsPanel
               </div>
             </div>
 
-            <Badge variant="secondary" className="rounded-lg text-xs font-semibold">
-              {dependents.length} مرافق
-            </Badge>
+            <div className="flex items-center gap-2">
+              <Badge variant="secondary" className="rounded-lg text-xs font-semibold">
+                {dependents.length} مرافق
+              </Badge>
+              {canManageRecords && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={openAddDependent}
+                  data-testid="add-dependent-btn"
+                  className="h-8 rounded-xl text-xs font-bold gap-1 cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>إضافة مرافق</span>
+                </Button>
+              )}
+            </div>
           </div>
 
           {dependents.length === 0 ? (
@@ -548,14 +922,27 @@ export const EmployeeExtendedRecordsPanel: React.FC<EmployeeExtendedRecordsPanel
                 لا يوجد مرافقون أو تابعون مسجلون لهذا الموظف حالياً
               </p>
               <p className="text-[11px] text-muted-foreground">
-                يمكنك رفع بيانات المرافقين وفئات التأمين دفعة واحدة عبر ملف إكسيل
+                يمكنك إضافة مرافق مباشرة أو رفع بيانات المرافقين وفئات التأمين دفعة واحدة عبر ملف إكسيل
               </p>
-              <Button variant="outline" size="sm" asChild className="mt-1 h-8 rounded-xl text-xs">
-                <Link to="/data-update">
-                  <FileSpreadsheet className="h-3.5 w-3.5" />
-                  <span>رفع المرافقين من مركز تحديث البيانات</span>
-                </Link>
-              </Button>
+              <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+                {canManageRecords && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={openAddDependent}
+                    className="h-8 rounded-xl text-xs font-bold gap-1 cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>إضافة مرافق يدوياً</span>
+                  </Button>
+                )}
+                <Button variant="outline" size="sm" asChild className="h-8 rounded-xl text-xs">
+                  <Link to="/data-update">
+                    <FileSpreadsheet className="h-3.5 w-3.5" />
+                    <span>رفع المرافقين من مركز تحديث البيانات</span>
+                  </Link>
+                </Button>
+              </div>
             </div>
           ) : (
             <div className="overflow-x-auto rounded-xl border border-border/70">
@@ -568,6 +955,9 @@ export const EmployeeExtendedRecordsPanel: React.FC<EmployeeExtendedRecordsPanel
                     <th className="px-3 py-2.5 font-semibold">تاريخ الميلاد</th>
                     <th className="px-3 py-2.5 font-semibold">فئة التأمين</th>
                     <th className="px-3 py-2.5 font-semibold">رقم الجواز</th>
+                    {canManageRecords && (
+                      <th className="px-3 py-2.5 text-center font-semibold">إجراءات</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
@@ -600,6 +990,38 @@ export const EmployeeExtendedRecordsPanel: React.FC<EmployeeExtendedRecordsPanel
                       <td className="px-3 py-2.5 font-mono text-[11px] text-muted-foreground">
                         {dep.passportNo ?? "—"}
                       </td>
+                      {canManageRecords && (
+                        <td className="px-3 py-2.5 text-center">
+                          <div className="inline-flex items-center gap-1">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => openEditDependent(dep)}
+                              className="h-7 w-7 rounded-lg p-0 text-muted-foreground hover:text-primary"
+                              title="تعديل بيانات المرافق"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() =>
+                                setDeleteTarget({
+                                  section: "dependent",
+                                  id: dep.id,
+                                  label: dep.fullNameAr,
+                                })
+                              }
+                              className="h-7 w-7 rounded-lg p-0 text-muted-foreground hover:text-destructive"
+                              title="حذف المرافق"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -625,9 +1047,23 @@ export const EmployeeExtendedRecordsPanel: React.FC<EmployeeExtendedRecordsPanel
               </div>
             </div>
 
-            <Badge variant="secondary" className="rounded-lg text-xs font-semibold">
-              {contracts.length} عقد
-            </Badge>
+            <div className="flex items-center gap-2">
+              <Badge variant="secondary" className="rounded-lg text-xs font-semibold">
+                {contracts.length} عقد
+              </Badge>
+              {canManageRecords && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={openAddContract}
+                  data-testid="add-contract-btn"
+                  className="h-8 rounded-xl text-xs font-bold gap-1 cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>إضافة عقد</span>
+                </Button>
+              )}
+            </div>
           </div>
 
           {contracts.length === 0 ? (
@@ -637,14 +1073,27 @@ export const EmployeeExtendedRecordsPanel: React.FC<EmployeeExtendedRecordsPanel
                 لا توجد عقود مسجلة في السجل التاريخي لهذا الموظف بعد
               </p>
               <p className="text-[11px] text-muted-foreground">
-                ستظهر هنا العقود المرفوعة عبر شيت العقود في مركز تحديث البيانات
+                يمكنك تسجيل عقد جديد مباشرة أو رفع العقود دفعة واحدة عبر شيت العقود في مركز تحديث البيانات
               </p>
-              <Button variant="outline" size="sm" asChild className="mt-1 h-8 rounded-xl text-xs">
-                <Link to="/data-update">
-                  <FileSpreadsheet className="h-3.5 w-3.5" />
-                  <span>رفع العقود من مركز تحديث البيانات</span>
-                </Link>
-              </Button>
+              <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+                {canManageRecords && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={openAddContract}
+                    className="h-8 rounded-xl text-xs font-bold gap-1 cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>إضافة عقد جديد</span>
+                  </Button>
+                )}
+                <Button variant="outline" size="sm" asChild className="h-8 rounded-xl text-xs">
+                  <Link to="/data-update">
+                    <FileSpreadsheet className="h-3.5 w-3.5" />
+                    <span>رفع العقود من مركز تحديث البيانات</span>
+                  </Link>
+                </Button>
+              </div>
             </div>
           ) : (
             <div className="overflow-x-auto rounded-xl border border-border/70">
@@ -658,6 +1107,9 @@ export const EmployeeExtendedRecordsPanel: React.FC<EmployeeExtendedRecordsPanel
                     <th className="px-3 py-2.5 font-semibold">الراتب الأساسي</th>
                     <th className="px-3 py-2.5 font-semibold">إجمالي الراتب</th>
                     <th className="px-3 py-2.5 font-semibold">الحالة</th>
+                    {canManageRecords && (
+                      <th className="px-3 py-2.5 text-center font-semibold">إجراءات</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
@@ -688,6 +1140,38 @@ export const EmployeeExtendedRecordsPanel: React.FC<EmployeeExtendedRecordsPanel
                             {statusMeta.labelAr}
                           </Badge>
                         </td>
+                        {canManageRecords && (
+                          <td className="px-3 py-2.5 text-center">
+                            <div className="inline-flex items-center gap-1">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => openEditContract(contract)}
+                                className="h-7 w-7 rounded-lg p-0 text-muted-foreground hover:text-primary"
+                                title="تعديل العقد"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    section: "contract",
+                                    id: contract.id,
+                                    label: contract.qiwaContractNo || translateContractType(contract.contractType),
+                                  })
+                                }
+                                className="h-7 w-7 rounded-lg p-0 text-muted-foreground hover:text-destructive"
+                                title="حذف العقد"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -716,26 +1200,40 @@ export const EmployeeExtendedRecordsPanel: React.FC<EmployeeExtendedRecordsPanel
               </div>
             </div>
 
-            {totalAdjustmentsCount > 0 && (
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <Badge
-                  variant="outline"
-                  className="border-emerald-300/70 bg-emerald-500/10 text-emerald-700 dark:border-emerald-800/70 dark:text-emerald-300"
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {totalAdjustmentsCount > 0 && (
+                <>
+                  <Badge
+                    variant="outline"
+                    className="border-emerald-300/70 bg-emerald-500/10 text-emerald-700 dark:border-emerald-800/70 dark:text-emerald-300"
+                  >
+                    استحقاقات: +{formatSar(totalEarningsAmount)}
+                  </Badge>
+                  <Badge
+                    variant="outline"
+                    className="border-rose-300/70 bg-rose-500/10 text-rose-700 dark:border-rose-800/70 dark:text-rose-300"
+                  >
+                    استقطاعات: -{formatSar(totalDeductionsAmount)}
+                  </Badge>
+                  <Badge variant="secondary" className="font-bold">
+                    الصافي: {netAdjustmentsImpact >= 0 ? "+" : "-"}
+                    {formatSar(Math.abs(netAdjustmentsImpact))}
+                  </Badge>
+                </>
+              )}
+              {canManageRecords && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => openAddAdjustment("earning")}
+                  data-testid="add-adjustment-btn"
+                  className="h-8 rounded-xl text-xs font-bold gap-1 cursor-pointer"
                 >
-                  استحقاقات: +{formatSar(totalEarningsAmount)}
-                </Badge>
-                <Badge
-                  variant="outline"
-                  className="border-rose-300/70 bg-rose-500/10 text-rose-700 dark:border-rose-800/70 dark:text-rose-300"
-                >
-                  استقطاعات: -{formatSar(totalDeductionsAmount)}
-                </Badge>
-                <Badge variant="secondary" className="font-bold">
-                  الصافي: {netAdjustmentsImpact >= 0 ? "+" : "-"}
-                  {formatSar(Math.abs(netAdjustmentsImpact))}
-                </Badge>
-              </div>
-            )}
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>إضافة بدل / استقطاع</span>
+                </Button>
+              )}
+            </div>
           </div>
 
           {totalAdjustmentsCount === 0 ? (
@@ -745,14 +1243,27 @@ export const EmployeeExtendedRecordsPanel: React.FC<EmployeeExtendedRecordsPanel
                 لا توجد استحقاقات أو استقطاعات مرفوعة لهذا الموظف حالياً
               </p>
               <p className="text-[11px] text-muted-foreground">
-                يمكنك استيراد المكافآت والبدلات والخصومات الشهرية أو لمرة واحدة عبر شيت إكسيل
+                يمكنك إضافة البدلات والخصومات الدورية مباشرة أو استيرادها دفعة واحدة عبر شيت إكسيل
               </p>
-              <Button variant="outline" size="sm" asChild className="mt-1 h-8 rounded-xl text-xs">
-                <Link to="/data-update">
-                  <FileSpreadsheet className="h-3.5 w-3.5" />
-                  <span>رفع الاستحقاقات والاستقطاعات</span>
-                </Link>
-              </Button>
+              <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+                {canManageRecords && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => openAddAdjustment("earning")}
+                    className="h-8 rounded-xl text-xs font-bold gap-1 cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>إضافة بدل أو استقطاع</span>
+                  </Button>
+                )}
+                <Button variant="outline" size="sm" asChild className="h-8 rounded-xl text-xs">
+                  <Link to="/data-update">
+                    <FileSpreadsheet className="h-3.5 w-3.5" />
+                    <span>رفع الاستحقاقات والاستقطاعات</span>
+                  </Link>
+                </Button>
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -800,9 +1311,41 @@ export const EmployeeExtendedRecordsPanel: React.FC<EmployeeExtendedRecordsPanel
                                 )}
                               </div>
                             </div>
-                            <span className="shrink-0 text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
-                              +{formatSar(item.amount)}
-                            </span>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <span className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
+                                +{formatSar(item.amount)}
+                              </span>
+                              {canManageRecords && (
+                                <>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => openEditAdjustment("earning", item)}
+                                    className="h-6 w-6 rounded-md p-0 text-muted-foreground hover:text-primary"
+                                    title="تعديل الاستحقاق"
+                                  >
+                                    <Pencil className="h-3 w-3" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() =>
+                                      setDeleteTarget({
+                                        section: "earning",
+                                        id: item.id,
+                                        label: item.titleAr,
+                                      })
+                                    }
+                                    className="h-6 w-6 rounded-md p-0 text-muted-foreground hover:text-destructive"
+                                    title="حذف الاستحقاق"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </Button>
+                                </>
+                              )}
+                            </div>
                           </div>
 
                           <div className="flex flex-wrap items-center gap-3 border-t border-border/50 pt-1.5 text-[11px] text-muted-foreground">
@@ -867,9 +1410,41 @@ export const EmployeeExtendedRecordsPanel: React.FC<EmployeeExtendedRecordsPanel
                                 )}
                               </div>
                             </div>
-                            <span className="shrink-0 text-xs font-extrabold text-rose-600 dark:text-rose-400">
-                              -{formatSar(item.amount)}
-                            </span>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <span className="text-xs font-extrabold text-rose-600 dark:text-rose-400">
+                                -{formatSar(item.amount)}
+                              </span>
+                              {canManageRecords && (
+                                <>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => openEditAdjustment("deduction", item)}
+                                    className="h-6 w-6 rounded-md p-0 text-muted-foreground hover:text-primary"
+                                    title="تعديل الاستقطاع"
+                                  >
+                                    <Pencil className="h-3 w-3" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() =>
+                                      setDeleteTarget({
+                                        section: "deduction",
+                                        id: item.id,
+                                        label: item.titleAr,
+                                      })
+                                    }
+                                    className="h-6 w-6 rounded-md p-0 text-muted-foreground hover:text-destructive"
+                                    title="حذف الاستقطاع"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </Button>
+                                </>
+                              )}
+                            </div>
                           </div>
 
                           <div className="flex flex-wrap items-center gap-3 border-t border-border/50 pt-1.5 text-[11px] text-muted-foreground">
@@ -893,6 +1468,465 @@ export const EmployeeExtendedRecordsPanel: React.FC<EmployeeExtendedRecordsPanel
           )}
         </div>
       )}
+      {/* Dependent Add / Edit Dialog */}
+      <Dialog
+        open={canManageRecords && isDepModalOpen}
+        onOpenChange={(open) => {
+          if (!isSavingMetadata) setIsDepModalOpen(open);
+        }}
+      >
+        <DialogContent dir="rtl" className="max-w-lg rounded-3xl p-6">
+          <DialogHeader className="text-right sm:text-right ps-7 border-b border-border/60 pb-3">
+            <DialogTitle className="text-base font-black flex items-center gap-2">
+              <Users className="h-5 w-5 text-sky-600" />
+              {editingDepId ? "تعديل بيانات المرافق" : "إضافة مرافق / تابع جديد"}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              توثيق بيانات المعالين وفئة التأمين الطبي ضمن ملف الموظف الموحد
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 text-xs py-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5 sm:col-span-2">
+                <label className="block font-bold">الاسم الكامل للمرافق *</label>
+                <Input
+                  value={depForm.fullNameAr}
+                  onChange={(e) => setDepForm((prev) => ({ ...prev, fullNameAr: e.target.value }))}
+                  placeholder="الاسم الرباعي للمرافق"
+                  className="h-9 rounded-xl text-xs"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block font-bold">صلة القرابة *</label>
+                <select
+                  value={depForm.relationship}
+                  onChange={(e) => setDepForm((prev) => ({ ...prev, relationship: e.target.value }))}
+                  className="w-full h-9 rounded-xl border border-border/80 bg-background px-3 text-xs font-semibold"
+                >
+                  <option value="spouse">زوج / زوجة</option>
+                  <option value="son">ابن</option>
+                  <option value="daughter">ابنة</option>
+                  <option value="father">أب</option>
+                  <option value="mother">أم</option>
+                  <option value="other">أخرى</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="block font-bold">رقم الهوية / الإقامة</label>
+                <Input
+                  value={depForm.nationalIdOrIqama}
+                  onChange={(e) =>
+                    setDepForm((prev) => ({ ...prev, nationalIdOrIqama: e.target.value }))
+                  }
+                  placeholder="10xxxxxxxx"
+                  className="h-9 rounded-xl text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block font-bold">تاريخ الميلاد</label>
+                <Input
+                  type="date"
+                  value={depForm.birthDate}
+                  onChange={(e) => setDepForm((prev) => ({ ...prev, birthDate: e.target.value }))}
+                  className="h-9 rounded-xl text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block font-bold">فئة التأمين الطبي</label>
+                <Input
+                  value={depForm.insuranceClass}
+                  onChange={(e) =>
+                    setDepForm((prev) => ({ ...prev, insuranceClass: e.target.value }))
+                  }
+                  placeholder="مثال: VIP / A / B"
+                  className="h-9 rounded-xl text-xs"
+                />
+              </div>
+              <div className="space-y-1.5 sm:col-span-2">
+                <label className="block font-bold">رقم الجواز (اختياري)</label>
+                <Input
+                  value={depForm.passportNo}
+                  onChange={(e) => setDepForm((prev) => ({ ...prev, passportNo: e.target.value }))}
+                  placeholder="رقم جواز السفر"
+                  className="h-9 rounded-xl text-xs font-mono"
+                />
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 border-t border-border/60 pt-3">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isSavingMetadata}
+              onClick={() => setIsDepModalOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={isSavingMetadata}
+              onClick={() => void handleSaveDependent()}
+              className="rounded-full text-xs font-bold px-5 h-9 gap-1.5"
+            >
+              {isSavingMetadata && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {editingDepId ? "حفظ التعديلات" : "حفظ وإضافة المرافق"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Contract Add / Edit Dialog */}
+      <Dialog
+        open={canManageRecords && isContractModalOpen}
+        onOpenChange={(open) => {
+          if (!isSavingMetadata) setIsContractModalOpen(open);
+        }}
+      >
+        <DialogContent dir="rtl" className="max-w-lg rounded-3xl p-6">
+          <DialogHeader className="text-right sm:text-right ps-7 border-b border-border/60 pb-3">
+            <DialogTitle className="text-base font-black flex items-center gap-2">
+              <FileSignature className="h-5 w-5 text-violet-600" />
+              {editingContractId ? "تعديل بيانات العقد" : "إضافة عقد جديد للسجل التاريخي"}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              توثيق تفاصيل العقد وتواريخ السريان والراتب التعاقدي في ملف الموظف
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 text-xs py-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="block font-bold">نوع العقد *</label>
+                <select
+                  value={contractForm.contractType}
+                  onChange={(e) =>
+                    setContractForm((prev) => ({ ...prev, contractType: e.target.value }))
+                  }
+                  className="w-full h-9 rounded-xl border border-border/80 bg-background px-3 text-xs font-semibold"
+                >
+                  <option value="full_time">دوام كامل</option>
+                  <option value="part_time">دوام جزئي</option>
+                  <option value="fixed_term">محدد المدة</option>
+                  <option value="indefinite">غير محدد المدة</option>
+                  <option value="contractor">متعاقد</option>
+                  <option value="seasonal">موسمي</option>
+                  <option value="internship">تدريب</option>
+                  <option value="ajeer">أجير</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="block font-bold">حالة العقد *</label>
+                <select
+                  value={contractForm.status}
+                  onChange={(e) => setContractForm((prev) => ({ ...prev, status: e.target.value }))}
+                  className="w-full h-9 rounded-xl border border-border/80 bg-background px-3 text-xs font-semibold"
+                >
+                  <option value="active">نشط</option>
+                  <option value="draft">مسودة</option>
+                  <option value="expired">منتهي</option>
+                  <option value="terminated">ملغي</option>
+                </select>
+              </div>
+              <div className="space-y-1.5 sm:col-span-2">
+                <label className="block font-bold">رقم عقد قوى (اختياري)</label>
+                <Input
+                  value={contractForm.qiwaContractNo}
+                  onChange={(e) =>
+                    setContractForm((prev) => ({ ...prev, qiwaContractNo: e.target.value }))
+                  }
+                  placeholder="مثال: QIWA-2026-00142"
+                  className="h-9 rounded-xl text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block font-bold">تاريخ البداية *</label>
+                <Input
+                  type="date"
+                  value={contractForm.contractStartDate}
+                  onChange={(e) =>
+                    setContractForm((prev) => ({ ...prev, contractStartDate: e.target.value }))
+                  }
+                  className="h-9 rounded-xl text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block font-bold">تاريخ النهاية</label>
+                <Input
+                  type="date"
+                  value={contractForm.contractEndDate}
+                  onChange={(e) =>
+                    setContractForm((prev) => ({ ...prev, contractEndDate: e.target.value }))
+                  }
+                  className="h-9 rounded-xl text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block font-bold">الراتب الأساسي (ر.س)</label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={contractForm.basicSalary}
+                  onChange={(e) =>
+                    setContractForm((prev) => ({ ...prev, basicSalary: e.target.value }))
+                  }
+                  placeholder="0.00"
+                  className="h-9 rounded-xl text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block font-bold">إجمالي الراتب (ر.س)</label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={contractForm.totalSalary}
+                  onChange={(e) =>
+                    setContractForm((prev) => ({ ...prev, totalSalary: e.target.value }))
+                  }
+                  placeholder="0.00"
+                  className="h-9 rounded-xl text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1.5 sm:col-span-2">
+                <label className="block font-bold">ملاحظات العقد</label>
+                <Input
+                  value={contractForm.notes}
+                  onChange={(e) => setContractForm((prev) => ({ ...prev, notes: e.target.value }))}
+                  placeholder="بنود خاصة أو ملاحظات توثيقية..."
+                  className="h-9 rounded-xl text-xs"
+                />
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 border-t border-border/60 pt-3">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isSavingMetadata}
+              onClick={() => setIsContractModalOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={isSavingMetadata}
+              onClick={() => void handleSaveContract()}
+              className="rounded-full text-xs font-bold px-5 h-9 gap-1.5"
+            >
+              {isSavingMetadata && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {editingContractId ? "حفظ تعديلات العقد" : "حفظ وإضافة العقد"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Recurring Adjustment (Earning / Deduction) Add / Edit Dialog */}
+      <Dialog
+        open={canManageRecords && isAdjModalOpen}
+        onOpenChange={(open) => {
+          if (!isSavingMetadata) setIsAdjModalOpen(open);
+        }}
+      >
+        <DialogContent dir="rtl" className="max-w-lg rounded-3xl p-6">
+          <DialogHeader className="text-right sm:text-right ps-7 border-b border-border/60 pb-3">
+            <DialogTitle className="text-base font-black flex items-center gap-2">
+              <Wallet className="h-5 w-5 text-amber-600" />
+              {editingAdjId ? "تعديل البدل / الاستقطاع" : "إضافة بدل أو استقطاع دوري"}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              تُدرج البنود الشهرية أو الخاصة بشهر المسير تلقائياً عند احتساب مسير الرواتب
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 text-xs py-2">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setAdjForm((prev) => ({
+                    ...prev,
+                    kind: "earning",
+                    category: prev.category === "penalty" ? "allowance" : prev.category,
+                  }))
+                }
+                className={`rounded-xl border py-2.5 px-3 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  adjForm.kind === "earning"
+                    ? "border-emerald-400 bg-emerald-500/15 text-emerald-700"
+                    : "border-border/70 bg-muted/20 text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <ArrowUpCircle className="h-4 w-4" />
+                <span>استحقاق / بدل (+)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setAdjForm((prev) => ({
+                    ...prev,
+                    kind: "deduction",
+                    category: prev.category === "allowance" ? "penalty" : prev.category,
+                  }))
+                }
+                className={`rounded-xl border py-2.5 px-3 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  adjForm.kind === "deduction"
+                    ? "border-rose-400 bg-rose-500/15 text-rose-700"
+                    : "border-border/70 bg-muted/20 text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <ArrowDownCircle className="h-4 w-4" />
+                <span>استقطاع / خصم (-)</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5 sm:col-span-2">
+                <label className="block font-bold">اسم البند / الوصف *</label>
+                <Input
+                  value={adjForm.titleAr}
+                  onChange={(e) => setAdjForm((prev) => ({ ...prev, titleAr: e.target.value }))}
+                  placeholder="مثال: بدل طبيعة عمل / قسط سلفة"
+                  className="h-9 rounded-xl text-xs"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block font-bold">المبلغ (ر.س) *</label>
+                <Input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={adjForm.amount}
+                  onChange={(e) => setAdjForm((prev) => ({ ...prev, amount: e.target.value }))}
+                  placeholder="0.00"
+                  className="h-9 rounded-xl text-xs font-mono font-bold"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block font-bold">التكرار *</label>
+                <select
+                  value={adjForm.recurrence}
+                  onChange={(e) => setAdjForm((prev) => ({ ...prev, recurrence: e.target.value }))}
+                  className="w-full h-9 rounded-xl border border-border/80 bg-background px-3 text-xs font-semibold"
+                >
+                  <option value="monthly">شهري متكرر</option>
+                  <option value="one_time">لمرة واحدة</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="block font-bold">التصنيف</label>
+                <select
+                  value={adjForm.category}
+                  onChange={(e) => setAdjForm((prev) => ({ ...prev, category: e.target.value }))}
+                  className="w-full h-9 rounded-xl border border-border/80 bg-background px-3 text-xs font-semibold"
+                >
+                  <option value="allowance">بدل</option>
+                  <option value="bonus">مكافأة</option>
+                  <option value="commission">عمولة</option>
+                  <option value="overtime">عمل إضافي</option>
+                  <option value="absence">غياب</option>
+                  <option value="penalty">جزاء</option>
+                  <option value="loan_installment">قسط سلفة</option>
+                  <option value="social_insurance">تأمينات</option>
+                  <option value="other">أخرى</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="block font-bold">شهر المسير المستهدف</label>
+                <Input
+                  type="month"
+                  value={adjForm.payrollMonth}
+                  onChange={(e) =>
+                    setAdjForm((prev) => ({ ...prev, payrollMonth: e.target.value }))
+                  }
+                  className="h-9 rounded-xl text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1.5 sm:col-span-2">
+                <label className="block font-bold">تاريخ السريان</label>
+                <Input
+                  type="date"
+                  value={adjForm.effectiveDate}
+                  onChange={(e) =>
+                    setAdjForm((prev) => ({ ...prev, effectiveDate: e.target.value }))
+                  }
+                  className="h-9 rounded-xl text-xs font-mono"
+                />
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 border-t border-border/60 pt-3">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isSavingMetadata}
+              onClick={() => setIsAdjModalOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={isSavingMetadata}
+              onClick={() => void handleSaveAdjustment()}
+              className="rounded-full text-xs font-bold px-5 h-9 gap-1.5"
+            >
+              {isSavingMetadata && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {editingAdjId ? "حفظ التعديلات" : "حفظ البند المالي"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Confirmation AlertDialog */}
+      <AlertDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open && !isSavingMetadata) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent dir="rtl" className="max-w-md rounded-3xl p-6">
+          <AlertDialogHeader className="text-right sm:text-right">
+            <AlertDialogTitle className="text-base font-black text-destructive flex items-center gap-2">
+              <Trash2 className="h-5 w-5" />
+              تأكيد حذف السجل
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-xs leading-relaxed">
+              هل أنت متأكد من حذف «{deleteTarget?.label}» نهائياً من السجل الممتد للموظف؟ لا يمكن التراجع عن هذا الإجراء بعد التأكيد.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="mt-3 gap-2">
+            <AlertDialogCancel
+              disabled={isSavingMetadata}
+              className="rounded-full text-xs font-bold h-9 px-4"
+            >
+              إلغاء
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={isSavingMetadata}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleConfirmDelete();
+              }}
+              className="rounded-full text-xs font-bold h-9 px-5 bg-destructive text-destructive-foreground hover:bg-destructive/90 gap-1.5"
+            >
+              {isSavingMetadata && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              تأكيد الحذف
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 };

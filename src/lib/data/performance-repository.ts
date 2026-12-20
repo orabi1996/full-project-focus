@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { queryKeys } from "../query/query-keys";
 import { useAuth } from "../auth/AuthContext";
 import { AppMutationError } from "./reliable-mutation";
+import { normalizePerformanceLabel } from "../business/performance-tasks-bridge";
 
 // Typecast client to access RPCs & custom tables safely
 const db = supabase as any;
@@ -134,7 +135,7 @@ export interface Competency {
   id: string;
   companyId: string;
   frameworkId: string;
-  category: "core" | "leadership" | "functional" | "behavioral";
+  category: "core" | "leadership" | "technical" | "functional" | "behavioral";
   code: string;
   titleAr: string;
   titleEn?: string;
@@ -358,15 +359,65 @@ function mapError(error: any, defaultMsg: string): AppMutationError {
   const code = (error as { code?: string })?.code ?? "";
   const msg = error?.message || defaultMsg;
   if (code === "23505" || code === "P0002") {
-    return new AppMutationError(msg, "conflict", { details: error });
+    return new AppMutationError(msg, "conflict", { code, details: error });
   }
   if (code === "42501") {
-    return new AppMutationError("غير مصرح لك بتنفيذ هذه العملية في دورة التقييم", "authorization", { details: error });
+    return new AppMutationError("غير مصرح لك بتنفيذ هذه العملية في دورة التقييم", "authorization", { code, details: error });
   }
   if (code === "22023" || code === "23514") {
-    return new AppMutationError(msg, "validation", { details: error });
+    return new AppMutationError(msg, "validation", { code, details: error });
   }
-  return new AppMutationError(msg, "backend", { details: error });
+  return new AppMutationError(msg, "backend", { code: code || undefined, details: error });
+}
+
+function mapPerformanceCycleRow(row: any): PerformanceCycle {
+  return {
+    id: row.id,
+    companyId: row.company_id,
+    code: row.code || `CYC-${String(row.id ?? "").slice(0, 6)}`,
+    titleAr: row.title_ar || row.name_ar || "",
+    titleEn: row.title_en || row.name_en || row.title_ar || row.name_ar || "",
+    periodType: row.period_type,
+    startDate: row.start_date,
+    endDate: row.end_date,
+    status: row.status,
+    ratingScaleMin: Number(row.rating_scale_min ?? 1.0),
+    ratingScaleMax: Number(row.rating_scale_max ?? 5.0),
+    ratingScaleStep: Number(row.rating_scale_step ?? 0.5),
+    goalsWeightPct: Number(row.goals_weight_pct ?? 60),
+    competenciesWeightPct: Number(row.competencies_weight_pct ?? 40),
+    allowPeerReviews: Boolean(row.allow_peer_reviews ?? true),
+    peerReviewMinCount: Number(row.peer_review_min_count ?? 1),
+    peerReviewMaxCount: Number(row.peer_review_max_count ?? 3),
+    anonymousPeerReviews: Boolean(row.anonymous_peer_reviews ?? true),
+    selfReviewDeadline: row.self_review_deadline ?? undefined,
+    managerReviewDeadline: row.manager_review_deadline ?? undefined,
+    calibrationDeadline: row.calibration_deadline ?? undefined,
+    isLocked: Boolean(row.is_locked),
+    lockedAt: row.locked_at ?? undefined,
+    participantsCount: Number(row.participants_count ?? 0),
+    completionRate: Number(row.completion_rate ?? 0),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapCompetencyRow(row: any): Competency {
+  return {
+    id: row.id,
+    companyId: row.company_id ?? "",
+    frameworkId: row.framework_id ?? "",
+    category: row.category || "core",
+    code: row.code || `COMP-${String(row.id ?? "").slice(0, 6)}`,
+    titleAr: row.title_ar || row.name_ar || "",
+    titleEn: row.title_en || row.name_en || undefined,
+    descriptionAr: row.description_ar || row.description || "",
+    descriptionEn: row.description_en || undefined,
+    targetProficiencyLevel: Number(row.target_proficiency_level ?? 3),
+    weightPct: Number(row.weight_pct ?? row.weight ?? 20),
+    behavioralIndicators: Array.isArray(row.behavioral_indicators) ? row.behavioral_indicators : [],
+    isActive: row.is_active !== false,
+  };
 }
 
 // ============================================================================
@@ -962,7 +1013,11 @@ export async function fetchPerformanceKPIs(cycleId?: string): Promise<Performanc
 // 4. ATOMIC MUTATION RPCS
 // ============================================================================
 
-export async function createPerformanceCycleRecord(payload: {
+const DUPLICATE_CYCLE_MESSAGE =
+  "يوجد دورة تقييم نشطة بنفس الاسم أو الفترة بالفعل — يمكنك تعديلها بدلاً من تكرارها.";
+
+export interface CreatePerformanceCycleInput {
+  companyId?: string;
   titleAr: string;
   titleEn?: string;
   periodType: PerformanceCycle["periodType"];
@@ -977,33 +1032,430 @@ export async function createPerformanceCycleRecord(payload: {
   peerReviewMinCount?: number;
   peerReviewMaxCount?: number;
   anonymousPeerReviews?: boolean;
-}): Promise<string> {
+  selfReviewDeadline?: string | null;
+  managerReviewDeadline?: string | null;
+  calibrationDeadline?: string | null;
+}
+
+export interface UpdatePerformanceCycleInput {
+  id: string;
+  companyId?: string;
+  titleAr?: string;
+  titleEn?: string;
+  periodType?: PerformanceCycle["periodType"];
+  startDate?: string;
+  endDate?: string;
+  goalsWeightPct?: number;
+  competenciesWeightPct?: number;
+  allowPeerReviews?: boolean;
+  peerReviewMinCount?: number;
+  peerReviewMaxCount?: number;
+  anonymousPeerReviews?: boolean;
+  selfReviewDeadline?: string | null;
+  managerReviewDeadline?: string | null;
+  calibrationDeadline?: string | null;
+}
+
+export interface CreateCompetencyInput {
+  companyId?: string;
+  frameworkId?: string | null;
+  category: Competency["category"];
+  code?: string;
+  titleAr?: string;
+  nameAr?: string;
+  titleEn?: string;
+  nameEn?: string;
+  descriptionAr?: string;
+  descriptionEn?: string;
+  targetProficiencyLevel?: number;
+  weightPct?: number;
+  behavioralIndicators?: string[];
+}
+
+function validateCycleWeights(goalsWeightPct: number, competenciesWeightPct: number): void {
+  if (
+    !Number.isFinite(goalsWeightPct) ||
+    !Number.isFinite(competenciesWeightPct) ||
+    goalsWeightPct < 0 ||
+    competenciesWeightPct < 0 ||
+    Math.round((goalsWeightPct + competenciesWeightPct) * 100) / 100 !== 100
+  ) {
+    throw new AppMutationError(
+      "يجب أن يساوي مجموع وزن الأهداف والجدارات 100%",
+      "validation",
+      { code: "22023" },
+    );
+  }
+}
+
+function validateCycleDates(startDate: string, endDate: string): void {
+  if (!startDate || !endDate) {
+    throw new AppMutationError(
+      "تاريخ بداية ونهاية دورة التقييم مطلوبان",
+      "validation",
+      { code: "22023" },
+    );
+  }
+  if (endDate < startDate) {
+    throw new AppMutationError(
+      "تاريخ نهاية الدورة يجب أن يكون بعد تاريخ البداية",
+      "validation",
+      { code: "22023" },
+    );
+  }
+}
+
+async function assertNoDuplicateActiveCycle(params: {
+  companyId?: string | null;
+  titleAr: string;
+  periodType: PerformanceCycle["periodType"];
+  startDate: string;
+  endDate: string;
+  excludeId?: string;
+}): Promise<void> {
+  let query = db
+    .from("performance_cycles")
+    .select("id, company_id, title_ar, name_ar, period_type, start_date, end_date, status")
+    .neq("status", "archived");
+
+  if (params.companyId) {
+    query = query.eq("company_id", params.companyId);
+  }
+  if (params.excludeId) {
+    query = query.neq("id", params.excludeId);
+  }
+
+  const { data: existingCycles, error: checkError } = await query;
+  if (checkError) {
+    throw mapError(checkError, "تعذر التحقق من دورات التقييم الحالية");
+  }
+
+  const normalizedIncomingTitle = normalizePerformanceLabel(params.titleAr);
+  const duplicate = (existingCycles || []).find((row: any) => {
+    const existingTitle = row.title_ar || row.name_ar || "";
+    const sameNormalizedTitle =
+      normalizedIncomingTitle.length > 0 &&
+      normalizePerformanceLabel(existingTitle) === normalizedIncomingTitle;
+    const sameExactPeriod =
+      row.period_type === params.periodType &&
+      row.start_date === params.startDate &&
+      row.end_date === params.endDate;
+    return sameNormalizedTitle || sameExactPeriod;
+  });
+
+  if (duplicate) {
+    throw new AppMutationError(DUPLICATE_CYCLE_MESSAGE, "conflict", {
+      code: "23505",
+      details: { existingCycleId: duplicate.id },
+    });
+  }
+}
+
+export async function createPerformanceCycle(
+  payload: CreatePerformanceCycleInput,
+): Promise<string> {
+  const titleAr = String(payload.titleAr ?? "").trim();
+  if (!titleAr) {
+    throw new AppMutationError("اسم دورة التقييم بالعربية مطلوب", "validation", {
+      code: "22023",
+    });
+  }
+
+  const goalsWeightPct = payload.goalsWeightPct ?? 60;
+  const competenciesWeightPct = payload.competenciesWeightPct ?? 40;
+  validateCycleWeights(goalsWeightPct, competenciesWeightPct);
+  validateCycleDates(payload.startDate, payload.endDate);
+
+  await assertNoDuplicateActiveCycle({
+    companyId: payload.companyId,
+    titleAr,
+    periodType: payload.periodType,
+    startDate: payload.startDate,
+    endDate: payload.endDate,
+  });
+
+  const insertPayload: Record<string, unknown> = {
+    name_ar: titleAr,
+    name_en: (payload.titleEn ?? "").trim() || titleAr,
+    title_ar: titleAr,
+    title_en: (payload.titleEn ?? "").trim() || titleAr,
+    period_type: payload.periodType,
+    start_date: payload.startDate,
+    end_date: payload.endDate,
+    status: "draft",
+    rating_scale_min: payload.ratingScaleMin ?? 1.0,
+    rating_scale_max: payload.ratingScaleMax ?? 5.0,
+    rating_scale_step: payload.ratingScaleStep ?? 0.5,
+    goals_weight_pct: goalsWeightPct,
+    competencies_weight_pct: competenciesWeightPct,
+    allow_peer_reviews: payload.allowPeerReviews ?? true,
+    peer_review_min_count: payload.peerReviewMinCount ?? 1,
+    peer_review_max_count: payload.peerReviewMaxCount ?? 3,
+    anonymous_peer_reviews: payload.anonymousPeerReviews ?? true,
+  };
+
+  if (payload.companyId) {
+    insertPayload.company_id = payload.companyId;
+  }
+  if (payload.selfReviewDeadline !== undefined) {
+    insertPayload.self_review_deadline = payload.selfReviewDeadline || null;
+  }
+  if (payload.managerReviewDeadline !== undefined) {
+    insertPayload.manager_review_deadline = payload.managerReviewDeadline || null;
+  }
+  if (payload.calibrationDeadline !== undefined) {
+    insertPayload.calibration_deadline = payload.calibrationDeadline || null;
+  }
+
   const { data, error } = await db
     .from("performance_cycles")
-    .insert({
-      name_ar: payload.titleAr,
-      name_en: payload.titleEn || payload.titleAr,
-      title_ar: payload.titleAr,
-      title_en: payload.titleEn || payload.titleAr,
-      period_type: payload.periodType,
-      start_date: payload.startDate,
-      end_date: payload.endDate,
-      status: "draft",
-      rating_scale_min: payload.ratingScaleMin ?? 1.0,
-      rating_scale_max: payload.ratingScaleMax ?? 5.0,
-      rating_scale_step: payload.ratingScaleStep ?? 0.5,
-      goals_weight_pct: payload.goalsWeightPct ?? 60,
-      competencies_weight_pct: payload.competenciesWeightPct ?? 40,
-      allow_peer_reviews: payload.allowPeerReviews ?? true,
-      peer_review_min_count: payload.peerReviewMinCount ?? 1,
-      peer_review_max_count: payload.peerReviewMaxCount ?? 3,
-      anonymous_peer_reviews: payload.anonymousPeerReviews ?? true,
-    })
+    .insert(insertPayload)
     .select("id")
     .single();
 
   if (error) throw mapError(error, "تعذر إنشاء دورة التقييم");
   return data.id;
+}
+
+export const createPerformanceCycleRecord = createPerformanceCycle;
+
+export async function updatePerformanceCycle(
+  payload: UpdatePerformanceCycleInput,
+): Promise<PerformanceCycle> {
+  const cycleId = String(payload.id ?? "").trim();
+  if (!cycleId) {
+    throw new AppMutationError("معرّف دورة التقييم غير صالح", "validation", {
+      code: "22023",
+    });
+  }
+
+  const { data: current, error: fetchError } = await db
+    .from("performance_cycles")
+    .select("*")
+    .eq("id", cycleId)
+    .single();
+
+  if (fetchError) {
+    throw mapError(fetchError, "تعذر تحميل بيانات دورة التقييم للتعديل");
+  }
+  if (!current) {
+    throw new AppMutationError("دورة التقييم غير موجودة", "validation", {
+      code: "22023",
+    });
+  }
+
+  if (current.is_locked || current.status === "finalized" || current.status === "archived") {
+    throw new AppMutationError(
+      "لا يمكن تعديل دورة تقييم مقفلة أو معتمدة نهائياً أو مؤرشفة",
+      "conflict",
+      { code: "23505" },
+    );
+  }
+
+  const nextTitleAr =
+    payload.titleAr !== undefined ? payload.titleAr.trim() : String(current.title_ar || current.name_ar || "").trim();
+  if (!nextTitleAr) {
+    throw new AppMutationError("اسم دورة التقييم بالعربية مطلوب", "validation", {
+      code: "22023",
+    });
+  }
+
+  const nextTitleEn =
+    payload.titleEn !== undefined
+      ? payload.titleEn.trim() || nextTitleAr
+      : current.title_en || current.name_en || nextTitleAr;
+  const nextPeriodType = (payload.periodType ?? current.period_type) as PerformanceCycle["periodType"];
+  const nextStartDate = payload.startDate ?? current.start_date;
+  const nextEndDate = payload.endDate ?? current.end_date;
+  const nextGoalsWeightPct =
+    payload.goalsWeightPct !== undefined
+      ? Number(payload.goalsWeightPct)
+      : Number(current.goals_weight_pct ?? 60);
+  const nextCompetenciesWeightPct =
+    payload.competenciesWeightPct !== undefined
+      ? Number(payload.competenciesWeightPct)
+      : Number(current.competencies_weight_pct ?? 40);
+
+  validateCycleWeights(nextGoalsWeightPct, nextCompetenciesWeightPct);
+  validateCycleDates(nextStartDate, nextEndDate);
+
+  await assertNoDuplicateActiveCycle({
+    companyId: payload.companyId ?? current.company_id,
+    titleAr: nextTitleAr,
+    periodType: nextPeriodType,
+    startDate: nextStartDate,
+    endDate: nextEndDate,
+    excludeId: cycleId,
+  });
+
+  const updatePayload: Record<string, unknown> = {
+    name_ar: nextTitleAr,
+    name_en: nextTitleEn,
+    title_ar: nextTitleAr,
+    title_en: nextTitleEn,
+    period_type: nextPeriodType,
+    start_date: nextStartDate,
+    end_date: nextEndDate,
+    goals_weight_pct: nextGoalsWeightPct,
+    competencies_weight_pct: nextCompetenciesWeightPct,
+    updated_at: new Date().toISOString(),
+  };
+
+  if (payload.allowPeerReviews !== undefined) {
+    updatePayload.allow_peer_reviews = payload.allowPeerReviews;
+  }
+  if (payload.peerReviewMinCount !== undefined) {
+    updatePayload.peer_review_min_count = payload.peerReviewMinCount;
+  }
+  if (payload.peerReviewMaxCount !== undefined) {
+    updatePayload.peer_review_max_count = payload.peerReviewMaxCount;
+  }
+  if (payload.anonymousPeerReviews !== undefined) {
+    updatePayload.anonymous_peer_reviews = payload.anonymousPeerReviews;
+  }
+  if (payload.selfReviewDeadline !== undefined) {
+    updatePayload.self_review_deadline = payload.selfReviewDeadline || null;
+  }
+  if (payload.managerReviewDeadline !== undefined) {
+    updatePayload.manager_review_deadline = payload.managerReviewDeadline || null;
+  }
+  if (payload.calibrationDeadline !== undefined) {
+    updatePayload.calibration_deadline = payload.calibrationDeadline || null;
+  }
+
+  const { data: updated, error: updateError } = await db
+    .from("performance_cycles")
+    .update(updatePayload)
+    .eq("id", cycleId)
+    .select("*")
+    .single();
+
+  if (updateError) {
+    throw mapError(updateError, "تعذر تحديث دورة التقييم");
+  }
+  if (!updated) {
+    throw new AppMutationError(
+      "غير مصرح لك بتعديل دورة التقييم أو أنها غير موجودة",
+      "authorization",
+      { code: "42501" },
+    );
+  }
+
+  return mapPerformanceCycleRow(updated);
+}
+
+export async function archivePerformanceCycle(
+  cycleId: string,
+): Promise<{ id: string; status: "archived" }> {
+  const cleanId = String(cycleId ?? "").trim();
+  if (!cleanId) {
+    throw new AppMutationError("معرّف دورة التقييم مطلوب للأرشفة", "validation", {
+      code: "22023",
+    });
+  }
+
+  const { data: updated, error } = await db
+    .from("performance_cycles")
+    .update({
+      status: "archived",
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", cleanId)
+    .select("id, status")
+    .single();
+
+  if (error) {
+    throw mapError(error, "تعذر أرشفة دورة التقييم");
+  }
+  if (!updated) {
+    throw new AppMutationError(
+      "غير مصرح لك بأرشفة دورة التقييم أو أنها غير موجودة",
+      "authorization",
+      { code: "42501" },
+    );
+  }
+
+  return {
+    id: updated.id,
+    status: "archived",
+  };
+}
+
+export async function createCompetency(
+  payload: CreateCompetencyInput,
+): Promise<Competency> {
+  const resolvedTitleAr = String(payload.titleAr ?? payload.nameAr ?? "").trim();
+  if (!resolvedTitleAr) {
+    throw new AppMutationError("اسم الجدارة بالعربية مطلوب", "validation", {
+      code: "22023",
+    });
+  }
+
+  let existingQuery = db
+    .from("competencies")
+    .select("id, company_id, title_ar, is_active")
+    .eq("is_active", true);
+
+  if (payload.companyId) {
+    existingQuery = existingQuery.eq("company_id", payload.companyId);
+  }
+
+  const { data: existingRows, error: checkError } = await existingQuery;
+  if (checkError) {
+    throw mapError(checkError, "تعذر التحقق من مكتبة الجدارات الحالية");
+  }
+
+  const normalizedIncoming = normalizePerformanceLabel(resolvedTitleAr);
+  const duplicate = (existingRows || []).find((row: any) => {
+    const existingLabel = row.title_ar || row.name_ar || "";
+    return normalizePerformanceLabel(existingLabel) === normalizedIncoming;
+  });
+
+  if (duplicate) {
+    throw new AppMutationError(
+      "توجد جدارة مسجلة بنفس الاسم مسبقاً في مكتبة الجدارات",
+      "conflict",
+      { code: "23505", details: { existingCompetencyId: duplicate.id } },
+    );
+  }
+
+  const resolvedTitleEn =
+    String(payload.titleEn ?? payload.nameEn ?? "").trim() || resolvedTitleAr;
+  const resolvedCode =
+    String(payload.code ?? "").trim() ||
+    `COMP-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+
+  const insertPayload: Record<string, unknown> = {
+    category: payload.category || "core",
+    code: resolvedCode,
+    title_ar: resolvedTitleAr,
+    title_en: resolvedTitleEn,
+    description_ar: String(payload.descriptionAr ?? "").trim() || resolvedTitleAr,
+    description_en: payload.descriptionEn ? payload.descriptionEn.trim() : null,
+    target_proficiency_level: Number(payload.targetProficiencyLevel ?? 3),
+    weight_pct: Number(payload.weightPct ?? 20),
+    behavioral_indicators: payload.behavioralIndicators ?? [],
+    is_active: true,
+  };
+
+  if (payload.companyId) {
+    insertPayload.company_id = payload.companyId;
+  }
+  if (payload.frameworkId !== undefined) {
+    insertPayload.framework_id = payload.frameworkId || null;
+  }
+
+  const { data, error } = await db
+    .from("competencies")
+    .insert(insertPayload)
+    .select("*")
+    .single();
+
+  if (error) {
+    throw mapError(error, "تعذر إضافة الجدارة إلى المكتبة");
+  }
+
+  return mapCompetencyRow(data);
 }
 
 export async function launchPerformanceCycleAtomic(
@@ -1426,18 +1878,74 @@ export function usePerformanceKPIs(cycleId?: string) {
 }
 
 // ============================================================================
-// 6. MUTATIONS HOOK
+// 6. MUTATIONS HOOKS
 // ============================================================================
+
+async function invalidatePerformanceAndBootstrap(
+  queryClient: ReturnType<typeof useQueryClient>,
+): Promise<void> {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.performance.all }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.bootstrap.all }),
+  ]);
+}
+
+export function useCreatePerformanceCycle() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: createPerformanceCycle,
+    onSuccess: () => invalidatePerformanceAndBootstrap(queryClient),
+  });
+}
+
+export function useUpdatePerformanceCycle() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: updatePerformanceCycle,
+    onSuccess: () => invalidatePerformanceAndBootstrap(queryClient),
+  });
+}
+
+export function useArchivePerformanceCycle() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: archivePerformanceCycle,
+    onSuccess: () => invalidatePerformanceAndBootstrap(queryClient),
+  });
+}
+
+export function useCreateCompetency() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: createCompetency,
+    onSuccess: () => invalidatePerformanceAndBootstrap(queryClient),
+  });
+}
 
 export function usePerformanceRepositoryMutations() {
   const queryClient = useQueryClient();
 
   const invalidatePerformance = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: queryKeys.performance.all });
+    await invalidatePerformanceAndBootstrap(queryClient);
   }, [queryClient]);
 
   const createCycle = useMutation({
     mutationFn: createPerformanceCycleRecord,
+    onSuccess: invalidatePerformance,
+  });
+
+  const updateCycle = useMutation({
+    mutationFn: updatePerformanceCycle,
+    onSuccess: invalidatePerformance,
+  });
+
+  const archiveCycle = useMutation({
+    mutationFn: archivePerformanceCycle,
+    onSuccess: invalidatePerformance,
+  });
+
+  const createCompetencyMutation = useMutation({
+    mutationFn: createCompetency,
     onSuccess: invalidatePerformance,
   });
 
@@ -1514,6 +2022,9 @@ export function usePerformanceRepositoryMutations() {
 
   return {
     createCycle,
+    updateCycle,
+    archiveCycle,
+    createCompetency: createCompetencyMutation,
     launchCycle,
     assignPeerReviewers,
     submitGoal,

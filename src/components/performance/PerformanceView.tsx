@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useContext, useEffect, useMemo, useState } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import { useApp } from "../../lib/context/AppContext";
 import { canManageModule } from "../../lib/auth/permissions";
 import { IconSymbol } from "../ui/IconSymbol";
@@ -27,6 +28,12 @@ import {
   Play,
   Lock,
   Settings,
+  Printer,
+  Download,
+  Pencil,
+  Archive,
+  Activity,
+  ShieldAlert,
 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { Button } from "../ui/button";
@@ -40,6 +47,16 @@ import {
   DialogTitle,
   DialogFooter,
 } from "../ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
 import { toast } from "sonner";
 import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
 import {
@@ -58,19 +75,102 @@ import {
   usePerformanceKPIs,
   useCompetencyFrameworks,
   useCompetencies,
+  type CycleParticipant,
   type PerformanceCycle,
   type PerformanceGoalCategory,
   type PerformanceGoalLevel,
   type ReviewType,
 } from "../../lib/domains/performance";
+import {
+  useOperationalTasks,
+  type OperationalTask,
+} from "../../lib/data/tasks-repository";
+import {
+  getCycleStatusLabelAr,
+  getParticipantStatusLabelAr,
+  getReviewStatusLabelAr,
+  getGoalStatusLabelAr,
+  getDevelopmentStatusLabelAr,
+  getPipStatusLabelAr,
+  getPeriodTypeLabelAr,
+  getGoalCategoryLabelAr,
+  getNineBoxCellLabelAr,
+  getTaskSignalLabelAr,
+  PERFORMANCE_PRESET_DEPARTMENTS,
+  PERFORMANCE_KPI_PRESETS,
+  computeEmployeeTaskPerformanceMap,
+  computeCompanyTaskPerformanceRollup,
+  type PerformanceDepartmentKey,
+} from "../../lib/business/performance-tasks-bridge";
+import {
+  printEmployeePerformanceCard,
+  exportCalibrationCsv,
+  exportNineBoxCsv,
+  exportDevelopmentAndPipCsv,
+} from "../../lib/utils/performance-export";
 
 const LEARNING_IDP_CONTEXT_KEY = "madarx_learning_idp_context";
 
+function getReviewTypeLabelAr(reviewType?: string | null): string {
+  switch (reviewType) {
+    case "self":
+      return "تقييم ذاتي";
+    case "manager":
+      return "تقييم مدير";
+    case "peer":
+      return "تقييم زميل";
+    case "subordinate":
+      return "تقييم مرؤوس";
+    default:
+      return "تقييم أداء";
+  }
+}
+
+function getGoalMetricTypeLabelAr(metricType?: string | null): string {
+  switch (metricType) {
+    case "percentage":
+      return "نسبة مئوية";
+    case "numeric":
+      return "قيمة رقمية";
+    case "milestone":
+      return "معلم مرحلي";
+    case "currency":
+      return "قيمة مالية";
+    default:
+      return "نسبة مئوية";
+  }
+}
+
+const OperationalTasksBridgeLoader: React.FC<{
+  onTasksChange: (tasks: OperationalTask[]) => void;
+}> = ({ onTasksChange }) => {
+  const { data } = useOperationalTasks();
+  useEffect(() => {
+    onTasksChange(data ?? []);
+  }, [data, onTasksChange]);
+  return null;
+};
+
 export const PerformanceView: React.FC = () => {
   const navigate = useNavigate();
-  const { employees, currentUser, currentRole, openEmployeeProfile, language, t } = useApp();
+  const queryClient = useContext(QueryClientContext);
+  const { company, employees, currentUser, currentRole, openEmployeeProfile, language, t } = useApp();
   const canManage = canManageModule(currentRole, "performance");
   const [activeTab, setActiveTab] = useState("cycles");
+
+  // Operational Tasks & SLA -> Performance 360° Bridge (read-only; gracefully empty if unavailable)
+  const [operationalTasks, setOperationalTasks] = useState<OperationalTask[]>([]);
+  const canLoadOperationalTasks =
+    Boolean(queryClient) ||
+    typeof (useOperationalTasks as unknown as { mock?: unknown }).mock === "object";
+  const taskPerformanceMap = useMemo(
+    () => computeEmployeeTaskPerformanceMap(operationalTasks, employees),
+    [operationalTasks, employees],
+  );
+  const taskRollup = useMemo(
+    () => computeCompanyTaskPerformanceRollup(operationalTasks),
+    [operationalTasks],
+  );
 
   // Domain hooks & repository queries
   const { performanceCycles: cyclesCompat } = usePerformance();
@@ -99,7 +199,11 @@ export const PerformanceView: React.FC = () => {
 
   // Modals state
   const [isAddCycleOpen, setIsAddCycleOpen] = useState(false);
+  const [editingCycleId, setEditingCycleId] = useState<string | null>(null);
+  const [cycleToArchive, setCycleToArchive] = useState<PerformanceCycle | null>(null);
   const [isSubmitGoalOpen, setIsSubmitGoalOpen] = useState(false);
+  const [selectedKpiDept, setSelectedKpiDept] = useState<PerformanceDepartmentKey>("sales");
+  const [selectedKpiPresetKey, setSelectedKpiPresetKey] = useState<string>("");
   const [isUpdateGoalProgressOpen, setIsUpdateGoalProgressOpen] = useState(false);
   const [selectedGoalId, setSelectedGoalId] = useState("");
   const [newGoalProgress, setNewGoalProgress] = useState<number>(0);
@@ -121,7 +225,7 @@ export const PerformanceView: React.FC = () => {
   const [isCalibrationModalOpen, setIsCalibrationModalOpen] = useState(false);
   const [selectedParticipantForCalib, setSelectedParticipantForCalib] = useState<any>(null);
   const [calibratedScore, setCalibratedScore] = useState<number>(4.0);
-  const [calibratedLabel, setCalibratedLabel] = useState("أداء متميز (Exceeds)");
+  const [calibratedLabel, setCalibratedLabel] = useState("يفوق التوقعات");
   const [calibrationReason, setCalibrationReason] = useState("");
 
   const [isAssessPotentialModalOpen, setIsAssessPotentialModalOpen] = useState(false);
@@ -164,6 +268,32 @@ export const PerformanceView: React.FC = () => {
   const [goalWeight, setGoalWeight] = useState(25);
 
   // Handlers
+  const openCreateCycleModal = () => {
+    setEditingCycleId(null);
+    setCycleTitleAr("");
+    setCycleTitleEn("");
+    setCyclePeriodType("annual");
+    setCycleStartDate("");
+    setCycleEndDate("");
+    setCycleGoalsWeight(60);
+    setCycleCompetenciesWeight(40);
+    setCycleAllowPeers(true);
+    setIsAddCycleOpen(true);
+  };
+
+  const openEditCycleModal = (cyc: PerformanceCycle) => {
+    setEditingCycleId(cyc.id);
+    setCycleTitleAr(cyc.titleAr || "");
+    setCycleTitleEn(cyc.titleEn || "");
+    setCyclePeriodType(cyc.periodType || "annual");
+    setCycleStartDate(cyc.startDate || "");
+    setCycleEndDate(cyc.endDate || "");
+    setCycleGoalsWeight(Number(cyc.goalsWeightPct ?? 60));
+    setCycleCompetenciesWeight(Number(cyc.competenciesWeightPct ?? 40));
+    setCycleAllowPeers(Boolean(cyc.allowPeerReviews));
+    setIsAddCycleOpen(true);
+  };
+
   const handleCreateCycle = async () => {
     if (!cycleTitleAr.trim() || !cycleStartDate || !cycleEndDate) {
       toast.error("يرجى ملء جميع الحقول الإلزامية لدورة التقييم");
@@ -174,25 +304,184 @@ export const PerformanceView: React.FC = () => {
       return;
     }
 
-    const ok = await mutations.createCycle.mutateAsync({
-      titleAr: cycleTitleAr,
-      titleEn: cycleTitleEn || cycleTitleAr,
-      periodType: cyclePeriodType,
-      startDate: cycleStartDate,
-      endDate: cycleEndDate,
-      goalsWeightPct: cycleGoalsWeight,
-      competenciesWeightPct: cycleCompetenciesWeight,
-      allowPeerReviews: cycleAllowPeers,
-    });
-
-    if (ok) {
-      setIsAddCycleOpen(false);
-      setCycleTitleAr("");
-      setCycleTitleEn("");
-      setCycleStartDate("");
-      setCycleEndDate("");
-      refetchCycles();
+    if (editingCycleId) {
+      try {
+        await mutations.updateCycle.mutateAsync({
+          id: editingCycleId,
+          titleAr: cycleTitleAr.trim(),
+          titleEn: cycleTitleEn.trim() || cycleTitleAr.trim(),
+          periodType: cyclePeriodType,
+          startDate: cycleStartDate,
+          endDate: cycleEndDate,
+          goalsWeightPct: cycleGoalsWeight,
+          competenciesWeightPct: cycleCompetenciesWeight,
+          allowPeerReviews: cycleAllowPeers,
+        });
+        toast.success("تم تحديث بيانات دورة التقييم بنجاح");
+        setIsAddCycleOpen(false);
+        setEditingCycleId(null);
+        setCycleTitleAr("");
+        setCycleTitleEn("");
+        setCycleStartDate("");
+        setCycleEndDate("");
+        refetchCycles();
+      } catch (err: any) {
+        toast.error(err?.message || "تعذر تحديث دورة التقييم");
+      }
+      return;
     }
+
+    try {
+      const ok = await mutations.createCycle.mutateAsync({
+        titleAr: cycleTitleAr.trim(),
+        titleEn: cycleTitleEn.trim() || cycleTitleAr.trim(),
+        periodType: cyclePeriodType,
+        startDate: cycleStartDate,
+        endDate: cycleEndDate,
+        goalsWeightPct: cycleGoalsWeight,
+        competenciesWeightPct: cycleCompetenciesWeight,
+        allowPeerReviews: cycleAllowPeers,
+      });
+
+      if (ok) {
+        toast.success("تم إنشاء دورة التقييم بنجاح");
+        setIsAddCycleOpen(false);
+        setEditingCycleId(null);
+        setCycleTitleAr("");
+        setCycleTitleEn("");
+        setCycleStartDate("");
+        setCycleEndDate("");
+        refetchCycles();
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "تعذر إنشاء دورة التقييم");
+    }
+  };
+
+  const handleConfirmArchiveCycle = async () => {
+    if (!cycleToArchive) return;
+    try {
+      await mutations.archiveCycle.mutateAsync(cycleToArchive.id);
+      toast.success("تمت أرشفة دورة التقييم بنجاح");
+      setCycleToArchive(null);
+      refetchCycles();
+    } catch (err: any) {
+      toast.error(err?.message || "تعذر أرشفة دورة التقييم");
+    }
+  };
+
+  const handlePrintPerformanceCard = (participant: CycleParticipant) => {
+    const targetCycle = cycles.find((c) => c.id === participant.cycleId) || activeCycle;
+    if (!targetCycle) {
+      toast.error("يرجى تحديد دورة تقييم أولاً قبل طباعة التقرير");
+      return;
+    }
+    const empGoals = goals.filter((g) => g.employeeId === participant.employeeId);
+    const taskSummary = taskPerformanceMap[participant.employeeId] ?? null;
+    try {
+      printEmployeePerformanceCard({
+        companyNameAr: company?.legalNameAr || "المنشأة",
+        companyNameEn: company?.legalNameEn,
+        crNumber: company?.crNumber,
+        cycle: targetCycle,
+        participant,
+        goals: empGoals,
+        taskSummary,
+      });
+    } catch (err: any) {
+      toast.error(err?.message || "تعذر فتح نافذة طباعة بطاقة التقييم");
+    }
+  };
+
+  const resolveParticipantForReview = (rev: {
+    participantId?: string;
+    cycleId: string;
+    employeeId: string;
+    employeeName: string;
+    reviewerName?: string;
+    review?: {
+      goalScore?: number;
+      competencyScore?: number;
+      overallScore?: number;
+    };
+  }): CycleParticipant => {
+    const matched = participants.find(
+      (p) => (rev.participantId && p.id === rev.participantId) || p.employeeId === rev.employeeId,
+    );
+    if (matched) return matched;
+    const emp = employees.find((e) => e.id === rev.employeeId);
+    return {
+      id: rev.participantId || rev.employeeId,
+      companyId: company?.id || "",
+      cycleId: rev.cycleId || currentCycleId,
+      employeeId: rev.employeeId,
+      employeeNo: emp?.employeeNo || "",
+      employeeNameAr: rev.employeeName || `${emp?.firstNameAr ?? ""} ${emp?.lastNameAr ?? ""}`.trim(),
+      employeeNameEn: emp ? `${emp.firstNameEn} ${emp.lastNameEn}`.trim() : undefined,
+      departmentName: emp?.departmentName,
+      jobTitle: emp?.jobTitleAr,
+      managerName: rev.reviewerName,
+      status: "not_started",
+      finalGoalScore: rev.review?.goalScore,
+      finalCompetencyScore: rev.review?.competencyScore,
+      finalOverallScore: rev.review?.overallScore,
+      isLocked: false,
+    };
+  };
+
+  const handleExportCalibration = () => {
+    exportCalibrationCsv(participants, activeCycle?.titleAr || "دورة-التقييم", taskPerformanceMap);
+    toast.success("تم تصدير تقرير المعايرة بصيغة Excel/CSV");
+  };
+
+  const handleExportNineBox = () => {
+    exportNineBoxCsv(participants, activeCycle?.titleAr || "دورة-التقييم");
+    toast.success("تم تصدير مصفوفة 9-Box بصيغة Excel/CSV");
+  };
+
+  const handleExportDevelopmentAndPip = () => {
+    exportDevelopmentAndPipCsv(devPlans, pips, activeCycle?.titleAr || "دورة-التقييم");
+    toast.success("تم تصدير خطط التطوير الفردية وPIP بصيغة Excel/CSV");
+  };
+
+  const handleOpenIdpForEmployee = (employeeId: string) => {
+    setIdpEmployeeId(employeeId);
+    setIsCreateIDPOpen(true);
+  };
+
+  const handleGoToCompensation = () => {
+    navigate({ to: "/compensation" as any });
+  };
+
+  const renderTaskSignalBadge = (employeeId: string) => {
+    const summary = taskPerformanceMap[employeeId];
+    if (!summary || summary.totalTasks === 0) {
+      return (
+        <Badge
+          variant="outline"
+          className="text-[10px] font-semibold text-muted-foreground border-border/70 bg-muted/30 rounded-full px-2 py-0.5"
+        >
+          لا توجد مهام مسجّلة
+        </Badge>
+      );
+    }
+
+    const toneClass =
+      summary.recommendedSignal === "exceeds"
+        ? "text-emerald-700 bg-emerald-500/10 border-emerald-500/30"
+        : summary.recommendedSignal === "meets"
+          ? "text-blue-700 bg-blue-500/10 border-blue-500/30"
+          : "text-amber-700 bg-amber-500/10 border-amber-500/30";
+
+    return (
+      <Badge
+        variant="outline"
+        title={getTaskSignalLabelAr(summary.recommendedSignal)}
+        className={`text-[10px] font-bold font-mono rounded-full px-2 py-0.5 ${toneClass}`}
+      >
+        {summary.completionRatePct}% • SLA {summary.slaCompliancePct}%
+      </Badge>
+    );
   };
 
   const handleLaunchCycle = async (cycleId: string) => {

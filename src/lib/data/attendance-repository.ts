@@ -31,38 +31,40 @@ function mapError(error: any, defaultMsg: string): AppMutationError {
 }
 
 const ATTENDANCE_POLICY_SETTINGS_PREFIX = "attendance_policy:";
+const ATTENDANCE_PERIODS_MISSING_TABLE_MSG =
+  "جدول فترات الحضور غير مفعّل بعد في قاعدة البيانات — يرجى تطبيق الترحيل 0022";
+const ATTENDANCE_EXCEPTIONS_MISSING_TABLE_MSG =
+  "جدول استثناءات الحضور غير مفعّل بعد في قاعدة البيانات — يرجى تطبيق الترحيل 0022";
+const ATTENDANCE_DEVICES_MISSING_TABLE_MSG =
+  "جدول أجهزة البصمة غير مفعّل بعد في قاعدة البيانات — يرجى تطبيق الترحيل 0022";
+const ATTENDANCE_DEVICE_MAPPINGS_MISSING_TABLE_MSG =
+  "جدول ربط موظفي أجهزة البصمة غير مفعّل بعد في قاعدة البيانات — يرجى تطبيق الترحيل 0022";
 
 function isProtectedNonFallbackErrorCode(code: string): boolean {
-  return code === "42501" || code === "22023" || code === "23505" || code === "P0002";
-}
-
-function isSchemaMissingRpcError(error: any): boolean {
-  const code = String((error as { code?: string })?.code ?? "").toUpperCase();
-  if (isProtectedNonFallbackErrorCode(code)) {
-    return false;
-  }
-  const msg = String(error?.message ?? "").toLowerCase();
   return (
-    code === "PGRST202" ||
-    code === "42883" ||
-    msg.includes("schema cache") ||
-    msg.includes("could not find the function") ||
-    /function .* does not exist/i.test(msg)
+    code === "42501" ||
+    code === "22023" ||
+    code === "23505" ||
+    code === "P0002" ||
+    code === "P0001"
   );
 }
 
-function isSchemaMissingTableError(error: any): boolean {
+function isMissingRpcOrTableError(error: any): boolean {
+  if (!error) return false;
   const code = String((error as { code?: string })?.code ?? "").toUpperCase();
   if (isProtectedNonFallbackErrorCode(code)) {
     return false;
   }
-  const msg = String(error?.message ?? "").toLowerCase();
+  const msg = String(error?.message ?? "");
   return (
-    code === "42P01" ||
+    code === "PGRST202" ||
+    code === "42883" ||
     code === "PGRST205" ||
-    msg.includes("schema cache") ||
-    msg.includes("could not find the table") ||
-    /relation .* does not exist/i.test(msg)
+    code === "42P01" ||
+    /could not find the (function|table)|schema cache|(function|relation) .* does not exist/i.test(
+      msg,
+    )
   );
 }
 
@@ -77,6 +79,74 @@ function isSchemaMissingColumnError(error: any): boolean {
     code === "PGRST204" ||
     /could not find .* column|column .* does not exist/i.test(msg)
   );
+}
+
+function extractIsoDateAndTime(rawPunchTime: string): { workDate: string; timeStr: string } | null {
+  const trimmed = String(rawPunchTime ?? "").trim();
+  if (!trimmed) return null;
+  const isoMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})[T\s](\d{2}:\d{2}(?::\d{2})?)/);
+  if (isoMatch) {
+    const timePart = isoMatch[2].length === 5 ? `${isoMatch[2]}:00` : isoMatch[2];
+    return { workDate: isoMatch[1], timeStr: timePart };
+  }
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const iso = parsed.toISOString();
+  return { workDate: iso.slice(0, 10), timeStr: iso.slice(11, 19) };
+}
+
+function computeMinutesBetweenTimes(checkIn?: string | null, checkOut?: string | null): number {
+  if (!checkIn || !checkOut) return 0;
+  const inMatch = String(checkIn).match(/(\d{2}):(\d{2})/);
+  const outMatch = String(checkOut).match(/(\d{2}):(\d{2})/);
+  if (!inMatch || !outMatch) return 0;
+  const inMinutes = Number(inMatch[1]) * 60 + Number(inMatch[2]);
+  const outMinutes = Number(outMatch[1]) * 60 + Number(outMatch[2]);
+  if (outMinutes >= inMinutes) {
+    return outMinutes - inMinutes;
+  }
+  return 24 * 60 - inMinutes + outMinutes;
+}
+
+function summarizeDayAttendanceRows(
+  employeeId: string,
+  businessDate: string,
+  rows: any[],
+): Record<string, unknown> {
+  let presentCount = 0;
+  let lateCount = 0;
+  let absentCount = 0;
+  let leaveCount = 0;
+  let workedHours = 0;
+  let lateMinutes = 0;
+  let overtimeMinutes = 0;
+
+  for (const row of rows) {
+    const status = String(row?.status ?? "");
+    const rowLate = Number(row?.late_minutes ?? 0);
+    if (status === "present") presentCount += 1;
+    if (status === "late" || rowLate > 0) lateCount += 1;
+    if (status === "absent") absentCount += 1;
+    if (status === "leave" || status === "on_leave") leaveCount += 1;
+    workedHours += Number(row?.worked_hours ?? 0);
+    lateMinutes += rowLate;
+    overtimeMinutes += Number(row?.overtime_minutes ?? 0);
+  }
+
+  return {
+    ok: true,
+    employee_id: employeeId,
+    business_date: businessDate,
+    status: rows[0]?.status ?? "absent",
+    records_count: rows.length,
+    present_count: presentCount,
+    late_count: lateCount,
+    absent_count: absentCount,
+    leave_count: leaveCount,
+    worked_hours: Number(workedHours.toFixed(2)),
+    late_minutes: lateMinutes,
+    overtime_minutes: overtimeMinutes,
+  };
 }
 
 function mapOrgSettingRowToAttendancePolicy(settingRow: any): AttendancePolicy | null {
@@ -446,7 +516,7 @@ export async function fetchAttendancePoliciesRecord(): Promise<AttendancePolicy 
     return data ? mapAttendancePolicy(data) : null;
   }
 
-  if (!isSchemaMissingTableError(error)) {
+  if (!isMissingRpcOrTableError(error)) {
     throw mapError(error, "تعذر قراءة سياسات الحضور");
   }
 
@@ -457,7 +527,7 @@ export async function fetchAttendancePoliciesRecord(): Promise<AttendancePolicy 
     .order("updated_at", { ascending: false });
 
   if (settingsError) {
-    if (isSchemaMissingTableError(settingsError)) {
+    if (isMissingRpcOrTableError(settingsError)) {
       return null;
     }
     throw mapError(settingsError, "تعذر قراءة سياسات الحضور");
@@ -480,7 +550,7 @@ export async function fetchAttendancePolicyVersionsRecord(): Promise<AttendanceP
     return (data ?? []).map(mapAttendancePolicy);
   }
 
-  if (!isSchemaMissingTableError(error)) {
+  if (!isMissingRpcOrTableError(error)) {
     throw mapError(error, "تعذر قراءة سجل نسخ سياسات الحضور");
   }
 
@@ -491,7 +561,7 @@ export async function fetchAttendancePolicyVersionsRecord(): Promise<AttendanceP
     .order("updated_at", { ascending: false });
 
   if (settingsError) {
-    if (isSchemaMissingTableError(settingsError)) {
+    if (isMissingRpcOrTableError(settingsError)) {
       return [];
     }
     throw mapError(settingsError, "تعذر قراءة سجل نسخ سياسات الحضور");
@@ -536,7 +606,7 @@ export async function updateAttendancePolicyRecord(
   });
 
   if (error) {
-    if (!isSchemaMissingRpcError(error)) {
+    if (!isMissingRpcOrTableError(error)) {
       throw mapError(error, "تعذر حفظ سياسة الدوام");
     }
 
@@ -619,7 +689,12 @@ export async function fetchAttendancePeriodsRecord(): Promise<AttendancePeriod[]
     .order("period_year", { ascending: false })
     .order("period_month", { ascending: false });
 
-  if (error) throw mapError(error, "تعذر قراءة فترات الحضور");
+  if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      return [];
+    }
+    throw mapError(error, "تعذر قراءة فترات الحضور");
+  }
   return (data ?? []).map(mapAttendancePeriod);
 }
 
@@ -641,7 +716,14 @@ export async function createAttendancePeriodRecord(
     .select()
     .single();
 
-  if (error) throw mapError(error, "تعذر إنشاء فترة الحضور الشهرية");
+  if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      throw new AppMutationError(ATTENDANCE_PERIODS_MISSING_TABLE_MSG, "backend", {
+        details: error,
+      });
+    }
+    throw mapError(error, "تعذر إنشاء فترة الحضور الشهرية");
+  }
   return mapAttendancePeriod(data);
 }
 
@@ -651,7 +733,7 @@ export async function closeAttendancePeriodRecord(periodId: string): Promise<{ o
   });
 
   if (error) {
-    if (!isSchemaMissingRpcError(error)) {
+    if (!isMissingRpcOrTableError(error)) {
       throw mapError(error, "تعذر إغلاق فترة الحضور واعتماد اللقطة");
     }
     if (!periodId || !periodId.trim()) {
@@ -676,6 +758,11 @@ export async function closeAttendancePeriodRecord(periodId: string): Promise<{ o
     }
 
     if (updateRes.error) {
+      if (isMissingRpcOrTableError(updateRes.error)) {
+        throw new AppMutationError(ATTENDANCE_PERIODS_MISSING_TABLE_MSG, "backend", {
+          details: updateRes.error,
+        });
+      }
       throw mapError(updateRes.error, "تعذر إغلاق فترة الحضور واعتماد اللقطة");
     }
     if (!updateRes.data) {
@@ -695,7 +782,7 @@ export async function reopenAttendancePeriodRecord(periodId: string, reason: str
   });
 
   if (error) {
-    if (!isSchemaMissingRpcError(error)) {
+    if (!isMissingRpcOrTableError(error)) {
       throw mapError(error, "تعذر إعادة فتح فترة الحضور");
     }
     if (!periodId || !periodId.trim()) {
@@ -720,6 +807,11 @@ export async function reopenAttendancePeriodRecord(periodId: string, reason: str
     }
 
     if (updateRes.error) {
+      if (isMissingRpcOrTableError(updateRes.error)) {
+        throw new AppMutationError(ATTENDANCE_PERIODS_MISSING_TABLE_MSG, "backend", {
+          details: updateRes.error,
+        });
+      }
       throw mapError(updateRes.error, "تعذر إعادة فتح فترة الحضور");
     }
     if (!updateRes.data) {
@@ -740,7 +832,25 @@ export async function fetchAttendancePayrollSnapshotsRecord(periodId: string): P
     `)
     .eq("period_id", periodId);
 
-  if (error) throw mapError(error, "تعذر قراءة لقطات مسير الرواتب للحضور");
+  if (error) {
+    if (isSchemaMissingColumnError(error)) {
+      const retryRes = await db
+        .from("attendance_payroll_snapshots")
+        .select("*")
+        .eq("period_id", periodId);
+      if (retryRes.error) {
+        if (isMissingRpcOrTableError(retryRes.error)) {
+          return [];
+        }
+        throw mapError(retryRes.error, "تعذر قراءة لقطات مسير الرواتب للحضور");
+      }
+      return (retryRes.data ?? []).map((row: any) => mapAttendancePayrollSnapshot(row));
+    }
+    if (isMissingRpcOrTableError(error)) {
+      return [];
+    }
+    throw mapError(error, "تعذر قراءة لقطات مسير الرواتب للحضور");
+  }
   return (data ?? []).map((row: any) => mapAttendancePayrollSnapshot(row));
 }
 
@@ -762,7 +872,30 @@ export async function fetchAttendanceExceptionsRecord(filters?: {
   if (filters?.workDate) query = query.eq("work_date", filters.workDate);
 
   const { data, error } = await query;
-  if (error) throw mapError(error, "تعذر قراءة استثناءات ومخالفات الدوام");
+  if (error) {
+    if (isSchemaMissingColumnError(error)) {
+      let retryQuery = db
+        .from("attendance_exceptions")
+        .select("*")
+        .order("work_date", { ascending: false });
+      if (filters?.employeeId) retryQuery = retryQuery.eq("employee_id", filters.employeeId);
+      if (typeof filters?.resolved === "boolean") retryQuery = retryQuery.eq("resolved", filters.resolved);
+      if (filters?.workDate) retryQuery = retryQuery.eq("work_date", filters.workDate);
+
+      const retryRes = await retryQuery;
+      if (retryRes.error) {
+        if (isMissingRpcOrTableError(retryRes.error)) {
+          return [];
+        }
+        throw mapError(retryRes.error, "تعذر قراءة استثناءات ومخالفات الدوام");
+      }
+      return (retryRes.data ?? []).map((row: any) => mapAttendanceException(row));
+    }
+    if (isMissingRpcOrTableError(error)) {
+      return [];
+    }
+    throw mapError(error, "تعذر قراءة استثناءات ومخالفات الدوام");
+  }
   return (data ?? []).map((row: any) => mapAttendanceException(row));
 }
 
@@ -775,7 +908,51 @@ export async function resolveAttendanceExceptionRecord(
     p_resolution_note: note,
   });
 
-  if (error) throw mapError(error, "تعذر معالجة استثناء الدوام");
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw mapError(error, "تعذر معالجة استثناء الدوام");
+    }
+    if (!exceptionId || !exceptionId.trim()) {
+      throw new AppMutationError("معرّف استثناء الدوام مطلوب لمعالجته.", "validation");
+    }
+
+    const now = new Date().toISOString();
+    let updateRes = await db
+      .from("attendance_exceptions")
+      .update({
+        resolved: true,
+        resolution_note: note || null,
+        resolved_at: now,
+      })
+      .eq("id", exceptionId)
+      .select("id")
+      .maybeSingle();
+
+    if (updateRes.error && isSchemaMissingColumnError(updateRes.error)) {
+      updateRes = await db
+        .from("attendance_exceptions")
+        .update({ resolved: true })
+        .eq("id", exceptionId)
+        .select("id")
+        .maybeSingle();
+    }
+
+    if (updateRes.error) {
+      if (isMissingRpcOrTableError(updateRes.error)) {
+        throw new AppMutationError(ATTENDANCE_EXCEPTIONS_MISSING_TABLE_MSG, "backend", {
+          details: updateRes.error,
+        });
+      }
+      throw mapError(updateRes.error, "تعذر معالجة استثناء الدوام");
+    }
+    if (!updateRes.data) {
+      throw new AppMutationError(
+        "تعذر معالجة استثناء الدوام: السجل غير موجود أو غير مصرح لك بتعديله",
+        "authorization",
+      );
+    }
+    return true;
+  }
   return Boolean((data as any)?.ok);
 }
 
@@ -802,7 +979,12 @@ export async function fetchPunchesRecord(filters?: {
   if (filters?.status && filters.status !== "all") query = query.eq("approval_status", filters.status);
 
   const { data, error } = await query;
-  if (error) throw mapError(error, "تعذر قراءة البصمات الخام");
+  if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      return [];
+    }
+    throw mapError(error, "تعذر قراءة البصمات الخام");
+  }
   return (data ?? []).map((row: any) => mapPunchRecord(row));
 }
 
@@ -815,7 +997,201 @@ export async function importBiometricPunchesRecord(
     p_punches: punches,
   });
 
-  if (error) throw mapError(error, "تعذر استيراد بصمات الجهاز");
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw mapError(error, "تعذر استيراد بصمات الجهاز");
+    }
+
+    const total = Array.isArray(punches) ? punches.length : 0;
+    if (total === 0) {
+      return { ok: true, total: 0, successful: 0, duplicates: 0, failed: 0 };
+    }
+
+    // Resolve company scope from device (if table exists) or authenticated caller's employee profile
+    let scopedCompanyId: string | null = null;
+    if (deviceId && deviceId.trim()) {
+      const deviceRes = await db
+        .from("attendance_devices")
+        .select("id, company_id")
+        .eq("id", deviceId)
+        .maybeSingle();
+      if (deviceRes.error) {
+        if (!isMissingRpcOrTableError(deviceRes.error) && !isSchemaMissingColumnError(deviceRes.error)) {
+          throw mapError(deviceRes.error, "تعذر التحقق من جهاز البصمة قبل الاستيراد");
+        }
+      } else if (deviceRes.data?.company_id) {
+        scopedCompanyId = String(deviceRes.data.company_id);
+      }
+    }
+
+    if (!scopedCompanyId && typeof (supabase as any)?.auth?.getUser === "function") {
+      const userRes = await (supabase as any).auth.getUser();
+      const userId = userRes?.data?.user?.id;
+      if (userId) {
+        const callerEmpRes = await db
+          .from("employees")
+          .select("company_id")
+          .eq("user_id", userId)
+          .maybeSingle();
+        if (callerEmpRes.error) {
+          if (!isMissingRpcOrTableError(callerEmpRes.error)) {
+            throw mapError(callerEmpRes.error, "تعذر تحديد نطاق المنشأة لاستيراد البصمات");
+          }
+        } else if (callerEmpRes.data?.company_id) {
+          scopedCompanyId = String(callerEmpRes.data.company_id);
+        }
+      }
+    }
+
+    const uniqueEmployeeNos = Array.from(
+      new Set(
+        punches
+          .map((p) => String(p?.employee_no ?? "").trim())
+          .filter((no) => no.length > 0),
+      ),
+    );
+
+    const empByNo = new Map<string, string>();
+    if (uniqueEmployeeNos.length > 0) {
+      let empQuery = db
+        .from("employees")
+        .select("id, employee_no, company_id")
+        .in("employee_no", uniqueEmployeeNos);
+      if (scopedCompanyId) {
+        empQuery = empQuery.eq("company_id", scopedCompanyId);
+      }
+      const { data: empRows, error: empErr } = await empQuery;
+      if (empErr) {
+        throw mapError(empErr, "تعذر مطابقة أرقام الموظفين أثناء استيراد البصمات");
+      }
+      for (const emp of (empRows ?? []) as any[]) {
+        if (emp?.employee_no && emp?.id) {
+          empByNo.set(String(emp.employee_no).trim(), String(emp.id));
+        }
+      }
+    }
+
+    let successful = 0;
+    let duplicates = 0;
+    let failed = 0;
+
+    const seenBatchKeys = new Set<string>();
+    const groupedByEmpDate = new Map<
+      string,
+      { employeeId: string; workDate: string; ins: string[]; outs: string[]; count: number }
+    >();
+
+    for (const punch of punches) {
+      const empNo = String(punch?.employee_no ?? "").trim();
+      const punchType = punch?.punch_type;
+      const parsed = extractIsoDateAndTime(punch?.punch_time);
+      const employeeId = empByNo.get(empNo);
+
+      if (!employeeId || !parsed || (punchType !== "in" && punchType !== "out")) {
+        failed += 1;
+        continue;
+      }
+
+      const batchKey = `${employeeId}|${parsed.workDate}|${parsed.timeStr}|${punchType}`;
+      if (seenBatchKeys.has(batchKey)) {
+        duplicates += 1;
+        continue;
+      }
+      seenBatchKeys.add(batchKey);
+
+      const groupKey = `${employeeId}|${parsed.workDate}`;
+      let group = groupedByEmpDate.get(groupKey);
+      if (!group) {
+        group = { employeeId, workDate: parsed.workDate, ins: [], outs: [], count: 0 };
+        groupedByEmpDate.set(groupKey, group);
+      }
+      if (punchType === "in") {
+        group.ins.push(parsed.timeStr);
+      } else {
+        group.outs.push(parsed.timeStr);
+      }
+      group.count += 1;
+    }
+
+    for (const group of groupedByEmpDate.values()) {
+      const existingRes = await db
+        .from("attendance_records")
+        .select("id, check_in, check_out, status")
+        .eq("employee_id", group.employeeId)
+        .eq("work_date", group.workDate)
+        .maybeSingle();
+
+      if (existingRes.error) {
+        throw mapError(existingRes.error, "تعذر قراءة سجلات الحضور أثناء استيراد البصمات");
+      }
+
+      const existing = existingRes.data as any;
+      const sortedIns = [...group.ins].sort();
+      const sortedOuts = [...group.outs].sort();
+      const importedIn = sortedIns[0] ?? null;
+      const importedOut = sortedOuts[sortedOuts.length - 1] ?? null;
+
+      const existingIn = existing?.check_in ? String(existing.check_in).slice(0, 8) : null;
+      const existingOut = existing?.check_out ? String(existing.check_out).slice(0, 8) : null;
+
+      const nextCheckIn =
+        importedIn && existingIn
+          ? importedIn < existingIn
+            ? importedIn
+            : existingIn
+          : importedIn ?? existingIn;
+      const nextCheckOut =
+        importedOut && existingOut
+          ? importedOut > existingOut
+            ? importedOut
+            : existingOut
+          : importedOut ?? existingOut;
+
+      if (existing?.id && nextCheckIn === existingIn && nextCheckOut === existingOut) {
+        duplicates += group.count;
+        continue;
+      }
+
+      const workedMinutes = computeMinutesBetweenTimes(nextCheckIn, nextCheckOut);
+      const workedHours = Number((workedMinutes / 60).toFixed(2));
+      const note = deviceId ? `استيراد بصمة (${deviceId})` : "استيراد بصمة";
+
+      const writeRes = existing?.id
+        ? await db
+            .from("attendance_records")
+            .update({
+              check_in: nextCheckIn,
+              check_out: nextCheckOut,
+              worked_minutes: workedMinutes,
+              worked_hours: workedHours,
+              status: existing.status || "present",
+            })
+            .eq("id", existing.id)
+        : await db.from("attendance_records").insert({
+            employee_id: group.employeeId,
+            work_date: group.workDate,
+            check_in: nextCheckIn,
+            check_out: nextCheckOut,
+            status: "present",
+            worked_minutes: workedMinutes,
+            worked_hours: workedHours,
+            is_manual: false,
+            note,
+          });
+
+      if (writeRes.error) {
+        const code = String((writeRes.error as { code?: string })?.code ?? "").toUpperCase();
+        if (isProtectedNonFallbackErrorCode(code)) {
+          throw mapError(writeRes.error, "تعذر حفظ البصمات المستوردة في سجلات الحضور");
+        }
+        failed += group.count;
+      } else {
+        successful += group.count;
+      }
+    }
+
+    return { ok: true, total, successful, duplicates, failed };
+  }
   const res = data as any;
   return {
     ok: Boolean(res?.ok),
@@ -834,7 +1210,7 @@ export async function fetchAttendanceSummaryKPIsRecord(dateStr?: string): Promis
   });
 
   if (error) {
-    if (!isSchemaMissingRpcError(error)) {
+    if (!isMissingRpcOrTableError(error)) {
       throw mapError(error, "تعذر استرجاع مؤشرات الحضور من الخادم");
     }
 
@@ -867,11 +1243,11 @@ export async function fetchAttendanceSummaryKPIsRecord(dateStr?: string): Promis
     if (employeesRes.error) {
       if (isSchemaMissingColumnError(employeesRes.error)) {
         const retryEmp = await db.from("employees").select("id, status");
-        if (retryEmp.error && !isSchemaMissingTableError(retryEmp.error)) {
+        if (retryEmp.error && !isMissingRpcOrTableError(retryEmp.error)) {
           throw mapError(retryEmp.error, "تعذر استرجاع مؤشرات الحضور من الخادم");
         }
         employeesRows = retryEmp.data ?? [];
-      } else if (!isSchemaMissingTableError(employeesRes.error)) {
+      } else if (!isMissingRpcOrTableError(employeesRes.error)) {
         throw mapError(employeesRes.error, "تعذر استرجاع مؤشرات الحضور من الخادم");
       }
     } else {
@@ -919,7 +1295,7 @@ export async function fetchAttendanceSummaryKPIsRecord(dateStr?: string): Promis
       if (totalOvertimeHours === 0 && attendanceOvertimeMinutes > 0) {
         totalOvertimeHours = Number((attendanceOvertimeMinutes / 60).toFixed(2));
       }
-    } else if (isSchemaMissingTableError(overtimeRes.error) || isSchemaMissingColumnError(overtimeRes.error)) {
+    } else if (isMissingRpcOrTableError(overtimeRes.error) || isSchemaMissingColumnError(overtimeRes.error)) {
       totalOvertimeHours = Number((attendanceOvertimeMinutes / 60).toFixed(2));
     } else {
       throw mapError(overtimeRes.error, "تعذر استرجاع مؤشرات الحضور من الخادم");
@@ -928,7 +1304,7 @@ export async function fetchAttendanceSummaryKPIsRecord(dateStr?: string): Promis
     let openExceptionsCount = 0;
     if (!exceptionsRes.error) {
       openExceptionsCount = Number(exceptionsRes.count ?? 0);
-    } else if (!isSchemaMissingTableError(exceptionsRes.error)) {
+    } else if (!isMissingRpcOrTableError(exceptionsRes.error)) {
       throw mapError(exceptionsRes.error, "تعذر استرجاع مؤشرات الحضور من الخادم");
     }
 
@@ -971,7 +1347,12 @@ export async function fetchAttendanceDevicesRecord(): Promise<AttendanceDevice[]
     .select("*")
     .order("created_at", { ascending: false });
 
-  if (error) throw mapError(error, "تعذر قراءة أجهزة البصمة");
+  if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      return [];
+    }
+    throw mapError(error, "تعذر قراءة أجهزة البصمة");
+  }
   return (data ?? []).map(mapAttendanceDevice);
 }
 
@@ -991,7 +1372,14 @@ export async function createAttendanceDeviceRecord(device: Partial<AttendanceDev
     .select()
     .single();
 
-  if (error) throw mapError(error, "تعذر إضافة جهاز البصمة");
+  if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      throw new AppMutationError(ATTENDANCE_DEVICES_MISSING_TABLE_MSG, "backend", {
+        details: error,
+      });
+    }
+    throw mapError(error, "تعذر إضافة جهاز البصمة");
+  }
   return mapAttendanceDevice(data);
 }
 
@@ -1000,7 +1388,12 @@ export async function fetchAttendanceDeviceEmployeeMappingsRecord(deviceId?: str
   if (deviceId) query = query.eq("device_id", deviceId);
 
   const { data, error } = await query;
-  if (error) throw mapError(error, "تعذر قراءة ربط موظفي أجهزة البصمة");
+  if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      return [];
+    }
+    throw mapError(error, "تعذر قراءة ربط موظفي أجهزة البصمة");
+  }
   return (data ?? []).map((row: any) => ({
     id: row.id,
     companyId: row.company_id,
@@ -1026,7 +1419,14 @@ export async function createAttendanceDeviceEmployeeMappingRecord(
     .select()
     .single();
 
-  if (error) throw mapError(error, "تعذر ربط الموظف بجهاز البصمة");
+  if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      throw new AppMutationError(ATTENDANCE_DEVICE_MAPPINGS_MISSING_TABLE_MSG, "backend", {
+        details: error,
+      });
+    }
+    throw mapError(error, "تعذر ربط الموظف بجهاز البصمة");
+  }
   return {
     id: data.id,
     companyId: data.company_id,
@@ -1043,7 +1443,25 @@ export async function processAttendanceDayRecord(employeeId: string, businessDat
     p_business_date: businessDate,
   });
 
-  if (error) throw mapError(error, "تعذر معالجة حضور اليوم للموظف");
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw mapError(error, "تعذر معالجة حضور اليوم للموظف");
+    }
+    if (!employeeId || !employeeId.trim() || !businessDate || !businessDate.trim()) {
+      throw new AppMutationError("معرّف الموظف وتاريخ العمل مطلوبان لمعالجة الحضور.", "validation");
+    }
+
+    const { data: rows, error: recError } = await db
+      .from("attendance_records")
+      .select("id, employee_id, work_date, check_in, check_out, status, worked_hours, late_minutes, overtime_minutes")
+      .eq("employee_id", employeeId)
+      .eq("work_date", businessDate);
+
+    if (recError) {
+      throw mapError(recError, "تعذر معالجة حضور اليوم للموظف");
+    }
+    return summarizeDayAttendanceRows(employeeId, businessDate, (rows ?? []) as any[]);
+  }
   return data;
 }
 
@@ -1052,7 +1470,45 @@ export async function processMyAttendanceDayRecord(businessDate?: string): Promi
     p_business_date: businessDate || null,
   });
 
-  if (error) throw mapError(error, "تعذر معالجة حضور اليوم الذاتي");
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw mapError(error, "تعذر معالجة حضور اليوم الذاتي");
+    }
+
+    const userRes =
+      typeof (supabase as any)?.auth?.getUser === "function"
+        ? await (supabase as any).auth.getUser()
+        : { data: { user: null }, error: null };
+    const userId = userRes?.data?.user?.id;
+    if (!userId) {
+      throw new AppMutationError("غير مصرح: يرجى تسجيل الدخول لمعالجة الحضور الذاتي.", "authorization");
+    }
+
+    const { data: empRow, error: empErr } = await db
+      .from("employees")
+      .select("id")
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    if (empErr) {
+      throw mapError(empErr, "تعذر تحديد ملف الموظف الحالي");
+    }
+    if (!empRow?.id) {
+      throw new AppMutationError("لا يوجد ملف موظف مرتبط بحسابك الحالي.", "conflict");
+    }
+
+    const targetDate = businessDate || new Date().toISOString().slice(0, 10);
+    const { data: rows, error: recError } = await db
+      .from("attendance_records")
+      .select("id, employee_id, work_date, check_in, check_out, status, worked_hours, late_minutes, overtime_minutes")
+      .eq("employee_id", empRow.id)
+      .eq("work_date", targetDate);
+
+    if (recError) {
+      throw mapError(recError, "تعذر معالجة حضور اليوم الذاتي");
+    }
+    return summarizeDayAttendanceRows(String(empRow.id), targetDate, (rows ?? []) as any[]);
+  }
   return data;
 }
 
@@ -1067,7 +1523,48 @@ export async function processAttendanceRangeRecord(
     p_company_id: companyId || null,
   });
 
-  if (error) throw mapError(error, "تعذر معالجة سجلات الحضور للفترة");
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw mapError(error, "تعذر معالجة سجلات الحضور للفترة");
+    }
+    if (!fromDate || !toDate || fromDate > toDate) {
+      throw new AppMutationError("نطاق التواريخ غير صالح لمعالجة الحضور.", "validation");
+    }
+
+    let empIds: string[] | null = null;
+    if (companyId) {
+      const { data: compEmps, error: empErr } = await db
+        .from("employees")
+        .select("id")
+        .eq("company_id", companyId);
+      if (empErr) {
+        throw mapError(empErr, "تعذر معالجة سجلات الحضور للفترة");
+      }
+      empIds = ((compEmps ?? []) as any[])
+        .map((e) => String(e?.id ?? ""))
+        .filter((id) => id.length > 0);
+      if (empIds.length === 0) {
+        return { ok: true, processedDays: 0 };
+      }
+    }
+
+    let recQuery = db
+      .from("attendance_records")
+      .select("id, employee_id, work_date, status, worked_hours, late_minutes, overtime_minutes")
+      .gte("work_date", fromDate)
+      .lte("work_date", toDate);
+
+    if (empIds) {
+      recQuery = recQuery.in("employee_id", empIds);
+    }
+
+    const { data: rows, error: recError } = await recQuery;
+    if (recError) {
+      throw mapError(recError, "تعذر معالجة سجلات الحضور للفترة");
+    }
+
+    return { ok: true, processedDays: ((rows ?? []) as any[]).length };
+  }
   const res = data as any;
   return { ok: Boolean(res?.ok), processedDays: Number(res?.processed_days ?? 0) };
 }
@@ -1081,7 +1578,32 @@ export async function fetchEffectiveCompanyTimezoneRecord(companyId?: string): P
   });
 
   if (error) {
-    throw new Error(error.message || "لم يتم ضبط المنطقة الزمنية للمنشأة. يرجى إعداد المنطقة الزمنية في ملف المنشأة أولاً.");
+    if (isMissingRpcOrTableError(error)) {
+      const { data: compData, error: compError } = await db
+        .from("companies")
+        .select("timezone")
+        .eq("id", companyId)
+        .maybeSingle();
+
+      if (compError) {
+        throw mapError(
+          compError,
+          "لم يتم ضبط المنطقة الزمنية للمنشأة. يرجى إعداد المنطقة الزمنية في ملف المنشأة أولاً.",
+        );
+      }
+
+      const tz = typeof compData?.timezone === "string" ? compData.timezone.trim() : "";
+      if (!tz) {
+        throw new Error(
+          "لم يتم ضبط المنطقة الزمنية للمنشأة. يرجى إعداد المنطقة الزمنية في ملف المنشأة أولاً.",
+        );
+      }
+      return tz;
+    }
+    throw mapError(
+      error,
+      "لم يتم ضبط المنطقة الزمنية للمنشأة. يرجى إعداد المنطقة الزمنية في ملف المنشأة أولاً.",
+    );
   }
   if (!data || typeof data !== "string") {
     throw new Error("لم يتم ضبط المنطقة الزمنية للمنشأة. يرجى إعداد المنطقة الزمنية في ملف المنشأة أولاً.");

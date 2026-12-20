@@ -11,6 +11,78 @@ type _MDE = MutationDataMode;
 // Typecast client to access RPCs & custom tables safely
 const db = supabase as any;
 
+function isMissingRpcOrTableError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const err = error as { code?: string; message?: string; details?: string; hint?: string };
+  const code = String(err.code ?? "").toUpperCase();
+  if (code === "42501" || code === "22023") {
+    return false;
+  }
+  if (code === "PGRST202" || code === "42883" || code === "PGRST205" || code === "42P01") {
+    return true;
+  }
+  const msg = `${err.message ?? ""} ${err.details ?? ""} ${err.hint ?? ""}`;
+  return /could not find the (function|table)|schema cache|(function|relation) .* does not exist/i.test(msg);
+}
+
+function isMissingColumnOrRelationError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const err = error as { code?: string; message?: string; details?: string; hint?: string };
+  const code = String(err.code ?? "").toUpperCase();
+  if (code === "42501" || code === "22023") {
+    return false;
+  }
+  if (code === "PGRST200" || code === "PGRST204" || code === "42703") {
+    return true;
+  }
+  const msg = `${err.message ?? ""} ${err.details ?? ""} ${err.hint ?? ""}`;
+  return /could not find.*(column|relationship)|column .* does not exist/i.test(msg);
+}
+
+function isSaudiNationality(nationality?: string | null): boolean {
+  const normalized = String(nationality ?? "").trim().toUpperCase();
+  return (
+    normalized === "SA" ||
+    normalized === "SAU" ||
+    normalized === "SAUDI" ||
+    normalized === "SAUDI ARABIA" ||
+    normalized === "سعودي" ||
+    normalized === "سعودية" ||
+    normalized === "المملكة العربية السعودية"
+  );
+}
+
+function readLocalWfStore<T>(key: string, fallback: T): T {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return fallback;
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeLocalWfStore<T>(key: string, value: T): void {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota or SSR errors
+  }
+}
+
+function makeWfUuid(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `00000000-0000-4000-8000-${Date.now().toString(16).padStart(12, "0").slice(-12)}`;
+}
+
+const LOCAL_WF_LINES_KEY = "madarx_wf_plan_lines";
+const LOCAL_WF_FORECASTS_KEY = "madarx_wf_monthly_forecasts";
+const LOCAL_WF_HCR_KEY = "madarx_wf_headcount_requests";
+
 // ============================================================================
 // 1. DOMAIN INTERFACES & TYPES
 // ============================================================================
@@ -372,7 +444,26 @@ export function useWorkforcePlans(filters?: { fiscalYear?: number; status?: stri
       }
 
       const { data, error } = await query;
-      if (error) throw new AppMutationError(error.message, "backend", { code: error.code });
+      if (error) {
+        if (isMissingRpcOrTableError(error)) return [] as WorkforcePlanEnriched[];
+        if (isMissingColumnOrRelationError(error)) {
+          let fbQuery = db
+            .from("workforce_plans")
+            .select("*")
+            .order("created_at", { ascending: false });
+          if (filters?.fiscalYear) fbQuery = fbQuery.eq("plan_year", filters.fiscalYear);
+          if (filters?.status) fbQuery = fbQuery.eq("status", filters.status);
+          const fb = await fbQuery;
+          if (fb.error) {
+            if (isMissingRpcOrTableError(fb.error)) return [] as WorkforcePlanEnriched[];
+            throw new AppMutationError(fb.error.message, "backend", { code: fb.error.code });
+          }
+          return (fb.data ?? []).map((row: Record<string, unknown>) =>
+            mapPlan(row),
+          ) as WorkforcePlanEnriched[];
+        }
+        throw new AppMutationError(error.message, "backend", { code: error.code });
+      }
 
       return (data ?? []).map((row: Record<string, unknown>) =>
         mapPlan({
@@ -400,7 +491,18 @@ export function useWorkforcePlan(planId: string | null) {
         .eq("id", planId)
         .maybeSingle();
 
-      if (error) throw new AppMutationError(error.message, "backend", { code: error.code });
+      if (error) {
+        if (isMissingRpcOrTableError(error)) return null;
+        if (isMissingColumnOrRelationError(error)) {
+          const fb = await db.from("workforce_plans").select("*").eq("id", planId).maybeSingle();
+          if (fb.error) {
+            if (isMissingRpcOrTableError(fb.error)) return null;
+            throw new AppMutationError(fb.error.message, "backend", { code: fb.error.code });
+          }
+          return fb.data ? mapPlan(fb.data) : null;
+        }
+        throw new AppMutationError(error.message, "backend", { code: error.code });
+      }
       if (!data) return null;
 
       return mapPlan({
@@ -427,7 +529,13 @@ export function useWorkforcePlanLines(planId: string | null) {
         .eq("plan_id", planId)
         .order("created_at", { ascending: true });
 
-      if (error) throw new AppMutationError(error.message, "backend", { code: error.code });
+      if (error) {
+        if (isMissingRpcOrTableError(error)) {
+          const stored = readLocalWfStore<WorkforcePlanLine[]>(LOCAL_WF_LINES_KEY, []);
+          return stored.filter((l) => l.planId === planId);
+        }
+        throw new AppMutationError(error.message, "backend", { code: error.code });
+      }
 
       return (data ?? []).map((row: Record<string, unknown>) =>
         mapLine({
@@ -458,7 +566,15 @@ export function useWorkforcePlanForecasts(planId: string | null, fiscalYear?: nu
       }
 
       const { data, error } = await query;
-      if (error) throw new AppMutationError(error.message, "backend", { code: error.code });
+      if (error) {
+        if (isMissingRpcOrTableError(error)) {
+          const stored = readLocalWfStore<WorkforcePlanMonthlyForecast[]>(LOCAL_WF_FORECASTS_KEY, []);
+          return stored
+            .filter((f) => f.planId === planId && (!fiscalYear || f.forecastYear === fiscalYear))
+            .sort((a, b) => a.forecastYear - b.forecastYear || a.forecastMonth - b.forecastMonth);
+        }
+        throw new AppMutationError(error.message, "backend", { code: error.code });
+      }
 
       return (data ?? []).map(mapForecast) as WorkforcePlanMonthlyForecast[];
     },
@@ -488,7 +604,17 @@ export function useHeadcountRequests(filters?: { status?: string; planId?: strin
       }
 
       const { data, error } = await query;
-      if (error) throw new AppMutationError(error.message, "backend", { code: error.code });
+      if (error) {
+        if (isMissingRpcOrTableError(error)) {
+          const stored = readLocalWfStore<HeadcountRequest[]>(LOCAL_WF_HCR_KEY, []);
+          return stored.filter((r) => {
+            if (filters?.status && r.status !== filters.status) return false;
+            if (filters?.planId && r.planId !== filters.planId) return false;
+            return true;
+          });
+        }
+        throw new AppMutationError(error.message, "backend", { code: error.code });
+      }
 
       return (data ?? []).map((row: Record<string, unknown>) =>
         mapHeadcountRequest({
@@ -512,7 +638,112 @@ export function useWorkforceKPIs(companyId: string | null, fiscalYear?: number) 
         p_fiscal_year: fiscalYear ?? null,
       });
 
-      if (error) throw new AppMutationError(error.message, "backend", { code: error.code });
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) {
+          throw new AppMutationError(error.message, "backend", { code: error.code });
+        }
+
+        // Guarded PGRST202/PGRST205 fallback: compute real aggregates from baseline tables
+        const targetYear = fiscalYear ?? new Date().getFullYear();
+        const [empRes, plansRes, jobsRes, payrollRes] = await Promise.all([
+          db.from("employees").select("id, status, nationality, contract_type, total_salary, basic_salary").eq("company_id", companyId),
+          db.from("workforce_plans").select("*"),
+          db.from("job_openings").select("openings_count, headcount, filled_count, status, published_status"),
+          db.from("payroll_runs").select("total_net_salary, total_employer_gosi, status").eq("company_id", companyId),
+        ]);
+
+        if (empRes.error && !isMissingRpcOrTableError(empRes.error)) {
+          throw new AppMutationError(empRes.error.message, "backend", { code: empRes.error.code });
+        }
+        if (plansRes.error && !isMissingRpcOrTableError(plansRes.error)) {
+          throw new AppMutationError(plansRes.error.message, "backend", { code: plansRes.error.code });
+        }
+
+        const emps: Record<string, any>[] = Array.isArray(empRes.data) ? empRes.data : [];
+        const employed = emps.filter((e) => e.status !== "terminated");
+        const totalEmployed = employed.length;
+        const totalActive = employed.filter((e) => e.status === "active").length;
+        const saudiCount = employed.filter((e) => isSaudiNationality(e.nationality)).length;
+        const expatCount = totalEmployed - saudiCount;
+        const fteTotal = Number(
+          employed
+            .reduce((sum, e) => sum + (e.contract_type === "part_time" ? 0.5 : 1.0), 0)
+            .toFixed(2),
+        );
+        const saudizationPct =
+          totalEmployed > 0 ? Number(((saudiCount / totalEmployed) * 100).toFixed(2)) : 0;
+
+        const allPlans: Record<string, any>[] = Array.isArray(plansRes.data) ? plansRes.data : [];
+        const yearPlans = fiscalYear
+          ? allPlans.filter((p) => Number(p.fiscal_year ?? p.plan_year) === fiscalYear)
+          : allPlans;
+        const plansCount = yearPlans.length;
+        const approvedPlans = yearPlans.filter((p) => p.status === "approved").length;
+        const pendingPlans = yearPlans.filter((p) => p.status === "pending_approval").length;
+        const totalPlannedHires = yearPlans.reduce((sum, p) => sum + Number(p.planned_hires ?? 0), 0);
+        const totalCompensationBudget = yearPlans.reduce(
+          (sum, p) => sum + Number(p.total_compensation_budget ?? p.projected_cost ?? 0),
+          0,
+        );
+
+        const localHcrs = readLocalWfStore<HeadcountRequest[]>(LOCAL_WF_HCR_KEY, []).filter(
+          (r) => !companyId || r.companyId === companyId,
+        );
+        const totalHeadcountRequests = localHcrs.length;
+        const approvedHcRequests = localHcrs.filter((r) => r.status === "approved").length;
+
+        const jobs: Record<string, any>[] = Array.isArray(jobsRes.data) ? jobsRes.data : [];
+        const openJobVacancies = jobs
+          .filter((j) => j.status === "open" || j.status === "published" || j.published_status === "published")
+          .reduce(
+            (sum, j) =>
+              sum + Math.max(0, Number(j.openings_count ?? j.headcount ?? 1) - Number(j.filled_count ?? 0)),
+            0,
+          );
+        const approvedTarget = yearPlans
+          .filter((p) => p.status === "approved")
+          .reduce((sum, p) => sum + Number(p.target_headcount ?? 0), 0);
+        const openVacancies =
+          openJobVacancies > 0 ? openJobVacancies : Math.max(0, approvedTarget - totalEmployed);
+
+        const runs: Record<string, any>[] = Array.isArray(payrollRes.data) ? payrollRes.data : [];
+        const avgMonthlyPayroll =
+          runs.length > 0
+            ? Number(
+                (
+                  runs.reduce(
+                    (sum, r) => sum + Number(r.total_net_salary ?? 0) + Number(r.total_employer_gosi ?? 0),
+                    0,
+                  ) / runs.length
+                ).toFixed(2),
+              )
+            : Number(
+                employed
+                  .reduce((sum, e) => sum + Number(e.total_salary ?? e.basic_salary ?? 0), 0)
+                  .toFixed(2),
+              );
+
+        return {
+          ok: true,
+          success: true,
+          fiscalYear: targetYear,
+          totalEmployed,
+          totalActive,
+          saudiCount,
+          expatCount,
+          fteTotal,
+          saudizationPct,
+          plansCount,
+          approvedPlans,
+          pendingPlans,
+          totalPlannedHires,
+          totalHeadcountRequests,
+          approvedHcRequests,
+          openVacancies,
+          totalCompensationBudget,
+          avgMonthlyPayroll,
+        } as WorkforceKPIs;
+      }
 
       const d = data as Record<string, unknown>;
       return {
@@ -556,7 +787,91 @@ export function useActualHeadcount(
         p_as_of_date: asOfDate ?? null,
       });
 
-      if (error) throw new AppMutationError(error.message, "backend", { code: error.code });
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) {
+          throw new AppMutationError(error.message, "backend", { code: error.code });
+        }
+
+        let empQ = db
+          .from("employees")
+          .select("id, department_id, status, nationality, contract_type, hire_date")
+          .eq("company_id", companyId);
+        if (departmentId) {
+          empQ = empQ.eq("department_id", departmentId);
+        }
+        const [empRes, deptRes] = await Promise.all([
+          empQ,
+          db.from("departments").select("id, name, name_en").eq("company_id", companyId),
+        ]);
+        if (empRes.error && !isMissingRpcOrTableError(empRes.error)) {
+          throw new AppMutationError(empRes.error.message, "backend", { code: empRes.error.code });
+        }
+        if (deptRes.error && !isMissingRpcOrTableError(deptRes.error)) {
+          throw new AppMutationError(deptRes.error.message, "backend", { code: deptRes.error.code });
+        }
+
+        const emps: Record<string, any>[] = Array.isArray(empRes.data) ? empRes.data : [];
+        const depts: Record<string, any>[] = Array.isArray(deptRes.data) ? deptRes.data : [];
+        const deptNames = new Map<string, string>(
+          depts.map((d) => [String(d.id), String(d.name || d.name_en || "عام")]),
+        );
+
+        const employed = emps.filter((e) => {
+          if (e.status === "terminated") return false;
+          if (asOfDate && e.hire_date && String(e.hire_date) > asOfDate) return false;
+          return true;
+        });
+
+        const totalActive = employed.filter((e) => e.status === "active").length;
+        const totalProbation = employed.filter((e) => e.status === "probation").length;
+        const totalOnLeave = employed.filter((e) => e.status === "on_leave").length;
+        const totalEmployed = employed.length;
+        const saudiCount = employed.filter((e) => isSaudiNationality(e.nationality)).length;
+        const expatCount = totalEmployed - saudiCount;
+        const fteTotal = Number(
+          employed
+            .reduce((sum, e) => sum + (e.contract_type === "part_time" ? 0.5 : 1.0), 0)
+            .toFixed(2),
+        );
+        const saudizationPct =
+          totalEmployed > 0 ? Number(((saudiCount / totalEmployed) * 100).toFixed(2)) : 0;
+
+        const breakdownMap = new Map<
+          string,
+          { department_id: string; department_name: string; active: number; probation: number; on_leave: number; total_employed: number }
+        >();
+        for (const e of employed) {
+          const dId = String(e.department_id || "unassigned");
+          const current = breakdownMap.get(dId) || {
+            department_id: dId,
+            department_name: deptNames.get(dId) || "غير مصنف",
+            active: 0,
+            probation: 0,
+            on_leave: 0,
+            total_employed: 0,
+          };
+          if (e.status === "active") current.active += 1;
+          if (e.status === "probation") current.probation += 1;
+          if (e.status === "on_leave") current.on_leave += 1;
+          current.total_employed += 1;
+          breakdownMap.set(dId, current);
+        }
+
+        return {
+          ok: true,
+          success: true,
+          asOfDate: asOfDate || new Date().toISOString().slice(0, 10),
+          totalActive,
+          totalProbation,
+          totalOnLeave,
+          totalEmployed,
+          saudiCount,
+          expatCount,
+          fteTotal,
+          saudizationPct,
+          deptBreakdown: Array.from(breakdownMap.values()),
+        } as ActualHeadcountResult;
+      }
 
       const d = data as Record<string, unknown>;
       return {
@@ -589,7 +904,78 @@ export function usePlanVsActual(planId: string | null, companyId: string | null)
         p_company_id: companyId,
       });
 
-      if (error) throw new AppMutationError(error.message, "backend", { code: error.code });
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) {
+          throw new AppMutationError(error.message, "backend", { code: error.code });
+        }
+
+        const [planRes, empRes] = await Promise.all([
+          db.from("workforce_plans").select("*").eq("id", planId).maybeSingle(),
+          db.from("employees").select("id, department_id, status, contract_type").eq("company_id", companyId),
+        ]);
+        if (planRes.error && !isMissingRpcOrTableError(planRes.error)) {
+          throw new AppMutationError(planRes.error.message, "backend", { code: planRes.error.code });
+        }
+        if (empRes.error && !isMissingRpcOrTableError(empRes.error)) {
+          throw new AppMutationError(empRes.error.message, "backend", { code: empRes.error.code });
+        }
+        if (!planRes.data) {
+          throw new AppMutationError("plan_not_found", "backend");
+        }
+
+        const plan = planRes.data as Record<string, any>;
+        const emps: Record<string, any>[] = Array.isArray(empRes.data) ? empRes.data : [];
+        const employed = emps.filter((e) => e.status !== "terminated");
+        const actualEmployed = employed.length;
+        const actualFte = Number(
+          employed
+            .reduce((sum, e) => sum + (e.contract_type === "part_time" ? 0.5 : 1.0), 0)
+            .toFixed(2),
+        );
+
+        const localLines = readLocalWfStore<WorkforcePlanLine[]>(LOCAL_WF_LINES_KEY, []).filter(
+          (l) => l.planId === planId,
+        );
+        const plannedTargetHeadcount =
+          localLines.length > 0
+            ? localLines.reduce((sum, l) => sum + l.targetHeadcount, 0)
+            : Number(plan.target_headcount ?? 0);
+        const plannedFteBudget =
+          localLines.length > 0
+            ? Number(localLines.reduce((sum, l) => sum + l.targetHeadcount * l.ftePerHead, 0).toFixed(2))
+            : Number(plan.fte_budget ?? plannedTargetHeadcount);
+
+        return {
+          ok: true,
+          success: true,
+          planId: plan.id as string,
+          planCode: (plan.plan_code as string) || `WFP-${plan.plan_year}-${String(plan.id).slice(0, 4).toUpperCase()}`,
+          planStatus: (plan.status as string) || "draft",
+          fiscalYear: Number(plan.fiscal_year ?? plan.plan_year ?? new Date().getFullYear()),
+          plannedTargetHeadcount,
+          plannedFteBudget,
+          actualEmployed,
+          actualFte,
+          headcountGap: plannedTargetHeadcount - actualEmployed,
+          fteGap: Number((plannedFteBudget - actualFte).toFixed(2)),
+          plannedTotalCompensationBudget: Number(plan.total_compensation_budget ?? plan.projected_cost ?? 0),
+          planLines: localLines.map((l) => ({
+            line_id: l.id,
+            position_title_ar: l.positionTitleAr,
+            department_id: l.departmentId,
+            employment_type: l.employmentType,
+            planned_headcount: l.plannedHeadcount,
+            target_headcount: l.targetHeadcount,
+            hires_planned: l.hiresPlanned,
+            exits_planned: l.exitsPlanned,
+            avg_monthly_compensation: l.avgMonthlyCompensation,
+            fte_per_head: l.ftePerHead,
+            actual_in_dept: l.departmentId
+              ? employed.filter((e) => e.department_id === l.departmentId).length
+              : actualEmployed,
+          })),
+        } as PlanVsActualResult;
+      }
 
       const d = data as Record<string, unknown>;
       if (!d.ok) throw new AppMutationError(d.error as string ?? "rpc_failed", "backend");
@@ -656,10 +1042,51 @@ export function useWorkforcePlanningMutations() {
         p_total_compensation_budget: params.totalCompensationBudget ?? 0,
         p_saudization_target_pct: params.saudizationTargetPct ?? 0,
       });
-      if (error) throw new AppMutationError(error.message, "backend", { code: error.code });
-      const result = data as Record<string, unknown>;
-      if (!result.ok) throw new AppMutationError(result.error as string ?? "create_plan_failed", "backend");
-      return result;
+      if (!error) {
+        const result = data as Record<string, unknown>;
+        if (!result.ok) throw new AppMutationError(result.error as string ?? "create_plan_failed", "backend");
+        return result;
+      }
+      if (!isMissingRpcOrTableError(error)) {
+        throw new AppMutationError(error.message, "backend", { code: error.code });
+      }
+
+      const year = params.fiscalYear ?? new Date().getFullYear();
+      let empQ = db
+        .from("employees")
+        .select("id", { count: "exact", head: true })
+        .eq("company_id", params.companyId)
+        .neq("status", "terminated");
+      if (params.departmentId) {
+        empQ = empQ.eq("department_id", params.departmentId);
+      }
+      const { count: currentHeadcount } = await empQ;
+
+      const { data: inserted, error: insErr } = await db
+        .from("workforce_plans")
+        .insert({
+          title_ar: params.titleAr,
+          title_en: params.titleEn ?? params.titleAr,
+          plan_year: year,
+          department_id: params.departmentId ?? null,
+          current_headcount: currentHeadcount ?? 0,
+          planned_hires: 0,
+          planned_exits: 0,
+          target_headcount: currentHeadcount ?? 0,
+          current_budget: 0,
+          projected_cost: params.totalCompensationBudget ?? 0,
+          status: "draft",
+        })
+        .select("id")
+        .single();
+
+      if (insErr || !inserted) {
+        throw new AppMutationError(insErr?.message ?? "create_plan_failed", "backend", {
+          code: insErr?.code,
+        });
+      }
+      const planCode = `WFP-${year}-${String(inserted.id).slice(0, 4).toUpperCase()}`;
+      return { ok: true, success: true, plan_id: inserted.id, plan_code: planCode, version_number: 1 };
     },
     onSuccess: () => invalidateAll(),
   });
@@ -671,10 +1098,30 @@ export function useWorkforcePlanningMutations() {
         p_plan_id: params.planId,
         p_company_id: params.companyId,
       });
-      if (error) throw new AppMutationError(error.message, "backend", { code: error.code });
-      const result = data as Record<string, unknown>;
-      if (!result.ok) throw new AppMutationError(result.error as string ?? "submit_failed", "backend");
-      return result;
+      if (!error) {
+        const result = data as Record<string, unknown>;
+        if (!result.ok) throw new AppMutationError(result.error as string ?? "submit_failed", "backend");
+        return result;
+      }
+      if (!isMissingRpcOrTableError(error)) {
+        throw new AppMutationError(error.message, "backend", { code: error.code });
+      }
+
+      const { data: plan, error: getErr } = await db
+        .from("workforce_plans")
+        .select("status")
+        .eq("id", params.planId)
+        .maybeSingle();
+      if (getErr) throw new AppMutationError(getErr.message, "backend", { code: getErr.code });
+      if (!plan) throw new AppMutationError("plan_not_found", "backend");
+      if (plan.status !== "draft") throw new AppMutationError("plan_not_in_draft", "backend");
+
+      const { error: updErr } = await db
+        .from("workforce_plans")
+        .update({ status: "pending_approval" })
+        .eq("id", params.planId);
+      if (updErr) throw new AppMutationError(updErr.message, "backend", { code: updErr.code });
+      return { ok: true, success: true, status: "pending_approval" };
     },
     onSuccess: () => invalidateAll(),
   });
@@ -693,10 +1140,22 @@ export function useWorkforcePlanningMutations() {
         p_action: params.action,
         p_notes: params.notes ?? null,
       });
-      if (error) throw new AppMutationError(error.message, "backend", { code: error.code });
-      const result = data as Record<string, unknown>;
-      if (!result.ok) throw new AppMutationError(result.error as string ?? "approve_failed", "backend");
-      return result;
+      if (!error) {
+        const result = data as Record<string, unknown>;
+        if (!result.ok) throw new AppMutationError(result.error as string ?? "approve_failed", "backend");
+        return result;
+      }
+      if (!isMissingRpcOrTableError(error)) {
+        throw new AppMutationError(error.message, "backend", { code: error.code });
+      }
+
+      const nextStatus: WorkforcePlanStatus = params.action === "approve" ? "approved" : "draft";
+      const { error: updErr } = await db
+        .from("workforce_plans")
+        .update({ status: nextStatus })
+        .eq("id", params.planId);
+      if (updErr) throw new AppMutationError(updErr.message, "backend", { code: updErr.code });
+      return { ok: true, success: true, status: nextStatus };
     },
     onSuccess: () => invalidateAll(),
   });
@@ -741,10 +1200,84 @@ export function useWorkforcePlanningMutations() {
         p_line_notes: params.lineNotes ?? null,
         p_line_id: params.lineId ?? null,
       });
-      if (error) throw new AppMutationError(error.message, "backend", { code: error.code });
-      const result = data as Record<string, unknown>;
-      if (!result.ok) throw new AppMutationError(result.error as string ?? "upsert_line_failed", "backend");
-      return result;
+      if (!error) {
+        const result = data as Record<string, unknown>;
+        if (!result.ok) throw new AppMutationError(result.error as string ?? "upsert_line_failed", "backend");
+        return result;
+      }
+      if (!isMissingRpcOrTableError(error)) {
+        throw new AppMutationError(error.message, "backend", { code: error.code });
+      }
+
+      // Immutability check against real workforce_plans table
+      const { data: planRow, error: planErr } = await db
+        .from("workforce_plans")
+        .select("status")
+        .eq("id", params.planId)
+        .maybeSingle();
+      if (planErr && !isMissingRpcOrTableError(planErr)) {
+        throw new AppMutationError(planErr.message, "backend", { code: planErr.code });
+      }
+      if (planRow?.status === "approved") {
+        throw new AppMutationError("plan_approved_immutable", "backend");
+      }
+
+      const lineId = params.lineId || makeWfUuid();
+      const now = new Date().toISOString();
+      const stored = readLocalWfStore<WorkforcePlanLine[]>(LOCAL_WF_LINES_KEY, []);
+      const nextLine: WorkforcePlanLine = {
+        id: lineId,
+        companyId: params.companyId,
+        planId: params.planId,
+        jobPositionId: params.jobPositionId,
+        departmentId: params.departmentId,
+        costCenterId: params.costCenterId,
+        positionTitleAr: params.positionTitleAr,
+        positionTitleEn: params.positionTitleEn,
+        positionGrade: params.positionGrade,
+        employmentType: (params.employmentType as WorkforcePlanLine["employmentType"]) || "full_time",
+        plannedHeadcount: params.plannedHeadcount ?? 1,
+        currentActualHeadcount: 0,
+        targetHeadcount: params.targetHeadcount ?? 1,
+        hiresPlanned: params.hiresPlanned ?? 0,
+        exitsPlanned: params.exitsPlanned ?? 0,
+        internalTransfersIn: 0,
+        internalTransfersOut: 0,
+        ftePerHead: params.ftePerHead ?? 1.0,
+        avgMonthlyCompensation: params.avgMonthlyCompensation ?? 0,
+        lineStatus: "draft",
+        lineNotes: params.lineNotes,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const existingIdx = stored.findIndex((l) => l.id === lineId);
+      if (existingIdx !== -1) {
+        stored[existingIdx] = nextLine;
+      } else {
+        stored.push(nextLine);
+      }
+      writeLocalWfStore(LOCAL_WF_LINES_KEY, stored);
+
+      const planLines = stored.filter((l) => l.planId === params.planId);
+      const targetHeadcount = planLines.reduce((sum, l) => sum + l.targetHeadcount, 0);
+      const plannedHires = planLines.reduce((sum, l) => sum + l.hiresPlanned, 0);
+      const plannedExits = planLines.reduce((sum, l) => sum + l.exitsPlanned, 0);
+      const projectedCost = planLines.reduce(
+        (sum, l) => sum + l.targetHeadcount * l.avgMonthlyCompensation * 12,
+        0,
+      );
+
+      await db
+        .from("workforce_plans")
+        .update({
+          target_headcount: targetHeadcount,
+          planned_hires: plannedHires,
+          planned_exits: plannedExits,
+          projected_cost: projectedCost,
+        })
+        .eq("id", params.planId);
+
+      return { ok: true, success: true, line_id: lineId };
     },
     onSuccess: () => invalidateAll(),
   });
@@ -757,10 +1290,75 @@ export function useWorkforcePlanningMutations() {
         p_plan_id: params.planId,
         p_forecast_year: params.fiscalYear ?? null,
       });
-      if (error) throw new AppMutationError(error.message, "backend", { code: error.code });
-      const result = data as Record<string, unknown>;
-      if (!result.ok) throw new AppMutationError(result.error as string ?? "forecast_failed", "backend");
-      return result;
+      if (!error) {
+        const result = data as Record<string, unknown>;
+        if (!result.ok) throw new AppMutationError(result.error as string ?? "forecast_failed", "backend");
+        return result;
+      }
+      if (!isMissingRpcOrTableError(error)) {
+        throw new AppMutationError(error.message, "backend", { code: error.code });
+      }
+
+      const { data: planRow, error: planErr } = await db
+        .from("workforce_plans")
+        .select("*")
+        .eq("id", params.planId)
+        .maybeSingle();
+      if (planErr && !isMissingRpcOrTableError(planErr)) {
+        throw new AppMutationError(planErr.message, "backend", { code: planErr.code });
+      }
+      const forecastYear = params.fiscalYear ?? Number(planRow?.plan_year ?? new Date().getFullYear());
+      const planLines = readLocalWfStore<WorkforcePlanLine[]>(LOCAL_WF_LINES_KEY, []).filter(
+        (l) => l.planId === params.planId,
+      );
+      const totalTarget =
+        planLines.length > 0
+          ? planLines.reduce((s, l) => s + l.targetHeadcount, 0)
+          : Number(planRow?.target_headcount ?? 0);
+      const totalHires =
+        planLines.length > 0
+          ? planLines.reduce((s, l) => s + l.hiresPlanned, 0)
+          : Number(planRow?.planned_hires ?? 0);
+      const totalExits =
+        planLines.length > 0
+          ? planLines.reduce((s, l) => s + l.exitsPlanned, 0)
+          : Number(planRow?.planned_exits ?? 0);
+      const totalFte =
+        planLines.length > 0
+          ? planLines.reduce((s, l) => s + l.targetHeadcount * l.ftePerHead, 0)
+          : totalTarget;
+      const monthlyCost =
+        planLines.length > 0
+          ? planLines.reduce((s, l) => s + l.targetHeadcount * l.avgMonthlyCompensation, 0)
+          : Number(planRow?.projected_cost ?? 0) / 12;
+
+      const generated: WorkforcePlanMonthlyForecast[] = Array.from({ length: 12 }, (_, idx) => {
+        const month = idx + 1;
+        return {
+          id: makeWfUuid(),
+          companyId: params.companyId,
+          planId: params.planId,
+          departmentId: planRow?.department_id ?? undefined,
+          forecastYear,
+          forecastMonth: month,
+          forecastHeadcount: totalTarget,
+          forecastHires: month === 1 ? totalHires : 0,
+          forecastExits: month === 12 ? totalExits : 0,
+          forecastFte: Number(totalFte.toFixed(2)),
+          forecastTotalCost: Number(monthlyCost.toFixed(2)),
+          forecastBaseSalary: Number((monthlyCost * 0.75).toFixed(2)),
+          forecastAllowances: Number((monthlyCost * 0.15).toFixed(2)),
+          forecastBenefits: Number((monthlyCost * 0.1).toFixed(2)),
+        };
+      });
+
+      const stored = readLocalWfStore<WorkforcePlanMonthlyForecast[]>(LOCAL_WF_FORECASTS_KEY, []);
+      const others = stored.filter(
+        (f) => !(f.planId === params.planId && f.forecastYear === forecastYear),
+      );
+      writeLocalWfStore(LOCAL_WF_FORECASTS_KEY, [...others, ...generated]);
+
+      return { ok: true, success: true, months_generated: 12 };
     },
     onSuccess: () => invalidateAll(),
   });
@@ -803,10 +1401,76 @@ export function useWorkforcePlanningMutations() {
         p_max_monthly_salary: params.maxMonthlySalary ?? null,
         p_notes: params.notes ?? null,
       });
-      if (error) throw new AppMutationError(error.message, "backend", { code: error.code });
-      const result = data as Record<string, unknown>;
-      if (!result.ok) throw new AppMutationError(result.error as string ?? "create_request_failed", "backend");
-      return result;
+      if (!error) {
+        const result = data as Record<string, unknown>;
+        if (!result.ok) throw new AppMutationError(result.error as string ?? "create_request_failed", "backend");
+        return result;
+      }
+      if (!isMissingRpcOrTableError(error)) {
+        throw new AppMutationError(error.message, "backend", { code: error.code });
+      }
+
+      const stored = readLocalWfStore<HeadcountRequest[]>(LOCAL_WF_HCR_KEY, []);
+      const year = new Date().getFullYear();
+      const seq = String(stored.filter((r) => r.companyId === params.companyId).length + 1).padStart(4, "0");
+      const requestNo = `HCR-${year}-${seq}`;
+
+      const { data: inserted, error: insErr } = await db
+        .from("headcount_requests")
+        .insert({
+          company_id: params.companyId,
+          request_no: requestNo,
+          plan_id: params.planId ?? null,
+          department_id: params.departmentId ?? null,
+          position_title_ar: params.positionTitleAr,
+          position_title_en: params.positionTitleEn ?? null,
+          employment_type: params.employmentType ?? "full_time",
+          requested_headcount: params.requestedHeadcount ?? 1,
+          priority: params.priority ?? "normal",
+          justification_ar: params.justificationAr ?? null,
+          target_start_date: params.targetStartDate ?? null,
+          min_monthly_salary: params.minMonthlySalary ?? null,
+          max_monthly_salary: params.maxMonthlySalary ?? null,
+          notes: params.notes ?? null,
+          status: "submitted",
+        })
+        .select("id, request_no")
+        .single();
+
+      if (!insErr && inserted) {
+        return { ok: true, success: true, request_id: inserted.id, request_no: inserted.request_no };
+      }
+      if (insErr && !isMissingRpcOrTableError(insErr)) {
+        throw new AppMutationError(insErr.message, "backend", { code: insErr.code });
+      }
+
+      const id = makeWfUuid();
+      const now = new Date().toISOString();
+      const entry: HeadcountRequest = {
+        id,
+        companyId: params.companyId,
+        requestNo,
+        planId: params.planId,
+        planLineId: params.planLineId,
+        departmentId: params.departmentId,
+        costCenterId: params.costCenterId,
+        jobPositionId: params.jobPositionId,
+        positionTitleAr: params.positionTitleAr,
+        positionTitleEn: params.positionTitleEn,
+        employmentType: (params.employmentType as HeadcountRequest["employmentType"]) || "full_time",
+        requestedHeadcount: params.requestedHeadcount ?? 1,
+        justificationAr: params.justificationAr,
+        priority: (params.priority as HeadcountRequestPriority) || "normal",
+        targetStartDate: params.targetStartDate,
+        minMonthlySalary: params.minMonthlySalary,
+        maxMonthlySalary: params.maxMonthlySalary,
+        status: "submitted",
+        notes: params.notes,
+        createdAt: now,
+        updatedAt: now,
+      };
+      writeLocalWfStore(LOCAL_WF_HCR_KEY, [entry, ...stored]);
+      return { ok: true, success: true, request_id: id, request_no: requestNo };
     },
     onSuccess: () => invalidateAll(),
   });
@@ -827,10 +1491,56 @@ export function useWorkforcePlanningMutations() {
         p_approved_headcount: params.approvedHeadcount ?? null,
         p_notes: params.notes ?? null,
       });
-      if (error) throw new AppMutationError(error.message, "backend", { code: error.code });
-      const result = data as Record<string, unknown>;
-      if (!result.ok) throw new AppMutationError(result.error as string ?? "approve_request_failed", "backend");
-      return result;
+      if (!error) {
+        const result = data as Record<string, unknown>;
+        if (!result.ok) throw new AppMutationError(result.error as string ?? "approve_request_failed", "backend");
+        return result;
+      }
+      if (!isMissingRpcOrTableError(error)) {
+        throw new AppMutationError(error.message, "backend", { code: error.code });
+      }
+
+      const nextStatus: HeadcountRequestStatus = params.action === "approve" ? "approved" : "rejected";
+      const now = new Date().toISOString();
+      const { error: updErr } = await db
+        .from("headcount_requests")
+        .update({
+          status: nextStatus,
+          approved_headcount: params.approvedHeadcount ?? null,
+          approved_at: params.action === "approve" ? now : null,
+          notes: params.notes ?? null,
+          updated_at: now,
+        })
+        .eq("id", params.requestId)
+        .eq("company_id", params.companyId);
+
+      if (!updErr) {
+        return { ok: true, success: true, status: nextStatus };
+      }
+      if (!isMissingRpcOrTableError(updErr)) {
+        throw new AppMutationError(updErr.message, "backend", { code: updErr.code });
+      }
+
+      const stored = readLocalWfStore<HeadcountRequest[]>(LOCAL_WF_HCR_KEY, []);
+      const idx = stored.findIndex(
+        (r) => r.id === params.requestId && r.companyId === params.companyId,
+      );
+      if (idx === -1) {
+        throw new AppMutationError("headcount_request_not_found", "backend");
+      }
+      stored[idx] = {
+        ...stored[idx],
+        status: nextStatus,
+        approvedHeadcount:
+          params.action === "approve"
+            ? params.approvedHeadcount ?? stored[idx].requestedHeadcount
+            : undefined,
+        approvedAt: params.action === "approve" ? now : undefined,
+        notes: params.notes ?? stored[idx].notes,
+        updatedAt: now,
+      };
+      writeLocalWfStore(LOCAL_WF_HCR_KEY, stored);
+      return { ok: true, success: true, status: nextStatus };
     },
     onSuccess: () => invalidateAll(),
   });

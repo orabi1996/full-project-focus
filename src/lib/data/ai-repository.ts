@@ -2989,20 +2989,39 @@ const SEEDED_TOOL_CALLS: AIToolCall[] = [
 // 6. REACT QUERY HOOKS
 // ============================================================================
 
+function isMissingRpcOrTableError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const err = error as { code?: string; message?: string; details?: string; hint?: string };
+  const code = String(err.code ?? "").toUpperCase();
+  if (code === "42501" || code === "22023") {
+    return false;
+  }
+  if (code === "PGRST202" || code === "42883" || code === "PGRST205" || code === "42P01") {
+    return true;
+  }
+  const msg = `${err.message ?? ""} ${err.details ?? ""} ${err.hint ?? ""}`;
+  return /could not find the (function|table)|schema cache|(function|relation) .* does not exist/i.test(msg);
+}
+
 export function useAIConversations() {
   const auth = useAuth() as any;
+  const isLive = Boolean(auth?.session && !auth?.isDemo);
   const activeCompanyId = auth?.activeCompanyId || auth?.companyId || "comp-001";
   return useQuery({
     queryKey: ["ai", "conversations", activeCompanyId],
     queryFn: async (): Promise<AIConversation[]> => {
       const localConvs = loadStoredConversations();
-      try {
+      if (isLive) {
         const { data, error } = await (supabase as any)
           .from("ai_conversations")
           .select("*")
           .order("updated_at", { ascending: false })
           .limit(20);
-        if (!error && data && data.length > 0) {
+        if (error) {
+          if (!isMissingRpcOrTableError(error)) {
+            throw error;
+          }
+        } else if (data && data.length > 0) {
           return data.map((r: any) => ({
             id: r.id,
             companyId: r.company_id,
@@ -3014,8 +3033,6 @@ export function useAIConversations() {
             updatedAt: r.updated_at,
           }));
         }
-      } catch {
-        // Fallback to local persisted conversations
       }
       return localConvs;
     },
@@ -3089,17 +3106,23 @@ export function useClearAIConversation() {
 }
 
 export function useChatMessages(conversationId: string) {
+  const auth = useAuth() as any;
+  const isLive = Boolean(auth?.session && !auth?.isDemo);
   return useQuery({
     queryKey: ["ai", "messages", conversationId],
     queryFn: async (): Promise<AIChatMessage[]> => {
       const stored = loadStoredMessages();
-      try {
+      if (isLive) {
         const { data, error } = await (supabase as any)
           .from("ai_messages")
           .select("*")
           .eq("conversation_id", conversationId)
           .order("created_at", { ascending: true });
-        if (!error && data && data.length > 0) {
+        if (error) {
+          if (!isMissingRpcOrTableError(error)) {
+            throw error;
+          }
+        } else if (data && data.length > 0) {
           return data.map((r: any) => ({
             id: r.id,
             conversationId: r.conversation_id,
@@ -3109,8 +3132,6 @@ export function useChatMessages(conversationId: string) {
             createdAt: r.created_at,
           }));
         }
-      } catch {
-        // Fallback to local persisted messages
       }
       return stored[conversationId] || DEFAULT_MESSAGES["conv-1"];
     },
@@ -3120,19 +3141,24 @@ export function useChatMessages(conversationId: string) {
 
 export function useAIInsights() {
   const auth = useAuth() as any;
+  const isLive = Boolean(auth?.session && !auth?.isDemo);
   const activeCompanyId = auth?.activeCompanyId || auth?.companyId || "comp-001";
   const app = useApp();
 
   return useQuery({
     queryKey: ["ai", "insights", activeCompanyId, app.employees.length, app.requests.length],
     queryFn: async (): Promise<AIInsight[]> => {
-      try {
+      if (isLive) {
         const { data, error } = await (supabase as any)
           .from("ai_insights")
           .select("*")
           .eq("status", "active")
           .order("created_at", { ascending: false });
-        if (!error && data && data.length > 0) {
+        if (error) {
+          if (!isMissingRpcOrTableError(error)) {
+            throw error;
+          }
+        } else if (data && data.length > 0) {
           return data.map((r: any) => ({
             id: r.id,
             companyId: r.company_id,
@@ -3150,8 +3176,6 @@ export function useAIInsights() {
             updatedAt: r.updated_at,
           }));
         }
-      } catch {
-        // Fallback to dynamic + seeded insights
       }
 
       const probationCount = app.employees.filter((e) => e.status === "probation").length;
@@ -3192,41 +3216,59 @@ export function useAIInsights() {
 
 export function useAIDashboardKpis() {
   const auth = useAuth() as any;
+  const isLive = Boolean(auth?.session && !auth?.isDemo);
   const activeCompanyId = auth?.activeCompanyId || auth?.companyId || "comp-001";
   return useQuery({
     queryKey: ["ai", "kpis", activeCompanyId],
     queryFn: async (): Promise<AIUsageMetrics> => {
-      try {
-        const { data, error } = await (supabase as any).rpc("get_ai_dashboard_kpis", {
+      if (isLive) {
+        const { data, error } = await (supabase as any).rpc("get_ai_dashboard_kpis_atomic", {
           p_company_id: activeCompanyId,
         });
-        if (!error && data) {
+        if (error) {
+          if (!isMissingRpcOrTableError(error)) {
+            throw error;
+          }
+        } else if (data) {
           return {
-            totalRequests: data.total_requests ?? 284,
-            successfulRequests: data.successful_requests ?? 282,
-            totalTokens: data.total_tokens ?? 94200,
-            estimatedCostUsd: data.estimated_cost_usd ?? 1.85,
-            avgLatencyMs: data.avg_latency_ms ?? 165,
-            totalToolCalls: data.total_tool_calls ?? 96,
-            toolFailureRatePct: data.tool_failure_rate_pct ?? 0,
-            activeInsights: data.active_insights ?? 4,
-            positiveFeedbackPct: data.positive_feedback_pct ?? 98.4,
+            totalRequests: Number(data.total_requests ?? 0),
+            successfulRequests: Number(data.successful_requests ?? 0),
+            totalTokens: Number(data.total_tokens ?? 0),
+            estimatedCostUsd: Number(data.estimated_cost_usd ?? 0),
+            avgLatencyMs: Number(data.avg_latency_ms ?? 0),
+            totalToolCalls: Number(data.total_tool_calls ?? 0),
+            toolFailureRatePct: Number(data.tool_failure_rate_pct ?? 0),
+            activeInsights: Number(data.active_insights ?? 0),
+            positiveFeedbackPct: Number(data.positive_feedback_pct ?? 0),
           };
         }
-      } catch {
-        // Fallback to observability summary
       }
+
       const obs = aiObservability.getMetricsSummary();
+      const storedMsgs = loadStoredMessages();
+      const localUserMessages = Object.values(storedMsgs)
+        .flat()
+        .filter((m) => m.role === "user").length;
+      const totalRequests = obs.totalEvents > 0 ? obs.totalEvents : localUserMessages;
+      const successfulRequests =
+        obs.totalEvents > 0
+          ? Math.round((obs.totalEvents * obs.successRatePct) / 100)
+          : localUserMessages;
+      const toolFailureRatePct =
+        obs.totalEvents > 0
+          ? Number((((obs.totalEvents - successfulRequests) / obs.totalEvents) * 100).toFixed(1))
+          : 0;
+
       return {
-        totalRequests: 284 + obs.totalEvents,
-        successfulRequests: 282 + obs.totalEvents,
-        totalTokens: 94200 + obs.totalEvents * 250,
-        estimatedCostUsd: Number((1.85 + obs.totalCostUsd).toFixed(4)),
-        avgLatencyMs: obs.averageLatencyMs || 165,
-        totalToolCalls: 96 + obs.totalEvents,
-        toolFailureRatePct: 0,
-        activeInsights: SEEDED_INSIGHTS.length,
-        positiveFeedbackPct: 98.4,
+        totalRequests,
+        successfulRequests,
+        totalTokens: 0,
+        estimatedCostUsd: Number(obs.totalCostUsd.toFixed(4)),
+        avgLatencyMs: obs.averageLatencyMs,
+        totalToolCalls: obs.totalEvents,
+        toolFailureRatePct,
+        activeInsights: 0,
+        positiveFeedbackPct: 0,
       };
     },
     staleTime: 15000,

@@ -31,26 +31,87 @@ function mapError(error: any, defaultMsg: string): AppMutationError {
   return new AppMutationError(msg, "backend", { details: error });
 }
 
-function isMissingRpcOrSchemaCacheError(error: any): boolean {
-  const code = String((error as { code?: string })?.code ?? "");
+const ROSTER_PERIODS_MISSING_TABLE_MSG =
+  "جدول فترات الجدولة غير مفعّل بعد في قاعدة البيانات — يرجى تطبيق ترحيل الورديات والجداول";
+const ROSTER_TEMPLATES_MISSING_TABLE_MSG =
+  "جدول قوالب الجداول غير مفعّل بعد في قاعدة البيانات — يرجى تطبيق ترحيل الورديات والجداول";
+const ROTATION_PATTERNS_MISSING_TABLE_MSG =
+  "جدول نماذج التدوير غير مفعّل بعد في قاعدة البيانات — يرجى تطبيق ترحيل الورديات والجداول";
+const SHIFT_SWAPS_MISSING_TABLE_MSG =
+  "جدول طلبات تبديل الورديات غير مفعّل بعد في قاعدة البيانات — يرجى تطبيق ترحيل الورديات والجداول";
+const ROSTER_EXCEPTIONS_MISSING_TABLE_MSG =
+  "جدول استثناءات وتعارضات الجدولة غير مفعّل بعد في قاعدة البيانات — يرجى تطبيق ترحيل الورديات والجداول";
+const ROSTER_COVERAGE_MISSING_TABLE_MSG =
+  "جدول معايير تغطية الجدولة غير مفعّل بعد في قاعدة البيانات — يرجى تطبيق ترحيل الورديات والجداول";
+const SCHEDULE_ASSIGNMENTS_MISSING_TABLE_MSG =
+  "جدول إسنادات الورديات غير مفعّل بعد في قاعدة البيانات — يرجى تطبيق ترحيل الورديات والجداول";
+
+function isProtectedNonFallbackErrorCode(code: string): boolean {
+  return (
+    code === "42501" ||
+    code === "22023" ||
+    code === "23505" ||
+    code === "P0002" ||
+    code === "P0001"
+  );
+}
+
+function isMissingRpcOrTableError(error: any): boolean {
+  if (!error) return false;
+  const code = String((error as { code?: string })?.code ?? "").toUpperCase();
+  if (isProtectedNonFallbackErrorCode(code)) {
+    return false;
+  }
   const msg = String(error?.message ?? "");
   return (
     code === "PGRST202" ||
     code === "42883" ||
-    /could not find the function|schema cache|function .* does not exist/i.test(msg)
+    code === "PGRST205" ||
+    code === "42P01" ||
+    /could not find the (function|table)|schema cache|(function|relation) .* does not exist/i.test(
+      msg,
+    )
   );
 }
 
 function isMissingColumnOrRelationError(error: any): boolean {
-  const code = String((error as { code?: string })?.code ?? "");
+  if (!error) return false;
+  const code = String((error as { code?: string })?.code ?? "").toUpperCase();
+  if (isProtectedNonFallbackErrorCode(code)) {
+    return false;
+  }
   const msg = String(error?.message ?? "");
   return (
     code === "PGRST200" ||
     code === "PGRST204" ||
     code === "42703" ||
     code === "42P01" ||
-    /could not find.*column|could not find a relationship|does not exist|schema cache/i.test(msg)
+    /could not find.*column|could not find a relationship|column .* does not exist/i.test(msg)
   );
+}
+
+function shiftIsoDateByDays(dateStr: string, deltaDays: number): string {
+  const base = new Date(`${dateStr.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(base.getTime())) return dateStr;
+  base.setUTCDate(base.getUTCDate() + deltaDays);
+  return base.toISOString().slice(0, 10);
+}
+
+function enumerateIsoDateRange(startDate: string, endDate: string): string[] {
+  const start = new Date(`${startDate.slice(0, 10)}T00:00:00Z`);
+  const end = new Date(`${endDate.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
+    return [];
+  }
+  const dates: string[] = [];
+  const cursor = new Date(start.getTime());
+  let guard = 0;
+  while (cursor <= end && guard < 366) {
+    dates.push(cursor.toISOString().slice(0, 10));
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+    guard += 1;
+  }
+  return dates;
 }
 
 // ----------------------------------------------------------------------------
@@ -318,7 +379,7 @@ export async function generateShiftCode(companyId?: string): Promise<string> {
   });
 
   if (error) {
-    if (!isMissingRpcOrSchemaCacheError(error)) {
+    if (!isMissingRpcOrTableError(error)) {
       throw mapError(error, "تعذر توليد كود الوردية الجديد");
     }
     const { data: rows, error: listError } = await db.from("shifts").select("code");
@@ -422,7 +483,7 @@ export async function createShiftDefinition(
   });
 
   if (error) {
-    if (!isMissingRpcOrSchemaCacheError(error)) {
+    if (!isMissingRpcOrTableError(error)) {
       throw mapError(error, "تعذر إنشاء تعريف الوردية");
     }
 
@@ -500,7 +561,7 @@ export async function updateShiftDefinition(
   });
 
   if (error) {
-    if (!isMissingRpcOrSchemaCacheError(error)) {
+    if (!isMissingRpcOrTableError(error)) {
       throw mapError(error, "تعذر تحديث تعريف الوردية");
     }
     const legacyPatch: Record<string, any> = {};
@@ -560,7 +621,7 @@ export async function archiveShiftDefinition(shiftId: string): Promise<boolean> 
   });
 
   if (error) {
-    if (!isMissingRpcOrSchemaCacheError(error)) {
+    if (!isMissingRpcOrTableError(error)) {
       throw mapError(error, "تعذر أرشفة تعريف الوردية");
     }
     const today = new Date().toISOString().slice(0, 10);
@@ -604,7 +665,12 @@ export async function fetchRosterPeriods(
   }
 
   const { data, error } = await query;
-  if (error) throw mapError(error, "تعذر تحميل فترات الجدولة");
+  if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      return [];
+    }
+    throw mapError(error, "تعذر تحميل فترات الجدولة");
+  }
   return ((data as any[]) || []).map(mapRosterPeriod);
 }
 
@@ -615,7 +681,14 @@ export async function fetchRosterPeriodById(id: string): Promise<RosterPeriod> {
     .eq("id", id)
     .single();
 
-  if (error) throw mapError(error, "تعذر تحميل بيانات فترة الجدولة");
+  if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      throw new AppMutationError(ROSTER_PERIODS_MISSING_TABLE_MSG, "backend", {
+        details: error,
+      });
+    }
+    throw mapError(error, "تعذر تحميل بيانات فترة الجدولة");
+  }
   return mapRosterPeriod(data);
 }
 
@@ -635,7 +708,43 @@ export async function createRosterPeriod(
     p_payload: payload,
   });
 
-  if (error) throw mapError(error, "تعذر إنشاء فترة جدولة جديدة");
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw mapError(error, "تعذر إنشاء فترة جدولة جديدة");
+    }
+
+    const name = String(period.name ?? "").trim();
+    const startDate = String(period.startDate ?? "").trim();
+    const endDate = String(period.endDate ?? "").trim();
+    if (!name || !startDate || !endDate || startDate > endDate) {
+      throw new AppMutationError("بيانات فترة الجدولة غير مكتملة أو نطاق التواريخ غير صالح.", "validation");
+    }
+
+    const insertRes = await db
+      .from("roster_periods")
+      .insert({
+        company_id: period.companyId || null,
+        name,
+        period_start: startDate,
+        period_end: endDate,
+        timezone: period.timezone || null,
+        notes: period.notes || null,
+        status: "draft",
+        version: 1,
+      })
+      .select("*")
+      .single();
+
+    if (insertRes.error) {
+      if (isMissingRpcOrTableError(insertRes.error)) {
+        throw new AppMutationError(ROSTER_PERIODS_MISSING_TABLE_MSG, "backend", {
+          details: insertRes.error,
+        });
+      }
+      throw mapError(insertRes.error, "تعذر إنشاء فترة جدولة جديدة");
+    }
+    return mapRosterPeriod(insertRes.data);
+  }
   const createdId = typeof data === "object" && data !== null ? data.id : String(data);
   return fetchRosterPeriodById(createdId);
 }
@@ -649,7 +758,45 @@ export async function updateRosterPeriod(
     p_payload: updates,
   });
 
-  if (error) throw mapError(error, "تعذر تحديث فترة الجدولة");
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw mapError(error, "تعذر تحديث فترة الجدولة");
+    }
+    if (!id || !id.trim()) {
+      throw new AppMutationError("معرّف فترة الجدولة مطلوب للتحديث.", "validation");
+    }
+
+    const patch: Record<string, any> = {};
+    if (updates.name !== undefined) patch.name = updates.name;
+    if (updates.startDate !== undefined) patch.period_start = updates.startDate;
+    if (updates.endDate !== undefined) patch.period_end = updates.endDate;
+    if (updates.timezone !== undefined) patch.timezone = updates.timezone;
+    if (updates.notes !== undefined) patch.notes = updates.notes;
+    if (updates.status !== undefined) patch.status = updates.status;
+
+    const updateRes = await db
+      .from("roster_periods")
+      .update(patch)
+      .eq("id", id)
+      .select("*")
+      .maybeSingle();
+
+    if (updateRes.error) {
+      if (isMissingRpcOrTableError(updateRes.error)) {
+        throw new AppMutationError(ROSTER_PERIODS_MISSING_TABLE_MSG, "backend", {
+          details: updateRes.error,
+        });
+      }
+      throw mapError(updateRes.error, "تعذر تحديث فترة الجدولة");
+    }
+    if (!updateRes.data) {
+      throw new AppMutationError(
+        "تعذر تحديث فترة الجدولة: الفترة غير موجودة أو غير مصرح لك بتعديلها",
+        "authorization",
+      );
+    }
+    return mapRosterPeriod(updateRes.data);
+  }
   return fetchRosterPeriodById(id);
 }
 
@@ -691,7 +838,36 @@ export async function fetchScheduleAssignments(
   query = query.order("work_date", { ascending: true });
 
   const { data, error } = await query;
-  if (error) throw mapError(error, "تعذر تحميل إسنادات الورديات");
+  if (error) {
+    if (isMissingColumnOrRelationError(error)) {
+      let legacyQuery = db.from("schedule_assignments").select("*");
+      if (filters?.employeeId) {
+        legacyQuery = legacyQuery.eq("employee_id", filters.employeeId);
+      }
+      if (filters?.startDate) {
+        legacyQuery = legacyQuery.gte("work_date", filters.startDate);
+      }
+      if (filters?.endDate) {
+        legacyQuery = legacyQuery.lte("work_date", filters.endDate);
+      }
+      if (filters?.status) {
+        legacyQuery = legacyQuery.eq("status", filters.status);
+      }
+      legacyQuery = legacyQuery.order("work_date", { ascending: true });
+      const legacyRes = await legacyQuery;
+      if (legacyRes.error) {
+        if (isMissingRpcOrTableError(legacyRes.error)) {
+          return [];
+        }
+        throw mapError(legacyRes.error, "تعذر تحميل إسنادات الورديات");
+      }
+      return ((legacyRes.data as any[]) || []).map(mapScheduleAssignment);
+    }
+    if (isMissingRpcOrTableError(error)) {
+      return [];
+    }
+    throw mapError(error, "تعذر تحميل إسنادات الورديات");
+  }
   return ((data as any[]) || []).map(mapScheduleAssignment);
 }
 
@@ -714,7 +890,88 @@ export async function upsertScheduleAssignment(
     p_payload: payload,
   });
 
-  if (error) throw mapError(error, "تعذر حفظ إسناد الوردية");
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw mapError(error, "تعذر حفظ إسناد الوردية");
+    }
+    if (!assignment.employeeId || !assignment.date) {
+      throw new AppMutationError("معرّف الموظف وتاريخ العمل مطلوبان لحفظ إسناد الوردية.", "validation");
+    }
+
+    const legacyRow: Record<string, any> = {
+      employee_id: assignment.employeeId,
+      work_date: assignment.date,
+      shift_id: assignment.isRestDay ? null : assignment.shiftId || null,
+      is_rest_day: Boolean(assignment.isRestDay),
+      status: assignment.status || "draft",
+    };
+    const extendedRow: Record<string, any> = {
+      ...legacyRow,
+      company_id: assignment.companyId || null,
+      roster_period_id: assignment.rosterPeriodId || null,
+      work_location_id: assignment.workLocationId ?? null,
+      source: assignment.source || "direct",
+      notes: assignment.notes ?? null,
+      ...(assignment.shiftNameAr ? { shift_name_ar: assignment.shiftNameAr } : {}),
+      ...(assignment.shiftColor ? { shift_color: assignment.shiftColor } : {}),
+    };
+
+    let existingQuery = db
+      .from("schedule_assignments")
+      .select("id")
+      .eq("employee_id", assignment.employeeId)
+      .eq("work_date", assignment.date);
+    if (assignment.rosterPeriodId) {
+      existingQuery = existingQuery.eq("roster_period_id", assignment.rosterPeriodId);
+    }
+    let existingRes = await existingQuery.maybeSingle();
+    if (existingRes.error && isMissingColumnOrRelationError(existingRes.error)) {
+      existingRes = await db
+        .from("schedule_assignments")
+        .select("id")
+        .eq("employee_id", assignment.employeeId)
+        .eq("work_date", assignment.date)
+        .maybeSingle();
+    }
+    if (existingRes.error) {
+      if (isMissingRpcOrTableError(existingRes.error)) {
+        throw new AppMutationError(SCHEDULE_ASSIGNMENTS_MISSING_TABLE_MSG, "backend", {
+          details: existingRes.error,
+        });
+      }
+      throw mapError(existingRes.error, "تعذر حفظ إسناد الوردية");
+    }
+
+    let writeRes = existingRes.data?.id
+      ? await db
+          .from("schedule_assignments")
+          .update(extendedRow)
+          .eq("id", existingRes.data.id)
+          .select("*")
+          .single()
+      : await db.from("schedule_assignments").insert(extendedRow).select("*").single();
+
+    if (writeRes.error && isMissingColumnOrRelationError(writeRes.error)) {
+      writeRes = existingRes.data?.id
+        ? await db
+            .from("schedule_assignments")
+            .update(legacyRow)
+            .eq("id", existingRes.data.id)
+            .select("*")
+            .single()
+        : await db.from("schedule_assignments").insert(legacyRow).select("*").single();
+    }
+
+    if (writeRes.error) {
+      if (isMissingRpcOrTableError(writeRes.error)) {
+        throw new AppMutationError(SCHEDULE_ASSIGNMENTS_MISSING_TABLE_MSG, "backend", {
+          details: writeRes.error,
+        });
+      }
+      throw mapError(writeRes.error, "تعذر حفظ إسناد الوردية");
+    }
+    return mapScheduleAssignment(writeRes.data);
+  }
   const asgId = typeof data === "object" && data !== null ? data.id : String(data);
   const { data: asgRow, error: fetchErr } = await db
     .from("schedule_assignments")
@@ -739,7 +996,23 @@ export async function deleteScheduleAssignment(id: string): Promise<void> {
   const { error } = await db.rpc("delete_roster_assignment", {
     p_assignment_id: id,
   });
-  if (error) throw mapError(error, "تعذر حذف إسناد الوردية");
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw mapError(error, "تعذر حذف إسناد الوردية");
+    }
+    if (!id || !id.trim()) {
+      throw new AppMutationError("معرّف إسناد الوردية مطلوب للحذف.", "validation");
+    }
+    const { error: delErr } = await db.from("schedule_assignments").delete().eq("id", id);
+    if (delErr) {
+      if (isMissingRpcOrTableError(delErr)) {
+        throw new AppMutationError(SCHEDULE_ASSIGNMENTS_MISSING_TABLE_MSG, "backend", {
+          details: delErr,
+        });
+      }
+      throw mapError(delErr, "تعذر حذف إسناد الوردية");
+    }
+  }
 }
 
 export async function createRosterAmendment(
@@ -751,7 +1024,99 @@ export async function createRosterAmendment(
     p_reason: reason || "ملحق تعديل رسمي لجدول العمل",
   });
 
-  if (error) throw mapError(error, "تعذر إنشاء ملحق تعديل لجدول العمل");
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw mapError(error, "تعذر إنشاء ملحق تعديل لجدول العمل");
+    }
+    if (!rosterPeriodId || !rosterPeriodId.trim()) {
+      throw new AppMutationError("معرّف فترة الجدولة مطلوب لإنشاء ملحق تعديل.", "validation");
+    }
+
+    const { data: srcPeriod, error: srcErr } = await db
+      .from("roster_periods")
+      .select("*")
+      .eq("id", rosterPeriodId)
+      .maybeSingle();
+
+    if (srcErr) {
+      if (isMissingRpcOrTableError(srcErr)) {
+        throw new AppMutationError(ROSTER_PERIODS_MISSING_TABLE_MSG, "backend", {
+          details: srcErr,
+        });
+      }
+      throw mapError(srcErr, "تعذر إنشاء ملحق تعديل لجدول العمل");
+    }
+    if (!srcPeriod) {
+      throw new AppMutationError(
+        "فترة الجدولة المطلوبة غير موجودة أو غير مصرح بالوصول إليها",
+        "authorization",
+      );
+    }
+
+    const nextVersion = Number(srcPeriod.version ?? 1) + 1;
+    const { data: newPeriod, error: insErr } = await db
+      .from("roster_periods")
+      .insert({
+        company_id: srcPeriod.company_id,
+        name: `${srcPeriod.name || "جدول العمل"} (ملحق v${nextVersion})`,
+        period_start: srcPeriod.period_start,
+        period_end: srcPeriod.period_end,
+        timezone: srcPeriod.timezone || null,
+        notes: reason || "ملحق تعديل رسمي لجدول العمل",
+        status: "draft",
+        version: nextVersion,
+      })
+      .select("id, version")
+      .single();
+
+    if (insErr) {
+      if (isMissingRpcOrTableError(insErr)) {
+        throw new AppMutationError(ROSTER_PERIODS_MISSING_TABLE_MSG, "backend", {
+          details: insErr,
+        });
+      }
+      throw mapError(insErr, "تعذر إنشاء ملحق تعديل لجدول العمل");
+    }
+
+    const { data: srcAssignments, error: asgErr } = await db
+      .from("schedule_assignments")
+      .select("*")
+      .eq("roster_period_id", rosterPeriodId);
+
+    if (asgErr && !isMissingRpcOrTableError(asgErr) && !isMissingColumnOrRelationError(asgErr)) {
+      throw mapError(asgErr, "تعذر نسخ إسنادات ملحق التعديل");
+    }
+
+    const rowsToCopy = ((srcAssignments as any[]) || []).map((row) => ({
+      company_id: row.company_id ?? srcPeriod.company_id,
+      roster_period_id: newPeriod.id,
+      roster_version: nextVersion,
+      employee_id: row.employee_id,
+      work_date: row.work_date,
+      shift_id: row.shift_id ?? null,
+      shift_name_ar: row.shift_name_ar ?? null,
+      shift_color: row.shift_color ?? "#0284c7",
+      work_location_id: row.work_location_id ?? null,
+      is_rest_day: Boolean(row.is_rest_day),
+      status: "draft",
+      source: "copy",
+      notes: row.notes ?? null,
+    }));
+
+    if (rowsToCopy.length > 0) {
+      const copyRes = await db.from("schedule_assignments").insert(rowsToCopy);
+      if (copyRes.error && !isMissingColumnOrRelationError(copyRes.error)) {
+        throw mapError(copyRes.error, "تعذر نسخ إسنادات ملحق التعديل");
+      }
+    }
+
+    return {
+      ok: true,
+      newRosterPeriodId: String(newPeriod.id),
+      newVersion: Number(newPeriod.version ?? nextVersion),
+      message: "تم إنشاء مسودة ملحق التعديل بنجاح",
+    };
+  }
   const res = data as any;
   return {
     ok: Boolean(res?.ok),
@@ -780,7 +1145,45 @@ export async function detectRosterConflicts(
     p_roster_id: rosterPeriodId,
   });
 
-  if (error) throw mapError(error, "تعذر فحص تعارضات الجدول");
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw mapError(error, "تعذر فحص تعارضات الجدول");
+    }
+    if (!rosterPeriodId || !rosterPeriodId.trim()) {
+      throw new AppMutationError("معرّف فترة الجدولة مطلوب لفحص التعارضات.", "validation");
+    }
+
+    const { data: excRows, error: excErr } = await db
+      .from("roster_exceptions")
+      .select("*")
+      .eq("roster_period_id", rosterPeriodId)
+      .eq("resolved", false)
+      .order("created_at", { ascending: false });
+
+    if (excErr) {
+      if (isMissingRpcOrTableError(excErr)) {
+        return {
+          ok: true,
+          conflictCount: 0,
+          errorsCount: 0,
+          warningsCount: 0,
+          exceptions: [],
+        };
+      }
+      throw mapError(excErr, "تعذر فحص تعارضات الجدول");
+    }
+
+    const mapped = ((excRows as any[]) || []).map(mapRosterException);
+    const errorsCount = mapped.filter((e) => e.severity === "error" || e.severity === "fatal").length;
+    const warningsCount = mapped.length - errorsCount;
+    return {
+      ok: true,
+      conflictCount: mapped.length,
+      errorsCount,
+      warningsCount,
+      exceptions: mapped,
+    };
+  }
   const res = data as any;
   const rawExceptions = res?.exceptions || [];
   return {
@@ -806,7 +1209,76 @@ export async function publishRosterPeriod(
     p_roster_id: rosterPeriodId,
   });
 
-  if (error) throw mapError(error, "تعذر نشر جدول الورديات");
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw mapError(error, "تعذر نشر جدول الورديات");
+    }
+    if (!rosterPeriodId || !rosterPeriodId.trim()) {
+      throw new AppMutationError("معرّف فترة الجدولة مطلوب لنشر الجدول.", "validation");
+    }
+
+    const now = new Date().toISOString();
+    let periodRes = await db
+      .from("roster_periods")
+      .update({ status: "published", published_at: now })
+      .eq("id", rosterPeriodId)
+      .select("id, version")
+      .maybeSingle();
+
+    if (periodRes.error && isMissingColumnOrRelationError(periodRes.error)) {
+      periodRes = await db
+        .from("roster_periods")
+        .update({ status: "published" })
+        .eq("id", rosterPeriodId)
+        .select("id, version")
+        .maybeSingle();
+    }
+
+    if (periodRes.error) {
+      if (isMissingRpcOrTableError(periodRes.error)) {
+        throw new AppMutationError(ROSTER_PERIODS_MISSING_TABLE_MSG, "backend", {
+          details: periodRes.error,
+        });
+      }
+      throw mapError(periodRes.error, "تعذر نشر جدول الورديات");
+    }
+    if (!periodRes.data) {
+      throw new AppMutationError(
+        "تعذر نشر جدول الورديات: الفترة غير موجودة أو غير مصرح لك بنشرها",
+        "authorization",
+      );
+    }
+
+    let publishedAssignments = 0;
+    let asgRes = await db
+      .from("schedule_assignments")
+      .update({ status: "published", published_at: now })
+      .eq("roster_period_id", rosterPeriodId)
+      .select("id");
+
+    if (asgRes.error && isMissingColumnOrRelationError(asgRes.error)) {
+      asgRes = await db
+        .from("schedule_assignments")
+        .update({ status: "published" })
+        .eq("roster_period_id", rosterPeriodId)
+        .select("id");
+    }
+
+    if (asgRes.error) {
+      if (!isMissingRpcOrTableError(asgRes.error) && !isMissingColumnOrRelationError(asgRes.error)) {
+        throw mapError(asgRes.error, "تعذر نشر إسنادات جدول الورديات");
+      }
+    } else {
+      publishedAssignments = ((asgRes.data as any[]) || []).length;
+    }
+
+    return {
+      ok: true,
+      publishedAssignments,
+      rosterVersion: Number(periodRes.data.version ?? 1),
+      message: "تم نشر جدول الورديات بنجاح",
+    };
+  }
   const res = data as any;
   return {
     ok: Boolean(res?.ok),
@@ -829,7 +1301,117 @@ export async function copyRosterPeriod(
     p_name: newName || null,
   });
 
-  if (error) throw mapError(error, "تعذر نسخ فترة الجدولة");
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw mapError(error, "تعذر نسخ فترة الجدولة");
+    }
+    if (!sourcePeriodId || !newStartDate || !newEndDate || newStartDate > newEndDate) {
+      throw new AppMutationError("بيانات نسخ فترة الجدولة أو نطاق التواريخ غير صالحة.", "validation");
+    }
+
+    const { data: srcPeriod, error: srcErr } = await db
+      .from("roster_periods")
+      .select("*")
+      .eq("id", sourcePeriodId)
+      .maybeSingle();
+
+    if (srcErr) {
+      if (isMissingRpcOrTableError(srcErr)) {
+        throw new AppMutationError(ROSTER_PERIODS_MISSING_TABLE_MSG, "backend", {
+          details: srcErr,
+        });
+      }
+      throw mapError(srcErr, "تعذر نسخ فترة الجدولة");
+    }
+    if (!srcPeriod) {
+      throw new AppMutationError(
+        "فترة الجدولة المصدر غير موجودة أو غير مصرح بالوصول إليها",
+        "authorization",
+      );
+    }
+
+    const { data: newPeriod, error: insErr } = await db
+      .from("roster_periods")
+      .insert({
+        company_id: srcPeriod.company_id,
+        name: newName || `${srcPeriod.name || "جدول العمل"} (نسخة)`,
+        period_start: newStartDate,
+        period_end: newEndDate,
+        timezone: srcPeriod.timezone || null,
+        notes: srcPeriod.notes || null,
+        status: "draft",
+        version: 1,
+      })
+      .select("id")
+      .single();
+
+    if (insErr) {
+      if (isMissingRpcOrTableError(insErr)) {
+        throw new AppMutationError(ROSTER_PERIODS_MISSING_TABLE_MSG, "backend", {
+          details: insErr,
+        });
+      }
+      throw mapError(insErr, "تعذر نسخ فترة الجدولة");
+    }
+
+    const { data: srcAssignments, error: asgErr } = await db
+      .from("schedule_assignments")
+      .select("*")
+      .eq("roster_period_id", sourcePeriodId);
+
+    if (asgErr && !isMissingRpcOrTableError(asgErr) && !isMissingColumnOrRelationError(asgErr)) {
+      throw mapError(asgErr, "تعذر قراءة إسنادات الفترة المصدر للنسخ");
+    }
+
+    const srcStartMs = Date.parse(`${String(srcPeriod.period_start || newStartDate).slice(0, 10)}T00:00:00Z`);
+    const targetStartMs = Date.parse(`${newStartDate.slice(0, 10)}T00:00:00Z`);
+    const deltaDays =
+      !Number.isNaN(srcStartMs) && !Number.isNaN(targetStartMs)
+        ? Math.round((targetStartMs - srcStartMs) / 86400000)
+        : 0;
+
+    const copiedRows = ((srcAssignments as any[]) || [])
+      .map((row) => {
+        const shiftedDate = shiftIsoDateByDays(String(row.work_date || ""), deltaDays);
+        if (!shiftedDate || shiftedDate < newStartDate || shiftedDate > newEndDate) {
+          return null;
+        }
+        return {
+          company_id: row.company_id ?? srcPeriod.company_id,
+          roster_period_id: newPeriod.id,
+          roster_version: 1,
+          employee_id: row.employee_id,
+          work_date: shiftedDate,
+          shift_id: row.shift_id ?? null,
+          shift_name_ar: row.shift_name_ar ?? null,
+          shift_color: row.shift_color ?? "#0284c7",
+          work_location_id: row.work_location_id ?? null,
+          is_rest_day: Boolean(row.is_rest_day),
+          status: "draft",
+          source: "copy",
+          notes: row.notes ?? null,
+        };
+      })
+      .filter((r): r is NonNullable<typeof r> => r !== null);
+
+    let copiedAssignmentsCount = 0;
+    if (copiedRows.length > 0) {
+      const insertAsgRes = await db.from("schedule_assignments").insert(copiedRows);
+      if (insertAsgRes.error) {
+        if (!isMissingColumnOrRelationError(insertAsgRes.error)) {
+          throw mapError(insertAsgRes.error, "تعذر نسخ إسنادات فترة الجدولة");
+        }
+      } else {
+        copiedAssignmentsCount = copiedRows.length;
+      }
+    }
+
+    return {
+      ok: true,
+      newRosterPeriodId: String(newPeriod.id),
+      copiedAssignmentsCount,
+    };
+  }
   const res = data as any;
   return {
     ok: Boolean(res?.ok),
@@ -858,7 +1440,12 @@ export async function fetchRosterExceptions(
   query = query.order("created_at", { ascending: false });
 
   const { data, error } = await query;
-  if (error) throw mapError(error, "تعذر تحميل تعارضات الجدول");
+  if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      return [];
+    }
+    throw mapError(error, "تعذر تحميل تعارضات الجدول");
+  }
   return ((data as any[]) || []).map(mapRosterException);
 }
 
@@ -871,7 +1458,46 @@ export async function resolveRosterException(
     p_resolution_note: resolutionNote || "تمت معالجة التعارض واعتماده",
   });
 
-  if (error) throw mapError(error, "تعذر تحديث حالة التعارض");
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw mapError(error, "تعذر تحديث حالة التعارض");
+    }
+    if (!exceptionId || !exceptionId.trim()) {
+      throw new AppMutationError("معرّف تعارض الجدول مطلوب لمعالجته.", "validation");
+    }
+
+    const now = new Date().toISOString();
+    let updateRes = await db
+      .from("roster_exceptions")
+      .update({ resolved: true, resolved_at: now })
+      .eq("id", exceptionId)
+      .select("id")
+      .maybeSingle();
+
+    if (updateRes.error && isMissingColumnOrRelationError(updateRes.error)) {
+      updateRes = await db
+        .from("roster_exceptions")
+        .update({ resolved: true })
+        .eq("id", exceptionId)
+        .select("id")
+        .maybeSingle();
+    }
+
+    if (updateRes.error) {
+      if (isMissingRpcOrTableError(updateRes.error)) {
+        throw new AppMutationError(ROSTER_EXCEPTIONS_MISSING_TABLE_MSG, "backend", {
+          details: updateRes.error,
+        });
+      }
+      throw mapError(updateRes.error, "تعذر تحديث حالة التعارض");
+    }
+    if (!updateRes.data) {
+      throw new AppMutationError(
+        "تعذر تحديث حالة التعارض: السجل غير موجود أو غير مصرح لك بتعديله",
+        "authorization",
+      );
+    }
+  }
 }
 
 // ----------------------------------------------------------------------------
@@ -903,7 +1529,35 @@ export async function fetchShiftSwapRequests(
   query = query.order("created_at", { ascending: false });
 
   const { data, error } = await query;
-  if (error) throw mapError(error, "تعذر تحميل طلبات تبديل الورديات");
+  if (error) {
+    if (isMissingColumnOrRelationError(error)) {
+      let plainQuery = db.from("shift_swap_requests").select("*");
+      if (companyId) {
+        plainQuery = plainQuery.eq("company_id", companyId);
+      }
+      if (filters?.status) {
+        plainQuery = plainQuery.eq("status", filters.status);
+      }
+      if (filters?.employeeId) {
+        plainQuery = plainQuery.or(
+          `requester_employee_id.eq.${filters.employeeId},target_employee_id.eq.${filters.employeeId}`,
+        );
+      }
+      plainQuery = plainQuery.order("created_at", { ascending: false });
+      const plainRes = await plainQuery;
+      if (plainRes.error) {
+        if (isMissingRpcOrTableError(plainRes.error)) {
+          return [];
+        }
+        throw mapError(plainRes.error, "تعذر تحميل طلبات تبديل الورديات");
+      }
+      return ((plainRes.data as any[]) || []).map(mapShiftSwapRequest);
+    }
+    if (isMissingRpcOrTableError(error)) {
+      return [];
+    }
+    throw mapError(error, "تعذر تحميل طلبات تبديل الورديات");
+  }
   return ((data as any[]) || []).map(mapShiftSwapRequest);
 }
 
@@ -920,7 +1574,10 @@ export async function createShiftSwapRequest(
   });
 
   if (error) {
-    // Fallback if RPC is not found in schema cache
+    if (!isMissingRpcOrTableError(error)) {
+      throw mapError(error, "تعذر إنشاء طلب تبديل الوردية");
+    }
+
     const insertRes = await db
       .from("shift_swap_requests")
       .insert({
@@ -935,7 +1592,14 @@ export async function createShiftSwapRequest(
       .select()
       .single();
 
-    if (insertRes.error) throw mapError(insertRes.error, "تعذر إنشاء طلب تبديل الوردية");
+    if (insertRes.error) {
+      if (isMissingRpcOrTableError(insertRes.error)) {
+        throw new AppMutationError(SHIFT_SWAPS_MISSING_TABLE_MSG, "backend", {
+          details: insertRes.error,
+        });
+      }
+      throw mapError(insertRes.error, "تعذر إنشاء طلب تبديل الوردية");
+    }
     return mapShiftSwapRequest(insertRes.data);
   }
 
@@ -971,7 +1635,54 @@ export async function approveShiftSwap(
     p_swap_request_id: swapRequestId,
   });
 
-  if (error) throw mapError(error, "تعذر اعتماد طلب تبديل الوردية");
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw mapError(error, "تعذر اعتماد طلب تبديل الوردية");
+    }
+    if (!swapRequestId || !swapRequestId.trim()) {
+      throw new AppMutationError("معرّف طلب تبديل الوردية مطلوب للاعتماد.", "validation");
+    }
+
+    const now = new Date().toISOString();
+    let updateRes = await db
+      .from("shift_swap_requests")
+      .update({
+        status: "approved",
+        reviewed_at: now,
+        review_notes: _notes || null,
+      })
+      .eq("id", swapRequestId)
+      .select("id")
+      .maybeSingle();
+
+    if (updateRes.error && isMissingColumnOrRelationError(updateRes.error)) {
+      updateRes = await db
+        .from("shift_swap_requests")
+        .update({ status: "approved" })
+        .eq("id", swapRequestId)
+        .select("id")
+        .maybeSingle();
+    }
+
+    if (updateRes.error) {
+      if (isMissingRpcOrTableError(updateRes.error)) {
+        throw new AppMutationError(SHIFT_SWAPS_MISSING_TABLE_MSG, "backend", {
+          details: updateRes.error,
+        });
+      }
+      throw mapError(updateRes.error, "تعذر اعتماد طلب تبديل الوردية");
+    }
+    if (!updateRes.data) {
+      throw new AppMutationError(
+        "تعذر اعتماد طلب تبديل الوردية: الطلب غير موجود أو غير مصرح لك بتعديله",
+        "authorization",
+      );
+    }
+    return {
+      ok: true,
+      message: "تم اعتماد طلب تبديل الوردية بنجاح",
+    };
+  }
   const res = data as any;
   return {
     ok: Boolean(res?.ok),
@@ -988,7 +1699,50 @@ export async function rejectShiftSwap(
     p_rejection_reason: notes || "تم رفض طلب التبادل",
   });
 
-  if (error) throw mapError(error, "تعذر رفض طلب تبديل الوردية");
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw mapError(error, "تعذر رفض طلب تبديل الوردية");
+    }
+    if (!swapRequestId || !swapRequestId.trim()) {
+      throw new AppMutationError("معرّف طلب تبديل الوردية مطلوب للرفض.", "validation");
+    }
+
+    const now = new Date().toISOString();
+    let updateRes = await db
+      .from("shift_swap_requests")
+      .update({
+        status: "rejected",
+        reviewed_at: now,
+        review_notes: notes || "تم رفض طلب التبادل",
+      })
+      .eq("id", swapRequestId)
+      .select("id")
+      .maybeSingle();
+
+    if (updateRes.error && isMissingColumnOrRelationError(updateRes.error)) {
+      updateRes = await db
+        .from("shift_swap_requests")
+        .update({ status: "rejected" })
+        .eq("id", swapRequestId)
+        .select("id")
+        .maybeSingle();
+    }
+
+    if (updateRes.error) {
+      if (isMissingRpcOrTableError(updateRes.error)) {
+        throw new AppMutationError(SHIFT_SWAPS_MISSING_TABLE_MSG, "backend", {
+          details: updateRes.error,
+        });
+      }
+      throw mapError(updateRes.error, "تعذر رفض طلب تبديل الوردية");
+    }
+    if (!updateRes.data) {
+      throw new AppMutationError(
+        "تعذر رفض طلب تبديل الوردية: الطلب غير موجود أو غير مصرح لك بتعديله",
+        "authorization",
+      );
+    }
+  }
 }
 
 // ----------------------------------------------------------------------------
@@ -1004,6 +1758,15 @@ export async function fetchCompanyWorkweek(companyId?: string): Promise<Workweek
     .eq("id", companyId)
     .single();
 
+  if (
+    error &&
+    error.code !== "PGRST116" &&
+    !isMissingColumnOrRelationError(error) &&
+    !isMissingRpcOrTableError(error)
+  ) {
+    throw mapError(error, "تعذر تحميل إعدادات أسبوع العمل");
+  }
+
   let cfg = !error && data?.workweek_config ? (data.workweek_config as any) : null;
   if (!cfg) {
     const settingRes = await db
@@ -1011,6 +1774,9 @@ export async function fetchCompanyWorkweek(companyId?: string): Promise<Workweek
       .select("value")
       .eq("key", `workweek_config:${companyId}`)
       .maybeSingle();
+    if (settingRes.error && !isMissingRpcOrTableError(settingRes.error)) {
+      throw mapError(settingRes.error, "تعذر تحميل إعدادات أسبوع العمل");
+    }
     if (!settingRes.error && settingRes.data?.value) {
       cfg = settingRes.data.value as any;
     }
@@ -1046,7 +1812,7 @@ export async function updateCompanyWorkweek(
   });
 
   if (error) {
-    if (!isMissingRpcOrSchemaCacheError(error)) {
+    if (!isMissingRpcOrTableError(error)) {
       throw mapError(error, "تعذر تحديث إعدادات أسبوع العمل");
     }
     const updateRes = await db
@@ -1087,7 +1853,12 @@ export async function fetchRosterTemplates(companyId?: string): Promise<RosterTe
     query = query.eq("company_id", companyId);
   }
   const { data, error } = await query;
-  if (error) throw mapError(error, "تعذر استرجاع قوالب الجداول");
+  if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      return [];
+    }
+    throw mapError(error, "تعذر استرجاع قوالب الجداول");
+  }
   return ((data as any[]) || []).map(mapRosterTemplate);
 }
 
@@ -1109,7 +1880,14 @@ export async function saveRosterTemplate(
     res = await db.from("roster_templates").insert(payload).select().single();
   }
 
-  if (res.error) throw mapError(res.error, "تعذر حفظ قالب الجدول");
+  if (res.error) {
+    if (isMissingRpcOrTableError(res.error)) {
+      throw new AppMutationError(ROSTER_TEMPLATES_MISSING_TABLE_MSG, "backend", {
+        details: res.error,
+      });
+    }
+    throw mapError(res.error, "تعذر حفظ قالب الجدول");
+  }
   return mapRosterTemplate(res.data);
 }
 
@@ -1118,10 +1896,28 @@ export async function deleteRosterTemplate(id: string): Promise<void> {
     p_template_id: id,
   });
   if (rpcError) {
+    if (!isMissingRpcOrTableError(rpcError)) {
+      throw mapError(rpcError, "تعذر أرشفة أو حذف قالب الجدول");
+    }
     const { error: updError } = await db.from("roster_templates").update({ is_active: false }).eq("id", id);
     if (updError) {
+      if (isMissingRpcOrTableError(updError)) {
+        throw new AppMutationError(ROSTER_TEMPLATES_MISSING_TABLE_MSG, "backend", {
+          details: updError,
+        });
+      }
+      if (!isMissingColumnOrRelationError(updError)) {
+        throw mapError(updError, "تعذر أرشفة أو حذف قالب الجدول");
+      }
       const { error: delError } = await db.from("roster_templates").delete().eq("id", id);
-      if (delError) throw mapError(delError, "تعذر أرشفة أو حذف قالب الجدول");
+      if (delError) {
+        if (isMissingRpcOrTableError(delError)) {
+          throw new AppMutationError(ROSTER_TEMPLATES_MISSING_TABLE_MSG, "backend", {
+            details: delError,
+          });
+        }
+        throw mapError(delError, "تعذر أرشفة أو حذف قالب الجدول");
+      }
     }
   }
 }
@@ -1132,7 +1928,12 @@ export async function fetchRotationPatterns(companyId?: string): Promise<Rotatio
     query = query.eq("company_id", companyId);
   }
   const { data, error } = await query;
-  if (error) throw mapError(error, "تعذر استرجاع نماذج الدوران");
+  if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      return [];
+    }
+    throw mapError(error, "تعذر استرجاع نماذج الدوران");
+  }
   return ((data as any[]) || []).map(mapRotationPattern);
 }
 
@@ -1154,7 +1955,14 @@ export async function saveRotationPattern(
     res = await db.from("rotation_patterns").insert(payload).select().single();
   }
 
-  if (res.error) throw mapError(res.error, "تعذر حفظ نموذج الدوران");
+  if (res.error) {
+    if (isMissingRpcOrTableError(res.error)) {
+      throw new AppMutationError(ROTATION_PATTERNS_MISSING_TABLE_MSG, "backend", {
+        details: res.error,
+      });
+    }
+    throw mapError(res.error, "تعذر حفظ نموذج الدوران");
+  }
   return mapRotationPattern(res.data);
 }
 
@@ -1163,10 +1971,28 @@ export async function deleteRotationPattern(id: string): Promise<void> {
     p_rotation_id: id,
   });
   if (rpcError) {
+    if (!isMissingRpcOrTableError(rpcError)) {
+      throw mapError(rpcError, "تعذر أرشفة أو حذف نمط التدوير");
+    }
     const { error: updError } = await db.from("rotation_patterns").update({ is_active: false }).eq("id", id);
     if (updError) {
+      if (isMissingRpcOrTableError(updError)) {
+        throw new AppMutationError(ROTATION_PATTERNS_MISSING_TABLE_MSG, "backend", {
+          details: updError,
+        });
+      }
+      if (!isMissingColumnOrRelationError(updError)) {
+        throw mapError(updError, "تعذر أرشفة أو حذف نمط التدوير");
+      }
       const { error: delError } = await db.from("rotation_patterns").delete().eq("id", id);
-      if (delError) throw mapError(delError, "تعذر أرشفة أو حذف نمط التدوير");
+      if (delError) {
+        if (isMissingRpcOrTableError(delError)) {
+          throw new AppMutationError(ROTATION_PATTERNS_MISSING_TABLE_MSG, "backend", {
+            details: delError,
+          });
+        }
+        throw mapError(delError, "تعذر أرشفة أو حذف نمط التدوير");
+      }
     }
   }
 }
@@ -1182,7 +2008,131 @@ export async function generateRosterFromTemplate(
     p_employee_ids: employeeIds,
   });
 
-  if (error) throw mapError(error, "تعذر تطبيق قالب الجدول");
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw mapError(error, "تعذر تطبيق قالب الجدول");
+    }
+    if (!rosterPeriodId || !templateId || !Array.isArray(employeeIds) || employeeIds.length === 0) {
+      throw new AppMutationError("يرجى تحديد فترة الجدولة والقالب وقائمة الموظفين.", "validation");
+    }
+
+    const [periodRes, tplRes] = await Promise.all([
+      db.from("roster_periods").select("*").eq("id", rosterPeriodId).maybeSingle(),
+      db.from("roster_templates").select("*").eq("id", templateId).maybeSingle(),
+    ]);
+
+    if (periodRes.error) {
+      if (isMissingRpcOrTableError(periodRes.error)) {
+        throw new AppMutationError(ROSTER_PERIODS_MISSING_TABLE_MSG, "backend", {
+          details: periodRes.error,
+        });
+      }
+      throw mapError(periodRes.error, "تعذر تطبيق قالب الجدول");
+    }
+    if (tplRes.error) {
+      if (isMissingRpcOrTableError(tplRes.error)) {
+        throw new AppMutationError(ROSTER_TEMPLATES_MISSING_TABLE_MSG, "backend", {
+          details: tplRes.error,
+        });
+      }
+      throw mapError(tplRes.error, "تعذر تطبيق قالب الجدول");
+    }
+    if (!periodRes.data) {
+      throw new AppMutationError("فترة الجدولة غير موجودة أو غير مصرح بالوصول إليها.", "authorization");
+    }
+    if (!tplRes.data || tplRes.data.is_active === false) {
+      throw new AppMutationError("قالب الجدول غير موجود أو محذوف أو غير نشط.", "validation");
+    }
+
+    const period = periodRes.data as any;
+    const tpl = tplRes.data as any;
+    const dates = enumerateIsoDateRange(
+      String(period.period_start || ""),
+      String(period.period_end || ""),
+    );
+    const patternObj = (tpl.pattern || tpl.template_data || {}) as Record<string, any>;
+    const cycleDays = Math.max(1, Number(tpl.cycle_days ?? 7));
+
+    const { data: existingRows, error: existingErr } = await db
+      .from("schedule_assignments")
+      .select("employee_id, work_date")
+      .eq("roster_period_id", rosterPeriodId)
+      .in("employee_id", employeeIds);
+
+    if (existingErr && !isMissingRpcOrTableError(existingErr) && !isMissingColumnOrRelationError(existingErr)) {
+      throw mapError(existingErr, "تعذر فحص الإسنادات الحالية قبل تطبيق القالب");
+    }
+
+    const existingKeys = new Set<string>(
+      ((existingRows as any[]) || []).map((r) => `${r.employee_id}|${String(r.work_date || "").slice(0, 10)}`),
+    );
+
+    const rowsToInsert: Record<string, any>[] = [];
+    let skippedCount = 0;
+
+    for (const empId of employeeIds) {
+      for (let idx = 0; idx < dates.length; idx += 1) {
+        const workDate = dates[idx];
+        const key = `${empId}|${workDate}`;
+        if (existingKeys.has(key)) {
+          skippedCount += 1;
+          continue;
+        }
+        const dow = new Date(`${workDate}T00:00:00Z`).getUTCDay();
+        const cycleIdx = idx % cycleDays;
+        const entry =
+          patternObj[String(dow)] ??
+          patternObj[String(cycleIdx)] ??
+          patternObj[`day_${cycleIdx + 1}`] ??
+          null;
+        if (!entry) {
+          skippedCount += 1;
+          continue;
+        }
+        const isRest =
+          entry === "rest" ||
+          entry === "off" ||
+          Boolean(typeof entry === "object" && (entry.is_rest_day || entry.isRestDay));
+        const shiftId =
+          typeof entry === "string" && !isRest
+            ? entry
+            : typeof entry === "object" && !isRest
+              ? entry.shift_id || entry.shiftId || null
+              : null;
+
+        rowsToInsert.push({
+          company_id: period.company_id,
+          roster_period_id: rosterPeriodId,
+          roster_version: Number(period.version ?? 1),
+          employee_id: empId,
+          work_date: workDate,
+          shift_id: shiftId,
+          is_rest_day: isRest,
+          status: "draft",
+          source: "template",
+        });
+      }
+    }
+
+    if (rowsToInsert.length > 0) {
+      const insRes = await db.from("schedule_assignments").insert(rowsToInsert);
+      if (insRes.error) {
+        if (isMissingRpcOrTableError(insRes.error)) {
+          throw new AppMutationError(SCHEDULE_ASSIGNMENTS_MISSING_TABLE_MSG, "backend", {
+            details: insRes.error,
+          });
+        }
+        throw mapError(insRes.error, "تعذر تطبيق قالب الجدول");
+      }
+    }
+
+    return {
+      ok: true,
+      createdCount: rowsToInsert.length,
+      skippedCount,
+      message: "تم تطبيق قالب الجدول بنجاح",
+    };
+  }
   const res = data as any;
   return {
     ok: Boolean(res?.ok),
@@ -1208,7 +2158,12 @@ export async function fetchRosterCoverageRequirements(
     query = query.eq("roster_period_id", rosterPeriodId);
   }
   const { data, error } = await query;
-  if (error) throw mapError(error, "تعذر استرجاع معايير تغطية الجدول");
+  if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      return [];
+    }
+    throw mapError(error, "تعذر استرجاع معايير تغطية الجدول");
+  }
   return ((data as any[]) || []).map(mapRosterCoverageRequirement);
 }
 
@@ -1234,13 +2189,27 @@ export async function saveRosterCoverageRequirement(
     res = await db.from("roster_coverage_requirements").insert(payload).select().single();
   }
 
-  if (res.error) throw mapError(res.error, "تعذر حفظ معيار التغطية");
+  if (res.error) {
+    if (isMissingRpcOrTableError(res.error)) {
+      throw new AppMutationError(ROSTER_COVERAGE_MISSING_TABLE_MSG, "backend", {
+        details: res.error,
+      });
+    }
+    throw mapError(res.error, "تعذر حفظ معيار التغطية");
+  }
   return mapRosterCoverageRequirement(res.data);
 }
 
 export async function deleteRosterCoverageRequirement(id: string): Promise<void> {
   const { error } = await db.from("roster_coverage_requirements").delete().eq("id", id);
-  if (error) throw mapError(error, "تعذر حذف معيار التغطية");
+  if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      throw new AppMutationError(ROSTER_COVERAGE_MISSING_TABLE_MSG, "backend", {
+        details: error,
+      });
+    }
+    throw mapError(error, "تعذر حذف معيار التغطية");
+  }
 }
 
 export async function fetchEffectivePublishedSchedule(
@@ -1254,8 +2223,7 @@ export async function fetchEffectivePublishedSchedule(
 
   if (error) {
     if (
-      error.code === "42501" ||
-      error.code === "P0001" ||
+      !isMissingRpcOrTableError(error) ||
       error.message?.includes("غير مصرح") ||
       error.message?.includes("authoritative_schedule_integrity_error")
     ) {
@@ -1296,58 +2264,150 @@ export async function fetchEffectivePublishedSchedule(
     return null;
   }
 
-  // Fallback to view (respects security_invoker RLS)
-  const { data: viewData, error: viewError } = await db
-    .from("vw_effective_published_schedules")
+  // Guarded fallback when get_effective_published_schedule RPC is absent:
+  // resolve directly via employees + schedule_assignments + shifts (avoiding orphan view)
+  let empRes = await db
+    .from("employees")
+    .select("id, company_id, work_location_id, location_id")
+    .eq("id", employeeId)
+    .maybeSingle();
+
+  if (empRes.error && isMissingColumnOrRelationError(empRes.error)) {
+    empRes = await db
+      .from("employees")
+      .select("id, company_id")
+      .eq("id", employeeId)
+      .maybeSingle();
+  }
+
+  if (empRes.error) {
+    if (isMissingRpcOrTableError(empRes.error)) {
+      return null;
+    }
+    throw mapError(empRes.error, "تعذر استرجاع بيانات الموظف لجدول العمل");
+  }
+
+  const emp = empRes.data as any;
+  if (!emp?.id) {
+    return null;
+  }
+
+  const workLocationId: string | null = emp.work_location_id ?? emp.location_id ?? null;
+
+  const { data: asgRows, error: asgError } = await db
+    .from("schedule_assignments")
     .select("*")
     .eq("employee_id", employeeId)
-    .eq("work_date", workDate);
+    .eq("work_date", workDate)
+    .eq("status", "published");
 
-  if (viewError) {
-    throw mapError(viewError, "تعذر استرجاع جدول العمل المعتمد من العرض الإحصائي");
+  if (asgError && !isMissingRpcOrTableError(asgError)) {
+    throw mapError(asgError, "تعذر استرجاع جدول العمل المعتمد");
   }
 
-  if (!viewData || viewData.length === 0) return null;
-  if (viewData.length > 1) {
+  const publishedRows = (asgRows as any[]) || [];
+  if (publishedRows.length > 1) {
     throw new Error(
-      "authoritative_schedule_integrity_error: تعارض حرج: يوجد أكثر من جدول معتمد ومنشور لنفس الموظف في هذا التاريخ"
+      "authoritative_schedule_integrity_error: تعارض حرج: يوجد أكثر من جدول معتمد ومنشور لنفس الموظف في هذا التاريخ",
     );
   }
 
-  const v = viewData[0] as any;
-  if (!v.is_rest_day && (v.shift_version == null || v.roster_version == null || !v.roster_period_id)) {
-    throw new Error(
-      "authoritative_schedule_integrity_error: خطأ في تكامل الجداول المعتمدة: غياب إصدار الوردية أو إصدار الجداول المعتمدة"
-    );
+  if (publishedRows.length === 1) {
+    const asg = publishedRows[0];
+    const isRestDay = Boolean(asg.is_rest_day);
+    let shift: any = null;
+    if (!isRestDay && asg.shift_id) {
+      const { data: shiftRow, error: shiftErr } = await db
+        .from("shifts")
+        .select("*")
+        .eq("id", asg.shift_id)
+        .maybeSingle();
+      if (shiftErr && !isMissingRpcOrTableError(shiftErr)) {
+        throw mapError(shiftErr, "تعذر استرجاع بيانات الوردية المعتمدة");
+      }
+      shift = shiftRow;
+    }
+
+    return {
+      assignmentId: String(asg.id),
+      companyId: String(asg.company_id || emp.company_id || ""),
+      rosterPeriodId: String(asg.roster_period_id || ""),
+      rosterVersion: Number(asg.roster_version ?? 1),
+      employeeId: String(asg.employee_id || employeeId),
+      workDate: String(asg.work_date || workDate),
+      shiftId: isRestDay ? null : (asg.shift_id ?? shift?.id ?? null),
+      shiftVersion: Number(asg.shift_version ?? shift?.version ?? 1),
+      isRestDay,
+      workLocationId: asg.work_location_id ?? workLocationId,
+      shiftCode: shift?.code ?? null,
+      shiftNameAr: shift?.name_ar ?? asg.shift_name_ar ?? null,
+      shiftNameEn: shift?.name_en ?? null,
+      startTime: shift?.start_time ?? null,
+      endTime: shift?.end_time ?? null,
+      graceMinutesArrival: shift?.grace_minutes_arrival != null ? Number(shift.grace_minutes_arrival) : undefined,
+      graceMinutesDeparture: shift?.grace_minutes_departure != null ? Number(shift.grace_minutes_departure) : undefined,
+      overtimeEligible: shift?.overtime_eligible != null ? Boolean(shift.overtime_eligible) : undefined,
+      breakType: shift?.break_type ?? undefined,
+      breakMinutes: shift?.break_minutes != null ? Number(shift.break_minutes) : undefined,
+      isOvernight: shift?.is_overnight != null ? Boolean(shift.is_overnight) : undefined,
+      shiftType: shift?.type ?? undefined,
+      flexibleHours: shift?.flexible_hours != null ? Number(shift.flexible_hours) : null,
+    };
   }
-  if (v.is_rest_day && (v.roster_version == null || !v.roster_period_id)) {
-    throw new Error(
-      "authoritative_schedule_integrity_error: خطأ في تكامل الجداول المعتمدة: غياب إصدار الجداول المعتمدة"
-    );
+
+  // Fallback to work location default shift if configured on work_locations + shifts
+  if (workLocationId) {
+    const locRes = await db
+      .from("work_locations")
+      .select("id, default_shift_id")
+      .eq("id", workLocationId)
+      .maybeSingle();
+
+    if (locRes.error && !isMissingRpcOrTableError(locRes.error) && !isMissingColumnOrRelationError(locRes.error)) {
+      throw mapError(locRes.error, "تعذر استرجاع موقع العمل لجدول الدوام");
+    }
+
+    const defaultShiftId = locRes.data?.default_shift_id;
+    if (defaultShiftId) {
+      const { data: shift, error: shiftErr } = await db
+        .from("shifts")
+        .select("*")
+        .eq("id", defaultShiftId)
+        .maybeSingle();
+
+      if (shiftErr && !isMissingRpcOrTableError(shiftErr)) {
+        throw mapError(shiftErr, "تعذر استرجاع بيانات الوردية الافتراضية");
+      }
+
+      if (shift?.id) {
+        return {
+          assignmentId: "",
+          companyId: String(emp.company_id || shift.company_id || ""),
+          rosterPeriodId: "",
+          rosterVersion: 1,
+          employeeId: String(emp.id),
+          workDate,
+          shiftId: String(shift.id),
+          shiftVersion: Number(shift.version ?? 1),
+          isRestDay: false,
+          workLocationId,
+          shiftCode: shift.code ?? null,
+          shiftNameAr: shift.name_ar ?? null,
+          shiftNameEn: shift.name_en ?? null,
+          startTime: shift.start_time ?? null,
+          endTime: shift.end_time ?? null,
+          graceMinutesArrival: shift.grace_minutes_arrival != null ? Number(shift.grace_minutes_arrival) : undefined,
+          graceMinutesDeparture: shift.grace_minutes_departure != null ? Number(shift.grace_minutes_departure) : undefined,
+          overtimeEligible: shift.overtime_eligible != null ? Boolean(shift.overtime_eligible) : undefined,
+          breakType: shift.break_type ?? undefined,
+          breakMinutes: shift.break_minutes != null ? Number(shift.break_minutes) : undefined,
+          isOvernight: shift.is_overnight != null ? Boolean(shift.is_overnight) : undefined,
+          shiftType: shift.type ?? undefined,
+          flexibleHours: shift.flexible_hours != null ? Number(shift.flexible_hours) : null,
+        };
+      }
+    }
   }
-  return {
-    assignmentId: v.assignment_id,
-    companyId: v.company_id,
-    rosterPeriodId: v.roster_period_id,
-    rosterVersion: v.roster_version,
-    employeeId: v.employee_id,
-    workDate: v.work_date,
-    shiftId: v.shift_id,
-    shiftVersion: v.shift_version,
-    isRestDay: v.is_rest_day,
-    workLocationId: v.work_location_id,
-    shiftCode: v.shift_code,
-    shiftNameAr: v.shift_name_ar,
-    shiftNameEn: v.shift_name_en,
-    startTime: v.start_time,
-    endTime: v.end_time,
-    graceMinutesArrival: v.grace_minutes_arrival,
-    graceMinutesDeparture: v.grace_minutes_departure,
-    overtimeEligible: v.overtime_eligible,
-    breakType: v.break_type,
-    breakMinutes: v.break_minutes,
-    isOvernight: v.is_overnight,
-    shiftType: v.shift_type,
-    flexibleHours: v.flexible_hours,
-  };
+
+  return null;
 }

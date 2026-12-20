@@ -904,6 +904,66 @@ function isMissingTableError(error: { message?: string; code?: string } | null |
   );
 }
 
+function isMissingRpcOrTableError(
+  error: { message?: string; code?: string } | null | undefined,
+): boolean {
+  if (!error) return false;
+  const errCode = String(error.code ?? "");
+  const errMsg = String(error.message ?? "");
+  // Never bypass authorization (42501) or validation (22023) errors
+  if (errCode === "42501" || errCode === "22023") return false;
+  return (
+    errCode === "PGRST202" ||
+    errCode === "42883" ||
+    errCode === "PGRST205" ||
+    errCode === "42P01" ||
+    /could not find the (function|table)|schema cache|(function|relation) .* does not exist/i.test(
+      errMsg,
+    )
+  );
+}
+
+async function countMasterDataDependency(
+  table: string,
+  filterColumn: string,
+  entityId: string,
+  excludeStatus?: string,
+): Promise<number> {
+  let query = (enterpriseSupabase as any)
+    .from(table)
+    .select("id", { count: "exact", head: true })
+    .eq(filterColumn, entityId);
+  if (excludeStatus) {
+    query = query.neq("status", excludeStatus);
+  }
+  const { count, error } = await query;
+  if (error) {
+    if (isMissingRpcOrTableError(error) || isMissingColumnError(error)) {
+      return 0;
+    }
+    throw new Error(error.message);
+  }
+  return Number(count ?? 0);
+}
+
+async function archiveMasterRowFallback(table: string, id: string): Promise<void> {
+  let res = await (enterpriseSupabase as any)
+    .from(table)
+    .update({ status: "archived" })
+    .eq("id", id);
+
+  if (res.error && String(res.error.code ?? "") === "23514") {
+    res = await (enterpriseSupabase as any)
+      .from(table)
+      .update({ status: "inactive" })
+      .eq("id", id);
+  }
+
+  if (res.error) {
+    throw new Error(res.error.message);
+  }
+}
+
 function roundLeaveDays(value: number): number {
   return Math.round((Number.isFinite(value) ? value : 0) * 100) / 100;
 }
@@ -3131,7 +3191,122 @@ export async function getMasterDataDependenciesRecord(
       p_entity_id: entityId,
     } as any,
   );
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw new Error(error.message);
+    }
+
+    const tableMap: Record<typeof entityType, string> = {
+      department: "departments",
+      subsidiary: "subsidiaries",
+      work_location: "work_locations",
+      cost_center: "cost_centers",
+      job_position: "job_positions",
+    };
+
+    const targetTable = tableMap[entityType];
+    const { data: targetRow, error: targetErr } = await (enterpriseSupabase as any)
+      .from(targetTable)
+      .select("id")
+      .eq("id", entityId)
+      .maybeSingle();
+
+    if (targetErr) {
+      if (isMissingRpcOrTableError(targetErr)) {
+        return {
+          entity_type: entityType,
+          entity_id: entityId,
+          has_dependencies: false,
+        };
+      }
+      throw new Error(targetErr.message);
+    }
+    if (!targetRow) {
+      throw new Error("السجل المستهدف غير موجود");
+    }
+
+    if (entityType === "department") {
+      const [employeesCount, childDepartmentsCount, jobPositionsCount] = await Promise.all([
+        countMasterDataDependency("employees", "department_id", entityId, "terminated"),
+        countMasterDataDependency("departments", "parent_id", entityId, "archived"),
+        countMasterDataDependency("job_positions", "department_id", entityId, "archived"),
+      ]);
+      return {
+        entity_type: "department",
+        entity_id: entityId,
+        employees_count: employeesCount,
+        child_departments_count: childDepartmentsCount,
+        job_positions_count: jobPositionsCount,
+        has_dependencies:
+          employeesCount > 0 || childDepartmentsCount > 0 || jobPositionsCount > 0,
+      };
+    }
+
+    if (entityType === "subsidiary") {
+      const [employeesCount, departmentsCount, workLocationsCount, jobPositionsCount] =
+        await Promise.all([
+          countMasterDataDependency("employees", "subsidiary_id", entityId, "terminated"),
+          countMasterDataDependency("departments", "subsidiary_id", entityId, "archived"),
+          countMasterDataDependency("work_locations", "subsidiary_id", entityId, "archived"),
+          countMasterDataDependency("job_positions", "subsidiary_id", entityId, "archived"),
+        ]);
+      return {
+        entity_type: "subsidiary",
+        entity_id: entityId,
+        employees_count: employeesCount,
+        departments_count: departmentsCount,
+        work_locations_count: workLocationsCount,
+        job_positions_count: jobPositionsCount,
+        has_dependencies:
+          employeesCount > 0 ||
+          departmentsCount > 0 ||
+          workLocationsCount > 0 ||
+          jobPositionsCount > 0,
+      };
+    }
+
+    if (entityType === "work_location") {
+      const employeesCount = await countMasterDataDependency(
+        "employees",
+        "work_location_id",
+        entityId,
+        "terminated",
+      );
+      return {
+        entity_type: "work_location",
+        entity_id: entityId,
+        employees_count: employeesCount,
+        has_dependencies: employeesCount > 0,
+      };
+    }
+
+    if (entityType === "cost_center") {
+      const [departmentsCount, jobPositionsCount] = await Promise.all([
+        countMasterDataDependency("departments", "cost_center_id", entityId, "archived"),
+        countMasterDataDependency("job_positions", "cost_center_id", entityId, "archived"),
+      ]);
+      return {
+        entity_type: "cost_center",
+        entity_id: entityId,
+        departments_count: departmentsCount,
+        job_positions_count: jobPositionsCount,
+        has_dependencies: departmentsCount > 0 || jobPositionsCount > 0,
+      };
+    }
+
+    const employeesCount = await countMasterDataDependency(
+      "employees",
+      "job_position_id",
+      entityId,
+      "terminated",
+    );
+    return {
+      entity_type: "job_position",
+      entity_id: entityId,
+      employees_count: employeesCount,
+      has_dependencies: employeesCount > 0,
+    };
+  }
   return data as {
     entity_type: string;
     entity_id: string;
@@ -3163,7 +3338,79 @@ export async function archiveOrganizationUnitRecord(
       p_reparent_children_to: reparentChildrenTo || null,
     } as any,
   );
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw new Error(error.message);
+    }
+
+    const { data: dept, error: deptErr } = await enterpriseSupabase
+      .from("departments")
+      .select("id, company_id, parent_id, status")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (deptErr) throw new Error(deptErr.message);
+    if (!dept) throw new Error("الإدارة المستهدفة غير موجودة");
+    if (dept.status === "archived") throw new Error("الإدارة مؤرشفة بالفعل");
+    if (reassignDeptId && reassignDeptId === id) {
+      throw new Error("لا يمكن إعادة تسكين الموظفين في نفس الإدارة المراد أرشفتها");
+    }
+
+    if (reassignDeptId) {
+      const { data: targetDept, error: targetErr } = await enterpriseSupabase
+        .from("departments")
+        .select("id, company_id, status")
+        .eq("id", reassignDeptId)
+        .maybeSingle();
+      if (targetErr) throw new Error(targetErr.message);
+      if (!targetDept) throw new Error("إدارة إعادة التسكين المستهدفة غير موجودة");
+      if (targetDept.status === "archived") {
+        throw new Error("لا يمكن إعادة التسكين إلى إدارة مؤرشفة");
+      }
+      if (dept.company_id && targetDept.company_id && dept.company_id !== targetDept.company_id) {
+        throw new Error("إدارة إعادة التسكين لا تتبع نفس المنشأة");
+      }
+    }
+
+    const empCount = await countMasterDataDependency("employees", "department_id", id, "terminated");
+    if (empCount > 0 && !reassignDeptId) {
+      throw new Error(
+        `يوجد ${empCount} موظف مسكن في هذه الإدارة - يجب اختيار إدارة بديلة لنقلهم قبل الأرشفة`,
+      );
+    }
+
+    if (empCount > 0 && reassignDeptId) {
+      const { error: reassignErr } = await enterpriseSupabase
+        .from("employees")
+        .update({ department_id: reassignDeptId })
+        .eq("department_id", id)
+        .neq("status", "terminated");
+      if (reassignErr) throw new Error(reassignErr.message);
+    }
+
+    const childCount = await countMasterDataDependency("departments", "parent_id", id, "archived");
+    if (childCount > 0) {
+      if (reparentChildrenTo && reparentChildrenTo === id) {
+        throw new Error("لا يمكن إعادة تعيين الإدارات التابعة لنفس الإدارة");
+      }
+      const reparentTarget = reparentChildrenTo || dept.parent_id || null;
+      const { error: reparentErr } = await enterpriseSupabase
+        .from("departments")
+        .update({ parent_id: reparentTarget })
+        .eq("parent_id", id)
+        .neq("status", "archived");
+      if (reparentErr) throw new Error(reparentErr.message);
+    }
+
+    await archiveMasterRowFallback("departments", id);
+
+    return {
+      success: true,
+      archived_department_id: id,
+      reassigned_employees_count: empCount,
+      reparented_children_count: childCount,
+    };
+  }
   const res = data as ArchiveRpcResponse | null;
   if (!res || (typeof res === "object" && res.success === false)) {
     throw new Error("فشلت عملية أرشفة الإدارة التنظيمية");
@@ -3179,7 +3426,59 @@ export async function archiveSubsidiaryRecord(id: string, reassignSubId?: string
       p_reassign_subsidiary_id: reassignSubId || null,
     } as any,
   );
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw new Error(error.message);
+    }
+
+    const { data: sub, error: subErr } = await enterpriseSupabase
+      .from("subsidiaries")
+      .select("id, status")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (subErr) throw new Error(subErr.message);
+    if (!sub) throw new Error("الشركة التابعة غير موجودة");
+    if (sub.status === "archived") throw new Error("الشركة التابعة مؤرشفة بالفعل");
+
+    const [empCount, deptCount] = await Promise.all([
+      countMasterDataDependency("employees", "subsidiary_id", id, "terminated"),
+      countMasterDataDependency("departments", "subsidiary_id", id, "archived"),
+    ]);
+
+    if ((empCount > 0 || deptCount > 0) && !reassignSubId) {
+      throw new Error(
+        `الشركة التابعة مرتبطة بـ ${empCount} موظف و ${deptCount} إدارة - يرجى فك الارتباط أو تحديد شركة بديلة`,
+      );
+    }
+
+    if (reassignSubId) {
+      const { error: empUpdErr } = await enterpriseSupabase
+        .from("employees")
+        .update({ subsidiary_id: reassignSubId })
+        .eq("subsidiary_id", id);
+      if (empUpdErr) throw new Error(empUpdErr.message);
+
+      const deptUpd = await (enterpriseSupabase as any)
+        .from("departments")
+        .update({ subsidiary_id: reassignSubId })
+        .eq("subsidiary_id", id);
+      if (deptUpd.error && !isMissingColumnError(deptUpd.error)) {
+        throw new Error(deptUpd.error.message);
+      }
+
+      const locUpd = await (enterpriseSupabase as any)
+        .from("work_locations")
+        .update({ subsidiary_id: reassignSubId })
+        .eq("subsidiary_id", id);
+      if (locUpd.error && !isMissingColumnError(locUpd.error)) {
+        throw new Error(locUpd.error.message);
+      }
+    }
+
+    await archiveMasterRowFallback("subsidiaries", id);
+    return { success: true, archived_id: id };
+  }
   const res = data as ArchiveRpcResponse | null;
   if (!res || (typeof res === "object" && res.success === false)) {
     throw new Error("فشلت عملية أرشفة الشركة التابعة");
@@ -3195,7 +3494,45 @@ export async function archiveWorkLocationRecord(id: string, reassignLocId?: stri
       p_reassign_location_id: reassignLocId || null,
     } as any,
   );
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw new Error(error.message);
+    }
+
+    const { data: loc, error: locErr } = await enterpriseSupabase
+      .from("work_locations")
+      .select("id, status")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (locErr) throw new Error(locErr.message);
+    if (!loc) throw new Error("موقع العمل غير موجود");
+    if (loc.status === "archived") throw new Error("موقع العمل مؤرشف بالفعل");
+
+    const empCount = await countMasterDataDependency(
+      "employees",
+      "work_location_id",
+      id,
+      "terminated",
+    );
+
+    if (empCount > 0 && !reassignLocId) {
+      throw new Error(
+        `الموقع مرتبط بـ ${empCount} موظف - يرجى تحديد موقع بديل لنقلهم قبل الأرشفة`,
+      );
+    }
+
+    if (empCount > 0 && reassignLocId) {
+      const { error: empUpdErr } = await enterpriseSupabase
+        .from("employees")
+        .update({ work_location_id: reassignLocId })
+        .eq("work_location_id", id);
+      if (empUpdErr) throw new Error(empUpdErr.message);
+    }
+
+    await archiveMasterRowFallback("work_locations", id);
+    return { success: true, archived_id: id };
+  }
   const res = data as ArchiveRpcResponse | null;
   if (!res || (typeof res === "object" && res.success === false)) {
     throw new Error("فشلت عملية أرشفة موقع العمل");
@@ -3211,7 +3548,46 @@ export async function archiveCostCenterRecord(id: string, reassignCcId?: string)
       p_reassign_cost_center_id: reassignCcId || null,
     } as any,
   );
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw new Error(error.message);
+    }
+
+    const { data: cc, error: ccErr } = await (enterpriseSupabase as any)
+      .from("cost_centers")
+      .select("id, status")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (ccErr) {
+      if (isMissingRpcOrTableError(ccErr)) {
+        throw new Error("جدول مراكز التكلفة غير مفعّل في قاعدة البيانات الحالية.");
+      }
+      throw new Error(ccErr.message);
+    }
+    if (!cc) throw new Error("مركز التكلفة غير موجود");
+    if (cc.status === "archived") throw new Error("مركز التكلفة مؤرشف بالفعل");
+
+    const deptCount = await countMasterDataDependency("departments", "cost_center_id", id, "archived");
+    if (deptCount > 0 && !reassignCcId) {
+      throw new Error(
+        `مركز التكلفة مرتبط بـ ${deptCount} إدارة - يرجى فك الارتباط أو تحديد مركز بديل قبل الأرشفة`,
+      );
+    }
+
+    if (deptCount > 0 && reassignCcId) {
+      const deptUpd = await (enterpriseSupabase as any)
+        .from("departments")
+        .update({ cost_center_id: reassignCcId })
+        .eq("cost_center_id", id);
+      if (deptUpd.error && !isMissingColumnError(deptUpd.error)) {
+        throw new Error(deptUpd.error.message);
+      }
+    }
+
+    await archiveMasterRowFallback("cost_centers", id);
+    return { success: true, archived_id: id };
+  }
   const res = data as ArchiveRpcResponse | null;
   if (!res || (typeof res === "object" && res.success === false)) {
     throw new Error("فشلت عملية أرشفة مركز التكلفة");
@@ -3227,7 +3603,51 @@ export async function archiveJobPositionRecord(id: string, reassignPosId?: strin
       p_reassign_position_id: reassignPosId || null,
     } as any,
   );
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw new Error(error.message);
+    }
+
+    const { data: pos, error: posErr } = await (enterpriseSupabase as any)
+      .from("job_positions")
+      .select("id, status")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (posErr) {
+      if (isMissingRpcOrTableError(posErr)) {
+        throw new Error("جدول المسميات الوظيفية غير مفعّل في قاعدة البيانات الحالية.");
+      }
+      throw new Error(posErr.message);
+    }
+    if (!pos) throw new Error("المسمى الوظيفي غير موجود");
+    if (pos.status === "archived") throw new Error("المسمى الوظيفي مؤرشف بالفعل");
+
+    const empCount = await countMasterDataDependency(
+      "employees",
+      "job_position_id",
+      id,
+      "terminated",
+    );
+    if (empCount > 0 && !reassignPosId) {
+      throw new Error(
+        `المسمى الوظيفي مرتبط بـ ${empCount} موظف - يرجى تحديد مسمى بديل قبل الأرشفة`,
+      );
+    }
+
+    if (empCount > 0 && reassignPosId) {
+      const empUpd = await (enterpriseSupabase as any)
+        .from("employees")
+        .update({ job_position_id: reassignPosId })
+        .eq("job_position_id", id);
+      if (empUpd.error && !isMissingColumnError(empUpd.error)) {
+        throw new Error(empUpd.error.message);
+      }
+    }
+
+    await archiveMasterRowFallback("job_positions", id);
+    return { success: true, archived_id: id };
+  }
   const res = data as ArchiveRpcResponse | null;
   if (!res || (typeof res === "object" && res.success === false)) {
     throw new Error("فشلت عملية أرشفة المسمى الوظيفي");
@@ -3416,12 +3836,63 @@ export async function createSettlementRecord(settlement: {
     },
   });
   if (error) {
-    const { error: insertErr } = await enterpriseSupabase.from("settlements").insert({
-      employee_id: settlement.employeeId,
-      termination_date: settlement.terminationDate,
-      status: (settlement as any).status || "draft",
-    });
-    if (insertErr) throw new Error(error.message || insertErr.message);
+    if (!isMissingRpcOrTableError(error)) {
+      throw new Error(error.message);
+    }
+
+    const { data: empRow, error: empErr } = await supabase
+      .from("employees")
+      .select("id, hire_date, basic_salary, total_salary")
+      .eq("id", settlement.employeeId)
+      .maybeSingle();
+
+    if (empErr) throw new Error(empErr.message);
+    if (!empRow) throw new Error("الموظف المستهدف غير موجود");
+
+    let serviceYears = Number((settlement as any).serviceYears ?? 0);
+    let serviceMonths = Number((settlement as any).serviceMonths ?? 0);
+    if (!serviceYears && !serviceMonths && empRow.hire_date && settlement.terminationDate) {
+      const start = new Date(empRow.hire_date);
+      const end = new Date(settlement.terminationDate);
+      if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && end >= start) {
+        const totalMonths = Math.max(
+          0,
+          (end.getUTCFullYear() - start.getUTCFullYear()) * 12 +
+            (end.getUTCMonth() - start.getUTCMonth()),
+        );
+        serviceYears = Math.floor(totalMonths / 12);
+        serviceMonths = totalMonths % 12;
+      }
+    }
+
+    const eosbAmount = Number((settlement as any).eosbAmount ?? 0);
+    const leavePayoutAmount = Number((settlement as any).leaveBalancePayoutAmount ?? 0);
+    const netSettlementAmount = Number(
+      (settlement as any).netSettlementAmount ?? eosbAmount + leavePayoutAmount,
+    );
+
+    const { data: inserted, error: insertErr } = await supabase
+      .from("settlements")
+      .insert({
+        employee_id: settlement.employeeId,
+        termination_date: settlement.terminationDate,
+        service_years: serviceYears,
+        service_months: serviceMonths,
+        eosb_amount: eosbAmount,
+        leave_payout_amount: leavePayoutAmount,
+        net_settlement_amount: netSettlementAmount,
+        status: (settlement as any).status || "draft",
+      })
+      .select("id, net_settlement_amount, status")
+      .single();
+
+    if (insertErr) throw new Error(insertErr.message);
+    return {
+      ok: true,
+      settlement_id: inserted.id,
+      net_settlement_amount: Number(inserted.net_settlement_amount ?? 0),
+      status: inserted.status,
+    };
   }
   return data;
 }
@@ -3441,7 +3912,73 @@ export async function createLoanRecord(loan: {
     p_reason: loan.reason,
     p_employee_id: loan.employeeId || null,
   });
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw new Error(error.message);
+    }
+
+    if (!Number.isFinite(loan.principalAmount) || loan.principalAmount <= 0) {
+      throw new Error("قيمة السلفة يجب أن تكون أكبر من صفر");
+    }
+    if (!Number.isFinite(loan.totalInstallments) || loan.totalInstallments < 1) {
+      throw new Error("عدد الأقساط يجب أن لا يقل عن قسط واحد");
+    }
+
+    let targetEmployeeId = loan.employeeId?.trim() || "";
+    if (!targetEmployeeId) {
+      const { data: userData } = await supabase.auth.getUser();
+      const userId = userData.user?.id;
+      if (!userId) {
+        throw new Error("يلزم تسجيل الدخول لتقديم طلب السلفة");
+      }
+      const { data: empRow, error: empErr } = await supabase
+        .from("employees")
+        .select("id")
+        .eq("user_id", userId)
+        .limit(1)
+        .maybeSingle();
+      if (empErr) throw new Error(empErr.message);
+      targetEmployeeId = empRow?.id ?? "";
+    }
+
+    if (!targetEmployeeId) {
+      throw new Error("لا يوجد ملف موظف مرتبط بحسابك الحالي لتقديم طلب السلفة");
+    }
+
+    const totalInstallments = Math.max(1, Math.round(loan.totalInstallments));
+    const monthlyInstallment =
+      loan.monthlyInstallment && Number.isFinite(loan.monthlyInstallment) && loan.monthlyInstallment > 0
+        ? Math.round(loan.monthlyInstallment * 100) / 100
+        : Math.round((loan.principalAmount / totalInstallments) * 100) / 100;
+
+    const { data: inserted, error: insertErr } = await supabase
+      .from("loans")
+      .insert({
+        employee_id: targetEmployeeId,
+        loan_type: loan.loanType || "personal_advance",
+        principal_amount: loan.principalAmount,
+        monthly_installment: monthlyInstallment,
+        installment_amount: monthlyInstallment,
+        total_installments: totalInstallments,
+        installments_total: totalInstallments,
+        paid_installments: 0,
+        installments_paid: 0,
+        remaining_balance: loan.principalAmount,
+        outstanding_amount: loan.principalAmount,
+        reason: loan.reason || null,
+        status: "pending",
+        requested_at: new Date().toISOString(),
+      })
+      .select("id, status")
+      .single();
+
+    if (insertErr) throw new Error(insertErr.message);
+    return {
+      ok: true,
+      loan_id: inserted.id,
+      status: inserted.status,
+    };
+  }
   return data;
 }
 
@@ -3504,7 +4041,133 @@ export async function convertCandidateToEmployeeRecord(input: import("../domains
     p_basic_salary: input.basicSalary, p_housing_allowance: input.housingAllowance,
     p_transport_allowance: input.transportAllowance,
   });
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw new Error(error.message);
+    }
+
+    const firstNameAr = input.firstNameAr.trim();
+    const lastNameAr = input.lastNameAr.trim();
+    if (!firstNameAr || !lastNameAr) {
+      throw new Error("يرجى تأكيد الاسم الأول واسم العائلة للمرشح");
+    }
+    if (
+      !input.departmentId ||
+      !input.workLocationId ||
+      !input.hireDate ||
+      !input.contractType ||
+      !input.workType
+    ) {
+      throw new Error("يرجى استكمال القسم ومقر العمل وتاريخ المباشرة ونوع العقد ونمط العمل");
+    }
+    if (
+      [input.basicSalary, input.housingAllowance, input.transportAllowance].some(
+        (n) => !Number.isFinite(n) || n < 0,
+      )
+    ) {
+      throw new Error("قيم الراتب يجب أن تكون أرقاماً غير سالبة");
+    }
+
+    const { data: authData, error: authErr } = await supabase.auth.getUser();
+    const userId = authData.user?.id;
+    if (authErr || !userId) {
+      throw new Error("يجب تسجيل الدخول لتحويل المرشح");
+    }
+
+    const { data: candidate, error: candErr } = await supabase
+      .from("candidates")
+      .select("id, job_id, full_name, email, phone, stage")
+      .eq("id", input.candidateId)
+      .maybeSingle();
+
+    if (candErr) throw new Error(candErr.message);
+    if (!candidate) throw new Error("المرشح غير موجود");
+
+    if (candidate.email) {
+      const { data: existingByEmail } = await supabase
+        .from("employees")
+        .select("id, metadata")
+        .eq("email", candidate.email);
+      const alreadyLinked = (existingByEmail ?? []).find(
+        (row) =>
+          row.metadata &&
+          typeof row.metadata === "object" &&
+          !Array.isArray(row.metadata) &&
+          (row.metadata as Record<string, unknown>).sourceCandidateId === candidate.id,
+      );
+      if (alreadyLinked?.id) {
+        return alreadyLinked.id;
+      }
+    }
+
+    if (candidate.stage === "hired") {
+      throw new Error("المرشح معين سابقاً دون سجل ربط؛ يلزم مراجعة الموظف الموجود قبل التحويل");
+    }
+    if (candidate.stage !== "job_offer") {
+      throw new Error("التحويل متاح للمرشحين في مرحلة العرض الوظيفي فقط");
+    }
+
+    const [deptRes, jobRes] = await Promise.all([
+      supabase
+        .from("departments")
+        .select("id, company_id")
+        .eq("id", input.departmentId)
+        .maybeSingle(),
+      candidate.job_id
+        ? supabase
+            .from("job_openings")
+            .select("id, title_ar")
+            .eq("id", candidate.job_id)
+            .maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
+    ]);
+
+    if (deptRes.error) throw new Error(deptRes.error.message);
+    const companyId = deptRes.data?.company_id ?? null;
+    const jobTitle = jobRes.data?.title_ar || "";
+    const totalSalary = input.basicSalary + input.housingAllowance + input.transportAllowance;
+    const employeeNo = `EMP-${Date.now().toString().slice(-6)}`;
+
+    const { data: insertedEmp, error: empInsertErr } = await supabase
+      .from("employees")
+      .insert({
+        company_id: companyId,
+        employee_no: employeeNo,
+        full_name: `${firstNameAr} ${lastNameAr}`.trim(),
+        first_name_ar: firstNameAr,
+        last_name_ar: lastNameAr,
+        email: candidate.email || null,
+        phone: candidate.phone || null,
+        department_id: input.departmentId,
+        work_location_id: input.workLocationId,
+        location_id: input.workLocationId,
+        job_title: jobTitle,
+        hire_date: input.hireDate,
+        contract_type: input.contractType,
+        status: "draft",
+        basic_salary: input.basicSalary,
+        total_salary: totalSalary,
+        metadata: {
+          sourceCandidateId: candidate.id,
+          workType: input.workType,
+          housing_allowance: input.housingAllowance,
+          transport_allowance: input.transportAllowance,
+        },
+        created_by: userId,
+      })
+      .select("id")
+      .single();
+
+    if (empInsertErr) throw new Error(empInsertErr.message);
+
+    const { error: stageUpdErr } = await supabase
+      .from("candidates")
+      .update({ stage: "hired" })
+      .eq("id", candidate.id);
+
+    if (stageUpdErr) throw new Error(stageUpdErr.message);
+    return insertedEmp.id;
+  }
   if (!data || typeof data !== "object" || Array.isArray(data) || data.success !== true || typeof data.id !== "string") {
     throw new Error("تعذر تأكيد تحويل المرشح؛ يمكن إعادة المحاولة بأمان");
   }

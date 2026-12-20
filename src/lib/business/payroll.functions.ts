@@ -16,6 +16,25 @@ import {
 } from "../domains/payroll/payroll-hold-and-adjustments";
 import type { PayrollCalculationBasis } from "../../types";
 
+function isMissingRpcOrTableError(
+  error: { message?: string; code?: string } | null | undefined,
+): boolean {
+  if (!error) return false;
+  const errCode = String(error.code ?? "");
+  const errMsg = String(error.message ?? "");
+  // Explicitly never bypass authorization (42501) or validation (22023) errors
+  if (errCode === "42501" || errCode === "22023") return false;
+  return (
+    errCode === "PGRST202" ||
+    errCode === "42883" ||
+    errCode === "PGRST205" ||
+    errCode === "42P01" ||
+    /could not find the (function|table)|schema cache|(function|relation) .* does not exist/i.test(
+      errMsg,
+    )
+  );
+}
+
 export interface RunPayrollInput {
   companyId?: string;
   replaceAll?: boolean;
@@ -623,10 +642,13 @@ export const updatePayrollRunStatusServer = createServerFn({ method: "POST" })
           .eq("payroll_run_id", data.runId);
         let runRows: any[] = !detailError && Array.isArray(detailRows) ? detailRows : [];
         if (runRows.length === 0) {
-          const { data: legacyRows } = await supabase
+          const { data: legacyRows, error: legacyError } = await supabase
             .from("payroll_run_employees")
             .select("employee_id, employee_no, employee_name_ar, gross_salary, total_deductions")
             .eq("payroll_run_id", data.runId);
+          if (legacyError && !isMissingRpcOrTableError(legacyError)) {
+            throw new Error(`تعذر التحقق من تفاصيل المسيّر: ${legacyError.message}`);
+          }
           runRows = Array.isArray(legacyRows) ? legacyRows : [];
         }
         const blockingViolations = runRows
@@ -668,6 +690,94 @@ export const updatePayrollRunStatusServer = createServerFn({ method: "POST" })
         ? { p_payroll_run_id: data.runId, p_note: data.note?.trim() || "اعتماد مسير الرواتب" }
         : { p_payroll_run_id: data.runId };
     const { error } = await supabase.rpc(rpcName, rpcArgs);
-    if (error) throw new Error(`تعذر تحديث حالة المسيّر: ${error.message}`);
+    if (error) {
+      if (!isMissingRpcOrTableError(error)) {
+        throw new Error(`تعذر تحديث حالة المسيّر: ${error.message}`);
+      }
+
+      // Guarded fallback 1: baseline set_payroll_run_status_atomic (supports draft / locked)
+      if (data.status === "draft" || data.status === "locked") {
+        const { error: fallbackRpcError } = await supabase.rpc("set_payroll_run_status_atomic", {
+          p_run_id: data.runId,
+          p_status: data.status,
+        });
+        if (!fallbackRpcError) {
+          return { ok: true };
+        }
+        if (!isMissingRpcOrTableError(fallbackRpcError)) {
+          throw new Error(`تعذر تحديث حالة المسيّر: ${fallbackRpcError.message}`);
+        }
+      }
+
+      // Guarded fallback 2: direct scoped update on payroll_runs preserving role & status-transition guards
+      const { data: currentRun, error: runReadError } = await supabase
+        .from("payroll_runs")
+        .select("id, status, locked_at")
+        .eq("id", data.runId)
+        .maybeSingle();
+      if (runReadError) throw new Error(`تعذر قراءة المسيّر: ${runReadError.message}`);
+      if (!currentRun) throw new Error("المسيّر غير موجود");
+      if (currentRun.status === "paid") {
+        throw new Error("لا يمكن تعديل مسيّر تم صرفه بنكياً وتسويته بالكامل");
+      }
+
+      if (data.status === "draft") {
+        await assertRole(supabase, userId, ["super_admin", "org_admin", "hr_manager"]);
+        const reopenReason = data.reason?.trim() || "إعادة فتح مسير الرواتب للمراجعة";
+        if (reopenReason.length < 10) {
+          throw new Error("يرجى تقديم سبب توضيحي واضح لإعادة فتح المسيّر المقفل (10 أحرف على الأقل)");
+        }
+        const { error: reopenErr } = await supabase
+          .from("payroll_runs")
+          .update({ status: "draft", locked_at: null })
+          .eq("id", data.runId);
+        if (reopenErr) throw new Error(`تعذر تحديث حالة المسيّر: ${reopenErr.message}`);
+        return { ok: true };
+      }
+
+      const { count: detailsCount, error: detailsCountErr } = await supabase
+        .from("payroll_details")
+        .select("id", { count: "exact", head: true })
+        .eq("payroll_run_id", data.runId);
+      if (detailsCountErr) throw new Error(`تعذر التحقق من تفاصيل المسيّر: ${detailsCountErr.message}`);
+      if (!detailsCount) throw new Error("المسيّر لا يحتوي تفاصيل");
+
+      if (data.status === "approved") {
+        await assertRole(supabase, userId, ["super_admin", "org_admin", "hr_manager", "finance_officer"]);
+        if (!["draft", "calculated", "under_review", "ready_for_review"].includes(currentRun.status)) {
+          throw new Error(`لا يمكن اعتماد مسيّر في الحالة الحالية (${currentRun.status})`);
+        }
+        const { error: approveErr } = await supabase
+          .from("payroll_runs")
+          .update({ status: "approved" })
+          .eq("id", data.runId);
+        if (approveErr) throw new Error(`تعذر تحديث حالة المسيّر: ${approveErr.message}`);
+        return { ok: true };
+      }
+
+      // data.status === "locked"
+      await assertRole(supabase, userId, [
+        "super_admin",
+        "org_admin",
+        "hr_manager",
+        "payroll_officer",
+        "finance_officer",
+      ]);
+      if (
+        !["draft", "calculated", "under_review", "ready_for_review", "approved", "locked", "confirmed_locked"].includes(
+          currentRun.status,
+        )
+      ) {
+        throw new Error(`لا يمكن قفل مسيّر في الحالة الحالية (${currentRun.status})`);
+      }
+      const { error: lockErr } = await supabase
+        .from("payroll_runs")
+        .update({
+          status: "locked",
+          locked_at: currentRun.locked_at ?? new Date().toISOString(),
+        })
+        .eq("id", data.runId);
+      if (lockErr) throw new Error(`تعذر تحديث حالة المسيّر: ${lockErr.message}`);
+    }
     return { ok: true };
   });

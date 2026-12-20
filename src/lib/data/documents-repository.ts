@@ -56,6 +56,39 @@ export interface OfficialDocRefRow {
   issuedAt: string;
 }
 
+function isMissingRpcOrTableError(
+  error: { message?: string; code?: string } | null | undefined,
+): boolean {
+  if (!error) return false;
+  const errCode = String(error.code ?? "");
+  const errMsg = String(error.message ?? "");
+  // Never bypass authorization (42501) or validation (22023) errors
+  if (errCode === "42501" || errCode === "22023") return false;
+  return (
+    errCode === "PGRST202" ||
+    errCode === "42883" ||
+    errCode === "PGRST205" ||
+    errCode === "42P01" ||
+    /could not find the (function|table)|schema cache|(function|relation) .* does not exist/i.test(
+      errMsg,
+    )
+  );
+}
+
+function isMissingColumnError(
+  error: { message?: string; code?: string } | null | undefined,
+): boolean {
+  if (!error) return false;
+  const errCode = String(error.code ?? "");
+  const errMsg = String(error.message ?? "");
+  if (errCode === "42501" || errCode === "22023") return false;
+  return (
+    errCode === "PGRST204" ||
+    errCode === "42703" ||
+    /could not find.*column|column .* does not exist/i.test(errMsg)
+  );
+}
+
 function mapCompanyDocRow(row: Record<string, unknown>): CompanyDocRow {
   return {
     id: row.id as string,
@@ -118,7 +151,20 @@ export function useCompanyDocs(companyId?: string) {
         .not("doc_state", "eq", "archived")
         .order("created_at", { ascending: false });
       const { data, error } = companyId ? await q.eq("company_id", companyId) : await q;
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (isMissingColumnError(error)) {
+          const fallbackRes = await supabase
+            .from("company_documents")
+            .select("*")
+            .neq("status", "archived")
+            .order("created_at", { ascending: false });
+          if (fallbackRes.error) throw new Error(fallbackRes.error.message);
+          return (fallbackRes.data || []).map((r) =>
+            mapCompanyDocRow(r as unknown as Record<string, unknown>),
+          );
+        }
+        throw new Error(error.message);
+      }
       return (data || []).map(mapCompanyDocRow);
     },
     enabled: isLive,
@@ -154,7 +200,49 @@ export function useDocumentMutationBundle() {
       const { data, error } = await (supabase as any).rpc("publish_company_document_atomic", {
         p_doc_id: params.docId,
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) {
+          throw new Error(error.message);
+        }
+
+        const { data: authData, error: authErr } = await supabase.auth.getUser();
+        const userId = authData.user?.id;
+        if (authErr || !userId) {
+          throw new Error("Authentication required");
+        }
+
+        const { data: existingDoc, error: fetchErr } = await (supabase as any)
+          .from("company_documents")
+          .select("*")
+          .eq("id", params.docId)
+          .maybeSingle();
+
+        if (fetchErr) throw new Error(fetchErr.message);
+        if (!existingDoc) throw new Error("Document not found");
+        if (existingDoc.doc_state === "published") {
+          throw new Error("Document is already published");
+        }
+
+        let updRes = await (supabase as any)
+          .from("company_documents")
+          .update({
+            doc_state: "published",
+            status: "active",
+            approved_by: userId,
+            approved_at: new Date().toISOString(),
+          })
+          .eq("id", params.docId);
+
+        if (updRes.error && isMissingColumnError(updRes.error)) {
+          updRes = await supabase
+            .from("company_documents")
+            .update({ status: "active" })
+            .eq("id", params.docId);
+        }
+
+        if (updRes.error) throw new Error(updRes.error.message);
+        return { ok: true, doc_id: params.docId, doc_state: "published" };
+      }
       const firstVal = data && typeof data === "object" ? Object.values(data as object)[0] : data;
       return typeof firstVal === "object" ? firstVal : data;
     },
@@ -171,7 +259,97 @@ export function useDocumentMutationBundle() {
         p_doc_type: params.docType,
         p_employee_id: params.employeeId ?? null,
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) {
+          throw new Error(error.message);
+        }
+
+        const { data: authData, error: authErr } = await supabase.auth.getUser();
+        const userId = authData.user?.id;
+        if (authErr || !userId) {
+          throw new Error("Authentication required");
+        }
+
+        const year = String(new Date().getFullYear());
+        const prefix = `DOC-${year}-`;
+
+        const existingRefsRes = await (supabase as any)
+          .from("official_document_references")
+          .select("reference_number")
+          .eq("company_id", params.companyId)
+          .like("reference_number", `${prefix}%`);
+
+        if (!existingRefsRes.error) {
+          const maxSeq = ((existingRefsRes.data ?? []) as Array<{ reference_number?: string }>).reduce(
+            (max, row) => {
+              const parts = String(row.reference_number ?? "").split("-");
+              const parsed = Number.parseInt(parts[2] ?? "0", 10);
+              return Number.isFinite(parsed) && parsed > max ? parsed : max;
+            },
+            0,
+          );
+          const nextSeq = maxSeq + 1;
+          const refNumber = `${prefix}${String(nextSeq).padStart(6, "0")}`;
+
+          const { error: insertRefErr } = await (supabase as any)
+            .from("official_document_references")
+            .insert({
+              company_id: params.companyId,
+              doc_type: params.docType,
+              employee_id: params.employeeId ?? null,
+              reference_number: refNumber,
+              issued_by: userId,
+            });
+          if (insertRefErr) throw new Error(insertRefErr.message);
+
+          return {
+            ok: true,
+            reference_number: refNumber,
+            year,
+            sequence: nextSeq,
+          };
+        }
+
+        if (!isMissingRpcOrTableError(existingRefsRes.error)) {
+          throw new Error(existingRefsRes.error.message);
+        }
+
+        const { data: auditRows, error: auditQueryErr } = await supabase
+          .from("audit_events")
+          .select("entity_id")
+          .eq("entity_type", "official_document_reference")
+          .like("entity_id", `${prefix}%`);
+
+        if (auditQueryErr) throw new Error(auditQueryErr.message);
+        const maxAuditSeq = (auditRows ?? []).reduce((max, row) => {
+          const parts = String(row.entity_id ?? "").split("-");
+          const parsed = Number.parseInt(parts[2] ?? "0", 10);
+          return Number.isFinite(parsed) && parsed > max ? parsed : max;
+        }, 0);
+        const nextSeq = maxAuditSeq + 1;
+        const refNumber = `${prefix}${String(nextSeq).padStart(6, "0")}`;
+
+        const { error: auditInsertErr } = await supabase.from("audit_events").insert({
+          action: "GENERATE_OFFICIAL_DOC_REF",
+          actor_id: userId,
+          actor_user_id: userId,
+          entity_type: "official_document_reference",
+          entity_id: refNumber,
+          changes_summary: JSON.stringify({
+            company_id: params.companyId,
+            doc_type: params.docType,
+            employee_id: params.employeeId ?? null,
+          }),
+        });
+        if (auditInsertErr) throw new Error(auditInsertErr.message);
+
+        return {
+          ok: true,
+          reference_number: refNumber,
+          year,
+          sequence: nextSeq,
+        };
+      }
       const firstVal = data && typeof data === "object" ? Object.values(data as object)[0] : data;
       return typeof firstVal === "object" ? firstVal : data;
     },
@@ -179,7 +357,7 @@ export function useDocumentMutationBundle() {
 
   const acknowledgeCompanyDoc = useMutation({
     mutationFn: async (params: { documentId: string; employeeId: string; version?: string }) => {
-      const { error } = await (supabase as any).from("document_acknowledgements").upsert(
+      let res = await (supabase as any).from("document_acknowledgements").upsert(
         {
           document_id: params.documentId,
           employee_id: params.employeeId,
@@ -188,7 +366,17 @@ export function useDocumentMutationBundle() {
         },
         { onConflict: "document_id,employee_id", ignoreDuplicates: true },
       );
-      if (error) throw new Error(error.message);
+      if (res.error && isMissingColumnError(res.error)) {
+        res = await supabase.from("document_acknowledgements").upsert(
+          {
+            document_id: params.documentId,
+            employee_id: params.employeeId,
+            acknowledged_at: new Date().toISOString(),
+          },
+          { onConflict: "document_id,employee_id", ignoreDuplicates: true },
+        );
+      }
+      if (res.error) throw new Error(res.error.message);
       return { ok: true };
     },
     onSuccess: () => {

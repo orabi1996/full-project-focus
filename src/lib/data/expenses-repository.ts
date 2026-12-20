@@ -207,6 +207,200 @@ export interface ExpenseFilterParams {
 }
 
 // ============================================================================
+// GUARDED MISSING-RPC / MISSING-TABLE HELPER
+// ============================================================================
+
+function isMissingRpcOrTableError(
+  error: { message?: string; code?: string } | null | undefined,
+): boolean {
+  if (!error) return false;
+  const errCode = String(error.code ?? "");
+  const errMsg = String(error.message ?? "");
+  // Explicitly never bypass authorization (42501) or validation (22023) errors
+  if (errCode === "42501" || errCode === "22023") return false;
+  return (
+    errCode === "PGRST202" ||
+    errCode === "42883" ||
+    errCode === "PGRST205" ||
+    errCode === "42P01" ||
+    /could not find the (function|table)|schema cache|(function|relation) .* does not exist/i.test(
+      errMsg,
+    )
+  );
+}
+
+function roundExpenseMoney(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+function defaultExchangeRateToSar(currency?: string | null): number {
+  switch (String(currency ?? "SAR").toUpperCase()) {
+    case "USD":
+      return 3.75;
+    case "EUR":
+      return 4.1;
+    case "GBP":
+      return 4.8;
+    case "AED":
+      return 1.02;
+    default:
+      return 1.0;
+  }
+}
+
+async function validateExpenseClaimFallback(params: {
+  employeeId: string;
+  paymentMethod: ExpensePaymentMethod;
+  items: Array<{
+    categoryId: string;
+    itemDate: string;
+    merchantName: string;
+    amount: number;
+    currency?: string;
+    description?: string;
+    receiptUrl?: string;
+    receiptFileId?: string;
+  }>;
+}) {
+  const { data: emp, error: empErr } = await (supabase as any)
+    .from("employees")
+    .select("id, status")
+    .eq("id", params.employeeId)
+    .maybeSingle();
+  if (empErr) throw new Error(empErr.message);
+  if (!emp) {
+    return {
+      is_valid: false,
+      errors: ["الموظف غير موجود أو غير مصرح له بتقديم مطالبات"],
+      warnings: [],
+      duplicate_found: false,
+      duplicate_claim_id: null,
+      total_amount: 0,
+      total_converted: 0,
+    };
+  }
+
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  if (!["active", "probation"].includes(emp.status)) {
+    errors.push("لا يمكن تقديم مصروفات لموظف غير نشط على رأس العمل");
+  }
+
+  if (!params.items || params.items.length === 0) {
+    return {
+      is_valid: false,
+      errors: ["يجب أن تحتوي المطالبة على بند مصروفات واحد على الأقل"],
+      warnings: [],
+      duplicate_found: false,
+      duplicate_claim_id: null,
+      total_amount: 0,
+      total_converted: 0,
+    };
+  }
+
+  const catIds = Array.from(new Set(params.items.map((i) => i.categoryId).filter(Boolean)));
+  const categoryMap = new Map<string, any>();
+  if (catIds.length > 0) {
+    const { data: cats, error: catErr } = await (supabase as any)
+      .from("expense_categories")
+      .select("id, name_ar, name_en, max_limit_warning, max_limit_block, requires_receipt")
+      .in("id", catIds);
+    if (catErr) throw new Error(catErr.message);
+    for (const c of cats || []) categoryMap.set(c.id, c);
+  }
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  let totalAmount = 0;
+  let totalConverted = 0;
+  let duplicateFound = false;
+  let duplicateClaimId: string | null = null;
+
+  for (const item of params.items) {
+    const amount = Number(item.amount ?? 0);
+    const currency = item.currency || "SAR";
+    const rate = defaultExchangeRateToSar(currency);
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      errors.push("مبلغ البند يجب أن يكون أكبر من الصفر");
+    }
+
+    const cat = categoryMap.get(item.categoryId);
+    if (!cat) {
+      errors.push("فئة المصروف المحددة غير موجودة");
+    } else {
+      const maxBlock = Number(cat.max_limit_block ?? 5000);
+      const maxWarn = Number(cat.max_limit_warning ?? 1000);
+      if (amount > maxBlock) {
+        errors.push(`المبلغ في فئة (${cat.name_ar}) يتجاوز الحد المانع البالغ ${maxBlock} SAR`);
+      } else if (amount > maxWarn) {
+        warnings.push(
+          `المبلغ في فئة (${cat.name_ar}) يتجاوز سقف التحذير (${maxWarn} SAR) ويتطلب تصعيداً في الاعتماد`,
+        );
+      }
+      if (cat.requires_receipt && !item.receiptUrl && !item.receiptFileId) {
+        errors.push(`إرفاق الفاتورة أو الإيصال إلزامي لفئة (${cat.name_ar})`);
+      }
+    }
+
+    if (item.itemDate && item.itemDate > todayIso) {
+      errors.push("تاريخ المصروف لا يمكن أن يكون في المستقبل");
+    }
+
+    totalAmount = roundExpenseMoney(totalAmount + amount);
+    totalConverted = roundExpenseMoney(totalConverted + amount * rate);
+
+    if (item.merchantName && item.itemDate && amount > 0) {
+      const { data: dupRows, error: dupErr } = await (supabase as any)
+        .from("expense_claims")
+        .select("id")
+        .eq("employee_id", params.employeeId)
+        .ilike("merchant_name", item.merchantName)
+        .eq("spent_at", item.itemDate)
+        .eq("amount", amount)
+        .not("status", "in", "(rejected,cancelled)")
+        .limit(1);
+      if (dupErr) throw new Error(dupErr.message);
+      if (dupRows && dupRows.length > 0) {
+        duplicateFound = true;
+        duplicateClaimId = dupRows[0].id;
+        warnings.push(
+          `تنبيه: تم العثور على مصروف مماثل مسبقاً بنفس المورد والتاريخ والمبلغ (${item.merchantName} - ${amount} ${currency})`,
+        );
+      }
+    }
+  }
+
+  return {
+    is_valid: errors.length === 0,
+    errors,
+    warnings,
+    duplicate_found: duplicateFound,
+    duplicate_claim_id: duplicateClaimId,
+    total_amount: totalAmount,
+    total_converted: totalConverted,
+  };
+}
+
+async function findFallbackBatchClaims(batchId: string) {
+  const { data: byReportNo, error: reportErr } = await (supabase as any)
+    .from("expense_claims")
+    .select("id, employee_id, amount, status, claim_no, report_no")
+    .eq("report_no", batchId);
+  if (reportErr) throw new Error(reportErr.message);
+  if (byReportNo && byReportNo.length > 0) return byReportNo;
+
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(batchId);
+  if (!isUuid) return [];
+
+  const { data: byId, error: idErr } = await (supabase as any)
+    .from("expense_claims")
+    .select("id, employee_id, amount, status, claim_no, report_no")
+    .eq("id", batchId);
+  if (idErr) throw new Error(idErr.message);
+  return byId || [];
+}
+
+// ============================================================================
 // 2. QUERY HOOKS
 // ============================================================================
 
@@ -260,7 +454,10 @@ export function useExpensePolicies() {
         .select("*")
         .order("created_at", { ascending: false });
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (isMissingRpcOrTableError(error)) return [];
+        throw new Error(error.message);
+      }
 
       return (data || []).map((p: any) => ({
         id: p.id,
@@ -436,7 +633,41 @@ export function useExpenseClaimItems(claimId?: string | null) {
         .eq("claim_id", claimId)
         .order("item_date", { ascending: true });
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        const { data: claim, error: claimErr } = await (supabase as any)
+          .from("expense_claims")
+          .select("id, category_id, spent_at, merchant_name, amount, currency, description, receipt_url, policy_warning_triggered, category:category_id(id, name_ar, name_en)")
+          .eq("id", claimId)
+          .maybeSingle();
+        if (claimErr) throw new Error(claimErr.message);
+        if (!claim) return [];
+
+        const rate = defaultExchangeRateToSar(claim.currency);
+        const amount = Number(claim.amount ?? 0);
+        return [
+          {
+            id: claim.id,
+            claimId: claim.id,
+            categoryId: claim.category_id || "",
+            categoryNameAr: claim.category?.name_ar || "",
+            itemDate: claim.spent_at,
+            merchantName: claim.merchant_name || "",
+            amount,
+            currency: claim.currency || "SAR",
+            exchangeRate: rate,
+            convertedAmount: roundExpenseMoney(amount * rate),
+            description: claim.description || "",
+            receiptFileId: null,
+            receiptUrl: claim.receipt_url,
+            receiptHash: null,
+            taxAmount: 0,
+            policyWarningTriggered: Boolean(claim.policy_warning_triggered),
+            policyWarningNotes: null,
+          },
+        ];
+      }
 
       return (data || []).map((i: any) => ({
         id: i.id,
@@ -480,7 +711,10 @@ export function useReimbursementBatches(filters: Record<string, unknown> = {}) {
         `)
         .order("created_at", { ascending: false });
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (isMissingRpcOrTableError(error)) return [];
+        throw new Error(error.message);
+      }
 
       return (data || []).map((b: any) => ({
         id: b.id,
@@ -543,7 +777,101 @@ export function useExpenseKpis() {
       }
 
       const { data, error } = await (supabase as any).rpc("get_expense_kpis_atomic");
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        const [{ data: claims, error: claimsErr }, { data: categories, error: catsErr }] = await Promise.all([
+          (supabase as any)
+            .from("expense_claims")
+            .select(
+              "id, employee_id, category_id, amount, currency, status, employee:employee_id(id, department_id, department:department_id(id, name_ar))",
+            ),
+          (supabase as any).from("expense_categories").select("id, name_ar, name_en"),
+        ]);
+        if (claimsErr) throw new Error(claimsErr.message);
+        if (catsErr) throw new Error(catsErr.message);
+
+        const allClaims = claims || [];
+        let totalSubmittedAmount = 0;
+        let pendingApprovalCount = 0;
+        let approvedCount = 0;
+        let approvedAmount = 0;
+        let rejectedCount = 0;
+        let returnedCount = 0;
+        let awaitingReimbursementCount = 0;
+        let awaitingReimbursementAmount = 0;
+        let confirmedReimbursedCount = 0;
+        let confirmedReimbursedAmount = 0;
+
+        const catAgg = new Map<string, { categoryId: string; nameAr: string; nameEn: string; totalAmount: number; count: number }>();
+        for (const c of categories || []) {
+          catAgg.set(c.id, {
+            categoryId: c.id,
+            nameAr: c.name_ar || "",
+            nameEn: c.name_en || c.name_ar || "",
+            totalAmount: 0,
+            count: 0,
+          });
+        }
+        const deptAgg = new Map<string, { departmentId: string; departmentName: string; totalAmount: number; count: number }>();
+
+        for (const claim of allClaims) {
+          const amt = roundExpenseMoney(Number(claim.amount ?? 0) * defaultExchangeRateToSar(claim.currency));
+          totalSubmittedAmount = roundExpenseMoney(totalSubmittedAmount + amt);
+          if (["submitted", "pending", "pending_approval"].includes(claim.status)) {
+            pendingApprovalCount += 1;
+          } else if (claim.status === "approved") {
+            approvedCount += 1;
+            approvedAmount = roundExpenseMoney(approvedAmount + amt);
+            awaitingReimbursementCount += 1;
+            awaitingReimbursementAmount = roundExpenseMoney(awaitingReimbursementAmount + amt);
+          } else if (claim.status === "reimbursed" || claim.status === "paid") {
+            approvedCount += 1;
+            approvedAmount = roundExpenseMoney(approvedAmount + amt);
+            confirmedReimbursedCount += 1;
+            confirmedReimbursedAmount = roundExpenseMoney(confirmedReimbursedAmount + amt);
+          } else if (claim.status === "rejected") {
+            rejectedCount += 1;
+          } else if (claim.status === "returned") {
+            returnedCount += 1;
+          }
+
+          if (claim.category_id && catAgg.has(claim.category_id)) {
+            const entry = catAgg.get(claim.category_id)!;
+            entry.totalAmount = roundExpenseMoney(entry.totalAmount + amt);
+            entry.count += 1;
+          }
+
+          const dept = claim.employee?.department;
+          if (dept?.id) {
+            const existing = deptAgg.get(dept.id) ?? {
+              departmentId: dept.id,
+              departmentName: dept.name_ar || "",
+              totalAmount: 0,
+              count: 0,
+            };
+            existing.totalAmount = roundExpenseMoney(existing.totalAmount + amt);
+            existing.count += 1;
+            deptAgg.set(dept.id, existing);
+          }
+        }
+
+        return {
+          totalSubmittedAmount,
+          totalSubmittedCount: allClaims.length,
+          pendingApprovalCount,
+          approvedCount,
+          approvedAmount,
+          rejectedCount,
+          returnedCount,
+          awaitingReimbursementCount,
+          awaitingReimbursementAmount,
+          confirmedReimbursedCount,
+          confirmedReimbursedAmount,
+          categoriesBreakdown: Array.from(catAgg.values()),
+          departmentsBreakdown: Array.from(deptAgg.values()),
+        };
+      }
 
       return data as ExpenseKpis;
     },
@@ -585,7 +913,10 @@ export function useExpenseMutations() {
         p_items: params.items,
       });
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+        return validateExpenseClaimFallback(params);
+      }
       return data;
     },
     [isLive]
@@ -665,11 +996,105 @@ export function useExpenseMutations() {
       });
 
       if (error) {
-        // Rollback uploaded files if DB insert failed
-        for (const fId of uploadedFileIds) {
-          await rollbackUploadedFile({ fileId: fId }).catch(() => null);
+        if (!isMissingRpcOrTableError(error)) {
+          // Rollback uploaded files if DB insert failed
+          for (const fId of uploadedFileIds) {
+            await rollbackUploadedFile({ fileId: fId }).catch(() => null);
+          }
+          throw new Error(error.message);
         }
-        throw new Error(error.message);
+
+        try {
+          const { data: userRes, error: authErr } = await supabase.auth.getUser();
+          if (authErr || !userRes?.user?.id) {
+            throw new Error("المستخدم غير مصرح له (يرجى تسجيل الدخول)");
+          }
+          const { data: emp, error: empErr } = await (supabase as any)
+            .from("employees")
+            .select("id")
+            .eq("user_id", userRes.user.id)
+            .maybeSingle();
+          if (empErr) throw new Error(empErr.message);
+          if (!emp?.id) throw new Error("لم يتم العثور على سجل موظف مرتبط بهذا الحساب");
+
+          const validation = await validateExpenseClaimFallback({
+            employeeId: emp.id,
+            paymentMethod: params.paymentMethod,
+            items: preparedItems,
+          });
+          if (!validation.is_valid) {
+            throw new Error(`فشل التحقق من المطالبة: ${validation.errors[0] || "بيانات غير صالحة"}`);
+          }
+
+          const firstItem = preparedItems[0];
+          const claimId = crypto.randomUUID();
+          const nowDate = new Date();
+          const ym = `${nowDate.getUTCFullYear()}${String(nowDate.getUTCMonth() + 1).padStart(2, "0")}`;
+          const claimNo = `EXP-${ym}-${claimId.slice(0, 6)}`;
+          const spentAt = firstItem?.itemDate || nowDate.toISOString().slice(0, 10);
+          const merchantName = firstItem?.merchantName || "مورد متعدد";
+          const currency = firstItem?.currency || "SAR";
+
+          const { data: insertedClaim, error: insErr } = await (supabase as any)
+            .from("expense_claims")
+            .insert({
+              id: claimId,
+              employee_id: emp.id,
+              category_id: firstItem?.categoryId || null,
+              claim_no: claimNo,
+              amount: validation.total_amount,
+              currency,
+              spent_at: spentAt,
+              expense_date: spentAt,
+              merchant: merchantName,
+              merchant_name: merchantName,
+              receipt_url: firstItem?.receiptUrl || null,
+              receipt_attached: Boolean(firstItem?.receiptUrl || firstItem?.receiptFileId),
+              description: params.justification || params.title || firstItem?.description || "مصروف أعمال",
+              notes: params.title ? `${params.title}${params.projectCode ? ` | ${params.projectCode}` : ""}` : null,
+              policy_warning_triggered: validation.warnings.length > 0,
+              status: "submitted",
+            })
+            .select("id, claim_no")
+            .single();
+          if (insErr) throw new Error(insErr.message);
+
+          const { data: reqRow, error: reqErr } = await (supabase as any)
+            .from("requests")
+            .insert({
+              employee_id: emp.id,
+              type: "expense",
+              status: "pending",
+              amount: validation.total_amount,
+              start_date: spentAt,
+              end_date: spentAt,
+              reason: params.justification || params.title || merchantName,
+              reference: claimNo,
+              current_step_index: 0,
+              total_steps: 1,
+            })
+            .select("id")
+            .single();
+          if (reqErr && !isMissingRpcOrTableError(reqErr)) {
+            throw new Error(reqErr.message);
+          }
+
+          return {
+            ok: true,
+            claim_id: insertedClaim.id,
+            claim_number: insertedClaim.claim_no || claimNo,
+            amount: validation.total_amount,
+            currency,
+            converted_amount: validation.total_converted,
+            workflow_request_id: reqRow?.id ?? null,
+            warnings: validation.warnings,
+          };
+        } catch (fallbackErr: any) {
+          for (const fId of uploadedFileIds) {
+            await rollbackUploadedFile({ fileId: fId }).catch(() => null);
+          }
+          throw fallbackErr instanceof Error ? fallbackErr : new Error(String(fallbackErr));
+        }
       }
 
       return data;
@@ -701,7 +1126,47 @@ export function useExpenseMutations() {
         p_notes: params.notes || null,
         p_idempotency_key: params.idempotencyKey || null,
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        if (!params.claimIds?.length) {
+          throw new Error("يجب تحديد مطالبة واحدة على الأقل لإدراجها في دفعة الصرف");
+        }
+        const { data: claims, error: claimsErr } = await (supabase as any)
+          .from("expense_claims")
+          .select("id, employee_id, amount, status")
+          .in("id", params.claimIds);
+        if (claimsErr) throw new Error(claimsErr.message);
+
+        const eligible = (claims || []).filter((c: any) => c.status === "approved");
+        if (!eligible.length) {
+          throw new Error("لا توجد مطالبات معتمدة وجاهزة للصرف ضمن الاختيارات");
+        }
+
+        const batchNumber = `REIMB-${params.periodKey}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+        const eligibleIds = eligible.map((c: any) => c.id);
+        const { error: updErr } = await (supabase as any)
+          .from("expense_claims")
+          .update({
+            report_no: batchNumber,
+            decision_note: params.notes || null,
+          })
+          .in("id", eligibleIds);
+        if (updErr) throw new Error(updErr.message);
+
+        const totalAmount = roundExpenseMoney(
+          eligible.reduce((sum: number, c: any) => sum + Number(c.amount ?? 0), 0),
+        );
+        const distinctEmployees = new Set(eligible.map((c: any) => c.employee_id).filter(Boolean));
+        return {
+          ok: true,
+          batch_id: batchNumber,
+          batch_number: batchNumber,
+          total_amount: totalAmount,
+          total_claims_count: eligible.length,
+          total_employees_count: distinctEmployees.size,
+        };
+      }
       return data;
     },
     onSuccess: (data) => {
@@ -724,7 +1189,20 @@ export function useExpenseMutations() {
           p_notes: params.notes || null,
         }
       );
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        const claims = await findFallbackBatchClaims(params.batchId);
+        if (!claims.length) throw new Error("دفعة الصرف غير موجودة");
+
+        const { error: updErr } = await (supabase as any)
+          .from("expense_claims")
+          .update({ decision_note: params.notes || "تم اعتماد دفعة الصرف المالي" })
+          .in("id", claims.map((c: any) => c.id));
+        if (updErr) throw new Error(updErr.message);
+
+        return { ok: true, batch_id: params.batchId, status: "approved_for_payment" };
+      }
       return data;
     },
     onSuccess: () => {
@@ -743,7 +1221,41 @@ export function useExpenseMutations() {
         p_bank_reference: params.bankReference,
         p_notes: params.notes || null,
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        const claims = await findFallbackBatchClaims(params.batchId);
+        if (!claims.length) throw new Error("دفعة الصرف غير موجودة");
+
+        const totalPaid = roundExpenseMoney(
+          claims.reduce((sum: number, c: any) => sum + Number(c.amount ?? 0), 0),
+        );
+        const noteText = [
+          `مرجع الصرف البنكي: ${params.bankReference}`,
+          params.notes || null,
+        ]
+          .filter(Boolean)
+          .join(" - ");
+
+        const { error: updErr } = await (supabase as any)
+          .from("expense_claims")
+          .update({
+            status: "reimbursed",
+            decided_at: new Date().toISOString(),
+            decision_note: noteText,
+          })
+          .in("id", claims.map((c: any) => c.id));
+        if (updErr) throw new Error(updErr.message);
+
+        return {
+          ok: true,
+          batch_id: params.batchId,
+          payment_status: "confirmed_paid",
+          bank_reference: params.bankReference,
+          journal_id: null,
+          total_paid: totalPaid,
+        };
+      }
       return data;
     },
     onSuccess: (data) => {
@@ -762,7 +1274,24 @@ export function useExpenseMutations() {
         p_batch_id: params.batchId,
         p_reason: params.reason,
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        const claims = await findFallbackBatchClaims(params.batchId);
+        if (!claims.length) throw new Error("دفعة الصرف غير موجودة");
+
+        const { error: updErr } = await (supabase as any)
+          .from("expense_claims")
+          .update({
+            status: "approved",
+            report_no: null,
+            decision_note: `تم عكس الدفعة: ${params.reason}`,
+          })
+          .in("id", claims.map((c: any) => c.id));
+        if (updErr) throw new Error(updErr.message);
+
+        return { ok: true, batch_id: params.batchId, status: "reversed" };
+      }
       return data;
     },
     onSuccess: () => {
@@ -784,7 +1313,65 @@ export function useExpenseMutations() {
           p_payroll_run_id: params.payrollRunId,
         }
       );
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        const { data: run, error: runErr } = await (supabase as any)
+          .from("payroll_runs")
+          .select("id, status")
+          .eq("id", params.payrollRunId)
+          .maybeSingle();
+        if (runErr) throw new Error(runErr.message);
+        if (!run) throw new Error("مسير الرواتب المحدد غير موجود");
+        if (run.status === "paid") {
+          throw new Error("لا يمكن ترحيل تعويضات لمسير رواتب تم صرفه بالفعل وإغلاقه");
+        }
+
+        const claims = await findFallbackBatchClaims(params.batchId);
+        if (!claims.length) throw new Error("دفعة المصروفات غير موجودة");
+
+        for (const claim of claims) {
+          if (claim.employee_id) {
+            const { data: detail, error: detReadErr } = await (supabase as any)
+              .from("payroll_details")
+              .select("id, bonus_amount, gross_salary, net_salary")
+              .eq("payroll_run_id", params.payrollRunId)
+              .eq("employee_id", claim.employee_id)
+              .maybeSingle();
+            if (detReadErr) throw new Error(detReadErr.message);
+
+            if (detail?.id) {
+              const claimAmt = roundExpenseMoney(Number(claim.amount ?? 0));
+              const { error: detUpdErr } = await (supabase as any)
+                .from("payroll_details")
+                .update({
+                  bonus_amount: roundExpenseMoney(Number(detail.bonus_amount ?? 0) + claimAmt),
+                  gross_salary: roundExpenseMoney(Number(detail.gross_salary ?? 0) + claimAmt),
+                  net_salary: roundExpenseMoney(Number(detail.net_salary ?? 0) + claimAmt),
+                })
+                .eq("id", detail.id);
+              if (detUpdErr) throw new Error(detUpdErr.message);
+            }
+          }
+        }
+
+        const { error: claimUpdErr } = await (supabase as any)
+          .from("expense_claims")
+          .update({
+            status: "reimbursed",
+            decided_at: new Date().toISOString(),
+            decision_note: `تم الترحيل لمسير الرواتب: ${params.payrollRunId}`,
+          })
+          .in("id", claims.map((c: any) => c.id));
+        if (claimUpdErr) throw new Error(claimUpdErr.message);
+
+        return {
+          ok: true,
+          batch_id: params.batchId,
+          payroll_run_id: params.payrollRunId,
+          transferred_count: claims.length,
+        };
+      }
       return data;
     },
     onSuccess: (data) => {
@@ -810,7 +1397,56 @@ export function useExpenseMutations() {
         p_justification: params.justification || null,
         p_note: params.note || null,
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        const { data: claim, error: claimReadErr } = await (supabase as any)
+          .from("expense_claims")
+          .select("id, employee_id, status, category_id, merchant_name, spent_at, receipt_url, description")
+          .eq("id", params.claimId)
+          .maybeSingle();
+        if (claimReadErr) throw new Error(claimReadErr.message);
+        if (!claim) throw new Error("المطالبة غير موجودة");
+        if (claim.status !== "returned") {
+          throw new Error(
+            `لا يمكن إعادة تقديم مطالبة إلا إذا كانت معادة للموظف للتعديل (حالتها: ${claim.status})`,
+          );
+        }
+
+        const items = Array.isArray(params.items) ? params.items : [];
+        if (items.length === 0) {
+          throw new Error("يجب أن تحتوي المطالبة على بند مصروفات واحد على الأقل");
+        }
+        const totalAmount = roundExpenseMoney(
+          items.reduce((sum: number, item: any) => sum + Number(item.amount ?? 0), 0),
+        );
+        const first = items[0];
+
+        const { error: updErr } = await (supabase as any)
+          .from("expense_claims")
+          .update({
+            amount: totalAmount,
+            category_id: first?.categoryId ?? claim.category_id,
+            merchant_name: first?.merchantName ?? claim.merchant_name,
+            merchant: first?.merchantName ?? claim.merchant_name,
+            spent_at: first?.itemDate ?? claim.spent_at,
+            expense_date: first?.itemDate ?? claim.spent_at,
+            receipt_url: first?.receiptUrl ?? claim.receipt_url,
+            receipt_attached: Boolean(first?.receiptUrl ?? claim.receipt_url),
+            description: params.justification || first?.description || claim.description,
+            decision_note: params.note || null,
+            status: "submitted",
+          })
+          .eq("id", params.claimId);
+        if (updErr) throw new Error(updErr.message);
+
+        return {
+          ok: true,
+          claim_id: params.claimId,
+          version: 2,
+          amount: totalAmount,
+        };
+      }
       return data;
     },
     onSuccess: () => {

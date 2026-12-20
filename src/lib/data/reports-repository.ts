@@ -1945,6 +1945,120 @@ export const REPORT_SEMANTIC_DOMAINS: readonly SemanticDomain[] = [
 // 5. SERVER FETCHERS & COMPUTATION LOGIC
 // ============================================================================
 
+function isMissingRpcOrTableError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const err = error as { code?: string; message?: string; details?: string; hint?: string };
+  const code = String(err.code ?? "").toUpperCase();
+  if (code === "42501" || code === "22023") {
+    return false;
+  }
+  if (code === "PGRST202" || code === "42883" || code === "PGRST205" || code === "42P01") {
+    return true;
+  }
+  const msg = `${err.message ?? ""} ${err.details ?? ""} ${err.hint ?? ""}`;
+  return /could not find the (function|table)|schema cache|(function|relation) .* does not exist/i.test(msg);
+}
+
+function isMissingColumnError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const err = error as { code?: string; message?: string; details?: string; hint?: string };
+  const code = String(err.code ?? "").toUpperCase();
+  if (code === "42501" || code === "22023") {
+    return false;
+  }
+  if (code === "PGRST204" || code === "42703") {
+    return true;
+  }
+  const msg = `${err.message ?? ""} ${err.details ?? ""} ${err.hint ?? ""}`;
+  return /could not find.*column|column .* does not exist/i.test(msg);
+}
+
+function computeNitaqatBand(saudizationRate: number): ExecutiveKpis["nitaqatBand"] {
+  if (saudizationRate >= 40) return "platinum";
+  if (saudizationRate >= 30) return "high_green";
+  if (saudizationRate >= 20) return "mid_green";
+  if (saudizationRate >= 10) return "low_green";
+  return "red";
+}
+
+function isSaudiNationality(nationality?: string | null): boolean {
+  const normalized = String(nationality ?? "").trim().toUpperCase();
+  return (
+    normalized === "SA" ||
+    normalized === "SAU" ||
+    normalized === "SAUDI" ||
+    normalized === "SAUDI ARABIA" ||
+    normalized === "سعودي" ||
+    normalized === "سعودية" ||
+    normalized === "المملكة العربية السعودية"
+  );
+}
+
+function readLocalJson<T>(key: string, fallback: T): T {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return fallback;
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeLocalJson<T>(key: string, value: T): void {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota or SSR errors
+  }
+}
+
+async function safeSelectBaselineRows<T = Record<string, any>>(
+  table: string,
+  configure: (q: any) => any,
+): Promise<T[]> {
+  const query = configure((supabase as any).from(table).select("*"));
+  const { data, error } = await query;
+  if (error) {
+    if (isMissingRpcOrTableError(error) || isMissingColumnError(error)) {
+      return [];
+    }
+    throw error;
+  }
+  return Array.isArray(data) ? (data as T[]) : [];
+}
+
+function sortAndPaginateRows<T extends Record<string, unknown>>(
+  rows: T[],
+  sort: ReportSortState,
+  page: number,
+  pageSize: number,
+): { pageRows: T[]; totalCount: number; totalPages: number } {
+  const col = sort?.column || "created_at";
+  const dir = sort?.direction === "asc" ? 1 : -1;
+  const sorted = [...rows].sort((a, b) => {
+    const va = a[col];
+    const vb = b[col];
+    if (va == null && vb == null) return 0;
+    if (va == null) return 1;
+    if (vb == null) return -1;
+    if (typeof va === "number" && typeof vb === "number") {
+      return (va - vb) * dir;
+    }
+    return String(va).localeCompare(String(vb), undefined, { numeric: true }) * dir;
+  });
+
+  const totalCount = sorted.length;
+  const totalPages = totalCount > 0 ? Math.ceil(totalCount / pageSize) : 0;
+  const offset = (page - 1) * pageSize;
+  return {
+    pageRows: sorted.slice(offset, offset + pageSize),
+    totalCount,
+    totalPages,
+  };
+}
+
 export async function fetchExecutiveKpisServer(
   companyId: string,
   startDate?: string,
@@ -1953,94 +2067,268 @@ export async function fetchExecutiveKpisServer(
   const start = startDate || new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
   const end = endDate || new Date().toISOString().split("T")[0];
 
-  try {
-    const { data, error } = await supabase.rpc("get_executive_kpis" as any, {
-      p_company_id: companyId,
-      p_start_date: start,
-      p_end_date: end,
-    });
+  const { data, error } = await supabase.rpc("get_executive_kpis" as any, {
+    p_company_id: companyId,
+    p_start_date: start,
+    p_end_date: end,
+  });
 
-    if (error) {
-      throw error;
-    }
-
-    if (data && typeof data === "object") {
-      const d = data as Record<string, unknown>;
-      return {
-        companyId: (d.company_id as string) || companyId,
-        startDate: (d.start_date as string) || start,
-        endDate: (d.end_date as string) || end,
-        totalHeadcount: Number(d.total_headcount || 0),
-        activeEmployees: Number(d.active_employees || 0),
-        saudiCount: Number(d.saudi_count || 0),
-        expatCount: Number(d.expat_count || 0),
-        saudizationRate: Number(d.saudization_rate || 0),
-        nitaqatBand: (d.nitaqat_band as ExecutiveKpis["nitaqatBand"]) || "platinum",
-        newHires: Number(d.new_hires || 0),
-        turnoverCount: Number(d.turnover_count || 0),
-        turnoverRate: Number(d.turnover_rate || 0),
-        attendanceRate: Number(d.attendance_rate || 100),
-        absenceCount: Number(d.absence_count || 0),
-        absenceRate: Number(d.absence_rate || 0),
-        latenessCount: Number(d.lateness_count || 0),
-        overtimeHours: Number(d.overtime_hours || 0),
-        leaveUtilizationDays: Number(d.leave_utilization_days || 0),
-        payrollCost: Number(d.payroll_cost || 0),
-        averageEmployeeCost: Number(d.average_employee_cost || 0),
-        openPositions: Number(d.open_positions || 0),
-        openVacancies: Number(d.open_vacancies || 0),
-        recruitmentCandidates: Number(d.recruitment_candidates || 0),
-        offersCount: Number(d.offers_count || 0),
-        hiresCount: Number(d.hires_count || 0),
-        timeToFillDays: Number(d.time_to_fill_days || 0),
-        performanceReviewCompletion: Number(d.performance_review_completion || 0),
-        averageRating: Number(d.average_rating || 0),
-        workforcePlanVariance: Number(d.workforce_plan_variance || 0),
-        expenseCost: Number(d.expense_cost || 0),
-        outstandingAssets: Number(d.outstanding_assets || 0),
-        expiringDocuments: Number(d.expiring_documents || 0),
-        pendingApprovals: Number(d.pending_approvals || 0),
-        generatedAt: (d.generated_at as string) || new Date().toISOString(),
-      };
-    }
-  } catch (err) {
-    console.warn("get_executive_kpis_atomic error, returning zeroed KPIs:", err);
+  if (!error && data && typeof data === "object") {
+    const d = data as Record<string, unknown>;
+    const saudizationRate = Number(d.saudization_rate ?? 0);
+    return {
+      companyId: (d.company_id as string) || companyId,
+      startDate: (d.start_date as string) || start,
+      endDate: (d.end_date as string) || end,
+      totalHeadcount: Number(d.total_headcount ?? 0),
+      activeEmployees: Number(d.active_employees ?? 0),
+      saudiCount: Number(d.saudi_count ?? 0),
+      expatCount: Number(d.expat_count ?? 0),
+      saudizationRate,
+      nitaqatBand: (d.nitaqat_band as ExecutiveKpis["nitaqatBand"]) || computeNitaqatBand(saudizationRate),
+      newHires: Number(d.new_hires ?? 0),
+      turnoverCount: Number(d.turnover_count ?? 0),
+      turnoverRate: Number(d.turnover_rate ?? 0),
+      attendanceRate: Number(d.attendance_rate ?? 0),
+      absenceCount: Number(d.absence_count ?? 0),
+      absenceRate: Number(d.absence_rate ?? 0),
+      latenessCount: Number(d.lateness_count ?? 0),
+      overtimeHours: Number(d.overtime_hours ?? 0),
+      leaveUtilizationDays: Number(d.leave_utilization_days ?? 0),
+      payrollCost: Number(d.payroll_cost ?? 0),
+      averageEmployeeCost: Number(d.average_employee_cost ?? 0),
+      openPositions: Number(d.open_positions ?? 0),
+      openVacancies: Number(d.open_vacancies ?? 0),
+      recruitmentCandidates: Number(d.recruitment_candidates ?? 0),
+      offersCount: Number(d.offers_count ?? 0),
+      hiresCount: Number(d.hires_count ?? 0),
+      timeToFillDays: Number(d.time_to_fill_days ?? 0),
+      performanceReviewCompletion: Number(d.performance_review_completion ?? 0),
+      averageRating: Number(d.average_rating ?? 0),
+      workforcePlanVariance: Number(d.workforce_plan_variance ?? 0),
+      expenseCost: Number(d.expense_cost ?? 0),
+      outstandingAssets: Number(d.outstanding_assets ?? 0),
+      expiringDocuments: Number(d.expiring_documents ?? 0),
+      pendingApprovals: Number(d.pending_approvals ?? 0),
+      generatedAt: (d.generated_at as string) || new Date().toISOString(),
+    };
   }
+
+  if (error && !isMissingRpcOrTableError(error)) {
+    throw error;
+  }
+
+  // Guarded PGRST202/PGRST205 fallback: compute real live aggregates from baseline tables
+  const { data: empRows, error: empErr } = await (supabase as any)
+    .from("employees")
+    .select("id, department_id, status, nationality, hire_date, exit_date, updated_at")
+    .eq("company_id", companyId);
+  if (empErr && !isMissingRpcOrTableError(empErr)) {
+    throw empErr;
+  }
+  const employees: Record<string, any>[] = Array.isArray(empRows) ? empRows : [];
+  const empIds = employees.map((e) => String(e.id));
+
+  const departments = await safeSelectBaselineRows("departments", (q) => q.eq("company_id", companyId));
+  const deptIds = new Set(departments.map((d) => String(d.id)));
+
+  const nonTerminated = employees.filter((e) => e.status !== "terminated");
+  const activeEmps = employees.filter((e) => e.status === "active");
+  const totalHeadcount = nonTerminated.length;
+  const activeEmployees = activeEmps.length;
+  const saudiCount = activeEmps.filter((e) => isSaudiNationality(e.nationality)).length;
+  const expatCount = activeEmployees - saudiCount;
+  const saudizationRate =
+    activeEmployees > 0 ? Number(((saudiCount / activeEmployees) * 100).toFixed(2)) : 0;
+  const nitaqatBand = computeNitaqatBand(saudizationRate);
+
+  const newHires = employees.filter(
+    (e) => e.hire_date && String(e.hire_date) >= start && String(e.hire_date) <= end,
+  ).length;
+  const turnoverCount = employees.filter((e) => {
+    if (e.status !== "terminated") return false;
+    const refDate = String(e.exit_date || e.updated_at || "").slice(0, 10);
+    return refDate ? refDate >= start && refDate <= end : true;
+  }).length;
+  const turnoverRate =
+    totalHeadcount > 0 ? Number(((turnoverCount / totalHeadcount) * 100).toFixed(2)) : 0;
+
+  let attendanceRows: Record<string, any>[] = [];
+  let requestRows: Record<string, any>[] = [];
+  let expenseRows: Record<string, any>[] = [];
+  let docRows: Record<string, any>[] = [];
+
+  if (empIds.length > 0) {
+    attendanceRows = await safeSelectBaselineRows("attendance_records", (q) =>
+      q.in("employee_id", empIds).gte("work_date", start).lte("work_date", end),
+    );
+    requestRows = await safeSelectBaselineRows("requests", (q) => q.in("employee_id", empIds));
+    expenseRows = await safeSelectBaselineRows("expense_claims", (q) =>
+      q.in("employee_id", empIds).eq("status", "approved"),
+    );
+    docRows = await safeSelectBaselineRows("employee_documents", (q) =>
+      q.in("employee_id", empIds),
+    );
+  }
+
+  const totalAtt = attendanceRows.length;
+  const presentAtt = attendanceRows.filter(
+    (a) => a.status === "present" || a.status === "late" || Boolean(a.check_in),
+  ).length;
+  const absenceCount = attendanceRows.filter((a) => a.status === "absent").length;
+  const latenessCount = attendanceRows.filter(
+    (a) => a.status === "late" || Number(a.late_minutes ?? 0) > 0,
+  ).length;
+  const overtimeHours = Number(
+    attendanceRows
+      .reduce((sum, a) => {
+        const otMins = Number(a.overtime_minutes ?? 0);
+        if (otMins > 0) return sum + otMins / 60;
+        return sum + Math.max(0, Number(a.worked_hours ?? 0) - 8);
+      }, 0)
+      .toFixed(2),
+  );
+  const attendanceRate = totalAtt > 0 ? Number(((presentAtt / totalAtt) * 100).toFixed(2)) : 0;
+  const absenceRate = totalAtt > 0 ? Number(((absenceCount / totalAtt) * 100).toFixed(2)) : 0;
+
+  const leaveUtilizationDays = requestRows
+    .filter((r) => {
+      if (r.type !== "leave" || r.status !== "approved") return false;
+      if (r.start_date && r.end_date) {
+        return String(r.start_date) <= end && String(r.end_date) >= start;
+      }
+      return true;
+    })
+    .reduce((sum, r) => sum + Number(r.days ?? 0), 0);
+
+  const pendingApprovals = requestRows.filter(
+    (r) => r.status === "pending" || r.status === "submitted" || r.status === "pending_approval",
+  ).length;
+
+  const payrollRuns = await safeSelectBaselineRows("payroll_runs", (q) =>
+    q.eq("company_id", companyId).in("status", ["locked", "approved", "paid"]),
+  );
+  const payrollCost = Number(
+    payrollRuns
+      .reduce(
+        (sum, pr) => sum + Number(pr.total_net_salary ?? 0) + Number(pr.total_employer_gosi ?? 0),
+        0,
+      )
+      .toFixed(2),
+  );
+  const averageEmployeeCost =
+    activeEmployees > 0 && payrollCost > 0
+      ? Number((payrollCost / activeEmployees).toFixed(2))
+      : 0;
+
+  const expenseCost = Number(
+    expenseRows
+      .filter((e) => {
+        const spent = String(e.spent_at || e.expense_date || "").slice(0, 10);
+        return !spent || (spent >= start && spent <= end);
+      })
+      .reduce((sum, e) => sum + Number(e.amount ?? 0), 0)
+      .toFixed(2),
+  );
+
+  // Recruitment & assets/docs baseline reads (company-scoped where possible)
+  const jobRows = await safeSelectBaselineRows("job_openings", (q) => q);
+  const scopedJobs =
+    deptIds.size > 0
+      ? jobRows.filter((j) => !j.department_id || deptIds.has(String(j.department_id)))
+      : jobRows;
+  const openJobRows = scopedJobs.filter(
+    (j) => j.status === "open" || j.status === "published" || j.published_status === "published",
+  );
+  const openPositions = openJobRows.length;
+  const openVacancies = openJobRows.reduce(
+    (sum, j) => sum + Math.max(0, Number(j.openings_count ?? j.headcount ?? 1) - Number(j.filled_count ?? 0)),
+    0,
+  );
+
+  const candRows = await safeSelectBaselineRows("candidates", (q) => q);
+  const scopedJobIds = new Set(scopedJobs.map((j) => String(j.id)));
+  const scopedCands =
+    scopedJobIds.size > 0
+      ? candRows.filter((c) => !c.job_id || scopedJobIds.has(String(c.job_id)))
+      : candRows;
+  const recruitmentCandidates = scopedCands.filter(
+    (c) => c.stage !== "rejected" && c.stage !== "hired",
+  ).length;
+  const hiresCount = scopedCands.filter((c) => c.stage === "hired").length;
+
+  const offerRows = await safeSelectBaselineRows("job_offers", (q) => q);
+  const scopedCandIds = new Set(scopedCands.map((c) => String(c.id)));
+  const offersCount =
+    scopedCandIds.size > 0
+      ? offerRows.filter((o) => scopedCandIds.has(String(o.candidate_id))).length
+      : offerRows.length;
+
+  const assetRows = await safeSelectBaselineRows("hardware_assets", (q) =>
+    q.eq("status", "assigned"),
+  );
+  const empIdSet = new Set(empIds);
+  const outstandingAssets =
+    empIdSet.size > 0
+      ? assetRows.filter(
+          (a) =>
+            !a.assigned_to_employee_id ||
+            empIdSet.has(String(a.assigned_to_employee_id)),
+        ).length
+      : 0;
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const in60DaysIso = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const expiringDocuments = docRows.filter((doc) => {
+    const exp = String(doc.expiry_date || doc.expires_at || "").slice(0, 10);
+    return exp !== "" && exp >= todayIso && exp <= in60DaysIso;
+  }).length;
+
+  const planRows = await safeSelectBaselineRows("workforce_plans", (q) => q);
+  const scopedPlans =
+    deptIds.size > 0
+      ? planRows.filter((p) => !p.department_id || deptIds.has(String(p.department_id)))
+      : planRows;
+  const plannedTarget = scopedPlans.reduce((sum, p) => sum + Number(p.target_headcount ?? 0), 0);
+  const workforcePlanVariance =
+    plannedTarget > 0
+      ? Number((((totalHeadcount - plannedTarget) / plannedTarget) * 100).toFixed(2))
+      : 0;
 
   return {
     companyId,
     startDate: start,
     endDate: end,
-    totalHeadcount: 0,
-    activeEmployees: 0,
-    saudiCount: 0,
-    expatCount: 0,
-    saudizationRate: 0,
-    nitaqatBand: "high_green",
-    newHires: 0,
-    turnoverCount: 0,
-    turnoverRate: 0,
-    attendanceRate: 100,
-    absenceCount: 0,
-    absenceRate: 0,
-    latenessCount: 0,
-    overtimeHours: 0,
-    leaveUtilizationDays: 0,
-    payrollCost: 0,
-    averageEmployeeCost: 0,
-    openPositions: 0,
-    openVacancies: 0,
-    recruitmentCandidates: 0,
-    offersCount: 0,
-    hiresCount: 0,
+    totalHeadcount,
+    activeEmployees,
+    saudiCount,
+    expatCount,
+    saudizationRate,
+    nitaqatBand,
+    newHires,
+    turnoverCount,
+    turnoverRate,
+    attendanceRate,
+    absenceCount,
+    absenceRate,
+    latenessCount,
+    overtimeHours,
+    leaveUtilizationDays,
+    payrollCost,
+    averageEmployeeCost,
+    openPositions,
+    openVacancies,
+    recruitmentCandidates,
+    offersCount,
+    hiresCount,
     timeToFillDays: 0,
     performanceReviewCompletion: 0,
     averageRating: 0,
-    workforcePlanVariance: 0,
-    expenseCost: 0,
-    outstandingAssets: 0,
-    expiringDocuments: 0,
-    pendingApprovals: 0,
+    workforcePlanVariance,
+    expenseCost,
+    outstandingAssets,
+    expiringDocuments,
+    pendingApprovals,
     generatedAt: new Date().toISOString(),
   };
 }
@@ -2056,47 +2344,368 @@ export async function fetchReportDataServer(
   const page = Math.max(1, pagination.page || 1);
   const pageSize = Math.max(1, Math.min(1000, pagination.pageSize || 25));
 
-  try {
-    const { data, error } = await supabase.rpc("query_report_data_atomic" as any, {
-      p_report_code: reportCode,
-      p_company_id: companyId,
-      p_filters: filters,
-      p_page: page,
-      p_page_size: pageSize,
-      p_sort_col: sort.column || "created_at",
-      p_sort_dir: sort.direction || "desc",
-      p_can_view_sensitive: canViewSensitive,
-    });
+  const { data, error } = await supabase.rpc("query_report_data_atomic" as any, {
+    p_report_code: reportCode,
+    p_company_id: companyId,
+    p_filters: filters,
+    p_page: page,
+    p_page_size: pageSize,
+    p_sort_col: sort.column || "created_at",
+    p_sort_dir: sort.direction || "desc",
+    p_can_view_sensitive: canViewSensitive,
+  });
 
-    if (error) {
-      throw error;
-    }
-
-    if (data && typeof data === "object") {
-      const resp = data as Record<string, unknown>;
-      return {
-        reportCode: (resp.report_code as string) || reportCode,
-        companyId: (resp.company_id as string) || companyId,
-        page: Number(resp.page || page),
-        pageSize: Number(resp.page_size || pageSize),
-        totalCount: Number(resp.total_count || 0),
-        totalPages: Number(resp.total_pages || 0),
-        data: Array.isArray(resp.data) ? (resp.data as Record<string, unknown>[]) : [],
-        sensitiveDataMasked: Boolean(resp.sensitive_data_masked),
-      };
-    }
-  } catch (err) {
-    console.warn("query_report_data_atomic error:", err);
+  if (!error && data && typeof data === "object") {
+    const resp = data as Record<string, unknown>;
+    return {
+      reportCode: (resp.report_code as string) || reportCode,
+      companyId: (resp.company_id as string) || companyId,
+      page: Number(resp.page || page),
+      pageSize: Number(resp.page_size || pageSize),
+      totalCount: Number(resp.total_count || 0),
+      totalPages: Number(resp.total_pages || 0),
+      data: Array.isArray(resp.data) ? (resp.data as Record<string, unknown>[]) : [],
+      sensitiveDataMasked: Boolean(resp.sensitive_data_masked),
+    };
   }
 
+  if (error && !isMissingRpcOrTableError(error)) {
+    throw error;
+  }
+
+  // Guarded PGRST202/PGRST205 fallback: query live baseline tables based on report type
+  const deptIdFilter =
+    filters?.departmentId && filters.departmentId !== "all" ? String(filters.departmentId) : null;
+  const statusFilter =
+    filters?.status && filters.status !== "all" ? String(filters.status) : null;
+  const startFilter = filters?.startDate ? String(filters.startDate) : null;
+  const endFilter = filters?.endDate ? String(filters.endDate) : null;
+  const searchTerm = filters?.search ? String(filters.search).trim().toLowerCase() : "";
+
+  const employees = await safeSelectBaselineRows("employees", (q) => q.eq("company_id", companyId));
+  const departments = await safeSelectBaselineRows("departments", (q) => q.eq("company_id", companyId));
+  const deptMap = new Map<string, string>(
+    departments.map((d) => [String(d.id), String(d.name_ar || d.name || d.name_en || "عام")]),
+  );
+  const empMap = new Map<string, Record<string, any>>(employees.map((e) => [String(e.id), e]));
+  const empIds = employees.map((e) => String(e.id));
+
+  const formatEmpName = (e?: Record<string, any> | null): string => {
+    if (!e) return "—";
+    const ar = [e.first_name_ar, e.last_name_ar].filter(Boolean).join(" ").trim();
+    return ar || String(e.full_name || "—");
+  };
+
+  let mappedRows: Record<string, unknown>[] = [];
+  const code = String(reportCode || "").toUpperCase();
+
+  if (code.startsWith("EMP_") || code === "MISSING_STATUTORY_IDS") {
+    mappedRows = employees
+      .filter((e) => {
+        if (deptIdFilter && String(e.department_id) !== deptIdFilter) return false;
+        if (statusFilter && String(e.status) !== statusFilter) return false;
+        if (searchTerm) {
+          const hay = `${e.employee_no ?? ""} ${formatEmpName(e)} ${e.email ?? ""}`.toLowerCase();
+          if (!hay.includes(searchTerm)) return false;
+        }
+        return true;
+      })
+      .map((e) => ({
+        id: e.id,
+        employee_no: e.employee_no,
+        full_name_ar: formatEmpName(e),
+        full_name_en: [e.first_name_en, e.last_name_en].filter(Boolean).join(" ").trim(),
+        email: e.email || e.work_email || "",
+        job_title_ar: e.job_title_ar || e.job_title || e.position_title || "",
+        department_name_ar: deptMap.get(String(e.department_id)) || "عام",
+        status: e.status,
+        hire_date: e.hire_date,
+        nationality: e.nationality,
+        contract_type: e.contract_type,
+        national_id_or_iqama: canViewSensitive ? e.national_id_or_iqama : "********",
+        basic_salary: canViewSensitive ? Number(e.basic_salary ?? 0) : null,
+        total_salary: canViewSensitive ? Number(e.total_salary ?? e.basic_salary ?? 0) : null,
+        created_at: e.created_at,
+      }));
+  } else if (code.startsWith("ATT_")) {
+    const attRows =
+      empIds.length > 0
+        ? await safeSelectBaselineRows("attendance_records", (q) => q.in("employee_id", empIds))
+        : [];
+    mappedRows = attRows
+      .filter((a) => {
+        const emp = empMap.get(String(a.employee_id));
+        if (!emp) return false;
+        if (deptIdFilter && String(emp.department_id) !== deptIdFilter) return false;
+        if (startFilter && String(a.work_date) < startFilter) return false;
+        if (endFilter && String(a.work_date) > endFilter) return false;
+        if (code === "ATT_LATENESS" && !(a.status === "late" || Number(a.late_minutes ?? 0) > 0)) {
+          return false;
+        } else if (code === "ATT_ABSENCE" && a.status !== "absent") {
+          return false;
+        } else if (
+          code === "ATT_OVERTIME" &&
+          !(Number(a.overtime_minutes ?? 0) > 0 || Number(a.worked_hours ?? 0) > 8)
+        ) {
+          return false;
+        } else if (
+          !["ATT_LATENESS", "ATT_ABSENCE", "ATT_OVERTIME"].includes(code) &&
+          statusFilter &&
+          String(a.status) !== statusFilter
+        ) {
+          return false;
+        }
+        if (searchTerm) {
+          const hay = `${emp.employee_no ?? ""} ${formatEmpName(emp)}`.toLowerCase();
+          if (!hay.includes(searchTerm)) return false;
+        }
+        return true;
+      })
+      .map((a) => {
+        const emp = empMap.get(String(a.employee_id));
+        const workedHours = Number(a.worked_hours ?? 0);
+        const overtimeHours =
+          Number(a.overtime_minutes ?? 0) > 0
+            ? Number((Number(a.overtime_minutes) / 60).toFixed(2))
+            : Math.max(0, Number((workedHours - 8).toFixed(2)));
+        return {
+          id: a.id,
+          work_date: a.work_date,
+          employee_no: emp?.employee_no ?? "",
+          employee_name_ar: formatEmpName(emp),
+          department_name_ar: deptMap.get(String(emp?.department_id)) || "العمليات",
+          check_in: a.check_in ?? null,
+          check_out: a.check_out ?? null,
+          worked_hours: workedHours,
+          status: a.status,
+          overtime_hours: overtimeHours,
+          note: a.note ?? null,
+          created_at: a.created_at,
+        };
+      });
+  } else if (
+    code.startsWith("PAY_") ||
+    code === "SOCIAL_INSURANCE_REGISTER" ||
+    code === "MULTI_COUNTRY_PAYROLL_COMPARISON" ||
+    code === "EOS_LIABILITY_BY_COUNTRY"
+  ) {
+    const runs = await safeSelectBaselineRows("payroll_runs", (q) => q.eq("company_id", companyId));
+    const runMap = new Map<string, Record<string, any>>(runs.map((r) => [String(r.id), r]));
+    const runIds = runs.map((r) => String(r.id));
+    const details =
+      runIds.length > 0
+        ? await safeSelectBaselineRows("payroll_details", (q) => q.in("payroll_run_id", runIds))
+        : [];
+    mappedRows = details
+      .filter((pd) => {
+        const emp = empMap.get(String(pd.employee_id));
+        if (deptIdFilter && String(emp?.department_id) !== deptIdFilter) return false;
+        if (searchTerm) {
+          const hay = `${emp?.employee_no ?? ""} ${formatEmpName(emp)}`.toLowerCase();
+          if (!hay.includes(searchTerm)) return false;
+        }
+        return true;
+      })
+      .map((pd) => {
+        const run = runMap.get(String(pd.payroll_run_id));
+        const emp = empMap.get(String(pd.employee_id));
+        return {
+          id: pd.id,
+          period_year: run?.period_year ?? null,
+          period_month: run?.period_month ?? null,
+          employee_no: emp?.employee_no ?? "",
+          employee_name_ar: formatEmpName(emp),
+          department_name_ar: deptMap.get(String(emp?.department_id)) || "عام",
+          is_saudi: isSaudiNationality(emp?.nationality),
+          iban: canViewSensitive ? emp?.iban ?? "" : "SA******************",
+          basic_salary: canViewSensitive ? Number(pd.basic_salary ?? 0) : null,
+          housing_allowance: canViewSensitive ? Number(pd.housing_allowance ?? 0) : null,
+          transport_allowance: canViewSensitive ? Number(pd.transport_allowance ?? 0) : null,
+          other_allowances: canViewSensitive ? Number(pd.other_allowances ?? 0) : null,
+          overtime_amount: canViewSensitive ? Number(pd.overtime_amount ?? 0) : null,
+          gross_salary: canViewSensitive ? Number(pd.gross_salary ?? 0) : null,
+          statutory_employee: canViewSensitive ? Number(pd.gosi_employee ?? 0) : null,
+          statutory_employer: canViewSensitive ? Number(pd.gosi_employer ?? 0) : null,
+          total_deductions: canViewSensitive ? Number(pd.total_deductions ?? 0) : null,
+          net_salary: canViewSensitive ? Number(pd.net_salary ?? 0) : null,
+          status: run?.status ?? "draft",
+          created_at: pd.created_at,
+        };
+      });
+  } else if (code.startsWith("LEV_") || code.startsWith("WKF_") || code === "STATUTORY_OVERRIDE_AUDIT") {
+    const reqRows =
+      empIds.length > 0
+        ? await safeSelectBaselineRows("requests", (q) => q.in("employee_id", empIds))
+        : [];
+    mappedRows = reqRows
+      .filter((r) => {
+        if (code.startsWith("LEV_") && r.type !== "leave") return false;
+        const emp = empMap.get(String(r.employee_id));
+        if (deptIdFilter && String(emp?.department_id) !== deptIdFilter) return false;
+        if (statusFilter && String(r.status) !== statusFilter) return false;
+        if (startFilter && r.start_date && String(r.start_date) < startFilter) return false;
+        if (endFilter && r.end_date && String(r.end_date) > endFilter) return false;
+        if (searchTerm) {
+          const hay = `${r.reference ?? ""} ${emp?.employee_no ?? ""} ${formatEmpName(emp)}`.toLowerCase();
+          if (!hay.includes(searchTerm)) return false;
+        }
+        return true;
+      })
+      .map((r) => {
+        const emp = empMap.get(String(r.employee_id));
+        return {
+          id: r.id,
+          reference: r.reference,
+          type: r.type,
+          employee_no: emp?.employee_no ?? "",
+          employee_name_ar: formatEmpName(emp),
+          department_name_ar: deptMap.get(String(emp?.department_id)) || "عام",
+          start_date: r.start_date,
+          end_date: r.end_date,
+          days: r.days,
+          reason: r.reason,
+          status: r.status,
+          created_at: r.created_at,
+        };
+      });
+  } else if (code.startsWith("EXP_")) {
+    const expRows =
+      empIds.length > 0
+        ? await safeSelectBaselineRows("expense_claims", (q) => q.in("employee_id", empIds))
+        : [];
+    mappedRows = expRows
+      .filter((c) => {
+        if (statusFilter && String(c.status) !== statusFilter) return false;
+        const spent = String(c.spent_at || c.expense_date || "").slice(0, 10);
+        if (startFilter && spent && spent < startFilter) return false;
+        if (endFilter && spent && spent > endFilter) return false;
+        if (searchTerm) {
+          const hay = `${c.claim_no ?? ""} ${c.merchant_name ?? c.merchant ?? ""}`.toLowerCase();
+          if (!hay.includes(searchTerm)) return false;
+        }
+        return true;
+      })
+      .map((c) => {
+        const emp = empMap.get(String(c.employee_id));
+        return {
+          id: c.id,
+          claim_number: c.claim_no || c.id,
+          employee_no: emp?.employee_no ?? "",
+          employee_name_ar: formatEmpName(emp),
+          merchant_name: c.merchant_name || c.merchant || "",
+          amount: Number(c.amount ?? 0),
+          total_amount: Number(c.amount ?? 0),
+          currency: c.currency || "SAR",
+          spent_at: c.spent_at || c.expense_date || null,
+          status: c.status,
+          description: c.description || "",
+          created_at: c.created_at,
+        };
+      });
+  } else if (code.startsWith("ASS_")) {
+    const assetRows = await safeSelectBaselineRows("hardware_assets", (q) => q);
+    mappedRows = assetRows
+      .filter((a) => {
+        if (statusFilter && String(a.status) !== statusFilter) return false;
+        if (searchTerm) {
+          const hay = `${a.asset_tag ?? ""} ${a.name_ar ?? a.name ?? ""} ${a.serial_number ?? ""}`.toLowerCase();
+          if (!hay.includes(searchTerm)) return false;
+        }
+        return true;
+      })
+      .map((a) => {
+        const emp = a.assigned_to_employee_id ? empMap.get(String(a.assigned_to_employee_id)) : null;
+        return {
+          id: a.id,
+          asset_tag: a.asset_tag,
+          name_ar: a.name_ar || a.name || "",
+          serial_number: a.serial_number,
+          category: a.category,
+          assigned_employee_name_ar: emp ? formatEmpName(emp) : a.assigned_to || "—",
+          status: a.status,
+          created_at: a.created_at,
+        };
+      });
+  } else if (code.startsWith("DOC_") || code === "EXPIRING_RESIDENCY_WORK_PERMITS") {
+    const docRows =
+      empIds.length > 0
+        ? await safeSelectBaselineRows("employee_documents", (q) => q.in("employee_id", empIds))
+        : [];
+    mappedRows = docRows
+      .filter((d) => {
+        if (statusFilter && String(d.status) !== statusFilter) return false;
+        if (searchTerm) {
+          const emp = empMap.get(String(d.employee_id));
+          const hay = `${d.document_number ?? d.doc_number ?? ""} ${d.title_ar ?? ""} ${formatEmpName(emp)}`.toLowerCase();
+          if (!hay.includes(searchTerm)) return false;
+        }
+        return true;
+      })
+      .map((d) => {
+        const emp = empMap.get(String(d.employee_id));
+        return {
+          id: d.id,
+          employee_no: emp?.employee_no ?? "",
+          employee_name_ar: formatEmpName(emp),
+          document_type: d.document_type || d.doc_type,
+          document_number: d.document_number || d.doc_number || "",
+          expiry_date: d.expiry_date || d.expires_at || null,
+          status: d.status,
+          created_at: d.created_at,
+        };
+      });
+  } else if (code.startsWith("REC_")) {
+    const candRows = await safeSelectBaselineRows("candidates", (q) => q);
+    mappedRows = candRows
+      .filter((c) => {
+        if (statusFilter && String(c.stage) !== statusFilter) return false;
+        if (searchTerm) {
+          const hay = `${c.full_name ?? ""} ${c.email ?? ""}`.toLowerCase();
+          if (!hay.includes(searchTerm)) return false;
+        }
+        return true;
+      })
+      .map((c) => ({
+        id: c.id,
+        full_name: c.full_name,
+        email: c.email,
+        phone: c.phone,
+        stage: c.stage,
+        source: c.source || "website",
+        rating: c.rating ?? c.rating_score ?? 0,
+        created_at: c.created_at,
+      }));
+  } else if (code.startsWith("WRK_")) {
+    const plans = await safeSelectBaselineRows("workforce_plans", (q) => q);
+    mappedRows = plans
+      .filter((p) => {
+        if (deptIdFilter && String(p.department_id) !== deptIdFilter) return false;
+        if (statusFilter && String(p.status) !== statusFilter) return false;
+        return true;
+      })
+      .map((p) => ({
+        id: p.id,
+        title_ar: p.title_ar,
+        plan_year: p.plan_year,
+        department_name_ar: deptMap.get(String(p.department_id)) || "عام",
+        current_headcount: Number(p.current_headcount ?? 0),
+        target_headcount: Number(p.target_headcount ?? 0),
+        planned_hires: Number(p.planned_hires ?? 0),
+        projected_cost: Number(p.projected_cost ?? 0),
+        status: p.status,
+        created_at: p.created_at,
+      }));
+  }
+
+  const { pageRows, totalCount, totalPages } = sortAndPaginateRows(mappedRows, sort, page, pageSize);
   return {
     reportCode,
     companyId,
     page,
     pageSize,
-    totalCount: 0,
-    totalPages: 0,
-    data: [],
+    totalCount,
+    totalPages,
+    data: pageRows,
     sensitiveDataMasked: !canViewSensitive,
   };
 }
@@ -2188,7 +2797,16 @@ export function useSavedReportFilters(reportCode?: string) {
       }
 
       const { data, error } = await q.order("created_at", { ascending: false });
-      if (error) throw error;
+      if (error) {
+        if (isMissingRpcOrTableError(error)) {
+          const stored = readLocalJson<SavedReportFilter[]>(
+            `madarx_saved_report_filters_${companyId}`,
+            [],
+          );
+          return stored.filter((f) => !reportCode || f.reportCode === reportCode);
+        }
+        throw error;
+      }
 
       return (data || []).map((row: any) => ({
         id: row.id,
@@ -2226,7 +2844,15 @@ export function useReportFavorites() {
         .select("report_code")
         .eq("company_id", companyId);
 
-      if (error) throw error;
+      if (error) {
+        if (isMissingRpcOrTableError(error)) {
+          return readLocalJson<string[]>(
+            `madarx_report_favorites_${companyId}_${user?.id || "anon"}`,
+            [],
+          );
+        }
+        throw error;
+      }
       return (data || []).map((r: any) => r.report_code);
     },
     staleTime: 60 * 1000,
@@ -2256,7 +2882,15 @@ export function useRecentReports() {
         .order("opened_at", { ascending: false })
         .limit(6);
 
-      if (error) throw error;
+      if (error) {
+        if (isMissingRpcOrTableError(error)) {
+          return readLocalJson<{ reportCode: string; openedAt: string }[]>(
+            `madarx_report_recents_${companyId}_${user?.id || "anon"}`,
+            [],
+          ).slice(0, 6);
+        }
+        throw error;
+      }
       return (data || []).map((r: any) => ({
         reportCode: r.report_code,
         openedAt: r.opened_at,
@@ -2278,7 +2912,7 @@ export function useMetricCatalog() {
 
 export function useReportMutations() {
   const queryClient = useQueryClient();
-  const { session, isDemo } = useAuth();
+  const { session, isDemo, user } = useAuth();
   const bootstrap = useBootstrapData();
   const companyId = bootstrap.company?.id || "00000000-0000-0000-0000-000000000000";
 
@@ -2309,8 +2943,52 @@ export function useReportMutations() {
         p_is_shared: input.isShared || false,
       });
 
-      if (error) throw error;
-      return data;
+      if (!error) return data;
+      if (!isMissingRpcOrTableError(error)) throw error;
+
+      const { data: inserted, error: insertErr } = await (supabase as any)
+        .from("saved_report_filters")
+        .insert({
+          company_id: companyId,
+          user_id: user?.id || null,
+          report_code: input.reportCode,
+          name_ar: input.nameAr,
+          name_en: input.nameEn || null,
+          filters: input.filters,
+          selected_columns: input.selectedColumns || null,
+          sort_by: input.sortBy || null,
+          sort_order: input.sortOrder || "asc",
+          is_shared: Boolean(input.isShared),
+        })
+        .select("id")
+        .single();
+
+      if (!insertErr && inserted) {
+        return { ok: true, filterId: inserted.id, filter_id: inserted.id };
+      }
+      if (insertErr && !isMissingRpcOrTableError(insertErr)) {
+        throw insertErr;
+      }
+
+      const storageKey = `madarx_saved_report_filters_${companyId}`;
+      const existing = readLocalJson<SavedReportFilter[]>(storageKey, []);
+      const filterId = `flt-${Date.now()}`;
+      const newEntry: SavedReportFilter = {
+        id: filterId,
+        companyId,
+        userId: user?.id || "local",
+        reportCode: input.reportCode,
+        nameAr: input.nameAr,
+        nameEn: input.nameEn,
+        filters: input.filters,
+        selectedColumns: input.selectedColumns,
+        sortBy: input.sortBy,
+        sortOrder: input.sortOrder || "asc",
+        isShared: Boolean(input.isShared),
+        createdAt: new Date().toISOString(),
+      };
+      writeLocalJson(storageKey, [newEntry, ...existing]);
+      return { ok: true, filterId, filter_id: filterId };
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({
@@ -2332,8 +3010,25 @@ export function useReportMutations() {
         p_filter_id: filterId,
       });
 
-      if (error) throw error;
-      return data;
+      if (!error) return data;
+      if (!isMissingRpcOrTableError(error)) throw error;
+
+      const { error: delErr } = await (supabase as any)
+        .from("saved_report_filters")
+        .delete()
+        .eq("id", filterId)
+        .eq("company_id", companyId);
+
+      if (!delErr) return { ok: true };
+      if (!isMissingRpcOrTableError(delErr)) throw delErr;
+
+      const storageKey = `madarx_saved_report_filters_${companyId}`;
+      const existing = readLocalJson<SavedReportFilter[]>(storageKey, []);
+      writeLocalJson(
+        storageKey,
+        existing.filter((f) => f.id !== filterId),
+      );
+      return { ok: true };
     },
     onSuccess: () => {
       queryClient.invalidateQueries({
@@ -2353,8 +3048,43 @@ export function useReportMutations() {
         p_report_code: reportCode,
       });
 
-      if (error) throw error;
-      return data;
+      if (!error) return data;
+      if (!isMissingRpcOrTableError(error)) throw error;
+
+      const { data: existingRow, error: checkErr } = await (supabase as any)
+        .from("report_favorites")
+        .select("id")
+        .eq("company_id", companyId)
+        .eq("report_code", reportCode)
+        .maybeSingle();
+
+      if (!checkErr) {
+        if (existingRow?.id) {
+          const { error: delErr } = await (supabase as any)
+            .from("report_favorites")
+            .delete()
+            .eq("id", existingRow.id);
+          if (delErr && !isMissingRpcOrTableError(delErr)) throw delErr;
+          return { ok: true, is_favorite: false };
+        }
+        const { error: insErr } = await (supabase as any)
+          .from("report_favorites")
+          .insert({
+            company_id: companyId,
+            user_id: user?.id || null,
+            report_code: reportCode,
+          });
+        if (insErr && !isMissingRpcOrTableError(insErr)) throw insErr;
+        return { ok: true, is_favorite: true };
+      }
+      if (!isMissingRpcOrTableError(checkErr)) throw checkErr;
+
+      const storageKey = `madarx_report_favorites_${companyId}_${user?.id || "anon"}`;
+      const current = readLocalJson<string[]>(storageKey, []);
+      const exists = current.includes(reportCode);
+      const next = exists ? current.filter((c) => c !== reportCode) : [reportCode, ...current];
+      writeLocalJson(storageKey, next);
+      return { ok: true, is_favorite: !exists };
     },
     onSuccess: () => {
       queryClient.invalidateQueries({
@@ -2371,8 +3101,26 @@ export function useReportMutations() {
         p_company_id: companyId,
         p_report_code: reportCode,
       });
-      if (error) throw error;
-      return data;
+      if (!error) return data;
+      if (!isMissingRpcOrTableError(error)) throw error;
+
+      const { error: insErr } = await (supabase as any).from("report_recents").insert({
+        company_id: companyId,
+        user_id: user?.id || null,
+        report_code: reportCode,
+        opened_at: new Date().toISOString(),
+      });
+      if (!insErr) return { ok: true };
+      if (!isMissingRpcOrTableError(insErr)) throw insErr;
+
+      const storageKey = `madarx_report_recents_${companyId}_${user?.id || "anon"}`;
+      const current = readLocalJson<{ reportCode: string; openedAt: string }[]>(storageKey, []);
+      const filtered = current.filter((r) => r.reportCode !== reportCode);
+      writeLocalJson(
+        storageKey,
+        [{ reportCode, openedAt: new Date().toISOString() }, ...filtered].slice(0, 20),
+      );
+      return { ok: true };
     },
     onSuccess: () => {
       queryClient.invalidateQueries({
@@ -2402,8 +3150,9 @@ export function useReportMutations() {
         p_sensitive_accessed: input.sensitiveAccessed || false,
       });
 
-      if (error) throw error;
-      return data;
+      if (!error) return data;
+      if (!isMissingRpcOrTableError(error)) throw error;
+      return { ok: true, fallback: true };
     },
   });
 

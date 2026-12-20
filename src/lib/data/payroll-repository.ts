@@ -21,6 +21,95 @@ import type {
 } from "../../types";
 
 // ============================================================================
+// GUARDED MISSING-RPC / MISSING-TABLE HELPER
+// ============================================================================
+
+function isMissingRpcOrTableError(
+  error: { message?: string; code?: string } | null | undefined,
+): boolean {
+  if (!error) return false;
+  const errCode = String(error.code ?? "");
+  const errMsg = String(error.message ?? "");
+  // Explicitly never bypass authorization (42501) or validation (22023) errors
+  if (errCode === "42501" || errCode === "22023") return false;
+  return (
+    errCode === "PGRST202" ||
+    errCode === "42883" ||
+    errCode === "PGRST205" ||
+    errCode === "42P01" ||
+    /could not find the (function|table)|schema cache|(function|relation) .* does not exist/i.test(
+      errMsg,
+    )
+  );
+}
+
+const SAUDI_NATIONALITY_MARKERS = new Set([
+  "SA",
+  "SAU",
+  "SAUDI",
+  "SAUDI ARABIA",
+  "السعودية",
+  "سعودي",
+  "سعودية",
+]);
+
+function isSaudiNationality(nationality?: string | null): boolean {
+  return SAUDI_NATIONALITY_MARKERS.has(String(nationality ?? "").trim().toUpperCase());
+}
+
+function roundMoney2(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+function mapPayrollDetailToRunEmployee(row: any, runStatus?: string): PayrollRunEmployee {
+  const emp = row.employees;
+  const empName =
+    row.employee_name_ar ||
+    row.employee_name ||
+    (emp?.first_name_ar ? `${emp.first_name_ar} ${emp.last_name_ar ?? ""}`.trim() : emp?.full_name) ||
+    "";
+  const nationality = row.nationality || emp?.nationality || "";
+  const workingDays = Number(row.working_days ?? 0);
+  const absentDays = Number(row.absent_days ?? row.absence_days ?? 0);
+
+  return {
+    id: row.id,
+    payrollRunId: row.payroll_run_id,
+    employeeId: row.employee_id,
+    compensationVersionId: row.compensation_version_id,
+    employeeNo: row.employee_no || emp?.employee_no || "",
+    employeeName: empName,
+    departmentName: row.department_name_ar || row.department_name || "",
+    nationality,
+    isSaudi: typeof row.is_saudi === "boolean" ? row.is_saudi : isSaudiNationality(nationality),
+    bankName: row.bank_name || emp?.bank_name || "",
+    iban: row.iban || emp?.iban || "",
+    eligibleDays: Number(row.eligible_days ?? workingDays + absentDays),
+    daysInPeriod: Number(row.days_in_period ?? 30),
+    basicSalary: Number(row.basic_salary ?? 0),
+    housingAllowance: Number(row.housing_allowance ?? 0),
+    transportAllowance: Number(row.transport_allowance ?? 0),
+    overtimeHours: Number(row.overtime_hours ?? 0),
+    overtimeAmount: Number(row.overtime_amount ?? 0),
+    bonusAmount: Number(row.bonus_amount ?? 0),
+    unpaidLeaveDays: Number(row.unpaid_leave_days ?? 0),
+    unpaidLeaveDeduction: Number(row.unpaid_leave_deduction ?? 0),
+    absenceDays: absentDays,
+    absenceDeduction: Number(row.absence_deduction ?? row.absence_late_deduction ?? 0),
+    loanDeduction: Number(row.loan_installment ?? row.loan_deduction ?? row.loan_deductions ?? 0),
+    gosiEmployee: Number(row.statutory_employee ?? row.gosi_employee_deduction ?? row.gosi_employee ?? 0),
+    gosiEmployer: Number(row.statutory_employer ?? row.gosi_employer ?? 0),
+    otherDeductions: Number(row.other_deductions ?? 0),
+    incomeTax: Number(row.income_tax ?? 0),
+    grossSalary: Number(row.gross_salary ?? 0),
+    totalDeductions: Number(row.total_deductions ?? 0),
+    netSalary: Number(row.net_salary ?? 0),
+    hasBlockingException: Boolean(row.has_blocking_exception),
+    status: row.status || runStatus || "calculated",
+  };
+}
+
+// ============================================================================
 // 1. COMPANY CONFIG HOOK
 // ============================================================================
 
@@ -37,7 +126,10 @@ export function usePayrollConfig() {
         .select("*")
         .maybeSingle();
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (isMissingRpcOrTableError(error)) return null;
+        throw new Error(error.message);
+      }
       if (!data) return null;
 
       return {
@@ -116,7 +208,10 @@ export function useSalaryComponents() {
         .select("*")
         .order("display_order", { ascending: true });
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (isMissingRpcOrTableError(error)) return [];
+        throw new Error(error.message);
+      }
       return (data || []).map((c: any) => ({
         id: c.id,
         companyId: c.company_id,
@@ -168,7 +263,10 @@ export function useSalaryStructures() {
         `)
         .order("version", { ascending: false });
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (isMissingRpcOrTableError(error)) return [];
+        throw new Error(error.message);
+      }
       return (data || []).map((s: any) => ({
         id: s.id,
         companyId: s.company_id,
@@ -213,7 +311,42 @@ export function useEmployeeCompensation(employeeId?: string) {
         .eq("employee_id", employeeId)
         .order("effective_from", { ascending: false });
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+        const { data: profiles, error: profError } = await (supabase as any)
+          .from("salary_profiles")
+          .select("*")
+          .eq("employee_id", employeeId)
+          .order("effective_from", { ascending: false });
+        if (profError) {
+          if (isMissingRpcOrTableError(profError)) return [];
+          throw new Error(profError.message);
+        }
+        return (profiles || []).map((p: any, idx: number) => ({
+          id: p.id,
+          employeeId: p.employee_id,
+          companyId: "",
+          salaryStructureId: undefined,
+          version: (profiles || []).length - idx,
+          effectiveFrom: p.effective_from,
+          effectiveTo: undefined,
+          basicSalary: Number(p.basic_salary ?? 0),
+          housingAllowance: Number(p.housing_allowance ?? 0),
+          transportAllowance: Number(p.transport_allowance ?? 0),
+          otherAllowances: Number(p.other_allowances ?? 0) > 0 ? [{ code: "OTHER", amount: Number(p.other_allowances) }] : [],
+          currency: "SAR",
+          bankName: undefined,
+          iban: undefined,
+          payrollGroupId: undefined,
+          statutoryApplicable: Boolean(p.gosi_registered ?? true),
+          statutoryScheme: "saudi_gosi",
+          gosiSchemeTier: undefined,
+          reason: p.notes || undefined,
+          approvedBy: p.created_by || undefined,
+          approvedAt: p.created_at || undefined,
+          status: "approved",
+        }));
+      }
       return (data || []).map((v: any) => ({
         id: v.id,
         employeeId: v.employee_id,
@@ -332,7 +465,10 @@ export function usePayrollRun(id?: string | null) {
         .eq("id", id)
         .maybeSingle();
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (isMissingRpcOrTableError(error)) return null;
+        throw new Error(error.message);
+      }
       if (!data) return null;
 
       return {
@@ -403,7 +539,65 @@ export function usePayrollEmployees(
         },
       });
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        const [{ data: runRow, error: runErr }, { data: detailRows, error: detailErr }] = await Promise.all([
+          (supabase as any).from("payroll_runs").select("status").eq("id", runId).maybeSingle(),
+          (supabase as any)
+            .from("payroll_details")
+            .select(
+              "*, employees(id, employee_no, full_name, first_name_ar, last_name_ar, department_id, nationality, bank_name, iban)",
+            )
+            .eq("payroll_run_id", runId)
+            .order("id", { ascending: true }),
+        ]);
+
+        if (runErr) throw new Error(runErr.message);
+        if (detailErr) throw new Error(detailErr.message);
+
+        const runStatus = runRow?.status || "calculated";
+        const searchTerm = (filters.search || "").trim().toLowerCase();
+        const filtered = (detailRows || [])
+          .filter((row: any) => {
+            if (filters.departmentId && row.employees?.department_id !== filters.departmentId) {
+              return false;
+            }
+            const mappedStatus = row.status || runStatus;
+            if (filters.status && mappedStatus !== filters.status) {
+              return false;
+            }
+            if (searchTerm) {
+              const empNo = String(row.employees?.employee_no ?? "").toLowerCase();
+              const fullName = String(
+                row.employees?.full_name ||
+                  `${row.employees?.first_name_ar ?? ""} ${row.employees?.last_name_ar ?? ""}`.trim(),
+              ).toLowerCase();
+              const iban = String(row.employees?.iban ?? "").toLowerCase();
+              if (!empNo.includes(searchTerm) && !fullName.includes(searchTerm) && !iban.includes(searchTerm)) {
+                return false;
+              }
+            }
+            return true;
+          })
+          .map((row: any) => mapPayrollDetailToRunEmployee(row, runStatus))
+          .sort((a: PayrollRunEmployee, b: PayrollRunEmployee) =>
+            String(a.employeeNo || "").localeCompare(String(b.employeeNo || "")),
+          );
+
+        const page = Math.max(1, filters.page || 1);
+        const pageSize = Math.min(100, Math.max(1, filters.pageSize || 25));
+        const total = filtered.length;
+        const offset = (page - 1) * pageSize;
+
+        return {
+          data: filtered.slice(offset, offset + pageSize),
+          total,
+          page,
+          pageSize,
+          totalPages: Math.ceil(total / pageSize),
+        };
+      }
       return data as {
         data: PayrollRunEmployee[];
         total: number;
@@ -443,7 +637,10 @@ export function usePayrollExceptions(runId?: string | null) {
         .order("severity", { ascending: true }) // blocking first
         .order("created_at", { ascending: false });
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (isMissingRpcOrTableError(error)) return [];
+        throw new Error(error.message);
+      }
       return (data || []).map((ex: any) => ({
         id: ex.id,
         payrollRunId: ex.payroll_run_id,
@@ -476,7 +673,51 @@ export function usePayrollKpis() {
     queryFn: async (): Promise<PayrollKpis | null> => {
       if (!isLive) return null;
       const { data, error } = await (supabase as any).rpc("get_payroll_kpis");
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        const [{ data: runs, error: runsErr }, { data: loans, error: loansErr }] = await Promise.all([
+          (supabase as any)
+            .from("payroll_runs")
+            .select("id, period_year, period_month, status, total_net_salary, total_employer_gosi, created_at")
+            .order("period_year", { ascending: false })
+            .order("period_month", { ascending: false })
+            .order("created_at", { ascending: false }),
+          (supabase as any)
+            .from("loans")
+            .select("id, remaining_balance, outstanding_amount, status")
+            .eq("status", "active"),
+        ]);
+
+        if (runsErr) throw new Error(runsErr.message);
+        if (loansErr) throw new Error(loansErr.message);
+
+        const latestRun = (runs || [])[0] ?? null;
+        const activeLoans = loans || [];
+        const pendingApprovalRunsCount = (runs || []).filter((r: any) =>
+          ["draft", "calculated", "under_review", "ready_for_review"].includes(r.status),
+        ).length;
+
+        return {
+          latestRunId: latestRun?.id ?? null,
+          latestPeriod: latestRun
+            ? `${latestRun.period_year}-${String(latestRun.period_month).padStart(2, "0")}`
+            : "",
+          latestRunStatus: latestRun?.status ?? "draft",
+          latestPaymentStatus: latestRun?.status === "paid" ? "paid" : "not_processed",
+          totalMonthlyNet: roundMoney2(Number(latestRun?.total_net_salary ?? 0)),
+          totalMonthlyEmployerGosi: roundMoney2(Number(latestRun?.total_employer_gosi ?? 0)),
+          activeLoansCount: activeLoans.length,
+          activeLoansBalance: roundMoney2(
+            activeLoans.reduce(
+              (sum: number, l: any) => sum + Number(l.remaining_balance ?? l.outstanding_amount ?? 0),
+              0,
+            ),
+          ),
+          pendingApprovalRunsCount,
+          blockingExceptionsCount: 0,
+        };
+      }
       return data as PayrollKpis;
     },
     enabled: isLive,
@@ -499,7 +740,78 @@ export function useEmployeePayslip(runEmployeeId?: string | null) {
       const { data, error } = await (supabase as any).rpc("get_payroll_employee_payslip", {
         p_run_employee_id: runEmployeeId,
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        const { data: detail, error: detailErr } = await (supabase as any)
+          .from("payroll_details")
+          .select(
+            "*, employees(id, employee_no, full_name, first_name_ar, last_name_ar, bank_name, iban), payroll_runs(period_year, period_month, currency)",
+          )
+          .eq("id", runEmployeeId)
+          .maybeSingle();
+
+        if (detailErr) throw new Error(detailErr.message);
+        if (!detail) throw new Error("قسيمة الراتب غير موجودة");
+
+        const emp = detail.employees;
+        const run = detail.payroll_runs;
+        const empName =
+          emp?.first_name_ar
+            ? `${emp.first_name_ar} ${emp.last_name_ar ?? ""}`.trim()
+            : emp?.full_name || "";
+        const period = run
+          ? `${run.period_year}-${String(run.period_month).padStart(2, "0")}`
+          : "";
+
+        const lines: Array<{
+          code: string;
+          nameAr: string;
+          type: string;
+          quantity: number;
+          rate: number;
+          amount: number;
+          trace: Record<string, unknown>;
+        }> = [];
+
+        const pushLine = (code: string, nameAr: string, type: string, amount: number, qty = 1) => {
+          const val = roundMoney2(Number(amount ?? 0));
+          if (val > 0) {
+            lines.push({ code, nameAr, type, quantity: qty, rate: val, amount: val, trace: {} });
+          }
+        };
+
+        pushLine("BASIC", "الراتب الأساسي", "earning", detail.basic_salary);
+        pushLine("HOUSING", "بدل السكن", "earning", detail.housing_allowance);
+        pushLine("TRANSPORT", "بدل النقل", "earning", detail.transport_allowance);
+        pushLine("OTHER_ALLOW", "بدلات أخرى", "earning", detail.other_allowances);
+        pushLine("OVERTIME", "أجر العمل الإضافي", "earning", detail.overtime_amount, Number(detail.overtime_hours ?? 1) || 1);
+        pushLine("BONUS", "مكافآت وحوافز", "earning", detail.bonus_amount);
+        pushLine("GOSI_EMPLOYEE", "حصة الموظف في التأمينات (GOSI)", "deduction", detail.gosi_employee_deduction ?? detail.gosi_employee);
+        pushLine("LOAN", "قسط سلفة / قرض شخصي", "deduction", detail.loan_deduction ?? detail.loan_deductions);
+        pushLine("ABSENCE", "خصم الغياب والتأخير", "deduction", detail.absence_late_deduction ?? detail.absence_deductions);
+        pushLine("UNPAID_LEAVE", "خصم الإجازة غير مدفوعة الأجر", "deduction", detail.unpaid_leave_deduction);
+        pushLine("OTHER_DED", "استقطاعات أخرى", "deduction", detail.other_deductions);
+
+        return {
+          ok: true,
+          payslipId: detail.id,
+          employeeId: detail.employee_id,
+          employeeNo: emp?.employee_no || "",
+          employeeName: empName,
+          department: "",
+          period,
+          currency: run?.currency || "SAR",
+          bankName: emp?.bank_name || "",
+          iban: emp?.iban || "",
+          eligibleDays: Number(detail.working_days ?? 0) + Number(detail.absent_days ?? 0),
+          grossSalary: Number(detail.gross_salary ?? 0),
+          totalDeductions: Number(detail.total_deductions ?? 0),
+          netSalary: Number(detail.net_salary ?? 0),
+          employerGosi: Number(detail.gosi_employer ?? 0),
+          lines,
+        };
+      }
       return data;
     },
     enabled: isLive,
@@ -538,7 +850,7 @@ export function usePayrollRunEmployees(runId?: string | null) {
       if (!data.length) {
         const enterprise = await (supabase as any).from("payroll_run_employees").select("*")
           .eq("payroll_run_id", runId).order("employee_no", { ascending: true });
-        if (enterprise.error && !["42P01", "PGRST205"].includes(enterprise.error.code)) {
+        if (enterprise.error && !isMissingRpcOrTableError(enterprise.error)) {
           throw new Error(enterprise.error.message);
         }
         data = enterprise.data || [];
@@ -657,7 +969,10 @@ export function usePayrollSettlements() {
         `)
         .order("created_at", { ascending: false });
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (isMissingRpcOrTableError(error)) return [];
+        throw new Error(error.message);
+      }
       return (data || []).map((s: any) => ({
         id: s.id,
         employeeId: s.employee_id,
@@ -746,7 +1061,63 @@ export function usePayrollEngineMutations() {
         p_company_id: companyId,
         p_config: config,
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        const cutoff = Number((config as any).payroll_cutoff_day ?? config.payrollCutoffDay ?? 25);
+        const payday = Number((config as any).payday ?? config.payday ?? 28);
+        if (!Number.isInteger(cutoff) || cutoff < 1 || cutoff > 31) {
+          throw new Error("يوم الإقفال الشهري غير صالح (يجب أن يكون بين 1 و 31)");
+        }
+        if (!Number.isInteger(payday) || payday < 1 || payday > 31) {
+          throw new Error("يوم الصرف الشهري غير صالح (يجب أن يكون بين 1 و 31)");
+        }
+
+        const settingKey = `payroll_config:${companyId}`;
+        const settingValue = {
+          company_id: companyId,
+          currency: config.currency ?? "SAR",
+          timezone: config.timezone ?? "Asia/Riyadh",
+          pay_frequency: config.payFrequency ?? "monthly",
+          payroll_cutoff_day: cutoff,
+          payday,
+          calculation_basis: config.calculationBasis ?? "fixed_30_days",
+          working_days_per_month: config.workingDaysPerMonth ?? 22,
+          rounding_rule: config.roundingRule ?? "round_2",
+          proration_policy: config.prorationPolicy ?? "fixed_30",
+          overtime_treatment: config.overtimeTreatment ?? "statutory_article_107",
+          unpaid_leave_treatment: config.unpaidLeaveTreatment ?? "fixed_30_basis",
+          statutory_regime: config.statutoryRegime ?? "saudi_gosi",
+          status: "active",
+        };
+
+        const { data: existingSetting, error: readSettingErr } = await (supabase as any)
+          .from("org_settings")
+          .select("id")
+          .eq("key", settingKey)
+          .maybeSingle();
+
+        if (readSettingErr && !isMissingRpcOrTableError(readSettingErr)) {
+          throw new Error(readSettingErr.message);
+        }
+
+        if (!readSettingErr) {
+          const { error: writeSettingErr } = existingSetting?.id
+            ? await (supabase as any)
+                .from("org_settings")
+                .update({ value: settingValue, updated_at: new Date().toISOString() })
+                .eq("id", existingSetting.id)
+            : await (supabase as any)
+                .from("org_settings")
+                .insert({ key: settingKey, value: settingValue });
+
+          if (writeSettingErr) throw new Error(writeSettingErr.message);
+        }
+
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.config() });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.components() });
+        return { ok: true, company_id: companyId };
+      }
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.config() });
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.components() });
       return data;
@@ -760,7 +1131,81 @@ export function usePayrollEngineMutations() {
         p_employee_id: employeeId,
         p_compensation: compensation,
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        const { data: emp, error: empReadErr } = await (supabase as any)
+          .from("employees")
+          .select("id, bank_name, iban, payroll_group_id")
+          .eq("id", employeeId)
+          .maybeSingle();
+        if (empReadErr) throw new Error(empReadErr.message);
+        if (!emp) throw new Error("الموظف غير موجود");
+
+        const effectiveFrom = String(
+          compensation.effective_from ?? compensation.effectiveFrom ?? "",
+        ).trim();
+        if (!effectiveFrom) throw new Error("تاريخ سريان الراتب إلزامي");
+
+        const basic = Number(compensation.basic_salary ?? compensation.basicSalary ?? NaN);
+        const housing = Number(compensation.housing_allowance ?? compensation.housingAllowance ?? 0);
+        const transport = Number(compensation.transport_allowance ?? compensation.transportAllowance ?? 0);
+        const rawOther = compensation.other_allowances ?? compensation.otherAllowances ?? 0;
+        const otherTotal = Array.isArray(rawOther)
+          ? rawOther.reduce((sum: number, item: any) => sum + Number(item?.amount ?? 0), 0)
+          : Number(rawOther || 0);
+
+        if (!Number.isFinite(basic) || basic < 0) {
+          throw new Error("الراتب الأساسي غير صالح أو سالب");
+        }
+
+        const { data: profile, error: profErr } = await (supabase as any)
+          .from("salary_profiles")
+          .insert({
+            employee_id: employeeId,
+            basic_salary: roundMoney2(basic),
+            housing_allowance: roundMoney2(housing),
+            transport_allowance: roundMoney2(transport),
+            other_allowances: roundMoney2(otherTotal),
+            effective_from: effectiveFrom,
+            gosi_registered: Boolean(compensation.statutory_applicable ?? true),
+            notes: typeof compensation.reason === "string" ? compensation.reason : "تحديث حزمة الراتب",
+          })
+          .select("id")
+          .single();
+        if (profErr) throw new Error(profErr.message);
+
+        const totalSalary = roundMoney2(basic + housing + transport + otherTotal);
+        const employeeUpdate: Record<string, unknown> = {
+          basic_salary: roundMoney2(basic),
+          total_salary: totalSalary,
+          updated_at: new Date().toISOString(),
+        };
+        if (typeof compensation.bank_name === "string" && compensation.bank_name.trim()) {
+          employeeUpdate.bank_name = compensation.bank_name.trim();
+        }
+        if (typeof compensation.iban === "string" && compensation.iban.trim()) {
+          employeeUpdate.iban = compensation.iban.trim();
+        }
+        if (typeof compensation.payroll_group_id === "string" && compensation.payroll_group_id.trim()) {
+          employeeUpdate.payroll_group_id = compensation.payroll_group_id.trim();
+        }
+
+        const { error: empUpdErr } = await (supabase as any)
+          .from("employees")
+          .update(employeeUpdate)
+          .eq("id", employeeId);
+        if (empUpdErr) throw new Error(empUpdErr.message);
+
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.compensation(employeeId) });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.employees.detail(employeeId) });
+        return {
+          ok: true,
+          compensation_version_id: profile?.id ?? null,
+          version: 1,
+          employee_id: employeeId,
+        };
+      }
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.compensation(employeeId) });
       await queryClient.invalidateQueries({ queryKey: queryKeys.employees.detail(employeeId) });
       return data;
@@ -776,7 +1221,71 @@ export function usePayrollEngineMutations() {
         p_year: year,
         p_month: month,
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        if (year < 2000 || year > 2100 || month < 1 || month > 12) {
+          throw new Error(`فترة الرواتب المحددة غير صالحة (${year}-${month})`);
+        }
+
+        let existingQuery = (supabase as any)
+          .from("payroll_runs")
+          .select("id, status")
+          .eq("company_id", companyId)
+          .eq("period_year", year)
+          .eq("period_month", month);
+        existingQuery = payrollGroupId
+          ? existingQuery.eq("payroll_group_id", payrollGroupId)
+          : existingQuery.is("payroll_group_id", null);
+
+        const { data: existing, error: exErr } = await existingQuery.maybeSingle();
+        if (exErr) throw new Error(exErr.message);
+
+        if (existing?.id) {
+          if (existing.status === "locked" || existing.status === "paid") {
+            throw new Error("مسيّر الرواتب لهذا الشهر مقفل بالفعل ولا يمكن إعادة إنشائه");
+          }
+          await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.runs() });
+          await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.kpis() });
+          return { ok: true, payroll_run_id: existing.id, status: existing.status, already_exists: true };
+        }
+
+        let calculationBasis = "fixed_30_days";
+        let currency = "SAR";
+        if (payrollGroupId) {
+          const { data: group, error: groupErr } = await (supabase as any)
+            .from("payroll_groups")
+            .select("calculation_basis, currency")
+            .eq("id", payrollGroupId)
+            .maybeSingle();
+          if (groupErr) throw new Error(groupErr.message);
+          if (group?.calculation_basis) calculationBasis = group.calculation_basis;
+          if (group?.currency) currency = group.currency;
+        }
+
+        const daysInPeriod = new Date(Date.UTC(year, month, 0)).getUTCDate();
+        const periodEnd = `${year}-${String(month).padStart(2, "0")}-${String(daysInPeriod).padStart(2, "0")}`;
+
+        const { data: created, error: createErr } = await (supabase as any)
+          .from("payroll_runs")
+          .insert({
+            company_id: companyId,
+            payroll_group_id: payrollGroupId || null,
+            period_year: year,
+            period_month: month,
+            period_end: periodEnd,
+            calculation_basis: calculationBasis,
+            currency,
+            status: "draft",
+          })
+          .select("id, status")
+          .single();
+        if (createErr) throw new Error(createErr.message);
+
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.runs() });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.kpis() });
+        return { ok: true, payroll_run_id: created.id, status: created.status || "draft", already_exists: false };
+      }
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.runs() });
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.kpis() });
       return data;
@@ -789,7 +1298,160 @@ export function usePayrollEngineMutations() {
       const { data, error } = await (supabase as any).rpc("calculate_payroll_run_atomic", {
         p_payroll_run_id: runId,
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        const { data: run, error: runErr } = await (supabase as any)
+          .from("payroll_runs")
+          .select("id, company_id, payroll_group_id, period_year, period_month, status")
+          .eq("id", runId)
+          .maybeSingle();
+        if (runErr) throw new Error(runErr.message);
+        if (!run) throw new Error("مسيّر الرواتب غير موجود");
+        if (run.status === "locked" || run.status === "paid") {
+          throw new Error("المسير مقفل أو مدفوع؛ لا يمكن إعادة احتسابه");
+        }
+
+        let empQuery = (supabase as any)
+          .from("employees")
+          .select("id, basic_salary, total_salary, nationality, status")
+          .in("status", ["active", "on_leave"]);
+        if (run.company_id) empQuery = empQuery.eq("company_id", run.company_id);
+        if (run.payroll_group_id) empQuery = empQuery.eq("payroll_group_id", run.payroll_group_id);
+
+        const { data: employees, error: empErr } = await empQuery;
+        if (empErr) throw new Error(empErr.message);
+
+        const empIds = (employees || []).map((e: any) => e.id);
+        let profilesByEmp = new Map<string, any>();
+        let loansByEmp = new Map<string, number>();
+
+        if (empIds.length > 0) {
+          const [{ data: profiles, error: profErr }, { data: activeLoans, error: loanErr }] = await Promise.all([
+            (supabase as any)
+              .from("salary_profiles")
+              .select("employee_id, basic_salary, housing_allowance, transport_allowance, other_allowances, effective_from")
+              .in("employee_id", empIds)
+              .order("effective_from", { ascending: false }),
+            (supabase as any)
+              .from("loans")
+              .select("employee_id, monthly_installment, remaining_balance")
+              .in("employee_id", empIds)
+              .eq("status", "active"),
+          ]);
+          if (profErr) throw new Error(profErr.message);
+          if (loanErr) throw new Error(loanErr.message);
+
+          for (const p of profiles || []) {
+            if (!profilesByEmp.has(p.employee_id)) profilesByEmp.set(p.employee_id, p);
+          }
+          for (const l of activeLoans || []) {
+            const inst = Math.min(Number(l.monthly_installment ?? 0), Number(l.remaining_balance ?? 0));
+            if (inst > 0) {
+              loansByEmp.set(l.employee_id, roundMoney2((loansByEmp.get(l.employee_id) ?? 0) + inst));
+            }
+          }
+        }
+
+        const detailRows: Record<string, unknown>[] = [];
+        let totalBasic = 0;
+        let totalAllowances = 0;
+        let totalDeductions = 0;
+        let totalNet = 0;
+        let totalEmployerGosi = 0;
+
+        for (const emp of employees || []) {
+          const prof = profilesByEmp.get(emp.id);
+          const basic = roundMoney2(Number(prof?.basic_salary ?? emp.basic_salary ?? 0));
+          const housing = roundMoney2(Number(prof?.housing_allowance ?? 0));
+          const transport = roundMoney2(Number(prof?.transport_allowance ?? 0));
+          const other = roundMoney2(
+            Number(prof?.other_allowances ?? Math.max(0, Number(emp.total_salary ?? 0) - basic - housing - transport)),
+          );
+          const gross = roundMoney2(basic + housing + transport + other);
+          const gosiBase = Math.min(45000, basic + housing);
+          const saudi = isSaudiNationality(emp.nationality);
+          const gosiEmployee = saudi ? roundMoney2(gosiBase * 0.0975) : 0;
+          const gosiEmployer = saudi ? roundMoney2(gosiBase * 0.1175) : roundMoney2(gosiBase * 0.02);
+          const loanDed = roundMoney2(loansByEmp.get(emp.id) ?? 0);
+          const empDeductions = roundMoney2(gosiEmployee + loanDed);
+          const net = roundMoney2(Math.max(0, gross - empDeductions));
+
+          totalBasic = roundMoney2(totalBasic + basic);
+          totalAllowances = roundMoney2(totalAllowances + housing + transport + other);
+          totalDeductions = roundMoney2(totalDeductions + empDeductions);
+          totalNet = roundMoney2(totalNet + net);
+          totalEmployerGosi = roundMoney2(totalEmployerGosi + gosiEmployer);
+
+          detailRows.push({
+            payroll_run_id: runId,
+            employee_id: emp.id,
+            basic_salary: basic,
+            housing_allowance: housing,
+            transport_allowance: transport,
+            other_allowances: other,
+            overtime_amount: 0,
+            overtime_hours: 0,
+            bonus_amount: 0,
+            gosi_employee: gosiEmployee,
+            gosi_employee_deduction: gosiEmployee,
+            gosi_employer: gosiEmployer,
+            loan_deduction: loanDed,
+            loan_deductions: loanDed,
+            absence_deductions: 0,
+            absence_late_deduction: 0,
+            unpaid_leave_deduction: 0,
+            other_deductions: 0,
+            income_tax: 0,
+            total_deductions: empDeductions,
+            gross_salary: gross,
+            net_salary: net,
+            working_days: 30,
+            absent_days: 0,
+          });
+        }
+
+        const { error: delErr } = await (supabase as any)
+          .from("payroll_details")
+          .delete()
+          .eq("payroll_run_id", runId);
+        if (delErr) throw new Error(delErr.message);
+
+        if (detailRows.length > 0) {
+          const { error: insErr } = await (supabase as any)
+            .from("payroll_details")
+            .insert(detailRows);
+          if (insErr) throw new Error(insErr.message);
+        }
+
+        const { error: updErr } = await (supabase as any)
+          .from("payroll_runs")
+          .update({
+            status: "calculated",
+            total_employees: detailRows.length,
+            total_basic_salary: totalBasic,
+            total_allowances: totalAllowances,
+            total_overtime_amount: 0,
+            total_deductions: totalDeductions,
+            total_net_salary: totalNet,
+            total_employer_gosi: totalEmployerGosi,
+          })
+          .eq("id", runId);
+        if (updErr) throw new Error(updErr.message);
+
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.run(runId) });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.runs() });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.employees(runId) });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.exceptions(runId) });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.kpis() });
+        return {
+          ok: true,
+          payroll_run_id: runId,
+          status: "calculated",
+          total_employees: detailRows.length,
+          total_net_salary: totalNet,
+        };
+      }
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.run(runId) });
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.runs() });
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.employees(runId) });
@@ -806,7 +1468,31 @@ export function usePayrollEngineMutations() {
         p_payroll_run_id: runId,
         p_note: note,
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        const { data: run, error: runErr } = await (supabase as any)
+          .from("payroll_runs")
+          .select("id, status")
+          .eq("id", runId)
+          .maybeSingle();
+        if (runErr) throw new Error(runErr.message);
+        if (!run) throw new Error("مسيّر الرواتب غير موجود");
+        if (!["draft", "calculated", "under_review", "ready_for_review"].includes(run.status)) {
+          throw new Error(`لا يمكن اعتماد مسيّر في الحالة الحالية (${run.status})`);
+        }
+
+        const { error: updErr } = await (supabase as any)
+          .from("payroll_runs")
+          .update({ status: "approved" })
+          .eq("id", runId);
+        if (updErr) throw new Error(updErr.message);
+
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.run(runId) });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.runs() });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.kpis() });
+        return { ok: true, payroll_run_id: runId, status: "approved" };
+      }
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.run(runId) });
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.runs() });
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.kpis() });
@@ -820,7 +1506,39 @@ export function usePayrollEngineMutations() {
       const { data, error } = await (supabase as any).rpc("lock_payroll_run_atomic", {
         p_payroll_run_id: runId,
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        const { data: run, error: runErr } = await (supabase as any)
+          .from("payroll_runs")
+          .select("id, status, locked_at")
+          .eq("id", runId)
+          .maybeSingle();
+        if (runErr) throw new Error(runErr.message);
+        if (!run) throw new Error("مسيّر الرواتب غير موجود");
+        if (run.status === "paid") {
+          throw new Error("لا يمكن قفل مسيّر تم صرفه بالفعل");
+        }
+
+        const { count: detailsCount, error: detErr } = await (supabase as any)
+          .from("payroll_details")
+          .select("id", { count: "exact", head: true })
+          .eq("payroll_run_id", runId);
+        if (detErr) throw new Error(detErr.message);
+        if (!detailsCount) throw new Error("المسيّر لا يحتوي تفاصيل");
+
+        const { error: updErr } = await (supabase as any)
+          .from("payroll_runs")
+          .update({ status: "locked", locked_at: run.locked_at || new Date().toISOString() })
+          .eq("id", runId);
+        if (updErr) throw new Error(updErr.message);
+
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.run(runId) });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.runs() });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.kpis() });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.loans() });
+        return { ok: true, payroll_run_id: runId, status: "locked" };
+      }
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.run(runId) });
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.runs() });
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.kpis() });
@@ -836,7 +1554,34 @@ export function usePayrollEngineMutations() {
         p_payroll_run_id: runId,
         p_reason: reason,
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        if (!reason || reason.trim().length < 10) {
+          throw new Error("يرجى تقديم سبب توضيحي واضح لإعادة فتح المسيّر المقفل (10 أحرف على الأقل)");
+        }
+        const { data: run, error: runErr } = await (supabase as any)
+          .from("payroll_runs")
+          .select("id, status")
+          .eq("id", runId)
+          .maybeSingle();
+        if (runErr) throw new Error(runErr.message);
+        if (!run) throw new Error("مسيّر الرواتب غير موجود");
+        if (run.status === "paid") {
+          throw new Error("لا يمكن إعادة فتح مسيّر تم صرفه بنكياً وتسويته بالكامل");
+        }
+
+        const { error: updErr } = await (supabase as any)
+          .from("payroll_runs")
+          .update({ status: "draft", locked_at: null })
+          .eq("id", runId);
+        if (updErr) throw new Error(updErr.message);
+
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.run(runId) });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.runs() });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.kpis() });
+        return { ok: true, payroll_run_id: runId, status: "draft" };
+      }
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.run(runId) });
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.runs() });
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.kpis() });
@@ -851,7 +1596,73 @@ export function usePayrollEngineMutations() {
         p_payroll_run_id: runId,
         p_bank_account_id: bankAccountId,
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        const { data: run, error: runErr } = await (supabase as any)
+          .from("payroll_runs")
+          .select("id, status, period_year, period_month")
+          .eq("id", runId)
+          .maybeSingle();
+        if (runErr) throw new Error(runErr.message);
+        if (!run) throw new Error("مسيّر الرواتب غير موجود");
+        if (!["approved", "locked", "confirmed_locked"].includes(run.status)) {
+          throw new Error(
+            `لا يمكن إعداد ملف التحويل البنكي إلا بعد اعتماد المسيّر أو قفله رسمياً (الحالة الحالية: ${run.status})`,
+          );
+        }
+
+        const [{ data: details, error: detErr }, { data: existingPayments, error: payReadErr }] = await Promise.all([
+          (supabase as any)
+            .from("payroll_details")
+            .select("employee_id, net_salary, employees(iban, bank_name)")
+            .eq("payroll_run_id", runId),
+          (supabase as any)
+            .from("payroll_payments")
+            .select("employee_id, status")
+            .eq("payroll_run_id", runId),
+        ]);
+        if (detErr) throw new Error(detErr.message);
+        if (payReadErr) throw new Error(payReadErr.message);
+
+        const paidEmployees = new Set(
+          (existingPayments || []).filter((p: any) => p.status === "paid").map((p: any) => p.employee_id),
+        );
+        const batchNo = `WPS-${run.period_year}-${String(run.period_month).padStart(2, "0")}-${crypto.randomUUID().slice(0, 6)}`;
+        const payable = (details || []).filter(
+          (d: any) => Number(d.net_salary ?? 0) > 0 && !paidEmployees.has(d.employee_id),
+        );
+
+        if (payable.length > 0) {
+          const rowsToUpsert = payable.map((d: any) => ({
+            payroll_run_id: runId,
+            employee_id: d.employee_id,
+            bank_account_id: bankAccountId || null,
+            batch_no: batchNo,
+            net_amount: roundMoney2(Number(d.net_salary ?? 0)),
+            iban: d.employees?.iban ?? null,
+            bank_name: d.employees?.bank_name ?? null,
+            status: "pending",
+          }));
+          const { error: upsertErr } = await (supabase as any)
+            .from("payroll_payments")
+            .upsert(rowsToUpsert, { onConflict: "payroll_run_id,employee_id" });
+          if (upsertErr) throw new Error(upsertErr.message);
+        }
+
+        const totalAmount = roundMoney2(
+          payable.reduce((sum: number, d: any) => sum + Number(d.net_salary ?? 0), 0),
+        );
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.run(runId) });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.batches() });
+        return {
+          ok: true,
+          batch_id: batchNo,
+          batch_number: batchNo,
+          total_count: payable.length,
+          total_amount: totalAmount,
+        };
+      }
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.run(runId) });
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.batches() });
       return data;
@@ -866,7 +1677,85 @@ export function usePayrollEngineMutations() {
         p_bank_reference: bankReference,
         p_bank_account_id: bankAccountId || null,
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        const trimmedRef = (bankReference || "").trim();
+        if (trimmedRef.length < 3) {
+          throw new Error("يرجى إدخال مرجع التحويل البنكي الصحيح للعملية");
+        }
+
+        const { data: run, error: runErr } = await (supabase as any)
+          .from("payroll_runs")
+          .select("id, status, total_net_salary")
+          .eq("id", runId)
+          .maybeSingle();
+        if (runErr) throw new Error(runErr.message);
+        if (!run) throw new Error("مسيّر الرواتب غير موجود");
+
+        if (run.status === "paid") {
+          await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.run(runId) });
+          await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.runs() });
+          await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.kpis() });
+          return { ok: true, payroll_run_id: runId, payment_status: "paid" };
+        }
+
+        const { data: payments, error: payErr } = await (supabase as any)
+          .from("payroll_payments")
+          .select("id, net_amount")
+          .eq("payroll_run_id", runId);
+        if (payErr) throw new Error(payErr.message);
+
+        const totalAmount =
+          (payments || []).length > 0
+            ? roundMoney2((payments || []).reduce((sum: number, p: any) => sum + Number(p.net_amount ?? 0), 0))
+            : roundMoney2(Number(run.total_net_salary ?? 0));
+
+        if (bankAccountId) {
+          const { data: account, error: accErr } = await (supabase as any)
+            .from("company_bank_accounts")
+            .select("id, current_balance")
+            .eq("id", bankAccountId)
+            .maybeSingle();
+          if (accErr) throw new Error(accErr.message);
+          if (!account) throw new Error("الحساب البنكي غير موجود أو غير مصرح به");
+          if (Number(account.current_balance ?? 0) < totalAmount) {
+            throw new Error("الرصيد الدفتري للحساب البنكي لا يغطي مبلغ التحويل");
+          }
+          const { error: debitErr } = await (supabase as any)
+            .from("company_bank_accounts")
+            .update({ current_balance: roundMoney2(Number(account.current_balance) - totalAmount) })
+            .eq("id", bankAccountId);
+          if (debitErr) throw new Error(debitErr.message);
+        }
+
+        const nowIso = new Date().toISOString();
+        if ((payments || []).length > 0) {
+          const { error: payUpdErr } = await (supabase as any)
+            .from("payroll_payments")
+            .update({
+              status: "paid",
+              bank_account_id: bankAccountId || null,
+              batch_no: trimmedRef,
+              reference: trimmedRef,
+              paid_at: nowIso,
+              failure_reason: null,
+            })
+            .eq("payroll_run_id", runId);
+          if (payUpdErr) throw new Error(payUpdErr.message);
+        }
+
+        const { error: runUpdErr } = await (supabase as any)
+          .from("payroll_runs")
+          .update({ status: "paid", paid_at: nowIso })
+          .eq("id", runId);
+        if (runUpdErr) throw new Error(runUpdErr.message);
+
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.run(runId) });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.runs() });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.kpis() });
+        return { ok: true, payroll_run_id: runId, payment_status: "paid" };
+      }
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.run(runId) });
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.runs() });
       await queryClient.invalidateQueries({ queryKey: queryKeys.payroll.kpis() });
@@ -880,7 +1769,106 @@ export function usePayrollEngineMutations() {
       const { data, error } = await (supabase as any).rpc("validate_payroll_wps_export", {
         p_payroll_run_id: runId,
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        const { data: run, error: runErr } = await (supabase as any)
+          .from("payroll_runs")
+          .select("id, company_id, period_year, period_month, status, currency")
+          .eq("id", runId)
+          .maybeSingle();
+        if (runErr) throw new Error(runErr.message);
+        if (!run) throw new Error("مسيّر الرواتب غير موجود");
+        if (!["approved", "locked", "confirmed_locked", "paid"].includes(run.status)) {
+          throw new Error(
+            `لا يمكن تصدير ملف حماية الأجور (WPS) إلا بعد اعتماد المسيّر أو قفله رسمياً (الحالة الحالية: ${run.status})`,
+          );
+        }
+
+        let establishmentId = "";
+        if (run.company_id) {
+          const { data: comp, error: compErr } = await (supabase as any)
+            .from("companies")
+            .select("cr_number, unified_number, tax_number, labor_office_number")
+            .eq("id", run.company_id)
+            .maybeSingle();
+          if (compErr) throw new Error(compErr.message);
+          establishmentId = String(
+            comp?.cr_number || comp?.unified_number || comp?.tax_number || comp?.labor_office_number || "",
+          ).trim();
+        }
+        if (!establishmentId || establishmentId === "1010892341") {
+          throw new Error(
+            "رقم المنشأة / السجل التجاري غير محدد في إعدادات المنشأة. يرجى ضبط السجل التجاري المعتمد أولاً.",
+          );
+        }
+
+        const { data: accounts, error: accErr } = await (supabase as any)
+          .from("company_bank_accounts")
+          .select("*")
+          .order("is_primary", { ascending: false })
+          .limit(1);
+        if (accErr) throw new Error(accErr.message);
+        const primaryAccount = (accounts || [])[0];
+        if (!primaryAccount) {
+          throw new Error(
+            "لا يوجد حساب بنكي مسجل للمنشأة. يرجى تهيئة الحساب البنكي الرئيسي قبل تصدير ملف WPS.",
+          );
+        }
+
+        const ibanClean = String(primaryAccount.iban || "").replace(/\s+/g, "").toUpperCase();
+        const bankCode = String(
+          primaryAccount.bank_code ||
+            primaryAccount.swift_code ||
+            (ibanClean.startsWith("SA") && ibanClean.length >= 6 ? ibanClean.slice(4, 6) : ""),
+        ).trim();
+        if (!bankCode || bankCode === "NCBKSA") {
+          throw new Error(
+            "رمز البنك للمنشأة غير محدد في الحساب البنكي المعتمد. يرجى تهيئة رمز البنك للحساب البنكي الرئيسي.",
+          );
+        }
+
+        const { data: details, error: detErr } = await (supabase as any)
+          .from("payroll_details")
+          .select("net_salary, employees(employee_no, full_name, first_name_ar, last_name_ar, iban)")
+          .eq("payroll_run_id", runId);
+        if (detErr) throw new Error(detErr.message);
+
+        const payable = (details || []).filter((d: any) => Number(d.net_salary ?? 0) > 0);
+        if (!payable.length) {
+          throw new Error("لا توجد سجلات رواتب موظفين جاهزة للدفع في هذا المسيّر");
+        }
+
+        const invalidEmp = payable.find((d: any) => {
+          const empIban = String(d.employees?.iban ?? "").trim();
+          return !empIban || empIban.length < 15 || empIban.includes("SA0000000000000000000000");
+        });
+        if (invalidEmp) {
+          const name =
+            invalidEmp.employees?.full_name ||
+            `${invalidEmp.employees?.first_name_ar ?? ""} ${invalidEmp.employees?.last_name_ar ?? ""}`.trim() ||
+            "—";
+          const empNo = invalidEmp.employees?.employee_no || "—";
+          throw new Error(
+            `بيانات الآيبان البنكي غير مكتملة أو غير صالحة للموظف: ${name} (${empNo}). يُمنع تصدير ملف WPS بآيبان وهمي أو مفقود.`,
+          );
+        }
+
+        const totalNetAmount = roundMoney2(
+          payable.reduce((sum: number, d: any) => sum + Number(d.net_salary ?? 0), 0),
+        );
+
+        return {
+          ok: true,
+          can_export: true,
+          establishment_id: establishmentId,
+          employer_bank_code: bankCode,
+          total_employees: payable.length,
+          total_net_amount: totalNetAmount,
+          currency: run.currency || "SAR",
+          payroll_period: `${run.period_year}${String(run.period_month).padStart(2, "0")}`,
+        };
+      }
       return data as {
         ok: boolean;
         can_export: boolean;

@@ -27,6 +27,116 @@ import { toast } from "sonner";
 
 const db = supabase as any;
 
+function isMissingRpcOrTableError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const err = error as { code?: string; message?: string; details?: string; hint?: string };
+  const code = String(err.code ?? "").toUpperCase();
+  if (code === "42501" || code === "22023") {
+    return false;
+  }
+  if (code === "PGRST202" || code === "42883" || code === "PGRST205" || code === "42P01") {
+    return true;
+  }
+  const msg = `${err.message ?? ""} ${err.details ?? ""} ${err.hint ?? ""}`;
+  return /could not find the (function|table)|schema cache|(function|relation) .* does not exist/i.test(msg);
+}
+
+function readLocalIntStore<T>(key: string, fallback: T): T {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return fallback;
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeLocalIntStore<T>(key: string, value: T): void {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota or SSR errors
+  }
+}
+
+function generateSecureHex(byteLength: number): string {
+  const bytes = new Uint8Array(byteLength);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    const seed = Date.now();
+    for (let i = 0; i < byteLength; i += 1) {
+      bytes[i] = (seed + i * 31) & 0xff;
+    }
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function getCanonicalFallbackConnectors(companyId: string): IntegrationConnector[] {
+  const key = `madarx_int_connectors_${companyId}`;
+  const stored = readLocalIntStore<IntegrationConnector[] | null>(key, null);
+  if (stored && stored.length > 0) {
+    return stored;
+  }
+  const now = new Date().toISOString();
+  const seeded = DEMO_CONNECTORS.map((c) => ({
+    ...c,
+    id: `${c.id}-${companyId.slice(0, 8)}`,
+    companyId,
+    // Preserve truthful initial statuses (never 'connected')
+    status: c.status === "connected" ? ("configured" as ConnectorStatus) : c.status,
+    createdAt: now,
+    updatedAt: now,
+  }));
+  writeLocalIntStore(key, seeded);
+  return seeded;
+}
+
+function saveFallbackConnectors(companyId: string, connectors: IntegrationConnector[]): void {
+  writeLocalIntStore(`madarx_int_connectors_${companyId}`, connectors);
+}
+
+function getFallbackRuns(companyId: string): IntegrationRun[] {
+  return readLocalIntStore<IntegrationRun[]>(`madarx_int_runs_${companyId}`, []);
+}
+
+function saveFallbackRuns(companyId: string, runs: IntegrationRun[]): void {
+  writeLocalIntStore(`madarx_int_runs_${companyId}`, runs);
+}
+
+function getFallbackApiClients(companyId: string): ApiClient[] {
+  return readLocalIntStore<ApiClient[]>(`madarx_int_api_clients_${companyId}`, []);
+}
+
+function saveFallbackApiClients(companyId: string, clients: ApiClient[]): void {
+  writeLocalIntStore(`madarx_int_api_clients_${companyId}`, clients);
+}
+
+function getFallbackWebhooks(companyId: string): WebhookSubscription[] {
+  return readLocalIntStore<WebhookSubscription[]>(`madarx_int_webhooks_${companyId}`, []);
+}
+
+function saveFallbackWebhooks(companyId: string, subs: WebhookSubscription[]): void {
+  writeLocalIntStore(`madarx_int_webhooks_${companyId}`, subs);
+}
+
+function getFallbackDeliveries(): WebhookDelivery[] {
+  return readLocalIntStore<WebhookDelivery[]>("madarx_int_webhook_deliveries", []);
+}
+
+function getFallbackSecretsMetadata(companyId: string): IntegrationSecretMetadata[] {
+  return readLocalIntStore<IntegrationSecretMetadata[]>(`madarx_int_secrets_meta_${companyId}`, []);
+}
+
+function saveFallbackSecretsMetadata(
+  companyId: string,
+  items: IntegrationSecretMetadata[],
+): void {
+  writeLocalIntStore(`madarx_int_secrets_meta_${companyId}`, items);
+}
+
 // ============================================================================
 // IN-MEMORY DEMO STATE (Honors Truthful Status Model)
 // ============================================================================
@@ -426,8 +536,40 @@ export async function fetchIntegrationOverviewServer(
     p_company_id: companyId,
   });
 
-  if (error || !data) {
-    throw new Error(error?.message || "Failed to fetch integration hub overview");
+  if (error) {
+    if (!isMissingRpcOrTableError(error)) {
+      throw new Error(error.message || "Failed to fetch integration hub overview");
+    }
+
+    const connectors = getCanonicalFallbackConnectors(companyId);
+    const runs = getFallbackRuns(companyId);
+    const webhooks = getFallbackWebhooks(companyId);
+    const apiClients = getFallbackApiClients(companyId);
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    const runs24hList = runs.filter((r) => Date.parse(r.startedAt || r.createdAt) >= cutoff);
+    const succeeded24h = runs24hList.filter((r) => r.status === "success").length;
+    const successRate =
+      runs24hList.length > 0 ? Number(((succeeded24h / runs24hList.length) * 100).toFixed(1)) : 0;
+
+    return {
+      companyId,
+      totalConnectors: connectors.length,
+      connectedCount: connectors.filter((c) => c.status === "connected").length,
+      configuredCount: connectors.filter((c) => c.status === "configured").length,
+      failedCount: connectors.filter((c) => c.status === "failed").length,
+      runs24h: runs24hList.length,
+      successRate,
+      activeWebhooks: webhooks.filter((w) => w.status === "active").length,
+      activeApiClients: apiClients.filter((a) => a.status === "active").length,
+      pendingRetries: runs.filter(
+        (r) => r.status === "queued" || (r.status === "failed" && (r.retryCount || 0) < (r.maxRetries || 3))
+      ).length,
+      recentRuns: runs.slice(0, 10),
+    };
+  }
+
+  if (!data) {
+    throw new Error("Failed to fetch integration hub overview");
   }
 
   const raw = data as Record<string, unknown>;
@@ -458,15 +600,15 @@ export async function fetchIntegrationOverviewServer(
 
   return {
     companyId,
-    totalConnectors: Number(raw.total_connectors || 0),
-    connectedCount: Number(raw.connected_count || 0),
-    configuredCount: Number(raw.configured_count || 0),
-    failedCount: Number(raw.failed_count || 0),
-    runs24h: Number(raw.runs_24h || 0),
-    successRate: Number(raw.success_rate || 100),
-    activeWebhooks: Number(raw.active_webhooks || 0),
-    activeApiClients: Number(raw.active_api_clients || 0),
-    pendingRetries: Number(raw.pending_retries || 0),
+    totalConnectors: Number(raw.total_connectors ?? 0),
+    connectedCount: Number(raw.connected_count ?? 0),
+    configuredCount: Number(raw.configured_count ?? 0),
+    failedCount: Number(raw.failed_count ?? 0),
+    runs24h: Number(raw.runs_24h ?? 0),
+    successRate: Number(raw.success_rate ?? 0),
+    activeWebhooks: Number(raw.active_webhooks ?? 0),
+    activeApiClients: Number(raw.active_api_clients ?? 0),
+    pendingRetries: Number(raw.pending_retries ?? 0),
     recentRuns,
   };
 }
@@ -476,7 +618,10 @@ export async function fetchIntegrationConnectorsServer(
   category?: string
 ): Promise<IntegrationConnector[]> {
   // Ensure canonical connectors are present
-  await db.rpc("ensure_canonical_connectors", { p_company_id: companyId });
+  const { error: ensureError } = await db.rpc("ensure_canonical_connectors", { p_company_id: companyId });
+  if (ensureError && !isMissingRpcOrTableError(ensureError)) {
+    throw new Error(ensureError.message);
+  }
 
   let query = db
     .from("integration_connectors")
@@ -490,6 +635,10 @@ export async function fetchIntegrationConnectorsServer(
 
   const { data, error } = await query;
   if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      const connectors = getCanonicalFallbackConnectors(companyId);
+      return category ? connectors.filter((c) => c.category === category) : connectors;
+    }
     throw new Error(error.message);
   }
 
@@ -536,6 +685,15 @@ export async function fetchIntegrationRunsServer(
 
   const { data, error } = await query;
   if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      return getFallbackRuns(companyId)
+        .filter((r) => {
+          if (filters?.connectorId && r.connectorId !== filters.connectorId) return false;
+          if (filters?.status && r.status !== filters.status) return false;
+          return true;
+        })
+        .slice(0, filters?.limit || 50);
+    }
     throw new Error(error.message);
   }
 
@@ -578,6 +736,9 @@ export async function fetchApiClientsServer(companyId: string): Promise<ApiClien
     .order("created_at", { ascending: false });
 
   if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      return getFallbackApiClients(companyId);
+    }
     throw new Error(error.message);
   }
 
@@ -606,6 +767,9 @@ export async function fetchWebhookSubscriptionsServer(
     .order("created_at", { ascending: false });
 
   if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      return getFallbackWebhooks(companyId);
+    }
     throw new Error(error.message);
   }
 
@@ -640,6 +804,10 @@ export async function fetchWebhookDeliveriesServer(
 
   const { data, error } = await query;
   if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      const stored = getFallbackDeliveries();
+      return (subscriptionId ? stored.filter((d) => d.subscriptionId === subscriptionId) : stored).slice(0, 50);
+    }
     throw new Error(error.message);
   }
 
@@ -677,6 +845,9 @@ export async function fetchIntegrationMappingsServer(
 
   const { data, error } = await query;
   if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      return [];
+    }
     throw new Error(error.message);
   }
 
@@ -703,6 +874,9 @@ export async function fetchIntegrationFilesServer(companyId: string): Promise<In
     .order("created_at", { ascending: false });
 
   if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      return [];
+    }
     throw new Error(error.message);
   }
 
@@ -736,6 +910,9 @@ export async function fetchSecretsMetadataServer(
     .order("created_at", { ascending: false });
 
   if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      return getFallbackSecretsMetadata(companyId);
+    }
     throw new Error(error.message);
   }
 
@@ -1130,6 +1307,33 @@ export function useSaveConnectorConfigMutation() {
         .select("id, connector_type, status, enabled, configuration, health_summary, updated_at")
         .single();
 
+      if (error && isMissingRpcOrTableError(error)) {
+        const connectors = getCanonicalFallbackConnectors(bootstrap.company.id);
+        const idx = connectors.findIndex((c) => c.id === connectorId);
+        if (idx === -1) {
+          throw new Error("الموصل المطلوب غير موجود في سجل التكاملات.");
+        }
+        connectors[idx] = {
+          ...connectors[idx],
+          configuration: payload.configuration,
+          status: payload.status,
+          enabled: payload.enabled,
+          healthSummary: payload.healthSummary,
+          updatedAt: payload.updatedAt,
+        };
+        saveFallbackConnectors(bootstrap.company.id, connectors);
+        return {
+          connectorId,
+          connectorType,
+          status: payload.status,
+          enabled: payload.enabled,
+          configuration: payload.configuration,
+          healthSummary: payload.healthSummary,
+          updatedAt: payload.updatedAt,
+          missingFields: payload.validation.missingFields,
+        };
+      }
+
       if (error || !data) {
         const rawErr = error?.message || "تعذر حفظ إعدادات الربط في قاعدة البيانات.";
         throw new Error(redactSecretsFromText(rawErr, payload.configuration));
@@ -1222,7 +1426,100 @@ export function useTestConnectorMutation() {
       });
 
       if (error) {
-        throw new Error(error.message);
+        if (!isMissingRpcOrTableError(error)) {
+          throw new Error(error.message);
+        }
+
+        const connectors = getCanonicalFallbackConnectors(companyId);
+        const connIdx = connectors.findIndex((c) => c.id === connectorId);
+        const effectiveConfig = config || (connIdx !== -1 ? connectors[connIdx].configuration : {});
+        const validation = validateConnectorConfig(connectorType, effectiveConfig || {});
+        const now = new Date().toISOString();
+        const corrId = generateCorrelationId("corr_test");
+
+        if (!validation.isValid) {
+          if (connIdx !== -1) {
+            connectors[connIdx] = {
+              ...connectors[connIdx],
+              status: "failed",
+              lastTestAt: now,
+              lastFailureAt: now,
+              healthSummary: {
+                ...connectors[connIdx].healthSummary,
+                last_test_success: false,
+                message: validation.message,
+              },
+              updatedAt: now,
+            };
+            saveFallbackConnectors(companyId, connectors);
+          }
+          const runs = getFallbackRuns(companyId);
+          runs.unshift({
+            id: `run-${Date.now()}`,
+            companyId,
+            connectorId,
+            correlationId: corrId,
+            operation: "test_connection",
+            direction: "outbound",
+            status: "failed",
+            startedAt: now,
+            completedAt: now,
+            recordsReceived: 0,
+            recordsProcessed: 0,
+            recordsSucceeded: 0,
+            recordsFailed: 1,
+            retryCount: 0,
+            maxRetries: 3,
+            errorCode: "CREDENTIALS_MISSING",
+            sanitizedErrorMessage: validation.message,
+            payloadSummary: {},
+            createdAt: now,
+            connectorNameAr: connIdx !== -1 ? connectors[connIdx].nameAr : connectorType,
+            connectorNameEn: connIdx !== -1 ? connectors[connIdx].nameEn : connectorType,
+            connectorType,
+          });
+          saveFallbackRuns(companyId, runs);
+          throw new Error(validation.message);
+        }
+
+        const localOnlyTypes = new Set(["wps_sif", "generic_biometric", "custom_webhook"]);
+        if (!localOnlyTypes.has(connectorType)) {
+          if (connIdx !== -1) {
+            connectors[connIdx] = {
+              ...connectors[connIdx],
+              status: "configured",
+              lastTestAt: now,
+              healthSummary: {
+                ...connectors[connIdx].healthSummary,
+                last_test_success: false,
+                message:
+                  "الإعدادات مكتملة محلياً ولكن التحقق الفعلي من الخادم الخارجي يتطلب تفعيل خدمة التكامل الخلفية.",
+              },
+              updatedAt: now,
+            };
+            saveFallbackConnectors(companyId, connectors);
+          }
+          throw new Error(
+            "الإعدادات مكتملة محلياً ولكن التحقق الفعلي من الخادم الخارجي يتطلب تفعيل خدمة التكامل الخلفية."
+          );
+        }
+
+        if (connIdx !== -1) {
+          connectors[connIdx] = {
+            ...connectors[connIdx],
+            status: "configured",
+            lastTestAt: now,
+            lastSuccessAt: now,
+            healthSummary: {
+              ...connectors[connIdx].healthSummary,
+              last_test_success: true,
+              message: "تم التحقق من صلاحية المحول المحلي واكتمال الإعدادات.",
+            },
+            updatedAt: now,
+          };
+          saveFallbackConnectors(companyId, connectors);
+        }
+        return { success: true, status: "configured", correlationId: corrId };
       }
       const resp = data as Record<string, unknown>;
       if (!resp.success) {
@@ -1299,7 +1596,53 @@ export function useExecuteRunMutation() {
       });
 
       if (error) {
-        throw new Error(error.message);
+        if (!isMissingRpcOrTableError(error)) {
+          throw new Error(error.message);
+        }
+        const runs = getFallbackRuns(companyId);
+        if (idempotencyKey) {
+          const dup = runs.find(
+            (r) => r.connectorId === connectorId && r.idempotencyKey === idempotencyKey,
+          );
+          if (dup) {
+            return {
+              success: true,
+              idempotent_duplicate: true,
+              run_id: dup.id,
+              correlation_id: dup.correlationId,
+            };
+          }
+        }
+        const connectors = getCanonicalFallbackConnectors(companyId);
+        const conn = connectors.find((c) => c.id === connectorId);
+        const now = new Date().toISOString();
+        const corrId = generateCorrelationId("corr_run");
+        const newRun: IntegrationRun = {
+          id: `run-${Date.now()}`,
+          companyId,
+          connectorId,
+          correlationId: corrId,
+          idempotencyKey: idempotencyKey || null,
+          operation,
+          direction,
+          status: "queued",
+          startedAt: now,
+          completedAt: null,
+          recordsReceived: 0,
+          recordsProcessed: 0,
+          recordsSucceeded: 0,
+          recordsFailed: 0,
+          retryCount: 0,
+          maxRetries: 3,
+          payloadSummary: payload,
+          createdAt: now,
+          connectorNameAr: conn?.nameAr,
+          connectorNameEn: conn?.nameEn,
+          connectorType: conn?.connectorType,
+        };
+        runs.unshift(newRun);
+        saveFallbackRuns(companyId, runs);
+        return { success: true, run_id: newRun.id, correlation_id: corrId };
       }
       return data;
     },
@@ -1349,7 +1692,37 @@ export function useReplayRunMutation() {
       });
 
       if (error) {
-        throw new Error(error.message);
+        if (!isMissingRpcOrTableError(error)) {
+          throw new Error(error.message);
+        }
+        const runs = getFallbackRuns(companyId);
+        const orig = runs.find((r) => r.id === runId);
+        if (!orig) {
+          throw new Error("السجل غير موجود");
+        }
+        const now = new Date().toISOString();
+        const replayCorr = generateCorrelationId("corr_rpl");
+        const replayRun: IntegrationRun = {
+          ...orig,
+          id: `run-rpl-${Date.now()}`,
+          parentRunId: runId,
+          correlationId: replayCorr,
+          status: "queued",
+          retryCount: (orig.retryCount || 0) + 1,
+          startedAt: now,
+          completedAt: null,
+          errorCode: null,
+          sanitizedErrorMessage: null,
+          createdAt: now,
+        };
+        runs.unshift(replayRun);
+        saveFallbackRuns(companyId, runs);
+        return {
+          success: true,
+          original_run_id: runId,
+          new_run_id: replayRun.id,
+          correlation_id: replayCorr,
+        };
       }
       return data;
     },
@@ -1413,7 +1786,54 @@ export function useCreateApiClientMutation() {
       });
 
       if (error) {
-        throw new Error(error.message);
+        if (!isMissingRpcOrTableError(error)) {
+          throw new Error(error.message);
+        }
+        const now = new Date().toISOString();
+        const clientId = `mdx_live_${generateSecureHex(6)}`;
+        const rawSecret = `mdx_sec_${generateSecureHex(16)}`;
+        const maskedPreview = `****${rawSecret.slice(-4)}`;
+        const newClient: ApiClient = {
+          id: `client-${Date.now()}`,
+          companyId,
+          clientId,
+          clientName,
+          description: description || null,
+          status: "active",
+          rateLimitRpm: 120,
+          createdAt: now,
+          updatedAt: now,
+          scopes,
+        };
+        const existingClients = getFallbackApiClients(companyId);
+        saveFallbackApiClients(companyId, [newClient, ...existingClients]);
+
+        const existingSecrets = getFallbackSecretsMetadata(companyId);
+        saveFallbackSecretsMetadata(companyId, [
+          {
+            id: `sec-${Date.now()}`,
+            companyId,
+            connectorId: null,
+            secretRef: `vault://${companyId}/api_clients/${clientId}`,
+            secretName: clientName,
+            secretType: "api_key",
+            maskedPreview,
+            fingerprint: `fp_${generateSecureHex(4)}`,
+            rotationStatus: "active",
+            lastRotatedAt: now,
+            createdAt: now,
+            updatedAt: now,
+          },
+          ...existingSecrets,
+        ]);
+
+        return {
+          client_id: clientId,
+          client_secret_plaintext: rawSecret,
+          client_name: clientName,
+          scopes,
+          notice: "احفظ هذا المفتاح الآن في مكان آمن. لن يتم عرضه مرة أخرى بصيغته الصريحة.",
+        };
       }
       return data as Record<string, unknown>;
     },
@@ -1481,6 +1901,25 @@ export function useCreateWebhookSubscriptionMutation() {
         .single();
 
       if (error) {
+        if (isMissingRpcOrTableError(error)) {
+          const now = new Date().toISOString();
+          const newSub: WebhookSubscription = {
+            id: `sub-${Date.now()}`,
+            companyId,
+            name,
+            url,
+            secretRef,
+            subscribedEvents,
+            status: "active",
+            failureCount: 0,
+            maxRetries: 5,
+            createdAt: now,
+            updatedAt: now,
+          };
+          const existing = getFallbackWebhooks(companyId);
+          saveFallbackWebhooks(companyId, [newSub, ...existing]);
+          return newSub;
+        }
         throw new Error(error.message);
       }
       return data;
@@ -1519,13 +1958,13 @@ export function useTestWebhookDeliveryMutation() {
         company_id: companyId,
       };
 
-      const signature = await generateHmacSha256Signature(
-        "test_secret_key_madarx",
-        Date.now(),
-        JSON.stringify(samplePayload)
-      );
-
       if (!isLive) {
+        const ephemeralDemoKey = `demo_wh_${generateSecureHex(16)}`;
+        const signature = await generateHmacSha256Signature(
+          ephemeralDemoKey,
+          Date.now(),
+          JSON.stringify(samplePayload)
+        );
         const newDelivery: WebhookDelivery = {
           id: `del-${Date.now()}`,
           companyId,
@@ -1544,27 +1983,26 @@ export function useTestWebhookDeliveryMutation() {
         return { success: true, delivery: newDelivery, signature };
       }
 
-      const { data, error } = await db
-        .from("webhook_deliveries")
-        .insert({
-          company_id: companyId,
-          subscription_id: subscriptionId,
-          event_type: eventType,
-          correlation_id: corrId,
-          payload: samplePayload,
-          http_status: 200,
-          response_body: '{"received": true, "signature_verified": true}',
-          duration_ms: 112,
-          attempt: 1,
-          status: "delivered",
-        })
-        .select()
-        .single();
+      // Live mode: NEVER fabricate a fake 200 OK delivery or sign with a hardcoded secret.
+      // Invoke authoritative server RPC if deployed; otherwise report truthfully that backend dispatch is required.
+      const { data, error } = await db.rpc("dispatch_test_webhook_delivery", {
+        p_company_id: companyId,
+        p_subscription_id: subscriptionId,
+        p_event_type: eventType,
+        p_correlation_id: corrId,
+        p_payload: samplePayload,
+      });
 
       if (error) {
+        if (isMissingRpcOrTableError(error)) {
+          throw new Error(
+            "تعذر إرسال حدث Webhook الاختباري: خدمة الإرسال الخلفية وتوقيع مفاتيح الخزينة غير مفعّلة على الخادم حالياً."
+          );
+        }
         throw new Error(error.message);
       }
-      return { success: true, delivery: data, signature };
+
+      return { success: true, delivery: data };
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all });

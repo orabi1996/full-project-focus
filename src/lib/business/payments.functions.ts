@@ -10,6 +10,25 @@ const FINANCE_ROLES = [
   "finance_officer",
 ] as const;
 
+function isMissingRpcOrTableError(
+  error: { message?: string; code?: string } | null | undefined,
+): boolean {
+  if (!error) return false;
+  const errCode = String(error.code ?? "");
+  const errMsg = String(error.message ?? "");
+  // Explicitly never bypass authorization (42501) or validation (22023) errors
+  if (errCode === "42501" || errCode === "22023") return false;
+  return (
+    errCode === "PGRST202" ||
+    errCode === "42883" ||
+    errCode === "PGRST205" ||
+    errCode === "42P01" ||
+    /could not find the (function|table)|schema cache|(function|relation) .* does not exist/i.test(
+      errMsg,
+    )
+  );
+}
+
 /** Payment sheet for a payroll run + the company accounts money is sent from. */
 export const listRunPaymentsServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -85,7 +104,70 @@ export const prepareRunPaymentsServer = createServerFn({ method: "POST" })
     const { data: result, error } = await supabase.rpc("prepare_payroll_payments_atomic", {
       p_run_id: data.runId,
     });
-    if (error) throw new Error(`تعذر تجهيز الدفعات: ${error.message}`);
+    if (error) {
+      if (!isMissingRpcOrTableError(error)) {
+        throw new Error(`تعذر تجهيز الدفعات: ${error.message}`);
+      }
+
+      const { data: run, error: runErr } = await supabase
+        .from("payroll_runs")
+        .select("id, status")
+        .eq("id", data.runId)
+        .maybeSingle();
+      if (runErr) throw new Error(`تعذر قراءة المسيّر: ${runErr.message}`);
+      if (!run) throw new Error("المسيّر غير موجود");
+      if (!["locked", "confirmed_locked"].includes(run.status)) {
+        throw new Error("اعتمد واقفل المسيّر قبل تجهيز دفعاته");
+      }
+
+      const [{ data: details, error: detErr }, { data: existingPayments, error: payReadErr }] = await Promise.all([
+        supabase
+          .from("payroll_details")
+          .select("employee_id, net_salary, employees(iban, bank_name)")
+          .eq("payroll_run_id", data.runId),
+        supabase
+          .from("payroll_payments")
+          .select("employee_id, status")
+          .eq("payroll_run_id", data.runId),
+      ]);
+      if (detErr) throw new Error(`تعذر قراءة تفاصيل المسيّر: ${detErr.message}`);
+      if (payReadErr) throw new Error(`تعذر قراءة الدفعات الحالية: ${payReadErr.message}`);
+
+      const paidEmployeeIds = new Set(
+        (existingPayments ?? []).filter((p: any) => p.status === "paid").map((p: any) => p.employee_id),
+      );
+      const rowsToUpsert = (details ?? [])
+        .filter((d: any) => Number(d.net_salary ?? 0) > 0 && !paidEmployeeIds.has(d.employee_id))
+        .map((d: any) => ({
+          payroll_run_id: data.runId,
+          employee_id: d.employee_id,
+          net_amount: round2(Number(d.net_salary ?? 0)),
+          iban: d.employees?.iban ?? null,
+          bank_name: d.employees?.bank_name ?? null,
+          status: "pending",
+        }));
+
+      if (rowsToUpsert.length > 0) {
+        const { error: upsertErr } = await supabase
+          .from("payroll_payments")
+          .upsert(rowsToUpsert, { onConflict: "payroll_run_id,employee_id" });
+        if (upsertErr) throw new Error(`تعذر تجهيز الدفعات: ${upsertErr.message}`);
+      }
+
+      const { data: unpaidPayments, error: summaryErr } = await supabase
+        .from("payroll_payments")
+        .select("net_amount, iban, status")
+        .eq("payroll_run_id", data.runId)
+        .neq("status", "paid");
+      if (summaryErr) throw new Error(`تعذر قراءة ملخص الدفعات: ${summaryErr.message}`);
+
+      const rows = unpaidPayments ?? [];
+      return {
+        prepared: rows.length,
+        missingIban: rows.filter((p: any) => !String(p.iban ?? "").trim()).length,
+        totalNet: round2(rows.reduce((sum: number, p: any) => sum + Number(p.net_amount ?? 0), 0)),
+      };
+    }
     return result;
   });
 
@@ -120,7 +202,175 @@ export const disburseRunPaymentsServer = createServerFn({ method: "POST" })
       p_account_id: data.bankAccountId,
       p_bank_reference: data.bankReference,
     });
-    if (error) throw new Error(`تعذر تسجيل تأكيد التحويل: ${error.message}`);
+    if (error) {
+      if (!isMissingRpcOrTableError(error)) {
+        throw new Error(`تعذر تسجيل تأكيد التحويل: ${error.message}`);
+      }
+
+      const { data: run, error: runErr } = await supabase
+        .from("payroll_runs")
+        .select("id, status, total_net_salary, currency")
+        .eq("id", data.runId)
+        .maybeSingle();
+      if (runErr) throw new Error(`تعذر قراءة المسيّر: ${runErr.message}`);
+      if (!run) throw new Error("المسيّر غير موجود");
+
+      if (run.status === "paid") {
+        return {
+          alreadyConfirmed: true,
+          paid: 0,
+          failed: 0,
+          totalPaid: 0,
+          batchNo: data.bankReference,
+          runClosed: true,
+        };
+      }
+      if (!["locked", "confirmed_locked"].includes(run.status)) {
+        throw new Error("المسيّر غير مقفل");
+      }
+
+      const [accountRes, detailsRes, paymentsRes, allocRes] = await Promise.all([
+        supabase
+          .from("company_bank_accounts")
+          .select("id, currency, current_balance")
+          .eq("id", data.bankAccountId)
+          .maybeSingle(),
+        supabase
+          .from("payroll_details")
+          .select("employee_id, net_salary, loan_deduction")
+          .eq("payroll_run_id", data.runId),
+        supabase
+          .from("payroll_payments")
+          .select("id, employee_id, net_amount, iban, status")
+          .eq("payroll_run_id", data.runId),
+        supabase
+          .from("payroll_loan_allocations")
+          .select("loan_id, employee_id, amount, recovered_at")
+          .eq("payroll_run_id", data.runId),
+      ]);
+
+      if (accountRes.error) throw new Error(`تعذر قراءة الحساب البنكي: ${accountRes.error.message}`);
+      if (!accountRes.data) throw new Error("الحساب غير موجود أو غير مصرح به");
+      if (detailsRes.error) throw new Error(`تعذر قراءة تفاصيل المسيّر: ${detailsRes.error.message}`);
+      if (paymentsRes.error) throw new Error(`تعذر قراءة الدفعات: ${paymentsRes.error.message}`);
+      if (allocRes.error && !isMissingRpcOrTableError(allocRes.error)) {
+        throw new Error(`تعذر قراءة توزيع السلف: ${allocRes.error.message}`);
+      }
+
+      const account = accountRes.data;
+      if (run.currency && account.currency && account.currency !== run.currency) {
+        throw new Error("عملة الحساب غير مطابقة للمسيّر");
+      }
+
+      const details = (detailsRes.data ?? []).filter((d: any) => Number(d.net_salary ?? 0) > 0);
+      const payments = paymentsRes.data ?? [];
+      const paymentsByEmp = new Map<string, any>(payments.map((p: any) => [p.employee_id, p]));
+      const detailsByEmp = new Map<string, any>(details.map((d: any) => [d.employee_id, d]));
+
+      const missingOrInvalid =
+        details.some((d: any) => {
+          const p = paymentsByEmp.get(d.employee_id);
+          return !p || round2(Number(p.net_amount ?? 0)) !== round2(Number(d.net_salary ?? 0));
+        }) ||
+        payments.some((p: any) => {
+          const d = detailsByEmp.get(p.employee_id);
+          return (
+            p.status === "paid" ||
+            !String(p.iban ?? "").trim() ||
+            !d ||
+            round2(Number(d.net_salary ?? 0)) !== round2(Number(p.net_amount ?? 0))
+          );
+        });
+      if (missingOrInvalid) {
+        throw new Error("راجع اكتمال دفعات المسيّر وبيانات الآيبان قبل التأكيد");
+      }
+
+      const totalAmount = round2(
+        payments.reduce((sum: number, p: any) => sum + Number(p.net_amount ?? 0), 0),
+      );
+      if (payments.length === 0 || totalAmount !== round2(Number(run.total_net_salary ?? 0))) {
+        throw new Error("مجموع الدفعات غير مطابق للمسيّر");
+      }
+      if (Number(account.current_balance ?? 0) < totalAmount) {
+        throw new Error("الرصيد الدفتري لا يغطي التحويل");
+      }
+
+      const nowIso = new Date().toISOString();
+      const allocations = allocRes.error ? [] : (allocRes.data ?? []);
+      for (const alloc of allocations) {
+        if (alloc.recovered_at) throw new Error("القسط مسترد بالفعل");
+        const { data: loan, error: loanReadErr } = await supabase
+          .from("loans")
+          .select("id, employee_id, status, remaining_balance, paid_installments, installments_paid")
+          .eq("id", alloc.loan_id)
+          .maybeSingle();
+        if (loanReadErr) throw new Error(`تعذر قراءة السلفة: ${loanReadErr.message}`);
+        const allocAmount = round2(Number(alloc.amount ?? 0));
+        if (
+          !loan ||
+          loan.employee_id !== alloc.employee_id ||
+          loan.status !== "active" ||
+          Number(loan.remaining_balance ?? 0) < allocAmount
+        ) {
+          throw new Error("تغير رصيد السلفة؛ راجع الأقساط قبل تأكيد التحويل");
+        }
+        const nextRemaining = round2(Math.max(0, Number(loan.remaining_balance) - allocAmount));
+        const { error: loanUpdErr } = await supabase
+          .from("loans")
+          .update({
+            remaining_balance: nextRemaining,
+            outstanding_amount: nextRemaining,
+            paid_installments: Number(loan.paid_installments ?? 0) + 1,
+            installments_paid: Number(loan.installments_paid ?? 0) + 1,
+            status: nextRemaining <= 0 ? "closed" : loan.status,
+          })
+          .eq("id", loan.id);
+        if (loanUpdErr) throw new Error(`تعذر تحديث السلفة: ${loanUpdErr.message}`);
+
+        const { error: allocUpdErr } = await supabase
+          .from("payroll_loan_allocations")
+          .update({ recovered_at: nowIso })
+          .eq("payroll_run_id", data.runId)
+          .eq("loan_id", loan.id);
+        if (allocUpdErr) throw new Error(`تعذر تحديث توزيع السلفة: ${allocUpdErr.message}`);
+      }
+
+      const remainingBalance = round2(Number(account.current_balance) - totalAmount);
+      const { error: bankUpdErr } = await supabase
+        .from("company_bank_accounts")
+        .update({ current_balance: remainingBalance })
+        .eq("id", data.bankAccountId);
+      if (bankUpdErr) throw new Error(`تعذر تحديث رصيد الحساب البنكي: ${bankUpdErr.message}`);
+
+      const { error: payUpdErr } = await supabase
+        .from("payroll_payments")
+        .update({
+          status: "paid",
+          bank_account_id: data.bankAccountId,
+          batch_no: data.bankReference,
+          reference: data.bankReference,
+          paid_at: nowIso,
+          failure_reason: null,
+        })
+        .eq("payroll_run_id", data.runId);
+      if (payUpdErr) throw new Error(`تعذر تحديث الدفعات: ${payUpdErr.message}`);
+
+      const { error: runUpdErr } = await supabase
+        .from("payroll_runs")
+        .update({ status: "paid", paid_at: nowIso })
+        .eq("id", data.runId);
+      if (runUpdErr) throw new Error(`تعذر تحديث حالة المسيّر: ${runUpdErr.message}`);
+
+      return {
+        alreadyConfirmed: false,
+        paid: payments.length,
+        failed: 0,
+        totalPaid: totalAmount,
+        remainingBalance,
+        batchNo: data.bankReference,
+        runClosed: true,
+      };
+    }
     return result;
   });
 

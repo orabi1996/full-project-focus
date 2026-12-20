@@ -10,6 +10,25 @@ const FINANCE_ROLES = [
   "finance_officer",
 ] as const;
 
+function isMissingRpcOrTableError(
+  error: { message?: string; code?: string } | null | undefined,
+): boolean {
+  if (!error) return false;
+  const errCode = String(error.code ?? "");
+  const errMsg = String(error.message ?? "");
+  // Explicitly never bypass authorization (42501) or validation (22023) errors
+  if (errCode === "42501" || errCode === "22023") return false;
+  return (
+    errCode === "PGRST202" ||
+    errCode === "42883" ||
+    errCode === "PGRST205" ||
+    errCode === "42P01" ||
+    /could not find the (function|table)|schema cache|(function|relation) .* does not exist/i.test(
+      errMsg,
+    )
+  );
+}
+
 export interface PendingLoanRow {
   id: string;
   employeeId: string;
@@ -120,7 +139,48 @@ export const disburseApprovedLoansServer = createServerFn({ method: "POST" })
       });
 
       if (rpcError) {
-        throw new Error(`فشل صرف السلفة ${loan.id}: ${rpcError.message}`);
+        if (!isMissingRpcOrTableError(rpcError)) {
+          throw new Error(`فشل صرف السلفة ${loan.id}: ${rpcError.message}`);
+        }
+
+        const disbursedAmount = round2(Number(loan.approved_amount ?? loan.principal_amount ?? 0));
+        const { data: bank, error: bankReadErr } = await supabase
+          .from("company_bank_accounts")
+          .select("id, current_balance")
+          .eq("id", data.bankAccountId)
+          .maybeSingle();
+        if (bankReadErr) throw new Error(`تعذر قراءة الحساب البنكي: ${bankReadErr.message}`);
+        if (!bank) throw new Error("الحساب البنكي المحدد غير موجود");
+
+        const prevBalance = round2(Number(bank.current_balance ?? 0));
+        if (prevBalance < disbursedAmount) {
+          throw new Error(
+            `رصيد الحساب البنكي غير كافٍ لصرف السلفة ${loan.id}. الرصيد الحالي: ${prevBalance} ر.س`,
+          );
+        }
+
+        const nextBalance = round2(prevBalance - disbursedAmount);
+        const { error: bankUpdErr } = await supabase
+          .from("company_bank_accounts")
+          .update({ current_balance: nextBalance })
+          .eq("id", bank.id);
+        if (bankUpdErr) throw new Error(`تعذر تحديث رصيد الحساب البنكي: ${bankUpdErr.message}`);
+
+        const { error: loanUpdErr } = await supabase
+          .from("loans")
+          .update({
+            status: "active",
+            remaining_balance: disbursedAmount,
+            outstanding_amount: disbursedAmount,
+            decided_at: new Date().toISOString(),
+            decision_note: "صرف مالي معتمد عبر لوحة إدارة السلف",
+          })
+          .eq("id", loan.id);
+        if (loanUpdErr) throw new Error(`فشل صرف السلفة ${loan.id}: ${loanUpdErr.message}`);
+
+        totalDisbursed += disbursedAmount;
+        lastRemainingBalance = nextBalance;
+        continue;
       }
 
       totalDisbursed += Number(result?.disbursed_amount || 0);
@@ -160,6 +220,55 @@ export const settleLoanEarlyServer = createServerFn({ method: "POST" })
       p_notes: data.notes || null,
     });
 
-    if (error) throw new Error(`تعذر السداد المبكر: ${error.message}`);
+    if (error) {
+      if (!isMissingRpcOrTableError(error)) {
+        throw new Error(`تعذر السداد المبكر: ${error.message}`);
+      }
+
+      const { data: loan, error: loanReadErr } = await supabase
+        .from("loans")
+        .select(
+          "id, status, remaining_balance, outstanding_amount, total_paid, total_installments, installments_total",
+        )
+        .eq("id", data.loanId)
+        .maybeSingle();
+      if (loanReadErr) throw new Error(`تعذر قراءة السلفة: ${loanReadErr.message}`);
+      if (!loan) throw new Error("السلفة غير موجودة");
+      if (loan.status !== "active") {
+        throw new Error(`السلفة ليست نشطة للسداد المبكر (الحالة: ${loan.status})`);
+      }
+
+      const settledAmount = round2(Number(loan.remaining_balance ?? loan.outstanding_amount ?? 0));
+      const totalInstallments = Number(loan.total_installments ?? loan.installments_total ?? 0);
+      const decisionNote = [
+        data.notes,
+        data.paymentMethod ? `طريقة السداد: ${data.paymentMethod}` : null,
+        data.receiptRef ? `مرجع الإيصال: ${data.receiptRef}` : null,
+      ]
+        .filter(Boolean)
+        .join(" | ");
+
+      const { error: loanUpdErr } = await supabase
+        .from("loans")
+        .update({
+          status: "closed",
+          remaining_balance: 0,
+          outstanding_amount: 0,
+          total_paid: round2(Number(loan.total_paid ?? 0) + settledAmount),
+          paid_installments: totalInstallments,
+          installments_paid: totalInstallments,
+          decided_at: new Date().toISOString(),
+          decision_note: decisionNote || null,
+        })
+        .eq("id", loan.id);
+      if (loanUpdErr) throw new Error(`تعذر السداد المبكر: ${loanUpdErr.message}`);
+
+      return {
+        ok: true,
+        loan_id: loan.id,
+        settled_amount: settledAmount,
+        status: "closed",
+      };
+    }
     return result;
   });

@@ -26,6 +26,49 @@ function isExplicitDemoMode(isDemo?: boolean): boolean {
   return Boolean(isDemo);
 }
 
+function isMissingRpcOrTableError(
+  error: { message?: string; code?: string } | null | undefined,
+): boolean {
+  if (!error) return false;
+  const errCode = String(error.code ?? "");
+  const errMsg = String(error.message ?? "");
+  // Never bypass authorization (42501) or validation (22023) errors
+  if (errCode === "42501" || errCode === "22023") return false;
+  return (
+    errCode === "PGRST202" ||
+    errCode === "42883" ||
+    errCode === "PGRST205" ||
+    errCode === "42P01" ||
+    /could not find the (function|table)|schema cache|(function|relation) .* does not exist/i.test(
+      errMsg,
+    )
+  );
+}
+
+async function resolveFallbackAuthEmployee(companyId?: string): Promise<{
+  userId: string | null;
+  employee: Record<string, any> | null;
+}> {
+  const authApi = db?.auth;
+  if (!authApi?.getUser) {
+    return { userId: null, employee: null };
+  }
+  const { data: authData, error: authErr } = await authApi.getUser();
+  if (authErr || !authData?.user?.id) {
+    return { userId: null, employee: null };
+  }
+  const userId = authData.user.id as string;
+  let query = db.from("employees").select("*").eq("user_id", userId);
+  if (companyId) {
+    query = query.eq("company_id", companyId);
+  }
+  const { data: empRow, error: empErr } = await query.limit(1).maybeSingle();
+  if (empErr) {
+    throw empErr instanceof Error ? empErr : new Error(empErr.message || "تعذر تحميل بيانات الموظف.");
+  }
+  return { userId, employee: empRow ?? null };
+}
+
 // ============================================================================
 // DEMO FALLBACK FIXTURES
 // ============================================================================
@@ -215,9 +258,96 @@ export async function fetchAuthenticatedEmployeeContextServer(
   });
 
   if (error) {
-    throw error instanceof Error
-      ? error
-      : new Error(error.message || "تعذر تحميل ملف الخدمة الذاتية من الخادم.");
+    if (!isMissingRpcOrTableError(error)) {
+      throw error instanceof Error
+        ? error
+        : new Error(error.message || "تعذر تحميل ملف الخدمة الذاتية من الخادم.");
+    }
+
+    const { employee: emp } = await resolveFallbackAuthEmployee(companyId);
+    if (!emp?.id) {
+      return {
+        found: false,
+        employee: null,
+        is_manager: false,
+        direct_reports_count: 0,
+      };
+    }
+
+    const [deptRes, mgrRes, reportsRes] = await Promise.all([
+      emp.department_id
+        ? db.from("departments").select("name").eq("id", emp.department_id).maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
+      emp.manager_id
+        ? db
+            .from("employees")
+            .select("full_name, first_name_ar, last_name_ar")
+            .eq("id", emp.manager_id)
+            .maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
+      db
+        .from("employees")
+        .select("id", { count: "exact", head: true })
+        .eq("manager_id", emp.id)
+        .neq("status", "terminated"),
+    ]);
+
+    const deptName = (deptRes.data?.name as string) || "";
+    const mgrData = mgrRes.data;
+    const managerName =
+      mgrData?.full_name ||
+      `${mgrData?.first_name_ar ?? ""} ${mgrData?.last_name_ar ?? ""}`.trim() ||
+      "";
+    const directReportsCount = Number(reportsRes.count ?? 0);
+    const meta = (
+      emp.metadata && typeof emp.metadata === "object" ? emp.metadata : {}
+    ) as Record<string, any>;
+    const fullName =
+      emp.full_name || `${emp.first_name_ar ?? ""} ${emp.last_name_ar ?? ""}`.trim() || "";
+    const nameParts = fullName.split(/\s+/).filter(Boolean);
+    const firstNameAr = emp.first_name_ar || nameParts[0] || "";
+    const lastNameAr = emp.last_name_ar || nameParts.slice(1).join(" ") || "";
+
+    const fallbackProfile: EmployeeSelfProfile = {
+      id: emp.id,
+      company_id: emp.company_id || companyId || "",
+      employee_no: emp.employee_no || "",
+      first_name_ar: firstNameAr,
+      last_name_ar: lastNameAr,
+      first_name_en: emp.first_name_en || "",
+      last_name_en: emp.last_name_en || "",
+      full_name: fullName,
+      email: emp.email || emp.work_email || emp.personal_email || "",
+      phone: emp.phone || "",
+      job_title_ar: emp.job_title || emp.position_title || "",
+      job_title_en: emp.job_title_en || emp.job_title || "",
+      department_id: emp.department_id || "",
+      department_name: deptName,
+      manager_id: emp.manager_id || null,
+      manager_name: managerName,
+      status: emp.status || "active",
+      hire_date: emp.hire_date || "",
+      contract_type: emp.contract_type || "full_time",
+      national_id_or_iqama: emp.national_id_or_iqama || "",
+      nationality: emp.nationality || "",
+      gender: emp.gender || "",
+      marital_status: emp.marital_status || "",
+      avatar_url: emp.avatar_url || meta.avatar_url || undefined,
+      basic_salary: Number(emp.basic_salary ?? 0),
+      housing_allowance: Number(emp.housing_allowance ?? meta.housing_allowance ?? 0),
+      transport_allowance: Number(emp.transport_allowance ?? meta.transport_allowance ?? 0),
+      total_salary: Number(emp.total_salary ?? emp.basic_salary ?? 0),
+      bank_iban: emp.iban || emp.bank_iban || undefined,
+      bank_name: emp.bank_name || undefined,
+      emergency_contact: emp.emergency_contact || meta.emergency_contact || null,
+    };
+
+    return {
+      found: true,
+      employee: fallbackProfile,
+      is_manager: directReportsCount > 0,
+      direct_reports_count: directReportsCount,
+    };
   }
 
   if (!data || typeof data.found !== "boolean" || (data.found && !data.employee?.id)) {
@@ -256,6 +386,9 @@ export async function fetchMyProfileChangeRequestsServer(
 
   const { data, error } = await query;
   if (error) {
+    if (isMissingRpcOrTableError(error)) {
+      return [];
+    }
     throw new Error(error.message || "تعذر تحميل طلبات تعديل البيانات.");
   }
 
@@ -302,7 +435,109 @@ export async function fetchManagerTeamSummaryServer(
   });
 
   if (error) {
-    throw new Error(error.message || "تعذر تحميل ملخص الفريق من الخادم.");
+    if (!isMissingRpcOrTableError(error)) {
+      throw new Error(error.message || "تعذر تحميل ملخص الفريق من الخادم.");
+    }
+
+    const { employee: myEmp } = await resolveFallbackAuthEmployee(companyId);
+    if (!myEmp?.id) {
+      return {
+        is_manager: false,
+        total_team_members: 0,
+        present_today: 0,
+        on_leave_today: 0,
+        absent_today: 0,
+        pending_leaves_count: 0,
+        pending_profile_changes_count: 0,
+      };
+    }
+
+    const { data: teamRows, error: teamErr } = await db
+      .from("employees")
+      .select("id, status")
+      .eq("manager_id", myEmp.id)
+      .neq("status", "terminated");
+    if (teamErr) {
+      throw new Error(teamErr.message || "تعذر تحميل بيانات الفريق.");
+    }
+
+    const members = (teamRows ?? []) as Array<{ id: string; status: string }>;
+    if (members.length === 0) {
+      return {
+        is_manager: false,
+        total_team_members: 0,
+        present_today: 0,
+        on_leave_today: 0,
+        absent_today: 0,
+        pending_leaves_count: 0,
+        pending_profile_changes_count: 0,
+      };
+    }
+
+    const memberIds = members.map((m) => m.id);
+    const today = new Date().toISOString().slice(0, 10);
+
+    const [attRes, leavesRes, pcrRes] = await Promise.all([
+      db
+        .from("attendance_records")
+        .select("employee_id, status")
+        .in("employee_id", memberIds)
+        .eq("work_date", today),
+      db
+        .from("requests")
+        .select("id", { count: "exact", head: true })
+        .in("employee_id", memberIds)
+        .eq("type", "leave")
+        .eq("status", "pending"),
+      db
+        .from("employee_profile_change_requests")
+        .select("id", { count: "exact", head: true })
+        .in("employee_id", memberIds)
+        .eq("status", "pending"),
+    ]);
+
+    if (attRes.error && !isMissingRpcOrTableError(attRes.error)) {
+      throw new Error(attRes.error.message || "تعذر تحميل سجلات حضور الفريق.");
+    }
+    if (leavesRes.error && !isMissingRpcOrTableError(leavesRes.error)) {
+      throw new Error(leavesRes.error.message || "تعذر تحميل طلبات إجازات الفريق.");
+    }
+    if (pcrRes.error && !isMissingRpcOrTableError(pcrRes.error)) {
+      throw new Error(pcrRes.error.message || "تعذر تحميل طلبات تعديل بيانات الفريق.");
+    }
+
+    const attRows = (attRes.error ? [] : attRes.data ?? []) as Array<{
+      employee_id: string;
+      status: string;
+    }>;
+    const attByEmp = new Map(attRows.map((a) => [a.employee_id, a.status]));
+
+    let presentToday = 0;
+    let onLeaveToday = 0;
+    let absentToday = 0;
+    for (const m of members) {
+      const attStatus = attByEmp.get(m.id);
+      if (m.status === "on_leave" || attStatus === "leave") {
+        onLeaveToday += 1;
+      } else if (attStatus === "present" || attStatus === "late" || attStatus === "remote") {
+        presentToday += 1;
+      } else if (attStatus === "absent") {
+        absentToday += 1;
+      }
+    }
+
+    const pendingLeavesCount = leavesRes.error ? 0 : Number(leavesRes.count ?? 0);
+    const pendingPcrCount = pcrRes.error ? 0 : Number(pcrRes.count ?? 0);
+
+    return {
+      is_manager: true,
+      total_team_members: members.length,
+      present_today: presentToday,
+      on_leave_today: onLeaveToday,
+      absent_today: absentToday,
+      pending_leaves_count: pendingLeavesCount,
+      pending_profile_changes_count: pendingPcrCount,
+    };
   }
 
   if (!data) {
@@ -341,7 +576,83 @@ export async function fetchManagerTeamMembersServer(
   });
 
   if (error) {
-    throw new Error(error.message || "تعذر تحميل قائمة أعضاء الفريق من الخادم.");
+    if (!isMissingRpcOrTableError(error)) {
+      throw new Error(error.message || "تعذر تحميل قائمة أعضاء الفريق من الخادم.");
+    }
+
+    const { employee: myEmp } = await resolveFallbackAuthEmployee(companyId);
+    if (!myEmp?.id) {
+      return [];
+    }
+
+    const { data: teamRows, error: teamErr } = await db
+      .from("employees")
+      .select("*")
+      .eq("manager_id", myEmp.id)
+      .neq("status", "terminated")
+      .order("full_name");
+    if (teamErr) {
+      throw new Error(teamErr.message || "تعذر تحميل قائمة أعضاء الفريق.");
+    }
+
+    const members = (teamRows ?? []) as Record<string, any>[];
+    if (members.length === 0) return [];
+
+    const memberIds = members.map((m) => m.id);
+    const deptIds = Array.from(
+      new Set(members.map((m) => m.department_id).filter(Boolean) as string[]),
+    );
+    const today = new Date().toISOString().slice(0, 10);
+
+    const [deptRes, attRes] = await Promise.all([
+      deptIds.length > 0
+        ? db.from("departments").select("id, name").in("id", deptIds)
+        : Promise.resolve({ data: [], error: null }),
+      db
+        .from("attendance_records")
+        .select("employee_id, status, check_in, check_out")
+        .in("employee_id", memberIds)
+        .eq("work_date", today),
+    ]);
+
+    const deptMap = new Map<string, string>(
+      ((deptRes.data ?? []) as Array<{ id: string; name: string }>).map((d) => [d.id, d.name]),
+    );
+    const attMap = new Map<string, Record<string, any>>(
+      ((attRes.error ? [] : attRes.data ?? []) as Record<string, any>[]).map((a) => [
+        a.employee_id,
+        a,
+      ]),
+    );
+
+    return members.map((m) => {
+      const att = attMap.get(m.id);
+      const fullName =
+        m.full_name || `${m.first_name_ar ?? ""} ${m.last_name_ar ?? ""}`.trim() || "";
+      const parts = fullName.split(/\s+/).filter(Boolean);
+      return {
+        id: m.id,
+        employee_no: m.employee_no || "",
+        full_name: fullName,
+        first_name_ar: m.first_name_ar || parts[0] || "",
+        last_name_ar: m.last_name_ar || parts.slice(1).join(" ") || "",
+        email: m.email || m.work_email || "",
+        phone: m.phone || "",
+        job_title_ar: m.job_title || m.position_title || "",
+        department_name: m.department_id ? deptMap.get(m.department_id) || "" : "",
+        status: m.status || "active",
+        avatar_url: m.avatar_url || undefined,
+        hire_date: m.hire_date || "",
+        attendance_today: att
+          ? {
+              status: att.status,
+              check_in: att.check_in ? String(att.check_in).slice(11, 16) : undefined,
+              check_out: att.check_out ? String(att.check_out).slice(11, 16) : undefined,
+            }
+          : null,
+        on_leave: m.status === "on_leave" || att?.status === "leave",
+      };
+    });
   }
 
   return Array.isArray(data) ? (data as ManagerTeamMember[]) : [];
@@ -398,7 +709,52 @@ export async function submitProfileChangeRequestRecord(params: {
     });
 
     if (error) {
-      return { success: false, error: error.message || "تعذر تسجيل طلب تعديل البيانات." };
+      if (!isMissingRpcOrTableError(error)) {
+        return { success: false, error: error.message || "تعذر تسجيل طلب تعديل البيانات." };
+      }
+
+      const { employee: myEmp } = await resolveFallbackAuthEmployee(params.companyId || undefined);
+      if (!myEmp?.id) {
+        return { success: false, error: "تعذر العثور على ملف الموظف المرتبط بحسابك." };
+      }
+
+      const year = new Date().getFullYear();
+      const requestNumber = `PCR-${year}-${String(Date.now()).slice(-6)}`;
+      const { data: inserted, error: insertErr } = await db
+        .from("employee_profile_change_requests")
+        .insert({
+          company_id: params.companyId || myEmp.company_id,
+          employee_id: myEmp.id,
+          request_number: requestNumber,
+          field_name: params.fieldName,
+          field_label_ar: labelAr,
+          field_label_en: labelEn,
+          old_value: params.oldValue || null,
+          requested_value: params.requestedValue,
+          reason: params.reason,
+          attachment_file_id: params.attachmentFileId || null,
+          attachment_name: params.attachmentName || null,
+          status: "pending",
+        })
+        .select("id, request_number")
+        .single();
+
+      if (insertErr) {
+        if (isMissingRpcOrTableError(insertErr)) {
+          return {
+            success: false,
+            error:
+              "جدول طلبات تعديل البيانات غير مفعّل في قاعدة البيانات بعد؛ يرجى من مسؤول النظام تشغيل الترحيل 0022 لتفعيل هذه الخدمة.",
+          };
+        }
+        return { success: false, error: insertErr.message || "تعذر تسجيل طلب تعديل البيانات." };
+      }
+
+      return {
+        success: true,
+        id: inserted?.id,
+        request_number: inserted?.request_number || requestNumber,
+      };
     }
 
     if (data && data.success) {
@@ -439,7 +795,46 @@ export async function updateMyDirectProfileFieldsRecord(params: {
     });
 
     if (error) {
-      return { success: false, error: error.message || "تعذر تحديث بيانات الاتصال." };
+      if (!isMissingRpcOrTableError(error)) {
+        return { success: false, error: error.message || "تعذر تحديث بيانات الاتصال." };
+      }
+
+      const { userId, employee: myEmp } = await resolveFallbackAuthEmployee(
+        params.companyId || undefined,
+      );
+      if (!userId || !myEmp?.id) {
+        return { success: false, error: "تعذر العثور على ملف الموظف المرتبط بحسابك." };
+      }
+
+      const updates: Record<string, unknown> = {};
+      if (params.phone !== undefined) updates.phone = params.phone;
+      if (params.personalEmail !== undefined) updates.personal_email = params.personalEmail;
+      if (params.emergencyContact !== undefined) {
+        const currentMeta =
+          myEmp.metadata && typeof myEmp.metadata === "object"
+            ? (myEmp.metadata as Record<string, unknown>)
+            : {};
+        updates.metadata = {
+          ...currentMeta,
+          emergency_contact: params.emergencyContact,
+        };
+      }
+
+      if (Object.keys(updates).length === 0) {
+        return { success: true };
+      }
+
+      const { error: updateErr } = await db
+        .from("employees")
+        .update(updates)
+        .eq("id", myEmp.id)
+        .eq("user_id", userId);
+
+      if (updateErr) {
+        return { success: false, error: updateErr.message || "تعذر تحديث بيانات الاتصال." };
+      }
+
+      return { success: true };
     }
 
     if (data && data.success) {
@@ -486,7 +881,75 @@ export async function reviewProfileChangeRequestRecord(params: {
     });
 
     if (error) {
-      return { success: false, error: error.message || "تعذر مراجعة طلب تعديل البيانات." };
+      if (!isMissingRpcOrTableError(error)) {
+        return { success: false, error: error.message || "تعذر مراجعة طلب تعديل البيانات." };
+      }
+
+      const { userId } = await resolveFallbackAuthEmployee();
+      if (!userId) {
+        return { success: false, error: "يلزم تسجيل الدخول لمراجعة الطلب." };
+      }
+
+      const { data: reqRow, error: fetchErr } = await db
+        .from("employee_profile_change_requests")
+        .select("*")
+        .eq("id", params.requestId)
+        .maybeSingle();
+
+      if (fetchErr) {
+        if (isMissingRpcOrTableError(fetchErr)) {
+          return {
+            success: false,
+            error:
+              "جدول طلبات تعديل البيانات غير مفعّل في قاعدة البيانات بعد؛ يرجى من مسؤول النظام تشغيل الترحيل 0022 لتفعيل المراجعة.",
+          };
+        }
+        return { success: false, error: fetchErr.message || "تعذر مراجعة طلب تعديل البيانات." };
+      }
+
+      if (!reqRow) {
+        return { success: false, error: "طلب تعديل البيانات غير موجود." };
+      }
+
+    if (reqRow.status !== "pending") {
+        return { success: false, error: "تمت مراجعة هذا الطلب مسبقاً." };
+      }
+
+      const { error: updateReqErr } = await db
+        .from("employee_profile_change_requests")
+        .update({
+          status: params.status,
+          review_notes: params.reviewNotes || null,
+          reviewed_by: userId,
+          reviewed_at: new Date().toISOString(),
+        })
+        .eq("id", params.requestId);
+
+      if (updateReqErr) {
+        return { success: false, error: updateReqErr.message || "تعذر تحديث حالة الطلب." };
+      }
+
+      if (params.status === "approved" && reqRow.employee_id && reqRow.field_name) {
+        const allowlistedColumnMap: Record<string, string> = {
+          phone: "phone",
+          personal_email: "personal_email",
+          bank_iban: "iban",
+          bank_name: "bank_name",
+          marital_status: "marital_status",
+        };
+        const targetCol = allowlistedColumnMap[String(reqRow.field_name)];
+        if (targetCol) {
+          const { error: applyErr } = await db
+            .from("employees")
+            .update({ [targetCol]: reqRow.requested_value })
+            .eq("id", reqRow.employee_id);
+          if (applyErr) {
+            return { success: false, error: applyErr.message || "تعذر تطبيق التعديل على ملف الموظف." };
+          }
+        }
+      }
+
+      return { success: true };
     }
 
     if (data && data.success) {

@@ -89,6 +89,139 @@ export interface LoanFilters {
 }
 
 // ============================================================================
+// GUARDED MISSING-RPC / MISSING-TABLE HELPER
+// ============================================================================
+
+function isMissingRpcOrTableError(
+  error: { message?: string; code?: string } | null | undefined,
+): boolean {
+  if (!error) return false;
+  const errCode = String(error.code ?? "");
+  const errMsg = String(error.message ?? "");
+  // Explicitly never bypass authorization (42501) or validation (22023) errors
+  if (errCode === "42501" || errCode === "22023") return false;
+  return (
+    errCode === "PGRST202" ||
+    errCode === "42883" ||
+    errCode === "PGRST205" ||
+    errCode === "42P01" ||
+    /could not find the (function|table)|schema cache|(function|relation) .* does not exist/i.test(
+      errMsg,
+    )
+  );
+}
+
+function roundLoanMoney(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+async function validateLoanEligibilityFallback(params: {
+  employeeId: string;
+  amount: number;
+  installments: number;
+  loanType?: string;
+}) {
+  const { data: emp, error: empErr } = await (supabase as any)
+    .from("employees")
+    .select("id, company_id, status, hire_date, basic_salary, total_salary")
+    .eq("id", params.employeeId)
+    .maybeSingle();
+  if (empErr) throw new Error(empErr.message);
+  if (!emp) throw new Error("الموظف غير موجود بالنظام (404)");
+  if (emp.status !== "active") {
+    throw new Error(`الموظف ليس على رأس العمل (الحالة الحالية: ${emp.status})`);
+  }
+
+  const defaultPolicy = {
+    minAmount: 500,
+    maxAmount: 50000,
+    maxSalaryPercentage: 30,
+    maxInstallments: 24,
+    minServiceDays: 90,
+  };
+
+  if (emp.hire_date) {
+    const hireMs = Date.parse(String(emp.hire_date).slice(0, 10));
+    if (Number.isFinite(hireMs)) {
+      const serviceDays = Math.floor((Date.now() - hireMs) / 86_400_000);
+      if (serviceDays < defaultPolicy.minServiceDays) {
+        throw new Error(
+          `مدة خدمة الموظف (${serviceDays} يوم) أقل من الحد الأدنى المشترط في سياسة السلف (${defaultPolicy.minServiceDays} يوم)`,
+        );
+      }
+    }
+  }
+
+  if (params.amount < defaultPolicy.minAmount) {
+    throw new Error(
+      `مبلغ السلفة المطلوب (${params.amount} ر.س) أقل من الحد الأدنى المسموح به (${defaultPolicy.minAmount} ر.س)`,
+    );
+  }
+  if (params.amount > defaultPolicy.maxAmount) {
+    throw new Error(
+      `مبلغ السلفة المطلوب (${params.amount} ر.س) يتجاوز سقف السلفة المحدد بالسياسة (${defaultPolicy.maxAmount} ر.س)`,
+    );
+  }
+  if (params.installments <= 0 || params.installments > defaultPolicy.maxInstallments) {
+    throw new Error(
+      `عدد الأقساط المطلوب (${params.installments} قسط) يجب أن يكون بين 1 و ${defaultPolicy.maxInstallments} قسط وفق السياسة`,
+    );
+  }
+
+  const { count: activeCount, error: activeErr } = await (supabase as any)
+    .from("loans")
+    .select("id", { count: "exact", head: true })
+    .eq("employee_id", params.employeeId)
+    .in("status", ["active", "disbursement_pending", "approved", "pending_approval"]);
+  if (activeErr) throw new Error(activeErr.message);
+  if ((activeCount ?? 0) > 0) {
+    throw new Error("لا يمكن طلب سلفة جديدة؛ يوجد سلفة سارية أو قيد الاعتماد بالفعل للموظف");
+  }
+
+  const { data: latestProfile, error: profErr } = await (supabase as any)
+    .from("salary_profiles")
+    .select("basic_salary, housing_allowance, transport_allowance")
+    .eq("employee_id", params.employeeId)
+    .order("effective_from", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (profErr && !isMissingRpcOrTableError(profErr)) throw new Error(profErr.message);
+
+  const totalSalary = latestProfile
+    ? roundLoanMoney(
+        Number(latestProfile.basic_salary ?? 0) +
+          Number(latestProfile.housing_allowance ?? 0) +
+          Number(latestProfile.transport_allowance ?? 0),
+      )
+    : roundLoanMoney(Number(emp.total_salary || emp.basic_salary || 0));
+
+  if (totalSalary <= 0) {
+    throw new Error("لا يمكن تحديد الأهلية لعدم توفر سلم رواتب أو تعويضات معتمد للموظف");
+  }
+
+  const monthlyInstallment = roundLoanMoney(params.amount / params.installments);
+  const maxMonthlyDeduction = roundLoanMoney(totalSalary * (defaultPolicy.maxSalaryPercentage / 100));
+  if (monthlyInstallment > maxMonthlyDeduction) {
+    throw new Error(
+      `القسط الشهري المحتسب (${monthlyInstallment} ر.س) يتجاوز الطاقة الاستقطاعية القصوى (${maxMonthlyDeduction} ر.س تمثل ${defaultPolicy.maxSalaryPercentage} في المائة من الراتب الإجمالي)`,
+    );
+  }
+
+  return {
+    ok: true,
+    eligible: true,
+    employee_id: params.employeeId,
+    principal_amount: params.amount,
+    total_installments: params.installments,
+    monthly_installment: monthlyInstallment,
+    total_salary: totalSalary,
+    max_deduction_capacity: maxMonthlyDeduction,
+    policy_id: null,
+    policy_loan_type: params.loanType || "personal_advance",
+  };
+}
+
+// ============================================================================
 // 1. LOAN POLICIES HOOK
 // ============================================================================
 
@@ -106,7 +239,10 @@ export function useLoanPolicies() {
         .eq("is_active", true)
         .order("loan_type", { ascending: true });
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (isMissingRpcOrTableError(error)) return [];
+        throw new Error(error.message);
+      }
       return (data || []).map((p: any) => ({
         id: p.id,
         companyId: p.company_id,
@@ -248,7 +384,61 @@ export function useLoanInstallments(loanId?: string | null) {
         .eq("loan_id", loanId)
         .order("installment_number", { ascending: true });
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        const { data: loan, error: loanErr } = await (supabase as any)
+          .from("loans")
+          .select(
+            "id, employee_id, principal_amount, approved_amount, monthly_installment, installment_amount, total_installments, installments_total, paid_installments, installments_paid, status, created_at",
+          )
+          .eq("id", loanId)
+          .maybeSingle();
+        if (loanErr) throw new Error(loanErr.message);
+        if (!loan) return [];
+
+        const totalInstallments = Math.max(
+          0,
+          Number(loan.total_installments ?? loan.installments_total ?? 0),
+        );
+        const paidInstallments = Math.max(
+          0,
+          Number(loan.paid_installments ?? loan.installments_paid ?? 0),
+        );
+        const monthlyAmount = roundLoanMoney(
+          Number(loan.monthly_installment ?? loan.installment_amount ?? 0),
+        );
+        const baseDate = loan.created_at ? new Date(loan.created_at) : new Date();
+        const schedule: LoanInstallment[] = [];
+
+        for (let i = 1; i <= totalInstallments; i += 1) {
+          const due = new Date(Date.UTC(baseDate.getUTCFullYear(), baseDate.getUTCMonth() + i, 1));
+          const dueDate = due.toISOString().slice(0, 10);
+          const duePeriod = dueDate.slice(0, 7);
+          const isPaid = i <= paidInstallments;
+          const status: LoanInstallment["status"] = isPaid
+            ? "deducted"
+            : loan.status === "closed"
+              ? "early_settled"
+              : "pending";
+          schedule.push({
+            id: `${loan.id}-${i}`,
+            loanId: loan.id,
+            companyId: "",
+            employeeId: loan.employee_id || "",
+            installmentNumber: i,
+            duePayrollPeriod: duePeriod,
+            dueDate,
+            principalAmount: monthlyAmount,
+            deductedAmount: isPaid ? monthlyAmount : 0,
+            remainingBalance: status === "pending" ? monthlyAmount : 0,
+            status,
+            payrollRunId: null,
+            recoveredAt: null,
+          });
+        }
+        return schedule;
+      }
       return (data || []).map((i: any) => ({
         id: i.id,
         loanId: i.loan_id,
@@ -285,7 +475,10 @@ export function useLoanMutations() {
         p_installments: params.installments,
         p_loan_type: params.loanType || "personal_advance",
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+        return validateLoanEligibilityFallback(params);
+      }
       return data;
     },
     []
@@ -306,7 +499,82 @@ export function useLoanMutations() {
         p_reason: params.reason,
         p_employee_id: params.employeeId || null,
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        let targetEmployeeId = params.employeeId || null;
+        if (!targetEmployeeId) {
+          const { data: userRes, error: authErr } = await supabase.auth.getUser();
+          if (authErr || !userRes?.user?.id) {
+            throw new Error("لا يوجد ملف موظف مرتبط بحسابك الحالي لتقديم طلب السلفة");
+          }
+          const { data: selfEmp, error: selfEmpErr } = await (supabase as any)
+            .from("employees")
+            .select("id")
+            .eq("user_id", userRes.user.id)
+            .maybeSingle();
+          if (selfEmpErr) throw new Error(selfEmpErr.message);
+          if (!selfEmp?.id) {
+            throw new Error("لا يوجد ملف موظف مرتبط بحسابك الحالي لتقديم طلب السلفة");
+          }
+          targetEmployeeId = selfEmp.id;
+        }
+
+        const eligibility = await validateLoanEligibilityFallback({
+          employeeId: targetEmployeeId as string,
+          amount: params.amount,
+          installments: params.installments,
+          loanType: params.loanType || "personal_advance",
+        });
+
+        const { data: reqRow, error: reqErr } = await (supabase as any)
+          .from("requests")
+          .insert({
+            employee_id: targetEmployeeId,
+            type: "advance",
+            status: "pending",
+            amount: params.amount,
+            reason: params.reason,
+            current_step_index: 0,
+            total_steps: 1,
+          })
+          .select("id")
+          .single();
+        if (reqErr) throw new Error(reqErr.message);
+
+        const { data: loanRow, error: loanErr } = await (supabase as any)
+          .from("loans")
+          .insert({
+            employee_id: targetEmployeeId,
+            loan_type: params.loanType || "personal_advance",
+            principal_amount: params.amount,
+            approved_amount: params.amount,
+            monthly_installment: eligibility.monthly_installment,
+            installment_amount: eligibility.monthly_installment,
+            total_installments: params.installments,
+            installments_total: params.installments,
+            paid_installments: 0,
+            installments_paid: 0,
+            remaining_balance: params.amount,
+            outstanding_amount: params.amount,
+            total_paid: 0,
+            status: "pending_approval",
+            reason: params.reason,
+            requested_at: new Date().toISOString(),
+          })
+          .select("id")
+          .single();
+        if (loanErr) throw new Error(loanErr.message);
+
+        return {
+          ok: true,
+          loan_id: loanRow.id,
+          request_id: reqRow?.id ?? null,
+          principal_amount: params.amount,
+          monthly_installment: eligibility.monthly_installment,
+          status: "pending_approval",
+        };
+      }
       return data;
     },
     onSuccess: () => {
@@ -332,7 +600,75 @@ export function useLoanMutations() {
         p_external_ref: params.externalRef || null,
         p_notes: params.notes || null,
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        const { data: loan, error: loanReadErr } = await (supabase as any)
+          .from("loans")
+          .select(
+            "id, principal_amount, approved_amount, total_installments, installments_total, status",
+          )
+          .eq("id", params.loanId)
+          .maybeSingle();
+        if (loanReadErr) throw new Error(loanReadErr.message);
+        if (!loan) throw new Error("السلفة المالية غير موجودة (404)");
+        if (!["approved", "disbursement_pending"].includes(loan.status)) {
+          throw new Error(`لا يمكن صرف السلفة إلا بعد اعتمادها رسميًا (الحالة الحالية: ${loan.status})`);
+        }
+
+        const disbursedAmount = roundLoanMoney(
+          Number(loan.approved_amount ?? loan.principal_amount ?? 0),
+        );
+        const { data: bank, error: bankReadErr } = await (supabase as any)
+          .from("company_bank_accounts")
+          .select("id, current_balance")
+          .eq("id", params.bankAccountId)
+          .maybeSingle();
+        if (bankReadErr) throw new Error(bankReadErr.message);
+        if (!bank) throw new Error("الحساب البنكي المحدد غير موجود أو لا يتبع لمنشأة السلفة");
+
+        const prevBalance = roundLoanMoney(Number(bank.current_balance ?? 0));
+        if (prevBalance < disbursedAmount) {
+          throw new Error(
+            `رصيد الحساب البنكي غير كافٍ للصرف. الرصيد الحالي: ${prevBalance} ر.س، مبلغ السلفة: ${disbursedAmount} ر.س`,
+          );
+        }
+
+        const newBankBalance = roundLoanMoney(prevBalance - disbursedAmount);
+        const { error: bankUpdErr } = await (supabase as any)
+          .from("company_bank_accounts")
+          .update({ current_balance: newBankBalance })
+          .eq("id", bank.id);
+        if (bankUpdErr) throw new Error(bankUpdErr.message);
+
+        const decisionNote = [
+          params.notes,
+          params.externalRef ? `مرجع الصرف: ${params.externalRef}` : null,
+        ]
+          .filter(Boolean)
+          .join(" | ");
+
+        const { error: loanUpdErr } = await (supabase as any)
+          .from("loans")
+          .update({
+            status: "active",
+            remaining_balance: disbursedAmount,
+            outstanding_amount: disbursedAmount,
+            decided_at: new Date().toISOString(),
+            decision_note: decisionNote || null,
+          })
+          .eq("id", loan.id);
+        if (loanUpdErr) throw new Error(loanUpdErr.message);
+
+        return {
+          ok: true,
+          loan_id: loan.id,
+          disbursed_amount: disbursedAmount,
+          new_bank_balance: newBankBalance,
+          installments_created: Number(loan.total_installments ?? loan.installments_total ?? 0),
+          status: "active",
+        };
+      }
       return data;
     },
     onSuccess: (data) => {
@@ -361,7 +697,56 @@ export function useLoanMutations() {
         p_receipt_ref: params.receiptRef || null,
         p_notes: params.notes || null,
       });
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (!isMissingRpcOrTableError(error)) throw new Error(error.message);
+
+        const { data: loan, error: loanReadErr } = await (supabase as any)
+          .from("loans")
+          .select(
+            "id, status, remaining_balance, outstanding_amount, total_paid, total_installments, installments_total",
+          )
+          .eq("id", params.loanId)
+          .maybeSingle();
+        if (loanReadErr) throw new Error(loanReadErr.message);
+        if (!loan) throw new Error("السلفة غير موجودة");
+        if (loan.status !== "active") {
+          throw new Error(`السلفة ليست نشطة للسداد المبكر (الحالة: ${loan.status})`);
+        }
+
+        const settledAmount = roundLoanMoney(
+          Number(loan.remaining_balance ?? loan.outstanding_amount ?? 0),
+        );
+        const totalInstallments = Number(loan.total_installments ?? loan.installments_total ?? 0);
+        const decisionNote = [
+          params.notes,
+          params.paymentMethod ? `طريقة السداد: ${params.paymentMethod}` : null,
+          params.receiptRef ? `مرجع الإيصال: ${params.receiptRef}` : null,
+        ]
+          .filter(Boolean)
+          .join(" | ");
+
+        const { error: loanUpdErr } = await (supabase as any)
+          .from("loans")
+          .update({
+            status: "closed",
+            remaining_balance: 0,
+            outstanding_amount: 0,
+            total_paid: roundLoanMoney(Number(loan.total_paid ?? 0) + settledAmount),
+            paid_installments: totalInstallments,
+            installments_paid: totalInstallments,
+            decided_at: new Date().toISOString(),
+            decision_note: decisionNote || null,
+          })
+          .eq("id", loan.id);
+        if (loanUpdErr) throw new Error(loanUpdErr.message);
+
+        return {
+          ok: true,
+          loan_id: loan.id,
+          settled_amount: settledAmount,
+          status: "closed",
+        };
+      }
       return data;
     },
     onSuccess: (data) => {

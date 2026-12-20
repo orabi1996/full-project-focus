@@ -66,7 +66,7 @@ describe("Drizzle Migrations 0016–0022 Contract & Security Hardening", () => {
     };
 
     expect(Array.isArray(journal.entries)).toBe(true);
-    expect(journal.entries).toHaveLength(23);
+    expect(journal.entries).toHaveLength(24);
 
     for (const expected of EXPECTED_MIGRATIONS_0016_0022) {
       const filePath = resolve(DRIZZLE_DIR, `${expected.tag}.sql`);
@@ -77,9 +77,9 @@ describe("Drizzle Migrations 0016–0022 Contract & Security Hardening", () => {
       expect(entry?.tag).toBe(expected.tag);
     }
 
-    // Confirm every single journal entry 0000–0022 maps to a real .sql file on disk
+    // Confirm every single journal entry 0000–0023 maps to a real .sql file on disk
     const diskSqlFiles = readdirSync(DRIZZLE_DIR).filter((name) => name.endsWith(".sql"));
-    expect(diskSqlFiles).toHaveLength(23);
+    expect(diskSqlFiles).toHaveLength(24);
     for (const entry of journal.entries) {
       expect(diskSqlFiles).toContain(`${entry.tag}.sql`);
     }
@@ -206,20 +206,20 @@ describe("Drizzle Migrations 0016–0022 Contract & Security Hardening", () => {
     }
   });
 
-  it("verifies docs/MIGRATION_SOURCE_REGISTER.md accurately documents 23 Drizzle migrations (0000–0022) and 113 total SQL files", () => {
+  it("verifies docs/MIGRATION_SOURCE_REGISTER.md accurately documents 24 Drizzle migrations (0000–0023) and 114 total SQL files", () => {
     const registerDoc = readFileSync(REGISTER_DOC_PATH, "utf8");
     const drizzleSqlFiles = readdirSync(DRIZZLE_DIR).filter((name) => name.endsWith(".sql"));
     const supabaseSqlFiles = readdirSync(SUPABASE_DIR).filter((name) => name.endsWith(".sql"));
 
-    expect(drizzleSqlFiles).toHaveLength(23);
+    expect(drizzleSqlFiles).toHaveLength(24);
     expect(supabaseSqlFiles).toHaveLength(90);
-    expect(drizzleSqlFiles.length + supabaseSqlFiles.length).toBe(113);
+    expect(drizzleSqlFiles.length + supabaseSqlFiles.length).toBe(114);
 
-    expect(registerDoc).toContain("113 ملف SQL");
-    expect(registerDoc).toContain("| **`drizzle/migrations/`** | **23**");
-    expect(registerDoc).toContain("| **الإجمالي** | **113** |");
-    expect(registerDoc).toMatch(/`0000`\s*→\s*`0022`/);
-    expect(registerDoc).toContain("`drizzle/migrations/` (23 ملف SQL)");
+    expect(registerDoc).toContain("114 ملف SQL");
+    expect(registerDoc).toContain("| **`drizzle/migrations/`** | **24**");
+    expect(registerDoc).toContain("| **الإجمالي** | **114** |");
+    expect(registerDoc).toMatch(/`0000`\s*→\s*`0023`/);
+    expect(registerDoc).toContain("`drizzle/migrations/` (24 ملف SQL)");
 
     for (const { tag } of EXPECTED_MIGRATIONS_0016_0022) {
       expect(

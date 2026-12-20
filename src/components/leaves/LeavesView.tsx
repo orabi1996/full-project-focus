@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useApp } from "../../lib/context/AppContext";
@@ -18,6 +18,10 @@ import {
   RotateCcw,
   Search,
   Sparkles,
+  Pencil,
+  Trash2,
+  AlertTriangle,
+  Loader2,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -32,6 +36,16 @@ import {
   DialogFooter,
 } from "../ui/dialog";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
+import {
   useMyLeaveBalances,
   useCompanyLeaveBalances,
   useLeaveTypes,
@@ -45,6 +59,7 @@ import {
   calculateWorkingDaysRecord,
   uploadLeaveAttachmentRecord,
   cleanupStagedLeaveAttachmentRecord,
+  normalizeLeaveTypeName,
 } from "../../lib/data/operational-repository";
 import { reconcileLeaveBalancesWithRequests } from "../../lib/domains/leaves/leave-balance-reconciliation";
 import { LeaveBalanceSyncPanel } from "./LeaveBalanceSyncPanel";
@@ -55,7 +70,7 @@ import {
   getCompanyMonthBoundaries,
   isValidTimezone,
 } from "../../lib/utils/timezone-dates";
-import type { ServiceRequest, EmployeeDirectoryItem } from "../../types";
+import type { ServiceRequest, EmployeeDirectoryItem, LeaveTypePolicy } from "../../types";
 
 interface LeaveTypePreset {
   id: string;
@@ -311,11 +326,34 @@ export const LeavesView: React.FC = () => {
     applyLeave,
     resubmitLeave,
     addLeaveType,
+    updateLeaveType,
+    archiveLeaveType,
+    deduplicateLeaveTypes,
     adjustLeaveBalance,
     accrueLeaveBalances,
     carryoverLeaveBalances,
     expireCarryoverBalances,
   } = useLeaveMutations();
+
+  const createTypeLockRef = useRef(false);
+  const [editingLeaveType, setEditingLeaveType] = useState<LeaveTypePolicy | null>(null);
+  const [archivingLeaveType, setArchivingLeaveType] = useState<LeaveTypePolicy | null>(null);
+  const [isArchivingType, setIsArchivingType] = useState(false);
+  const [isDeduplicatingTypes, setIsDeduplicatingTypes] = useState(false);
+
+  const duplicateCount = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const lt of leaveTypes) {
+      const key = normalizeLeaveTypeName(lt.nameAr || "");
+      if (!key) continue;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    let extras = 0;
+    for (const count of counts.values()) {
+      if (count > 1) extras += count - 1;
+    }
+    return extras;
+  }, [leaveTypes]);
 
   const [activeTab, setActiveTab] = useState("requests");
   const [companyBalanceSearch, setCompanyBalanceSearch] = useState("");
@@ -644,7 +682,44 @@ export const LeavesView: React.FC = () => {
   const [isCreatingType, setIsCreatingType] = useState(false);
   const [isAdjustingBalance, setIsAdjustingBalance] = useState(false);
 
+  const resetLeaveTypeForm = () => {
+    setNewTypeName("");
+    setNewTypeDays("");
+    setNewTypePaid(null);
+    setNewTypeDeductWorkingDaysOnly(null);
+    setNewTypeAllowHalfDay(null);
+    setNewTypeAllowNegative(null);
+    setNewTypeRequiresAttachment(null);
+    setNewTypeAccrualMethod("");
+    setNewTypeCarryoverLimit("");
+    setNewTypeCarryoverExpiryMonths("");
+    setSelectedPresetId(null);
+  };
+
+  const openCreateLeaveTypeModal = () => {
+    setEditingLeaveType(null);
+    resetLeaveTypeForm();
+    setIsAddTypeModalOpen(true);
+  };
+
+  const openEditLeaveTypeModal = (lt: LeaveTypePolicy) => {
+    setEditingLeaveType(lt);
+    setSelectedPresetId(null);
+    setNewTypeName(lt.nameAr || "");
+    setNewTypeDays(lt.maxDaysPerYear ?? 0);
+    setNewTypePaid(Boolean(lt.isPaid));
+    setNewTypeDeductWorkingDaysOnly(Boolean(lt.deductFromWorkingDaysOnly));
+    setNewTypeAllowHalfDay(Boolean(lt.allowHalfDay));
+    setNewTypeAllowNegative(Boolean(lt.allowNegativeBalance));
+    setNewTypeRequiresAttachment(Boolean(lt.requiresAttachment));
+    setNewTypeAccrualMethod(lt.accrualMethod || "yearly_frontloaded");
+    setNewTypeCarryoverLimit(lt.carryoverLimitDays ?? 0);
+    setNewTypeCarryoverExpiryMonths(lt.carryoverExpiryMonths ?? 0);
+    setIsAddTypeModalOpen(true);
+  };
+
   const handleCreateLeaveType = async () => {
+    if (createTypeLockRef.current || isCreatingType) return;
     if (!newTypeName.trim()) {
       toast.error("يرجى كتابة اسم نوع الإجازة");
       return;
@@ -685,10 +760,25 @@ export const LeavesView: React.FC = () => {
       toast.error("يرجى تحديد مدة صلاحية الرصيد المرحل بالأشهر (0 لعدم إنهاء الصلاحية)");
       return;
     }
+
+    const normalizedTarget = normalizeLeaveTypeName(newTypeName);
+    const hasDuplicateName = leaveTypes.some(
+      (lt) =>
+        lt.id !== editingLeaveType?.id &&
+        normalizeLeaveTypeName(lt.nameAr || "") === normalizedTarget,
+    );
+    if (hasDuplicateName) {
+      toast.error("نوع الإجازة بهذا الاسم معرّف مسبقاً — يرجى تعديله بدلاً من تكراره");
+      return;
+    }
+
+    createTypeLockRef.current = true;
     setIsCreatingType(true);
     try {
-      const ok = await addLeaveType({
+      const payload = {
         nameAr: newTypeName.trim(),
+        nameEn: editingLeaveType?.nameEn || undefined,
+        color: editingLeaveType?.color || undefined,
         maxDaysPerYear: Number(newTypeDays),
         isPaid: Boolean(newTypePaid),
         deductFromWorkingDaysOnly: Boolean(newTypeDeductWorkingDaysOnly),
@@ -700,23 +790,45 @@ export const LeavesView: React.FC = () => {
         carryoverExpiryMonths: Number(newTypeCarryoverExpiryMonths),
         companyId: company?.id,
         jurisdiction: company?.country || undefined,
-      });
+      };
+      const ok = editingLeaveType
+        ? await updateLeaveType(editingLeaveType.id, payload)
+        : await addLeaveType(payload);
       if (ok) {
         setIsAddTypeModalOpen(false);
-        setNewTypeName("");
-        setNewTypeDays("");
-        setNewTypePaid(null);
-        setNewTypeDeductWorkingDaysOnly(null);
-        setNewTypeAllowHalfDay(null);
-        setNewTypeAllowNegative(null);
-        setNewTypeRequiresAttachment(null);
-        setNewTypeAccrualMethod("");
-        setNewTypeCarryoverLimit("");
-        setNewTypeCarryoverExpiryMonths("");
-        setSelectedPresetId(null);
+        setEditingLeaveType(null);
+        resetLeaveTypeForm();
       }
     } finally {
+      createTypeLockRef.current = false;
       setIsCreatingType(false);
+    }
+  };
+
+  const handleConfirmArchiveLeaveType = async () => {
+    if (!archivingLeaveType || createTypeLockRef.current || isArchivingType) return;
+    createTypeLockRef.current = true;
+    setIsArchivingType(true);
+    try {
+      const ok = await archiveLeaveType(archivingLeaveType.id);
+      if (ok) {
+        setArchivingLeaveType(null);
+      }
+    } finally {
+      createTypeLockRef.current = false;
+      setIsArchivingType(false);
+    }
+  };
+
+  const handleDeduplicateTypes = async () => {
+    if (createTypeLockRef.current || isDeduplicatingTypes) return;
+    createTypeLockRef.current = true;
+    setIsDeduplicatingTypes(true);
+    try {
+      await deduplicateLeaveTypes(company?.id);
+    } finally {
+      createTypeLockRef.current = false;
+      setIsDeduplicatingTypes(false);
     }
   };
 
@@ -840,7 +952,7 @@ export const LeavesView: React.FC = () => {
                 إنهاء صلاحية الأرصدة المرحّلة
               </Button>
               <Button
-                onClick={() => setIsAddTypeModalOpen(true)}
+                onClick={openCreateLeaveTypeModal}
                 variant="outline"
                 size="sm"
                 className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs cursor-pointer"
@@ -1373,6 +1485,39 @@ export const LeavesView: React.FC = () => {
               </Button>
             )}
           </div>
+            {canManage && duplicateCount > 0 && (
+              <div
+                data-testid="leaves-duplicate-types-banner"
+                className="rounded-2xl border border-amber-400/50 bg-amber-500/10 p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-2.5 text-xs">
+                  <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0" />
+                  <div>
+                    <span className="font-bold text-foreground">
+                      يوجد {duplicateCount} من أنواع الإجازات المكررة في بيانات المنشأة
+                    </span>
+                    <p className="text-muted-foreground mt-0.5">
+                      يمكنك تنظيف التكرارات بنقرة واحدة مع الإبقاء على التعريف الأقدم وحفظ الأرصدة التاريخية.
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  data-testid="leaves-deduplicate-types-btn"
+                  disabled={isDeduplicatingTypes}
+                  onClick={() => void handleDeduplicateTypes()}
+                  className="rounded-full text-xs font-bold gap-1.5 shrink-0 bg-amber-600 hover:bg-amber-700 text-white cursor-pointer"
+                >
+                  {isDeduplicatingTypes ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" />
+                  )}
+                  {isDeduplicatingTypes ? "جاري التنظيف..." : `تنظيف التكرارات (${duplicateCount})`}
+                </Button>
+              </div>
+            )}
           {leaveTypes.length === 0 ? (
             <div className="rounded-3xl border border-dashed border-border/80 bg-card p-12 text-center">
               <div className="flex flex-col items-center justify-center gap-3">
@@ -1389,7 +1534,7 @@ export const LeavesView: React.FC = () => {
                   {canManage && (
                     <Button
                       size="sm"
-                      onClick={() => setIsAddTypeModalOpen(true)}
+                      onClick={openCreateLeaveTypeModal}
                       className="rounded-full text-xs font-bold gap-2 cursor-pointer shadow-xs"
                     >
                       <Plus className="h-4 w-4" />
@@ -1412,25 +1557,59 @@ export const LeavesView: React.FC = () => {
               {leaveTypes.map((type) => (
                 <div
                   key={type.id}
-                  className="rounded-2xl border border-border/80 bg-card p-5 shadow-xs space-y-3 hover:border-primary/40 transition-all"
+                  className="rounded-2xl border border-border/80 bg-card p-5 shadow-xs space-y-3 hover:border-primary/40 transition-all flex flex-col justify-between"
                 >
-                  <div className="flex items-center justify-between">
-                    <h3 className="font-black text-xs text-foreground">{type.nameAr}</h3>
-                    <Badge
-                      variant="outline"
-                      className={`text-[10px] rounded-full px-2.5 font-bold ${
-                        type.isPaid
-                          ? "bg-emerald-500/10 text-emerald-700 border-emerald-200"
-                          : "bg-muted text-muted-foreground"
-                      }`}
-                    >
-                      {type.isPaid ? "مدفوعة الأجر" : "بدون أجر"}
-                    </Badge>
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="h-2.5 w-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: type.color || "#004BCE" }}
+                        />
+                        <h3 className="font-black text-xs text-foreground truncate">{type.nameAr}</h3>
+                      </div>
+                      <Badge
+                        variant="outline"
+                        className={`text-[10px] rounded-full px-2.5 font-bold shrink-0 ${
+                          type.isPaid
+                            ? "bg-emerald-500/10 text-emerald-700 border-emerald-200"
+                            : "bg-muted text-muted-foreground"
+                        }`}
+                      >
+                        {type.isPaid ? "مدفوعة الأجر" : "بدون أجر"}
+                      </Badge>
+                    </div>
+                    <div className="border-t border-border/60 pt-2.5 flex justify-between text-xs text-muted-foreground">
+                      <span>الحد الأقصى السنوي:</span>
+                      <span className="font-bold text-foreground font-mono">{type.maxDaysPerYear} يوماً</span>
+                    </div>
                   </div>
-                  <div className="border-t border-border/60 pt-2.5 flex justify-between text-xs text-muted-foreground">
-                    <span>الحد الأقصى السنوي:</span>
-                    <span className="font-bold text-foreground font-mono">{type.maxDaysPerYear} يوماً</span>
-                  </div>
+                  {canManage && (
+                    <div className="flex items-center justify-end gap-2 pt-2.5 border-t border-border/50">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        data-testid="leaves-edit-type-btn"
+                        onClick={() => openEditLeaveTypeModal(type)}
+                        className="rounded-full text-[11px] font-bold h-8 px-3 gap-1.5 border-border/80 hover:border-primary/50 hover:bg-primary/5 hover:text-primary cursor-pointer"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        تعديل
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        data-testid="leaves-archive-type-btn"
+                        onClick={() => setArchivingLeaveType(type)}
+                        className="rounded-full text-[11px] font-bold h-8 px-3 gap-1.5 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        حذف
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -1711,18 +1890,29 @@ export const LeavesView: React.FC = () => {
         </DialogContent>
       </Dialog>
 
-      {/* Add Leave Type Modal */}
-      <Dialog open={isAddTypeModalOpen} onOpenChange={setIsAddTypeModalOpen}>
-        <DialogContent dir="rtl" className="max-w-2xl rounded-3xl p-6">
+      {/* Add / Edit Leave Type Modal */}
+      <Dialog
+        open={isAddTypeModalOpen}
+        onOpenChange={(open) => {
+          setIsAddTypeModalOpen(open);
+          if (!open) {
+            setEditingLeaveType(null);
+            resetLeaveTypeForm();
+          }
+        }}
+      >
+        <DialogContent dir="rtl" className="max-w-2xl rounded-3xl p-6 max-h-[90vh] overflow-y-auto">
           <DialogHeader className="text-right sm:text-right ps-7 space-y-1.5 border-b border-border/60 pb-4">
             <DialogTitle className="text-base font-black flex items-center gap-2.5 text-foreground">
               <span className="h-9 w-9 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                <Settings className="h-5 w-5" />
+                {editingLeaveType ? <Pencil className="h-5 w-5" /> : <Settings className="h-5 w-5" />}
               </span>
-              إضافة نوع إجازة وسياسة جديدة
+              {editingLeaveType ? "تعديل نوع وسياسة الإجازة" : "إضافة نوع إجازة وسياسة جديدة"}
             </DialogTitle>
             <DialogDescription className="text-xs font-medium text-muted-foreground">
-              تحديد الاستحقاق السنوي وسياسة الترحيل وضوابط الاحتساب بوضوح قبل الحفظ
+              {editingLeaveType
+                ? "عدّل بيانات وسياسة نوع الإجازة الحالية بوضوح قبل حفظ التعديلات"
+                : "تحديد الاستحقاق السنوي وسياسة الترحيل وضوابط الاحتساب بوضوح قبل الحفظ"}
             </DialogDescription>
           </DialogHeader>
 
@@ -2149,7 +2339,11 @@ export const LeavesView: React.FC = () => {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setIsAddTypeModalOpen(false)}
+              onClick={() => {
+                setIsAddTypeModalOpen(false);
+                setEditingLeaveType(null);
+                resetLeaveTypeForm();
+              }}
               className="rounded-full text-xs font-bold px-5 h-9"
             >
               إلغاء
@@ -2160,11 +2354,58 @@ export const LeavesView: React.FC = () => {
               disabled={isCreatingType}
               className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-6 h-9"
             >
-              {isCreatingType ? "جاري الحفظ..." : "حفظ نوع الإجازة"}
+              {isCreatingType
+                ? "جاري الحفظ..."
+                : editingLeaveType
+                ? "حفظ التعديلات"
+                : "حفظ نوع الإجازة"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Archive / Delete Leave Type Confirmation Dialog */}
+      <AlertDialog
+        open={Boolean(archivingLeaveType)}
+        onOpenChange={(open) => {
+          if (!open && !isArchivingType) {
+            setArchivingLeaveType(null);
+          }
+        }}
+      >
+        <AlertDialogContent dir="rtl" className="rounded-3xl">
+          <AlertDialogHeader className="text-right space-y-2">
+            <AlertDialogTitle className="text-base font-black text-foreground flex items-center gap-2">
+              <span className="h-9 w-9 rounded-2xl bg-destructive/10 text-destructive flex items-center justify-center shrink-0">
+                <Trash2 className="h-5 w-5" />
+              </span>
+              <span>حذف وأرشفة نوع الإجازة «{archivingLeaveType?.nameAr}»؟</span>
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-xs text-muted-foreground leading-relaxed">
+              سيتم إزالة نوع الإجازة من قائمة التقديم والتهيئة النشطة، مع الحفاظ الكامل على الأرصدة التاريخية وسجل الطلبات المعتمدة السابقة.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+            <AlertDialogCancel
+              disabled={isArchivingType}
+              className="rounded-full text-xs font-bold h-9 px-5 cursor-pointer"
+            >
+              إلغاء
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={isArchivingType}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleConfirmArchiveLeaveType();
+              }}
+              className="rounded-full text-xs font-bold h-9 px-5 bg-destructive text-destructive-foreground hover:bg-destructive/90 gap-2 cursor-pointer"
+            >
+              {isArchivingType && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {isArchivingType ? "جاري الحذف..." : "تأكيد الحذف والأرشفة"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Adjust Balance Modal */}
       <Dialog open={isAdjustBalanceOpen} onOpenChange={setIsAdjustBalanceOpen}>

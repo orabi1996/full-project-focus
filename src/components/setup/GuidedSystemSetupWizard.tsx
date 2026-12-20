@@ -22,6 +22,7 @@ import { useApp } from "../../lib/context/AppContext";
 import { canManageModule } from "../../lib/auth/permissions";
 import { useShiftMutations } from "../../lib/domains/shifts";
 import { useLeaveMutations } from "../../lib/domains/leaves";
+import { normalizeLeaveTypeName } from "../../lib/data/operational-repository";
 import { calculateSetupProgress } from "../../lib/domains/setup/setup-progress";
 import type { SetupTabId } from "../../lib/domains/setup/settings-catalog";
 import {
@@ -141,6 +142,8 @@ export const GuidedSystemSetupWizard: React.FC<GuidedSystemSetupWizardProps> = (
   const [activatingShiftId, setActivatingShiftId] = useState<string | null>(null);
   const [activatingLeaveId, setActivatingLeaveId] = useState<string | null>(null);
   const [isActivatingAllLeaves, setIsActivatingAllLeaves] = useState(false);
+  const [activatedLeaveNames, setActivatedLeaveNames] = useState<Set<string>>(() => new Set());
+  const leaveActionLockRef = useRef(false);
 
   const prevOpenRef = useRef(false);
 
@@ -177,9 +180,21 @@ export const GuidedSystemSetupWizard: React.FC<GuidedSystemSetupWizardProps> = (
     [missingShiftPresets],
   );
 
+  const normalizedExistingLeaveNames = useMemo(() => {
+    const set = new Set<string>(activatedLeaveNames);
+    for (const lt of leaveTypes) {
+      const norm = normalizeLeaveTypeName(lt.nameAr || "");
+      if (norm) set.add(norm);
+    }
+    return set;
+  }, [leaveTypes, activatedLeaveNames]);
+
   const missingLeavePresets = useMemo(
-    () => filterMissingLeavePresets(leaveTypes, QUICK_LEAVE_PRESETS),
-    [leaveTypes],
+    () =>
+      filterMissingLeavePresets(leaveTypes, QUICK_LEAVE_PRESETS).filter(
+        (preset) => !normalizedExistingLeaveNames.has(normalizeLeaveTypeName(preset.nameAr)),
+      ),
+    [leaveTypes, normalizedExistingLeaveNames],
   );
   const missingLeaveIds = useMemo(
     () => new Set(missingLeavePresets.map((p) => p.id)),
@@ -268,16 +283,23 @@ export const GuidedSystemSetupWizard: React.FC<GuidedSystemSetupWizardProps> = (
   };
 
   const handleActivateLeavePreset = async (preset: QuickLeavePreset) => {
+    if (leaveActionLockRef.current || activatingLeaveId !== null || isActivatingAllLeaves) {
+      return;
+    }
     if (!canManage) {
       toast.error("لا تملك صلاحية تعريف سياسات الإجازات");
       return;
     }
-    const stillMissing = filterMissingLeavePresets(leaveTypes, [preset]).length > 0;
+    const normalizedName = normalizeLeaveTypeName(preset.nameAr);
+    const stillMissing =
+      filterMissingLeavePresets(leaveTypes, [preset]).length > 0 &&
+      !normalizedExistingLeaveNames.has(normalizedName);
     if (!stillMissing) {
       toast.info(`نوع الإجازة «${preset.nameAr}» مفعّل مسبقاً`);
       return;
     }
 
+    leaveActionLockRef.current = true;
     setActivatingLeaveId(preset.id);
     try {
       const input = buildLeaveTypeInputFromPreset(preset, {
@@ -286,34 +308,55 @@ export const GuidedSystemSetupWizard: React.FC<GuidedSystemSetupWizardProps> = (
       });
       const ok = await addLeaveType(input);
       if (ok) {
+        setActivatedLeaveNames((prev) => {
+          const next = new Set(prev);
+          next.add(normalizedName);
+          return next;
+        });
         await refreshCoreData();
       }
     } finally {
+      leaveActionLockRef.current = false;
       setActivatingLeaveId(null);
     }
   };
 
   const handleActivateAllMissingLeaves = async () => {
+    if (leaveActionLockRef.current || isActivatingAllLeaves || activatingLeaveId !== null) {
+      return;
+    }
     if (!canManage) {
       toast.error("لا تملك صلاحية تعريف سياسات الإجازات");
       return;
     }
-    const pending = filterMissingLeavePresets(leaveTypes, QUICK_LEAVE_PRESETS);
+    const pending = filterMissingLeavePresets(leaveTypes, QUICK_LEAVE_PRESETS).filter(
+      (preset) => !normalizedExistingLeaveNames.has(normalizeLeaveTypeName(preset.nameAr)),
+    );
     if (pending.length === 0) {
       toast.info("جميع أنواع الإجازات الأساسية مفعّلة بالفعل");
       return;
     }
 
+    leaveActionLockRef.current = true;
     setIsActivatingAllLeaves(true);
     let createdCount = 0;
+    const seenInRun = new Set<string>(normalizedExistingLeaveNames);
     try {
       for (const preset of pending) {
+        const normalizedName = normalizeLeaveTypeName(preset.nameAr);
+        if (seenInRun.has(normalizedName)) continue;
         const input = buildLeaveTypeInputFromPreset(preset, {
           companyId: company?.id,
           jurisdiction: companyForm.country || company?.country || undefined,
         });
         const ok = await addLeaveType(input);
         if (ok) {
+          seenInRun.add(normalizedName);
+          setActivatedLeaveNames((prev) => {
+            const next = new Set(prev);
+            next.add(normalizedName);
+            return next;
+          });
           createdCount += 1;
         }
       }
@@ -322,6 +365,7 @@ export const GuidedSystemSetupWizard: React.FC<GuidedSystemSetupWizardProps> = (
         toast.success(`تم تفعيل ${createdCount} من سياسات الإجازات الأساسية بنجاح`);
       }
     } finally {
+      leaveActionLockRef.current = false;
       setIsActivatingAllLeaves(false);
     }
   };
@@ -959,7 +1003,12 @@ export const GuidedSystemSetupWizard: React.FC<GuidedSystemSetupWizardProps> = (
                             type="button"
                             size="sm"
                             variant="outline"
-                            disabled={!canManage || isLoadingItem || isActivatingAllLeaves}
+                            disabled={
+                              !canManage ||
+                              isLoadingItem ||
+                              activatingLeaveId !== null ||
+                              isActivatingAllLeaves
+                            }
                             onClick={() => handleActivateLeavePreset(preset)}
                             data-testid={`wizard-activate-leave-${preset.id}`}
                             className="rounded-full text-[11px] font-bold h-8 px-3.5 gap-1.5 cursor-pointer"

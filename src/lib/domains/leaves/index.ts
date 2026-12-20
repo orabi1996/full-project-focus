@@ -10,8 +10,13 @@ import {
   fetchMyLeaveBalancesRecord,
   fetchCompanyLeaveBalancesRecord,
   fetchTeamLeaveCalendarRecord,
+  normalizeLeaveTypeName,
   createLeaveTypeRecord,
+  updateLeaveTypeRecord,
+  archiveLeaveTypeRecord,
+  deduplicateLeaveTypesRecord,
   type CreateLeaveTypeInput,
+  type UpdateLeaveTypeInput,
   adjustLeaveBalanceRecord,
   runLeaveAccrualRecord,
   runLeaveCarryoverRecord,
@@ -123,7 +128,9 @@ export function useMyLeaveRequests(year?: number) {
 export function useLeaveTypes() {
   const bootstrap = useBootstrapData();
 
-  const leaveTypes = (bootstrap.leaveTypes as LeaveTypePolicy[]) ?? [];
+  const leaveTypes = ((bootstrap.leaveTypes as LeaveTypePolicy[]) ?? []).filter(
+    (lt) => lt.status !== "inactive",
+  );
 
   return {
     leaveTypes,
@@ -168,7 +175,9 @@ export function useLeaves() {
   const bootstrap = useBootstrapData();
 
   return {
-    leaveTypes: (bootstrap.leaveTypes as LeaveTypePolicy[]) ?? [],
+    leaveTypes: ((bootstrap.leaveTypes as LeaveTypePolicy[]) ?? []).filter(
+      (lt) => lt.status !== "inactive",
+    ),
     leaveBalances: bootstrap.leaveBalances ?? [],
     isLoading: bootstrap.isLoading,
     isError: bootstrap.isError,
@@ -180,6 +189,18 @@ export function useLeaves() {
 export function useLeaveMutations() {
   const mode: MutationDataMode = "live";
   const queryClient = useQueryClient();
+
+  const invalidateLeaveTypeQueries = useCallback(async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.leaves.types() }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.leaves.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.bootstrap.all }),
+    ]);
+    await queryClient.refetchQueries({
+      queryKey: queryKeys.bootstrap.operational(),
+      type: "active",
+    });
+  }, [queryClient]);
 
   const applyLeave = useCallback(
     async (
@@ -365,11 +386,10 @@ export function useLeaveMutations() {
 
       const result = await executeReliableMutation({
         mode,
-        mutationKey: `add-leave-type-${input.nameAr}`,
+        mutationKey: `add-leave-type-${normalizeLeaveTypeName(input.nameAr)}`,
         operation: async () => {
           await createLeaveTypeRecord(input);
-          await queryClient.invalidateQueries({ queryKey: queryKeys.leaves.types() });
-          await queryClient.invalidateQueries({ queryKey: queryKeys.leaves.all });
+          await invalidateLeaveTypeQueries();
           return true;
         },
         onCommitted: () => {
@@ -382,7 +402,109 @@ export function useLeaveMutations() {
 
       return result.ok;
     },
-    [mode, queryClient],
+    [mode, invalidateLeaveTypeQueries],
+  );
+
+  const updateLeaveType = useCallback(
+    async (id: string, input: UpdateLeaveTypeInput): Promise<boolean> => {
+      if (!id || !id.trim()) {
+        toast.error("معرّف نوع الإجازة غير صالح");
+        return false;
+      }
+      if (!input.nameAr || !input.nameAr.trim()) {
+        toast.error("اسم نوع الإجازة مطلوب");
+        return false;
+      }
+      if (!Number.isFinite(input.maxDaysPerYear) || input.maxDaysPerYear < 0) {
+        toast.error("الحد الأقصى لأيام الإجازة سنوياً يجب ألا يقل عن صفر");
+        return false;
+      }
+      if (!Number.isFinite(input.carryoverLimitDays) || input.carryoverLimitDays < 0) {
+        toast.error("حد ترحيل أيام الإجازة يجب ألا يقل عن صفر");
+        return false;
+      }
+      if (!Number.isFinite(input.carryoverExpiryMonths) || input.carryoverExpiryMonths < 0) {
+        toast.error("مدة صلاحية الرصيد المرحّل يجب ألا تقل عن صفر");
+        return false;
+      }
+
+      const result = await executeReliableMutation({
+        mode,
+        mutationKey: `update-leave-type-${id}`,
+        operation: async () => {
+          await updateLeaveTypeRecord(id, input);
+          await invalidateLeaveTypeQueries();
+          return true;
+        },
+        onCommitted: () => {
+          toast.success("تم تحديث نوع وسياسة الإجازة بنجاح");
+        },
+        onRejected: (err) => {
+          toast.error(err.message || "تعذر تحديث نوع الإجازة");
+        },
+      });
+
+      return result.ok;
+    },
+    [mode, invalidateLeaveTypeQueries],
+  );
+
+  const archiveLeaveType = useCallback(
+    async (id: string): Promise<boolean> => {
+      if (!id || !id.trim()) {
+        toast.error("معرّف نوع الإجازة غير صالح");
+        return false;
+      }
+
+      const result = await executeReliableMutation({
+        mode,
+        mutationKey: `archive-leave-type-${id}`,
+        operation: async () => {
+          await archiveLeaveTypeRecord(id);
+          await invalidateLeaveTypeQueries();
+          return true;
+        },
+        onCommitted: () => {
+          toast.success("تمت أرشفة وإزالة نوع الإجازة بنجاح");
+        },
+        onRejected: (err) => {
+          toast.error(err.message || "تعذر أرشفة نوع الإجازة");
+        },
+      });
+
+      return result.ok;
+    },
+    [mode, invalidateLeaveTypeQueries],
+  );
+
+  const deduplicateLeaveTypes = useCallback(
+    async (companyId?: string): Promise<{ ok: boolean; removedCount: number }> => {
+      const result = await executeReliableMutation<{ removedCount: number; keptCount: number }>({
+        mode,
+        mutationKey: `deduplicate-leave-types-${companyId || "all"}`,
+        operation: async () => {
+          const res = await deduplicateLeaveTypesRecord(companyId);
+          await invalidateLeaveTypeQueries();
+          return res;
+        },
+        onCommitted: (data) => {
+          if (data && data.removedCount > 0) {
+            toast.success(`تم تنظيف وإزالة ${data.removedCount} من أنواع الإجازات المكررة بنجاح`);
+          } else {
+            toast.info("لا توجد أنواع إجازات مكررة بحاجة إلى تنظيف");
+          }
+        },
+        onRejected: (err) => {
+          toast.error(err.message || "تعذر تنظيف أنواع الإجازات المكررة");
+        },
+      });
+
+      return {
+        ok: result.ok,
+        removedCount: result.data?.removedCount ?? 0,
+      };
+    },
+    [mode, invalidateLeaveTypeQueries],
   );
 
   const adjustLeaveBalance = useCallback(
@@ -552,6 +674,9 @@ export function useLeaveMutations() {
     resubmitLeave,
     decideLeave,
     addLeaveType,
+    updateLeaveType,
+    archiveLeaveType,
+    deduplicateLeaveTypes,
     adjustLeaveBalance,
     accrueLeaveBalances,
     carryoverLeaveBalances,

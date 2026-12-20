@@ -8,13 +8,13 @@
 
 ## 1. الملخص التنفيذي (Executive Summary)
 
-يحتوي المستودع حالياً على **مسارين مستقلين للترحيلات (Dual Migration Tracks)** بإجمالي **113 ملف SQL**:
+يحتوي المستودع حالياً على **مسارين مستقلين للترحيلات (Dual Migration Tracks)** بإجمالي **114 ملف SQL**:
 
 | المسار (Directory) | عدد ملفات SQL | أداة التشغيل / التهيئة | جدول تتبع الحالة | النطاق الزمني | الدور الفعلي في المشروع |
 | :--- | :---: | :--- | :--- | :--- | :--- |
 | **`supabase/migrations/`** | **90** | Supabase CLI (`supabase/config.toml` — `project_id = "rdvelndwxluuxryehlds"`) | `supabase_migrations.schema_migrations` | `20260830132500` → `20261216000000` | المخطط المؤسسي الكامل (Core Schema + 25+ وحدة أعمال + RLS + RPCs + ترحيل توحيد أمان Drizzle) |
-| **`drizzle/migrations/`** | **23** (+ `meta/_journal.json` و14 snapshot) | Drizzle Kit (`drizzle.config.ts` → `LOVABLE_DB_MIGRATION_URL`) | `drizzle.__drizzle_migrations` | `0000` → `0022` | ترحيلات تصحيحية وأمنية إضافية (`ALTER`, `RPC`, `RLS`, `Storage`, `Country Payroll Policies`, `Setup Shift/Leave RPCs`, `Employee Directory Status & Payroll Hold`, `Bulk Excel Import Modules`, `Attendance & Leave Setup RPCs`, `Leave Accrual & Carryover RPCs`, `Tenant Security & PDPL Hardening`, `Core Operational Tables & RPCs`) |
-| **الإجمالي** | **113** | مساران غير متزامنين تلقائياً | جدولان منفصلان | — | يستلزم توحيد المصدر ومنع التطبيق العشوائي |
+| **`drizzle/migrations/`** | **24** (+ `meta/_journal.json` و14 snapshot) | Drizzle Kit (`drizzle.config.ts` → `LOVABLE_DB_MIGRATION_URL`) | `drizzle.__drizzle_migrations` | `0000` → `0023` | ترحيلات تصحيحية وأمنية إضافية (`ALTER`, `RPC`, `RLS`, `Storage`, `Country Payroll Policies`, `Setup Shift/Leave RPCs`, `Employee Directory Status & Payroll Hold`, `Bulk Excel Import Modules`, `Attendance & Leave Setup RPCs`, `Leave Accrual & Carryover RPCs`, `Tenant Security & PDPL Hardening`, `Core Operational Tables & RPCs`, `Leave Type CRUD & Dedup Guard`) |
+| **الإجمالي** | **114** | مساران غير متزامنين تلقائياً | جدولان منفصلان | — | يستلزم توحيد المصدر ومنع التطبيق العشوائي |
 
 > [!WARNING]
 > **خطر الانحراف (Schema & Policy Drift):** لأن `supabase/migrations/` و`drizzle/migrations/` يُسجلان في جدولين مختلفين ولا يتحقق أحدهما من الآخر، فإن تطبيق أحدهما دون الآخر — أو تشغيلهما بترتيب خاطئ — قد يؤدي إلى:
@@ -24,7 +24,7 @@
 
 ---
 
-## 2. الجرد الزمني لمسار `drizzle/migrations/` (23 ملف SQL)
+## 2. الجرد الزمني لمسار `drizzle/migrations/` (24 ملف SQL)
 
 المصدر: `drizzle.config.ts` (`schema: "./drizzle/schema.ts"`, `out: "./drizzle/migrations"`) و `drizzle/migrations/meta/_journal.json`.
 
@@ -53,6 +53,7 @@
 | 20 | `0020_restore_leave_accrual_carryover_rpcs.sql` | **مفقود** | إنشاء/مواءمة جداول تتبع الإجازات (`leave_accrual_runs`, `leave_carryover_runs`, `leave_carryover_expiry_runs`, `leave_attachment_staging`) بسياسات عزل `RLS` صارمة واستعادة دوال `SECURITY DEFINER` المحصّنة لدورة حياة الإجازات (`run_leave_accrual`, `run_leave_carryover`, `run_leave_carryover_expiry`, `get_my_leave_balances`, `get_company_leave_balances`, `get_team_leave_calendar`, `resubmit_leave_request`, `stage_leave_attachment`) مع `NOTIFY pgrst, 'reload schema'` | `20260921000000`..`20260922000000`, `20261110040000` |
 | 21 | `0021_harden_tenant_security_and_pdpl.sql` | **مفقود** | تحصين كافة دوال `SECURITY DEFINER` الـ 13 غير المقيّدة بعزل المنشأة (`SET search_path = public, pg_temp` + `can_access_core_company` + `REVOKE/GRANT` صريح)، سد تسريب `company_documents_select` عبر المستأجرين (`0010`)، تقييد سياسات HR على `storage.objects` ببادئة مجلد المنشأة (`companies/<company_id>/...`)، وإنشاء جدولي `pdpl_consents` و`pdpl_dsar_requests` بسياسات عزل `RLS` صارمة مع `NOTIFY pgrst, 'reload schema'` | `20260914010000`..`20260914070000`, `20261109010000`, `20261110020000`, `20261110030000`, `20261216000000` |
 | 22 | `0022_restore_core_operational_tables_and_rpcs.sql` | **مفقود** | استعادة الجداول التشغيلية اليومية الأساسية الـ 15 (`cost_centers`, `job_positions`, `employee_profile_change_requests`, `attendance_periods`, `attendance_exceptions`, `roster_periods`, `roster_assignments`, `shift_swap_requests`, `roster_templates`, `rotation_patterns`, `company_payroll_configs`, `payroll_run_employees`, `loan_installments`, `employee_separations`, `clearance_items`) وجداولها الداعمة بسياسات `RLS` محصّنة حسب المنشأة، واستعادة كافة دوال `SECURITY DEFINER` الـ 48 المحصّنة للعمليات اليومية (`Org`, `Loans/Settlements`, `ESS`, `Attendance`, `Shifts/Rosters`, `Workflow`, `Payroll`, `Documents`, `Assets`) مع `SET search_path = public, pg_temp` و`REVOKE/GRANT` صريح و`NOTIFY pgrst, 'reload schema'` | `20260901153000`, `20260914110000`, `20260924000000`..`20260929000000`, `20261003190000`, `20261008000000` |
+| 23 | `0023_leave_type_crud_and_dedup_guard.sql` | **مفقود** | إضافة دالة تطبيع الأسماء العربية `private_sec.normalize_leave_type_name`، وتحديث `public.create_leave_type` بحارس منع تكرار الأسماء النشطة لكل منشأة (`ERRCODE 23505`)، وإنشاء دالتي `public.update_leave_type` و`public.archive_leave_type` (`SECURITY DEFINER` + `SET search_path = public, pg_temp` + عزل المنشأة + `REVOKE/GRANT` صريح) مع `NOTIFY pgrst, 'reload schema'` | `20260921000000`..`20260922000000` |
 
 ---
 
@@ -174,7 +175,7 @@
 | **لوحة القيادة وملف المنشأة** | `0002`, `0003` | `20260914080000`..`20260914110000`, `20261109010000` | التأكد من أن `20261109010000_restore_dashboard_contract.sql` هو التعريف الفعال الأخير لدوال لوحة القيادة. |
 | **دليل الموظفين وإيقاف المسير** | `0017` | `20261109000000`, `20260928010000` | يوسّع `get_employee_directory` و`get_employee_directory_kpis` بحالات `payroll_hold` و`settled` ويضيف `set_employee_payroll_hold` مع الحفاظ على توقيع الـ 14 معاملاً وسياسات `SECURITY INVOKER`. |
 | **وحدات الرفع الجماعي عبر Excel** | `0018` | `20260914120000`, `20261015000000` | يضيف `employee_payroll_adjustments` ويواءم `employee_contracts` و`employee_dependents` بصورة `IF NOT EXISTS` مع سياسات `RLS` محصّنة (`super_admin` / `HR` / `payroll_officer` + `can_access_core_company` وقراءة ذاتية للموظف). |
-| **سياسات الحضور وقرارات وأرصدة الإجازات** | `0019`, `0020` | `20260921000000`, `20260922000000`, `20260924000000`..`20260924030000`, `20261110040000` | ينشئ/يواءم `attendance_policies` وجداول تتبع الاستحقاق والترحيل والانقضاء والمرفقات بعزل `RLS` صارم ويعيد جميع دوال الإجازات (`save_attendance_policy`, `adjust_leave_balance`, `decide_leave_request`, `run_leave_accrual`, `run_leave_carryover`, `run_leave_carryover_expiry`, `get_my_leave_balances`, `get_company_leave_balances`, `get_team_leave_calendar`, `resubmit_leave_request`, `stage_leave_attachment`) بصيغة `SECURITY DEFINER` مع `SET search_path = public, pg_temp` وتفويض صريح دون `PUBLIC`/`anon`. |
+| **سياسات الحضور وقرارات وأرصدة الإجازات** | `0019`, `0020`, `0023` | `20260921000000`, `20260922000000`, `20260924000000`..`20260924030000`, `20261110040000` | ينشئ/يواءم `attendance_policies` وجداول تتبع الاستحقاق والترحيل والانقضاء والمرفقات بعزل `RLS` صارم ويعيد جميع دوال الإجازات (`save_attendance_policy`, `adjust_leave_balance`, `decide_leave_request`, `run_leave_accrual`, `run_leave_carryover`, `run_leave_carryover_expiry`, `get_my_leave_balances`, `get_company_leave_balances`, `get_team_leave_calendar`, `resubmit_leave_request`, `stage_leave_attachment`) ويحصّن دورة حياة أنواع الإجازات (`create_leave_type`, `update_leave_type`, `archive_leave_type` + `private_sec.normalize_leave_type_name` وحارس منع التكرار `23505`) بصيغة `SECURITY DEFINER` مع `SET search_path = public, pg_temp` وتفويض صريح دون `PUBLIC`/`anon`. |
 | **التفويضات والعمل الإضافي والوثائق** | `0000`, `0021` | `20260914000000`..`20260914030000` | مطابقة أسماء الأعمدة المضافة بـ `ADD COLUMN IF NOT EXISTS` وتحصين دوال التفويض والعمل الإضافي وتصحيح البصمة بعزل `can_access_core_company`. |
 | **تحصين العزل المستأجري وامتثال PDPL** | `0021` | `20260914040000`..`20260914070000`, `20261109010000`, `20261110020000`, `20261110030000`, `20261216000000` | يعيد تحصين الدوال الـ 13 (`SECURITY DEFINER` + `SET search_path = public, pg_temp` + عزل المنشأة + `REVOKE/GRANT`)، يغلق تسريب `company_documents_select` (`0010`)، يقيّد سياسات `storage.objects` لـ HR بنطاق المنشأة (`companies/<company_id>/...`)، وينشئ جدولي `pdpl_consents` و`pdpl_dsar_requests` بسياسات `RLS` صارمة، مع مواءمة `20261216000000` في مسار Supabase. |
 | **الجداول والدوال التشغيلية الأساسية (Wave 2)** | `0022` | `20260901153000`, `20260914110000`, `20260924000000`..`20260929000000`, `20261003190000`, `20261008000000` | يستعيد الـ 15 جدولاً تشغيلياً مفقوداً و48 دالة `SECURITY DEFINER` محصّنة بتواقيع مطابقة تماماً للمستودعات الـ 8 لإغلاق أخطاء `PGRST202`/`PGRST205` على الشاشات الحية، مع عزل `RLS` صارم (`can_access_core_company` / `hr_can_access_company` / ملكية الصف) دون أي سياسات مفتوحة. |
@@ -255,7 +256,7 @@ npx vitest run src/tests/attendance-real-supabase-rpc.test.ts \
 ```
 
 ### 6.4 بوابة القبول النهائية لإغلاق P0-4
-- [ ] سجل الجرد محدث ويطابق العدد الفعلي للملفات في `supabase/migrations/` (90) و`drizzle/migrations/` (23).
+- [ ] سجل الجرد محدث ويطابق العدد الفعلي للملفات في `supabase/migrations/` (90) و`drizzle/migrations/` (24).
 - [ ] نجاح `supabase db reset` على قاعدة بيانات نظيفة دون أخطاء.
 - [ ] صفر جداول تشغيلية بدون `RLS`، وصفر دوال `SECURITY DEFINER` بدون `SET search_path`.
 - [ ] التحقق من وجود سياسة `private_sec.current_user_is_org_member()` وحظر الإدراج المباشر في `audit_events` لعمليات تنزيل الملفات.

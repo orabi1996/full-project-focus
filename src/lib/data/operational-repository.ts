@@ -63,6 +63,7 @@ export interface OperationalSnapshot {
     requiresAttachment: boolean;
     accrualMethod: "yearly_frontloaded" | "monthly_accrual" | "contract_anniversary";
     carryoverLimitDays: number;
+    carryoverExpiryMonths?: number;
     status: "active" | "inactive";
   }>;
   leaveBalances: EmployeeLeaveBalance[];
@@ -358,26 +359,43 @@ export async function fetchOperationalSnapshot(
     (locationsResult.data ?? []).map((location) => [location.id, location]),
   );
 
-  const leaveTypes = (leaveTypesResult.data ?? []).map((row) => ({
-    id: row.id,
-    code: row.code,
-    nameAr: row.name_ar,
-    nameEn: row.name_en,
-    color: row.color ?? "#365F91",
-    isPaid: row.is_paid ?? true,
-    deductFromWorkingDaysOnly: row.deduct_working_days_only ?? true,
-    maxDaysPerYear: row.max_days_per_year ?? 30,
-    allowHalfDay: row.allow_half_day ?? true,
-    allowNegativeBalance: false,
-    requiresAttachment: false,
-    accrualMethod: (row.accrual_method === "monthly_accrual" ||
-    row.accrual_method === "contract_anniversary"
-      ? row.accrual_method
-      : "yearly_frontloaded") as OperationalSnapshot["leaveTypes"][number]["accrualMethod"],
-    carryoverLimitDays: 0,
-    status: row.status === "inactive" ? ("inactive" as const) : ("active" as const),
-  }));
-  const leaveTypeMap = new Map(leaveTypes.map((type) => [type.id, type]));
+  const leaveTypes = (leaveTypesResult.data ?? [])
+    .filter(
+      (row) =>
+        row.status !== "inactive" &&
+        row.status !== "archived" &&
+        (row as any).is_active !== false,
+    )
+    .map((row) => ({
+      id: row.id,
+      code: row.code,
+      nameAr: row.name_ar,
+      nameEn: row.name_en,
+      color: row.color ?? "#365F91",
+      isPaid: row.is_paid ?? true,
+      deductFromWorkingDaysOnly: row.deduct_working_days_only ?? true,
+      maxDaysPerYear: row.max_days_per_year ?? 30,
+      allowHalfDay: row.allow_half_day ?? true,
+      allowNegativeBalance: Boolean((row as any).allow_negative_balance ?? false),
+      requiresAttachment: Boolean(row.requires_attachment ?? false),
+      accrualMethod: (row.accrual_method === "monthly_accrual" ||
+      row.accrual_method === "contract_anniversary"
+        ? row.accrual_method
+        : "yearly_frontloaded") as OperationalSnapshot["leaveTypes"][number]["accrualMethod"],
+      carryoverLimitDays: Number((row as any).carryover_limit_days ?? 0),
+      carryoverExpiryMonths: Number((row as any).carryover_expiry_months ?? 0),
+      status: row.status === "inactive" ? ("inactive" as const) : ("active" as const),
+    }));
+  const leaveTypeMap = new Map(
+    (leaveTypesResult.data ?? []).map((row) => [
+      row.id,
+      {
+        nameAr: row.name_ar,
+        nameEn: row.name_en,
+        color: row.color ?? "#365F91",
+      },
+    ]),
+  );
 
   return {
     company: companiesResult.data?.[0]
@@ -1728,6 +1746,70 @@ export async function fetchTeamLeaveCalendarRecord(
   }));
 }
 
+export function normalizeLeaveTypeName(name: string): string {
+  return name
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .toLowerCase();
+}
+
+async function hasDuplicateActiveLeaveType(
+  nameAr: string,
+  companyId?: string | null,
+  excludeId?: string,
+): Promise<boolean> {
+  const normalizedTarget = normalizeLeaveTypeName(nameAr);
+  if (!normalizedTarget) return false;
+
+  try {
+    const tableHandle = enterpriseSupabase.from("leave_types") as unknown as {
+      select?: (cols: string) => Promise<{
+        data: Array<Record<string, any>> | null;
+        error: { message?: string; code?: string } | null;
+      }>;
+    };
+    if (!tableHandle || typeof tableHandle.select !== "function") {
+      return false;
+    }
+
+    let res = await tableHandle.select("id, name_ar, status, is_active, company_id");
+    if (res?.error && isMissingColumnError(res.error)) {
+      res = await tableHandle.select("id, name_ar, status, company_id");
+    }
+    if (res?.error || !Array.isArray(res?.data)) {
+      return false;
+    }
+
+    let effectiveCompanyId = companyId ?? null;
+    if (!effectiveCompanyId && excludeId) {
+      const targetRow = res.data.find((row) => row && String(row.id) === excludeId);
+      if (targetRow?.company_id) {
+        effectiveCompanyId = String(targetRow.company_id);
+      }
+    }
+
+    return res.data.some((row) => {
+      if (!row) return false;
+      if (excludeId && String(row.id) === excludeId) return false;
+      const isActive =
+        row.status !== "inactive" &&
+        row.status !== "archived" &&
+        row.is_active !== false;
+      if (!isActive) return false;
+      const rowCompanyId = row.company_id ? String(row.company_id) : null;
+      const matchesScope =
+        !effectiveCompanyId || !rowCompanyId || rowCompanyId === effectiveCompanyId;
+      if (!matchesScope) return false;
+      return normalizeLeaveTypeName(String(row.name_ar ?? "")) === normalizedTarget;
+    });
+  } catch {
+    return false;
+  }
+}
+
 export interface CreateLeaveTypeInput {
   nameAr: string;
   nameEn?: string | null;
@@ -1746,7 +1828,34 @@ export interface CreateLeaveTypeInput {
   companyId?: string;
 }
 
+export interface UpdateLeaveTypeInput {
+  nameAr: string;
+  nameEn?: string | null;
+  code?: string | null;
+  color?: string;
+  maxDaysPerYear: number;
+  isPaid: boolean;
+  deductFromWorkingDaysOnly: boolean;
+  allowHalfDay: boolean;
+  allowNegativeBalance: boolean;
+  requiresAttachment: boolean;
+  accrualMethod: "yearly_frontloaded" | "monthly_accrual" | "contract_anniversary";
+  carryoverLimitDays: number;
+  carryoverExpiryMonths: number;
+  jurisdiction?: string;
+  companyId?: string;
+}
+
 export async function createLeaveTypeRecord(input: CreateLeaveTypeInput) {
+  const isDuplicate = await hasDuplicateActiveLeaveType(input.nameAr, input.companyId);
+  if (isDuplicate) {
+    throw new AppMutationError(
+      `نوع الإجازة «${input.nameAr.trim()}» معرّف مسبقاً لهذه المنشأة — يمكنك تعديله بدلاً من تكراره.`,
+      "conflict",
+      { code: "23505" },
+    );
+  }
+
   const { data, error } = await callEnterpriseRpc("create_leave_type", {
     p_name_ar: input.nameAr,
     p_name_en: input.nameEn || null,
@@ -1773,6 +1882,9 @@ export async function createLeaveTypeRecord(input: CreateLeaveTypeInput) {
       errCode === "42883" ||
       /could not find the function|schema cache|function .* does not exist/i.test(errMsg);
     if (!isMissingRpc) {
+      if (errCode === "23505") {
+        throw new AppMutationError(error.message, "conflict", { code: "23505" });
+      }
       throw new Error(error.message);
     }
 
@@ -1853,6 +1965,193 @@ export async function createLeaveTypeRecord(input: CreateLeaveTypeInput) {
     };
   }
   return data;
+}
+
+export async function updateLeaveTypeRecord(id: string, input: UpdateLeaveTypeInput) {
+  const { data, error } = await callEnterpriseRpc("update_leave_type", {
+    p_id: id,
+    p_name_ar: input.nameAr,
+    p_name_en: input.nameEn || null,
+    p_color: input.color || "#365F91",
+    p_is_paid: input.isPaid,
+    p_deduct_working_days_only: input.deductFromWorkingDaysOnly,
+    p_max_days_per_year: input.maxDaysPerYear,
+    p_allow_half_day: input.allowHalfDay,
+    p_allow_negative_balance: input.allowNegativeBalance,
+    p_requires_attachment: input.requiresAttachment,
+    p_accrual_method: input.accrualMethod,
+    p_carryover_limit_days: input.carryoverLimitDays,
+    p_carryover_expiry_months: input.carryoverExpiryMonths,
+  });
+
+  if (error) {
+    if (!isMissingRpcError(error)) {
+      if (String(error.code ?? "") === "23505") {
+        throw new AppMutationError(error.message, "conflict", { code: "23505" });
+      }
+      throw new Error(error.message);
+    }
+
+    const trimmedAr = input.nameAr.trim();
+    if (!trimmedAr) {
+      throw new Error("اسم نوع الإجازة بالعربية مطلوب.");
+    }
+    if (!Number.isFinite(input.maxDaysPerYear) || input.maxDaysPerYear < 0) {
+      throw new Error("الحد الأقصى لأيام الإجازة سنوياً مطلوب ويجب ألا يقل عن صفر.");
+    }
+
+    const isDuplicate = await hasDuplicateActiveLeaveType(trimmedAr, input.companyId, id);
+    if (isDuplicate) {
+      throw new AppMutationError(
+        `نوع الإجازة «${trimmedAr}» معرّف مسبقاً لهذه المنشأة — يرجى اختيار اسم مختلف.`,
+        "conflict",
+        { code: "23505" },
+      );
+    }
+
+    const basePayload = {
+      name: trimmedAr,
+      name_ar: trimmedAr,
+      name_en: input.nameEn?.trim() || trimmedAr,
+      color: input.color || "#365F91",
+      is_paid: input.isPaid,
+      deduct_working_days_only: input.deductFromWorkingDaysOnly,
+      max_days: input.maxDaysPerYear,
+      max_days_per_year: input.maxDaysPerYear,
+      allow_half_day: input.allowHalfDay,
+      requires_attachment: input.requiresAttachment,
+      accrual_method: input.accrualMethod,
+    };
+
+    const extendedPayload = {
+      ...basePayload,
+      allow_negative_balance: input.allowNegativeBalance,
+      carryover_limit_days: input.carryoverLimitDays,
+      carryover_expiry_months: input.carryoverExpiryMonths,
+    };
+
+    let updateRes = await (enterpriseSupabase.from("leave_types") as any)
+      .update(extendedPayload)
+      .eq("id", id);
+
+    if (updateRes.error && isMissingColumnError(updateRes.error)) {
+      updateRes = await (enterpriseSupabase.from("leave_types") as any)
+        .update(basePayload)
+        .eq("id", id);
+    }
+
+    if (updateRes.error) {
+      throw new Error(updateRes.error.message);
+    }
+
+    return {
+      ok: true,
+      id,
+      message: "تم تحديث سياسة الإجازة بنجاح",
+    };
+  }
+
+  return (
+    data ?? {
+      ok: true,
+      id,
+      message: "تم تحديث سياسة الإجازة بنجاح",
+    }
+  );
+}
+
+export async function archiveLeaveTypeRecord(id: string) {
+  const { data, error } = await callEnterpriseRpc("archive_leave_type", {
+    p_id: id,
+  });
+
+  if (error) {
+    if (!isMissingRpcError(error)) {
+      throw new Error(error.message);
+    }
+
+    let archiveRes = await (enterpriseSupabase.from("leave_types") as any)
+      .update({ status: "inactive", is_active: false })
+      .eq("id", id);
+
+    if (archiveRes.error && isMissingColumnError(archiveRes.error)) {
+      archiveRes = await (enterpriseSupabase.from("leave_types") as any)
+        .update({ status: "inactive" })
+        .eq("id", id);
+    }
+
+    if (archiveRes.error) {
+      throw new Error(archiveRes.error.message);
+    }
+
+    return {
+      ok: true,
+      id,
+      message: "تمت أرشفة وإزالة نوع الإجازة بنجاح",
+    };
+  }
+
+  return (
+    data ?? {
+      ok: true,
+      id,
+      message: "تمت أرشفة وإزالة نوع الإجازة بنجاح",
+    }
+  );
+}
+
+export async function deduplicateLeaveTypesRecord(
+  companyId?: string,
+): Promise<{ removedCount: number; keptCount: number }> {
+  let queryRes = await (enterpriseSupabase.from("leave_types") as any)
+    .select("id, name_ar, status, is_active, company_id, created_at")
+    .order("created_at", { ascending: true });
+
+  if (queryRes.error && isMissingColumnError(queryRes.error)) {
+    queryRes = await (enterpriseSupabase.from("leave_types") as any)
+      .select("id, name_ar, status, company_id, created_at")
+      .order("created_at", { ascending: true });
+  }
+
+  if (queryRes.error) {
+    throw new Error(queryRes.error.message);
+  }
+
+  const rows = ((queryRes.data as Array<Record<string, any>> | null) ?? []).filter((row) => {
+    if (!row?.id) return false;
+    const isActive =
+      row.status !== "inactive" &&
+      row.status !== "archived" &&
+      row.is_active !== false;
+    if (!isActive) return false;
+    if (companyId) {
+      const rowCompanyId = row.company_id ? String(row.company_id) : null;
+      if (rowCompanyId && rowCompanyId !== companyId) return false;
+    }
+    return true;
+  });
+
+  const seenByNormalizedName = new Map<string, string>();
+  const duplicateIds: string[] = [];
+
+  for (const row of rows) {
+    const key = normalizeLeaveTypeName(String(row.name_ar ?? ""));
+    if (!key) continue;
+    if (!seenByNormalizedName.has(key)) {
+      seenByNormalizedName.set(key, String(row.id));
+    } else {
+      duplicateIds.push(String(row.id));
+    }
+  }
+
+  for (const dupId of duplicateIds) {
+    await archiveLeaveTypeRecord(dupId);
+  }
+
+  return {
+    removedCount: duplicateIds.length,
+    keptCount: seenByNormalizedName.size,
+  };
 }
 
 export async function adjustLeaveBalanceRecord(

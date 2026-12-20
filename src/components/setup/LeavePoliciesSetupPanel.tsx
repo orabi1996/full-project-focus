@@ -1,10 +1,11 @@
-import React, { useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useApp } from "../../lib/context/AppContext";
 import { canManageModule } from "../../lib/auth/permissions";
 import { useLeaveTypes, useLeaveMutations } from "../../lib/domains/leaves";
 import { useEmployeeDirectory } from "../../lib/domains/employees";
 import { useBootstrapData } from "../../lib/domains/bootstrap/use-bootstrap";
+import { normalizeLeaveTypeName } from "../../lib/data/operational-repository";
 import {
   CalendarCheck,
   Plus,
@@ -26,6 +27,8 @@ import {
   Paperclip,
   UserCheck,
   Check,
+  Pencil,
+  Trash2,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -39,10 +42,20 @@ import {
   DialogFooter,
 } from "../ui/dialog";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
+import {
   getCompanyYear,
   isValidTimezone,
 } from "../../lib/utils/timezone-dates";
-import type { EmployeeDirectoryItem } from "../../types";
+import type { EmployeeDirectoryItem, LeaveTypePolicy } from "../../types";
 
 interface QuickLeavePreset {
   key: string;
@@ -257,14 +270,25 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
   const { leaveTypes } = useLeaveTypes();
   const {
     addLeaveType,
+    updateLeaveType,
+    archiveLeaveType,
+    deduplicateLeaveTypes,
     adjustLeaveBalance,
     accrueLeaveBalances,
     carryoverLeaveBalances,
     expireCarryoverBalances,
   } = useLeaveMutations();
 
-  // Add Type Modal State
+  // Synchronous action lock preventing rapid double-click duplicate submissions
+  const actionLockRef = useRef(false);
+  const [locallyActivatedNames, setLocallyActivatedNames] = useState<Set<string>>(() => new Set());
+
+  // Add / Edit Type Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingLeaveType, setEditingLeaveType] = useState<LeaveTypePolicy | null>(null);
+  const [archivingTarget, setArchivingTarget] = useState<LeaveTypePolicy | null>(null);
+  const [isArchiving, setIsArchiving] = useState(false);
+  const [isDeduplicating, setIsDeduplicating] = useState(false);
   const [typeNameAr, setTypeNameAr] = useState("");
   const [typeNameEn, setTypeNameEn] = useState("");
   const [typeColor, setTypeColor] = useState<string>("#004BCE");
@@ -288,10 +312,38 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
     currentName: string;
   } | null>(null);
 
-  const isLeavePresetExists = (preset: QuickLeavePreset) =>
-    leaveTypes.some(
-      (lt) => lt.nameAr?.trim() === preset.nameAr.trim(),
+  const isLeavePresetExists = (preset: QuickLeavePreset) => {
+    const normalizedPreset = normalizeLeaveTypeName(preset.nameAr);
+    return (
+      locallyActivatedNames.has(normalizedPreset) ||
+      leaveTypes.some(
+        (lt) => normalizeLeaveTypeName(lt.nameAr || "") === normalizedPreset,
+      )
     );
+  };
+
+  const duplicateStats = useMemo(() => {
+    const groups = new Map<string, { label: string; count: number }>();
+    for (const lt of leaveTypes) {
+      const key = normalizeLeaveTypeName(lt.nameAr || "");
+      if (!key) continue;
+      const entry = groups.get(key);
+      if (entry) {
+        entry.count += 1;
+      } else {
+        groups.set(key, { label: lt.nameAr.trim(), count: 1 });
+      }
+    }
+    let duplicateCount = 0;
+    const duplicateNames: string[] = [];
+    for (const entry of groups.values()) {
+      if (entry.count > 1) {
+        duplicateCount += entry.count - 1;
+        duplicateNames.push(`${entry.label} (×${entry.count})`);
+      }
+    }
+    return { duplicateCount, duplicateNames };
+  }, [leaveTypes]);
 
   const activePresetsCount = LEAVE_QUICK_PRESETS.filter((preset) =>
     isLeavePresetExists(preset),
@@ -302,7 +354,15 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
   );
 
   const handleCreateQuickPreset = async (preset: QuickLeavePreset) => {
-    if (isLeavePresetExists(preset) || creatingPresetKey || isBulkCreatingCore) return;
+    if (
+      actionLockRef.current ||
+      isLeavePresetExists(preset) ||
+      creatingPresetKey ||
+      isBulkCreatingCore
+    ) {
+      return;
+    }
+    actionLockRef.current = true;
     setCreatingPresetKey(preset.key);
     try {
       const created = await addLeaveType({
@@ -323,6 +383,12 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
       });
 
       if (created) {
+        const normalizedName = normalizeLeaveTypeName(preset.nameAr);
+        setLocallyActivatedNames((prev) => {
+          const next = new Set(prev);
+          next.add(normalizedName);
+          return next;
+        });
         toast.success(
           `تمت إضافة سياسة «${preset.nameAr}» (${preset.maxDaysPerYear} يوماً) بنجاح`,
         );
@@ -330,17 +396,19 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
     } catch {
       toast.error(`تعذر إضافة قالب «${preset.nameAr}»`);
     } finally {
+      actionLockRef.current = false;
       setCreatingPresetKey(null);
     }
   };
 
   const handleActivateCoreSaudiBundle = async () => {
-    if (isBulkCreatingCore || creatingPresetKey) return;
+    if (actionLockRef.current || isBulkCreatingCore || creatingPresetKey) return;
     if (missingCorePresets.length === 0) {
       toast.info("جميع سياسات الحزمة السعودية الأساسية مفعّلة مسبقاً");
       return;
     }
 
+    actionLockRef.current = true;
     const targets = [...missingCorePresets];
     setIsBulkCreatingCore(true);
     let createdCount = 0;
@@ -372,6 +440,12 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
             jurisdiction: company?.country || undefined,
           });
           if (created) {
+            const normalizedName = normalizeLeaveTypeName(preset.nameAr);
+            setLocallyActivatedNames((prev) => {
+              const next = new Set(prev);
+              next.add(normalizedName);
+              return next;
+            });
             createdCount += 1;
           } else {
             failedNames.push(preset.nameAr);
@@ -393,8 +467,21 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
         toast.error("تعذّر تفعيل سياسات الحزمة السعودية الأساسية، يرجى المحاولة مجدداً");
       }
     } finally {
+      actionLockRef.current = false;
       setIsBulkCreatingCore(false);
       setBulkProgress(null);
+    }
+  };
+
+  const handleDeduplicateLeaveTypes = async () => {
+    if (actionLockRef.current || isDeduplicating) return;
+    actionLockRef.current = true;
+    setIsDeduplicating(true);
+    try {
+      await deduplicateLeaveTypes(company?.id);
+    } finally {
+      actionLockRef.current = false;
+      setIsDeduplicating(false);
     }
   };
 
@@ -432,7 +519,31 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
     setTypeCarryoverExpiryMonths(0);
   };
 
-  const handleCreateLeaveType = async () => {
+  const openCreateLeaveTypeModal = () => {
+    setEditingLeaveType(null);
+    resetAddLeaveForm();
+    setIsAddModalOpen(true);
+  };
+
+  const openEditLeaveTypeModal = (lt: LeaveTypePolicy) => {
+    setEditingLeaveType(lt);
+    setTypeNameAr(lt.nameAr || "");
+    setTypeNameEn(lt.nameEn || "");
+    setTypeColor(lt.color || "#004BCE");
+    setTypeMaxDays(lt.maxDaysPerYear ?? 0);
+    setTypeIsPaid(Boolean(lt.isPaid));
+    setTypeDeductWorkingDays(Boolean(lt.deductFromWorkingDaysOnly));
+    setTypeAllowHalfDay(Boolean(lt.allowHalfDay));
+    setTypeAllowNegative(Boolean(lt.allowNegativeBalance));
+    setTypeRequiresAttachment(Boolean(lt.requiresAttachment));
+    setTypeAccrualMethod(lt.accrualMethod || "yearly_frontloaded");
+    setTypeCarryoverLimit(lt.carryoverLimitDays ?? 0);
+    setTypeCarryoverExpiryMonths(lt.carryoverExpiryMonths ?? 0);
+    setIsAddModalOpen(true);
+  };
+
+  const handleSaveLeaveType = async () => {
+    if (actionLockRef.current || isSubmitting) return;
     if (!typeNameAr.trim()) {
       toast.error("يرجى إدخال اسم نوع الإجازة بالعربية");
       return;
@@ -450,9 +561,21 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
       return;
     }
 
+    const normalizedInputName = normalizeLeaveTypeName(typeNameAr);
+    const duplicateExists = leaveTypes.some(
+      (lt) =>
+        lt.id !== editingLeaveType?.id &&
+        normalizeLeaveTypeName(lt.nameAr || "") === normalizedInputName,
+    );
+    if (duplicateExists) {
+      toast.error("نوع الإجازة بهذا الاسم معرّف مسبقاً — يرجى تعديله أو اختيار اسم مختلف");
+      return;
+    }
+
+    actionLockRef.current = true;
     setIsSubmitting(true);
     try {
-      const created = await addLeaveType({
+      const payload = {
         nameAr: typeNameAr.trim(),
         nameEn: typeNameEn.trim() || undefined,
         isPaid: typeIsPaid,
@@ -467,17 +590,77 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
         carryoverExpiryMonths: Number(typeCarryoverExpiryMonths),
         companyId: company?.id,
         jurisdiction: company?.country || undefined,
-      });
+      };
 
-      if (created) {
-        toast.success("تم تعريف نوع وسياسة الإجازة بنجاح");
-        setIsAddModalOpen(false);
-        resetAddLeaveForm();
+      if (editingLeaveType) {
+        const updated = await updateLeaveType(editingLeaveType.id, payload);
+        if (updated) {
+          const oldNormalized = normalizeLeaveTypeName(editingLeaveType.nameAr || "");
+          setLocallyActivatedNames((prev) => {
+            const next = new Set(prev);
+            if (oldNormalized && oldNormalized !== normalizedInputName) {
+              const hasOtherWithOldName = leaveTypes.some(
+                (lt) =>
+                  lt.id !== editingLeaveType.id &&
+                  normalizeLeaveTypeName(lt.nameAr || "") === oldNormalized,
+              );
+              if (!hasOtherWithOldName) {
+                next.delete(oldNormalized);
+              }
+            }
+            next.add(normalizedInputName);
+            return next;
+          });
+          setIsAddModalOpen(false);
+          setEditingLeaveType(null);
+          resetAddLeaveForm();
+        }
+      } else {
+        const created = await addLeaveType(payload);
+        if (created) {
+          setLocallyActivatedNames((prev) => {
+            const next = new Set(prev);
+            next.add(normalizedInputName);
+            return next;
+          });
+          setIsAddModalOpen(false);
+          resetAddLeaveForm();
+        }
       }
     } catch {
       toast.error("حدث خطأ أثناء حفظ نوع الإجازة");
     } finally {
+      actionLockRef.current = false;
       setIsSubmitting(false);
+    }
+  };
+
+  const handleConfirmArchiveLeaveType = async () => {
+    if (!archivingTarget || actionLockRef.current || isArchiving) return;
+    actionLockRef.current = true;
+    setIsArchiving(true);
+    try {
+      const target = archivingTarget;
+      const ok = await archiveLeaveType(target.id);
+      if (ok) {
+        const removedNorm = normalizeLeaveTypeName(target.nameAr || "");
+        const stillExistsOther = leaveTypes.some(
+          (lt) =>
+            lt.id !== target.id &&
+            normalizeLeaveTypeName(lt.nameAr || "") === removedNorm,
+        );
+        if (!stillExistsOther) {
+          setLocallyActivatedNames((prev) => {
+            const next = new Set(prev);
+            next.delete(removedNorm);
+            return next;
+          });
+        }
+        setArchivingTarget(null);
+      }
+    } finally {
+      actionLockRef.current = false;
+      setIsArchiving(false);
     }
   };
 
@@ -544,7 +727,7 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
           {canManage && (
             <Button
               size="sm"
-              onClick={() => setIsAddModalOpen(true)}
+              onClick={openCreateLeaveTypeModal}
               className="rounded-full text-xs font-bold gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-4 cursor-pointer shadow-xs"
             >
               <Plus className="h-4 w-4" />
@@ -801,6 +984,49 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
         </div>
       )}
 
+      {/* Duplicate Leave Types Cleanup Banner */}
+      {canManage && duplicateStats.duplicateCount > 0 && (
+        <div
+          data-testid="leave-types-duplicate-banner"
+          className="rounded-3xl border border-amber-400/50 bg-amber-500/10 p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xs"
+        >
+          <div className="flex items-start gap-3">
+            <div className="h-9 w-9 rounded-2xl bg-amber-500/20 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0 mt-0.5">
+              <AlertTriangle className="h-5 w-5" />
+            </div>
+            <div className="space-y-1 text-xs">
+              <p className="font-black text-foreground">
+                تنبيه: يوجد {duplicateStats.duplicateCount} من أنواع الإجازات المكررة في بيانات المنشأة
+              </p>
+              <p className="text-[11px] text-muted-foreground leading-relaxed">
+                الأنواع المكررة: <span className="font-bold text-foreground">{duplicateStats.duplicateNames.join("، ")}</span> — يمكنك إزالة التكرارات تلقائياً مع الإبقاء على أقدم تعريف معتمد وحفظ الأرصدة التاريخية.
+              </p>
+            </div>
+          </div>
+
+          <Button
+            type="button"
+            size="sm"
+            data-testid="deduplicate-leave-types-btn"
+            disabled={isDeduplicating || isBulkCreatingCore || Boolean(creatingPresetKey)}
+            onClick={() => void handleDeduplicateLeaveTypes()}
+            className="rounded-full text-xs font-bold gap-2 h-9 px-4 bg-amber-600 hover:bg-amber-700 text-white shrink-0 cursor-pointer shadow-xs"
+          >
+            {isDeduplicating ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>جاري إزالة التكرارات...</span>
+              </>
+            ) : (
+              <>
+                <Trash2 className="h-4 w-4" />
+                <span>إزالة التكرارات تلقائياً ({duplicateStats.duplicateCount})</span>
+              </>
+            )}
+          </Button>
+        </div>
+      )}
+
       {/* Grid of Defined Leave Types */}
       {leaveTypes.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-border/80 bg-card p-12 text-center">
@@ -817,7 +1043,7 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
             {canManage && (
               <Button
                 size="sm"
-                onClick={() => setIsAddModalOpen(true)}
+                onClick={openCreateLeaveTypeModal}
                 className="rounded-full text-xs font-bold gap-2 mt-2 cursor-pointer shadow-xs"
               >
                 <Plus className="h-4 w-4" />
@@ -903,12 +1129,41 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 pt-2 text-[11px] text-muted-foreground border-t border-border/50">
-                <span className={`inline-block h-2 w-2 rounded-full ${type.allowHalfDay ? "bg-emerald-500" : "bg-slate-300"}`} />
-                <span>نصف يوم: {type.allowHalfDay ? "متاح" : "غير متاح"}</span>
-                <span className="mx-1">•</span>
-                <span className={`inline-block h-2 w-2 rounded-full ${type.allowNegativeBalance ? "bg-amber-500" : "bg-slate-300"}`} />
-                <span>رصيد سالب: {type.allowNegativeBalance ? "متاح" : "محظور"}</span>
+              <div className="space-y-2.5 pt-2 border-t border-border/50">
+                <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                  <span className={`inline-block h-2 w-2 rounded-full ${type.allowHalfDay ? "bg-emerald-500" : "bg-slate-300"}`} />
+                  <span>نصف يوم: {type.allowHalfDay ? "متاح" : "غير متاح"}</span>
+                  <span className="mx-1">•</span>
+                  <span className={`inline-block h-2 w-2 rounded-full ${type.allowNegativeBalance ? "bg-amber-500" : "bg-slate-300"}`} />
+                  <span>رصيد سالب: {type.allowNegativeBalance ? "متاح" : "محظور"}</span>
+                </div>
+
+                {canManage && (
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/40">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      data-testid="edit-leave-type-btn"
+                      onClick={() => openEditLeaveTypeModal(type)}
+                      className="rounded-full text-[11px] font-bold h-8 px-3.5 gap-1.5 border-border/80 hover:border-primary/50 hover:bg-primary/5 hover:text-primary cursor-pointer"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      تعديل
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      data-testid="archive-leave-type-btn"
+                      onClick={() => setArchivingTarget(type)}
+                      className="rounded-full text-[11px] font-bold h-8 px-3.5 gap-1.5 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      حذف
+                    </Button>
+                  </div>
+                )}
               </div>
             </div>
           ))}
@@ -946,8 +1201,17 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
         </div>
       </div>
 
-      {/* Add Leave Type Dialog */}
-      <Dialog open={isAddModalOpen} onOpenChange={setIsAddModalOpen}>
+      {/* Add / Edit Leave Type Dialog */}
+      <Dialog
+        open={isAddModalOpen}
+        onOpenChange={(open) => {
+          setIsAddModalOpen(open);
+          if (!open) {
+            setEditingLeaveType(null);
+            resetAddLeaveForm();
+          }
+        }}
+      >
         <DialogContent
           className="max-w-2xl sm:max-w-2xl rounded-3xl sm:rounded-3xl p-6 max-h-[90vh] overflow-y-auto"
           dir="rtl"
@@ -955,12 +1219,20 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
           <DialogHeader className="text-right sm:text-right border-b border-border/60 pb-4">
             <DialogTitle className="text-base font-black flex items-center gap-2.5">
               <div className="h-9 w-9 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                <CalendarCheck className="h-5 w-5" />
+                {editingLeaveType ? (
+                  <Pencil className="h-5 w-5" />
+                ) : (
+                  <CalendarCheck className="h-5 w-5" />
+                )}
               </div>
-              <span>تعريف نوع وسياسة إجازة جديدة</span>
+              <span>
+                {editingLeaveType ? "تعديل سياسة ونوع الإجازة" : "تعريف نوع وسياسة إجازة جديدة"}
+              </span>
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground leading-relaxed">
-              صمّم سياسة الإجازة بوضوح عبر تحديد البيانات الأساسية والاستحقاق، ضوابط الترحيل السنوي، وقواعد الخصم والمرفقات.
+              {editingLeaveType
+                ? "عدّل بيانات وسياسة نوع الإجازة الحالية بوضوح وسيتم تطبيق التغييرات فوراً على تهيئة المنشأة."
+                : "صمّم سياسة الإجازة بوضوح عبر تحديد البيانات الأساسية والاستحقاق، ضوابط الترحيل السنوي، وقواعد الخصم والمرفقات."}
             </DialogDescription>
           </DialogHeader>
 
@@ -1391,7 +1663,11 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setIsAddModalOpen(false)}
+              onClick={() => {
+                setIsAddModalOpen(false);
+                setEditingLeaveType(null);
+                resetAddLeaveForm();
+              }}
               className="rounded-full text-xs font-bold h-10 px-5 cursor-pointer"
             >
               إلغاء
@@ -1400,15 +1676,62 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
               type="button"
               size="sm"
               disabled={isSubmitting}
-              onClick={handleCreateLeaveType}
+              onClick={() => void handleSaveLeaveType()}
               className="rounded-full text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 h-10 px-6 gap-2 cursor-pointer"
             >
               {isSubmitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {isSubmitting ? "جاري الحفظ..." : "حفظ السياسة"}
+              {isSubmitting
+                ? "جاري الحفظ..."
+                : editingLeaveType
+                ? "حفظ التعديلات"
+                : "حفظ السياسة"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Archive / Delete Leave Type Confirmation Dialog */}
+      <AlertDialog
+        open={Boolean(archivingTarget)}
+        onOpenChange={(open) => {
+          if (!open && !isArchiving) {
+            setArchivingTarget(null);
+          }
+        }}
+      >
+        <AlertDialogContent dir="rtl" className="rounded-3xl">
+          <AlertDialogHeader className="text-right space-y-2">
+            <AlertDialogTitle className="text-base font-black text-foreground flex items-center gap-2">
+              <span className="h-9 w-9 rounded-2xl bg-destructive/10 text-destructive flex items-center justify-center shrink-0">
+                <Trash2 className="h-5 w-5" />
+              </span>
+              <span>حذف وأرشفة نوع الإجازة «{archivingTarget?.nameAr}»؟</span>
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-xs text-muted-foreground leading-relaxed">
+              سيتم إزالة هذا النوع من شاشة تهيئة الإجازات ومن قائمة التقديم الجديدة للموظفين، بينما تبقى الأرصدة التاريخية والطلبات السابقة محفوظة بالكامل في سجل التدقيق دون فقدان أي بيانات.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+            <AlertDialogCancel
+              disabled={isArchiving}
+              className="rounded-full text-xs font-bold h-9 px-5 cursor-pointer"
+            >
+              إلغاء
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={isArchiving}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleConfirmArchiveLeaveType();
+              }}
+              className="rounded-full text-xs font-bold h-9 px-5 bg-destructive text-destructive-foreground hover:bg-destructive/90 gap-2 cursor-pointer"
+            >
+              {isArchiving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {isArchiving ? "جاري الحذف..." : "تأكيد الحذف والأرشفة"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Adjust Balance Dialog */}
       <Dialog open={isAdjustBalanceOpen} onOpenChange={setIsAdjustBalanceOpen}>

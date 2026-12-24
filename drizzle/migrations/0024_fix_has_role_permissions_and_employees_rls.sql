@@ -1,9 +1,13 @@
 -- ============================================================================
 -- Migration: 0024_fix_has_role_permissions_and_employees_rls.sql
--- Purpose:   Restore EXECUTE grants on public.is_hr and public.has_role for
---            authenticated & service_role, and modernize legacy public.employees
---            write policy to tenant-scoped private_sec helpers so employee
---            updates never fail with "permission denied for function has_role".
+-- Purpose:   1. Restore EXECUTE grants on public.is_hr and public.has_role for
+--               authenticated & service_role (with hardened search_path).
+--            2. Upgrade public.guard_employee_self_update() trigger from
+--               SECURITY INVOKER (which failed with "permission denied for
+--               function has_role" on every employee UPDATE) to hardened
+--               SECURITY DEFINER using private_sec helpers.
+--            3. Modernize legacy public.employees "emp_write" RLS policy to
+--               strict tenant-scoped private_sec helpers.
 -- ============================================================================
 
 CREATE SCHEMA IF NOT EXISTS private_sec;
@@ -43,6 +47,43 @@ $$;
 
 REVOKE ALL ON FUNCTION public.has_role(uuid, public.app_role) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.has_role(uuid, public.app_role) TO authenticated, service_role;
+
+-- Fix BEFORE UPDATE trigger that previously ran as SECURITY INVOKER and called revoked public.has_role
+CREATE OR REPLACE FUNCTION public.guard_employee_self_update()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF auth.uid() IS NULL AND current_user NOT IN ('authenticated', 'anon') THEN
+    RETURN NEW;
+  END IF;
+  IF auth.uid() IS NOT NULL AND (
+    private_sec.current_user_has_role('super_admin'::public.app_role)
+    OR private_sec.current_user_is_hr()
+    OR public.has_role(auth.uid(), 'super_admin'::public.app_role)
+    OR public.is_hr(auth.uid())
+  ) THEN
+    RETURN NEW;
+  END IF;
+  IF auth.uid() IS NULL OR OLD.user_id IS DISTINCT FROM auth.uid() OR
+    (to_jsonb(NEW) - ARRAY['phone', 'personal_email', 'updated_at']) IS DISTINCT FROM
+    (to_jsonb(OLD) - ARRAY['phone', 'personal_email', 'updated_at']) THEN
+    RAISE EXCEPTION 'Self-service can update only contact information' USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.guard_employee_self_update() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.guard_employee_self_update() TO authenticated, service_role;
+
+DROP TRIGGER IF EXISTS guard_employee_self_update ON public.employees;
+CREATE TRIGGER guard_employee_self_update
+  BEFORE UPDATE ON public.employees
+  FOR EACH ROW
+  EXECUTE FUNCTION public.guard_employee_self_update();
 
 -- Modernize legacy emp_write policy on public.employees with strict company scoping
 DROP POLICY IF EXISTS "emp_write" ON public.employees;

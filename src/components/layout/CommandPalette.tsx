@@ -244,10 +244,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       cat: "تحديث البيانات",
     },
     {
-      id: "setup",
-      labelAr: "تهيئة النظام والإعدادات الأساسية",
+      id: "basic_data_setup",
+      labelAr: "إعدادات النظام — تهيئة البيانات الأساسية",
       icon: SlidersHorizontal,
-      cat: "تهيئة النظام",
+      cat: "إعدادات النظام",
+    },
+    {
+      id: "setup",
+      labelAr: "سياسات وحدات النظام",
+      icon: SlidersHorizontal,
+      cat: "إعدادات النظام",
     },
   ];
 

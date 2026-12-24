@@ -15,6 +15,7 @@ const allRoles: UserRole[] = [
 
 export const moduleAccess: Record<string, UserRole[]> = {
   dashboard: allRoles,
+  basic_data_setup: ["super_admin", "hr_manager"],
   setup: ["super_admin", "hr_manager"],
   organization: ["super_admin", "hr_manager", "auditor"],
   employees: ["super_admin", "hr_manager"],
@@ -92,6 +93,7 @@ export const moduleAccess: Record<string, UserRole[]> = {
 export const REGISTERED_MODULE_IDS = Object.keys(moduleAccess) as readonly string[];
 
 export const moduleManageAccess: Record<string, UserRole[]> = {
+  basic_data_setup: ["super_admin", "hr_manager"],
   setup: ["super_admin", "hr_manager"],
   organization: ["super_admin", "hr_manager"],
   employees: ["super_admin", "hr_manager"],

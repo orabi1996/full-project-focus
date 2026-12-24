@@ -16,6 +16,7 @@ import { Route as AuthenticatedAiCopilotRouteImport } from './routes/_authentica
 import { Route as AuthenticatedAssetsRouteImport } from './routes/_authenticated/assets'
 import { Route as AuthenticatedAttendanceRouteImport } from './routes/_authenticated/attendance'
 import { Route as AuthenticatedAuditRouteImport } from './routes/_authenticated/audit'
+import { Route as AuthenticatedBasicDataSetupRouteImport } from './routes/_authenticated/basic-data-setup'
 import { Route as AuthenticatedCompensationRouteImport } from './routes/_authenticated/compensation'
 import { Route as AuthenticatedCountryPacksRouteImport } from './routes/_authenticated/country-packs'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
@@ -81,6 +82,12 @@ const AuthenticatedAuditRoute = AuthenticatedAuditRouteImport.update({
   path: '/audit',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedBasicDataSetupRoute =
+  AuthenticatedBasicDataSetupRouteImport.update({
+    id: '/basic-data-setup',
+    path: '/basic-data-setup',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedCompensationRoute =
   AuthenticatedCompensationRouteImport.update({
     id: '/compensation',
@@ -250,6 +257,7 @@ export interface FileRoutesByFullPath {
   '/assets': typeof AuthenticatedAssetsRoute
   '/attendance': typeof AuthenticatedAttendanceRoute
   '/audit': typeof AuthenticatedAuditRoute
+  '/basic-data-setup': typeof AuthenticatedBasicDataSetupRoute
   '/compensation': typeof AuthenticatedCompensationRoute
   '/country-packs': typeof AuthenticatedCountryPacksRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
@@ -288,6 +296,7 @@ export interface FileRoutesByTo {
   '/assets': typeof AuthenticatedAssetsRoute
   '/attendance': typeof AuthenticatedAttendanceRoute
   '/audit': typeof AuthenticatedAuditRoute
+  '/basic-data-setup': typeof AuthenticatedBasicDataSetupRoute
   '/compensation': typeof AuthenticatedCompensationRoute
   '/country-packs': typeof AuthenticatedCountryPacksRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
@@ -328,6 +337,7 @@ export interface FileRoutesById {
   '/_authenticated/assets': typeof AuthenticatedAssetsRoute
   '/_authenticated/attendance': typeof AuthenticatedAttendanceRoute
   '/_authenticated/audit': typeof AuthenticatedAuditRoute
+  '/_authenticated/basic-data-setup': typeof AuthenticatedBasicDataSetupRoute
   '/_authenticated/compensation': typeof AuthenticatedCompensationRoute
   '/_authenticated/country-packs': typeof AuthenticatedCountryPacksRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
@@ -368,6 +378,7 @@ export interface FileRouteTypes {
     | '/assets'
     | '/attendance'
     | '/audit'
+    | '/basic-data-setup'
     | '/compensation'
     | '/country-packs'
     | '/dashboard'
@@ -406,6 +417,7 @@ export interface FileRouteTypes {
     | '/assets'
     | '/attendance'
     | '/audit'
+    | '/basic-data-setup'
     | '/compensation'
     | '/country-packs'
     | '/dashboard'
@@ -445,6 +457,7 @@ export interface FileRouteTypes {
     | '/_authenticated/assets'
     | '/_authenticated/attendance'
     | '/_authenticated/audit'
+    | '/_authenticated/basic-data-setup'
     | '/_authenticated/compensation'
     | '/_authenticated/country-packs'
     | '/_authenticated/dashboard'
@@ -533,6 +546,13 @@ declare module '@tanstack/react-router' {
       path: '/audit'
       fullPath: '/audit'
       preLoaderRoute: typeof AuthenticatedAuditRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/basic-data-setup': {
+      id: '/_authenticated/basic-data-setup'
+      path: '/basic-data-setup'
+      fullPath: '/basic-data-setup'
+      preLoaderRoute: typeof AuthenticatedBasicDataSetupRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/compensation': {
@@ -753,6 +773,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedAssetsRoute: typeof AuthenticatedAssetsRoute
   AuthenticatedAttendanceRoute: typeof AuthenticatedAttendanceRoute
   AuthenticatedAuditRoute: typeof AuthenticatedAuditRoute
+  AuthenticatedBasicDataSetupRoute: typeof AuthenticatedBasicDataSetupRoute
   AuthenticatedCompensationRoute: typeof AuthenticatedCompensationRoute
   AuthenticatedCountryPacksRoute: typeof AuthenticatedCountryPacksRoute
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
@@ -789,6 +810,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedAssetsRoute: AuthenticatedAssetsRoute,
   AuthenticatedAttendanceRoute: AuthenticatedAttendanceRoute,
   AuthenticatedAuditRoute: AuthenticatedAuditRoute,
+  AuthenticatedBasicDataSetupRoute: AuthenticatedBasicDataSetupRoute,
   AuthenticatedCompensationRoute: AuthenticatedCompensationRoute,
   AuthenticatedCountryPacksRoute: AuthenticatedCountryPacksRoute,
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,

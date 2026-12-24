@@ -1,5 +1,7 @@
 export const MODULE_ROUTE_MAP: Record<string, string> = {
   dashboard: "/dashboard",
+  basic_data_setup: "/basic-data-setup",
+  "basic-data-setup": "/basic-data-setup",
   setup: "/setup",
   organization: "/organization",
   employees: "/employees",
@@ -39,6 +41,7 @@ export const MODULE_ROUTE_MAP: Record<string, string> = {
 
 export const LEGACY_HASH_MAP: Record<string, string> = {
   "#dashboard": "/dashboard",
+  "#basic-data-setup": "/basic-data-setup",
   "#setup": "/setup",
   "#organization": "/organization",
   "#employees": "/employees",

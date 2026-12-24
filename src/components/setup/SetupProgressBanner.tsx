@@ -53,7 +53,13 @@ export const SetupProgressBanner: React.FC = () => {
     });
   }, [company, orgUnits, workLocations, costCenters, jobPositions, shifts, leaveTypes]);
 
-  if (!canManage || dismissed || progress.isFullyConfigured || pathname === "/setup") {
+  if (
+    !canManage ||
+    dismissed ||
+    progress.isFullyConfigured ||
+    pathname === "/setup" ||
+    pathname === "/basic-data-setup"
+  ) {
     return null;
   }
 

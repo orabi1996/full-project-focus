@@ -170,11 +170,20 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     expect(loadedB.sponsors.some((s) => s.id === "sp_a_only")).toBe(false);
   });
 
-  it("mounts BasicDataSetupCenter inside SetupDashboard and updates sidebar labels cleanly", () => {
-    expect(setupDashboardSource).toContain("<BasicDataSetupCenter");
+  it("keeps BasicDataSetupCenter cleanly separated on its own /basic-data-setup route with side-menu layout", () => {
+    const routeSource = readFileSync(
+      resolve(process.cwd(), "src/routes/_authenticated/basic-data-setup.tsx"),
+      "utf8",
+    );
+    expect(routeSource).toContain('createFileRoute("/_authenticated/basic-data-setup")');
+    expect(routeSource).toContain("<BasicDataSetupCenter");
+    expect(setupDashboardSource).not.toContain("<BasicDataSetupCenter");
     expect(centerSource).toContain('data-testid="basic-data-setup-center"');
+    expect(centerSource).toContain('data-testid="basic-data-side-menu"');
+    expect(centerSource).toContain('data-testid="basic-data-layout-toggle"');
     expect(centerSource).toContain("<CompanyProfilePanel />");
     expect(sidebarSource).toContain("إعدادات النظام");
     expect(sidebarSource).toContain("تهيئة البيانات الأساسية");
+    expect(sidebarSource).toContain("basic_data_setup");
   });
 });

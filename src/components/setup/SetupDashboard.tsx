@@ -55,12 +55,6 @@ import { EngagementSetupPanel } from "./EngagementSetupPanel";
 import { AiGovernanceSetupPanel } from "./AiGovernanceSetupPanel";
 import { SubscriptionPlanPanel } from "./SubscriptionPlanPanel";
 import { GuidedSystemSetupWizard } from "./GuidedSystemSetupWizard";
-import { BasicDataSetupCenter } from "./BasicDataSetupCenter";
-import {
-  BASIC_DATA_SCREENS,
-  isValidBasicDataScreen,
-  type BasicDataScreenId,
-} from "../../lib/domains/setup/basic-data-setup-store";
 import { calculateSetupProgress } from "../../lib/domains/setup/setup-progress";
 import {
   MANDATORY_LAUNCH_STEPS,
@@ -135,28 +129,6 @@ export const SetupDashboard: React.FC = () => {
     }
     return "overview";
   });
-
-  const [activeBasicScreen, setActiveBasicScreen] = useState<BasicDataScreenId>(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const basicParam = params.get("basic");
-      if (isValidBasicDataScreen(basicParam)) {
-        return basicParam;
-      }
-    }
-    return "basic_data_general";
-  });
-
-  const handleSelectBasicScreen = (screenId: BasicDataScreenId) => {
-    setActiveBasicScreen(screenId);
-    setActiveSetupTab("overview");
-    if (typeof window !== "undefined") {
-      const url = new URL(window.location.href);
-      url.searchParams.set("tab", "overview");
-      url.searchParams.set("basic", screenId);
-      window.history.replaceState({}, "", url.toString());
-    }
-  };
 
   const [isWizardOpen, setIsWizardOpen] = useState<boolean>(() => {
     if (typeof window !== "undefined") {
@@ -246,14 +218,6 @@ export const SetupDashboard: React.FC = () => {
     return filterSettingsCatalog(searchQuery, "all")
       .flatMap((group) => group.sections)
       .filter((sec) => sec.id !== "overview");
-  }, [searchQuery]);
-
-  const basicDataSearchMatches = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return [];
-    return BASIC_DATA_SCREENS.filter((s) =>
-      `${s.titleAr} ${s.subtitleAr}`.toLowerCase().includes(q),
-    );
   }, [searchQuery]);
 
   const functionalHubs = useMemo(
@@ -383,63 +347,37 @@ export const SetupDashboard: React.FC = () => {
                 data-testid="settings-search-results"
                 className="absolute top-11 start-0 end-0 z-40 rounded-2xl border border-border bg-card p-2 shadow-xl space-y-1 max-h-72 overflow-y-auto"
               >
-                {searchMatches.length === 0 && basicDataSearchMatches.length === 0 ? (
+                {searchMatches.length === 0 ? (
                   <p className="text-xs text-muted-foreground text-center py-4">
                     لا توجد إعدادات مطابقة لـ «{searchQuery}»
                   </p>
                 ) : (
-                  <>
-                    {basicDataSearchMatches.map((bsec) => (
+                  searchMatches.map((sec) => {
+                    const SecIcon = SECTION_ICONS[sec.id];
+                    const parentHub = getHubForTab(sec.id);
+                    return (
                       <button
-                        key={`basic-${bsec.id}`}
+                        key={sec.id}
                         type="button"
                         onClick={() => {
-                          handleSelectBasicScreen(bsec.id);
+                          handleTabChange(sec.id);
                           setSearchQuery("");
                         }}
                         className="w-full text-start rounded-xl hover:bg-primary/10 px-3 py-2 transition-colors flex items-center justify-between gap-2 cursor-pointer"
                       >
                         <div className="flex items-center gap-2 min-w-0">
-                          <Layers className="h-4 w-4 text-primary shrink-0" />
+                          <SecIcon className="h-4 w-4 text-primary shrink-0" />
                           <div className="min-w-0">
-                            <p className="text-xs font-bold text-foreground truncate">
-                              {bsec.titleAr}
-                            </p>
+                            <p className="text-xs font-bold text-foreground truncate">{sec.titleAr}</p>
                             <p className="text-[10px] text-muted-foreground truncate">
-                              تهيئة البيانات الأساسية
+                              {parentHub.shortTitleAr}
                             </p>
                           </div>
                         </div>
                         <ChevronLeft className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                       </button>
-                    ))}
-                    {searchMatches.map((sec) => {
-                      const SecIcon = SECTION_ICONS[sec.id];
-                      const parentHub = getHubForTab(sec.id);
-                      return (
-                        <button
-                          key={sec.id}
-                          type="button"
-                          onClick={() => {
-                            handleTabChange(sec.id);
-                            setSearchQuery("");
-                          }}
-                          className="w-full text-start rounded-xl hover:bg-primary/10 px-3 py-2 transition-colors flex items-center justify-between gap-2 cursor-pointer"
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <SecIcon className="h-4 w-4 text-primary shrink-0" />
-                            <div className="min-w-0">
-                              <p className="text-xs font-bold text-foreground truncate">{sec.titleAr}</p>
-                              <p className="text-[10px] text-muted-foreground truncate">
-                                {parentHub.shortTitleAr}
-                              </p>
-                            </div>
-                          </div>
-                          <ChevronLeft className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                        </button>
-                      );
-                    })}
-                  </>
+                    );
+                  })
                 )}
               </div>
             )}
@@ -590,14 +528,8 @@ export const SetupDashboard: React.FC = () => {
             </div>
           )}
 
-          {/* ===================== HUB 1: BASIC DATA SETUP CENTER + 4-STEP ROADMAP + 5-HUB BENTO ===================== */}
+          {/* ===================== HUB 1: CLEAN 4-STEP HORIZONTAL LAUNCH TRACK + 5-HUB BENTO ===================== */}
           <TabsContent value="overview" className="mt-0 space-y-6">
-            {/* Section 0: إعدادات النظام ← تهيئة البيانات الأساسية (3 Groups / 8 Screens) */}
-            <BasicDataSetupCenter
-              activeScreen={activeBasicScreen}
-              onSelectScreen={handleSelectBasicScreen}
-            />
-
             {/* Section 1: 4 Mandatory Launch Steps in ONE Balanced Horizontal Row */}
             <section
               data-testid="mandatory-launch-roadmap"

@@ -288,12 +288,21 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       groupTitle: language === "ar" ? "إعدادات النظام" : "System Settings",
       items: [
         {
+          id: "basic_data_setup",
+          label: language === "ar" ? "تهيئة البيانات الأساسية" : "Basic Data Setup",
+          iconName: "settings_applications",
+          iconSource: "material",
+          accentColor: "#0066FF",
+          badge: language === "ar" ? "أساسي" : "Core",
+          badgeVariant: "secondary",
+        },
+        {
           id: "setup",
-          label: language === "ar" ? "تهيئة البيانات الأساسية" : t.nav.setup,
+          label: language === "ar" ? "سياسات وحدات النظام" : t.nav.setup,
           iconName: "tune",
           iconSource: "material",
           accentColor: "#64748B",
-          badge: language === "ar" ? "الإعدادات" : "Setup",
+          badge: language === "ar" ? "السياسات" : "Policies",
           badgeVariant: "outline",
         },
         {

@@ -459,12 +459,14 @@ export type BasicLookupKey =
   | "sectors"
   | "currentJobs"
   | "jobTitles"
-  // 2. اعدادات اساسية
+  // 2. اعدادات اساسية (7 exact screens matching screenshots)
+  | "inquiryCategories"
+  | "maritalStatuses"
   | "nationalities"
   | "religions"
-  | "maritalStatuses"
+  | "countries"
   | "banks"
-  | "cities"
+  | "idTypes"
   // 3. اعدادات العقود والمستندات والمؤهلات
   | "contractTypes"
   | "documentTypes"
@@ -474,13 +476,30 @@ export type BasicLookupKey =
   | "insuranceCompanies"
   | "insuranceClasses";
 
+export type IdRuleCharType = "digits_only" | "alphanumeric_en" | "letters_only" | "any";
+
 export interface BasicLookupItem {
   id: string;
   nameAr: string;
   nameEn?: string;
   linkedLeaves?: string[]; // Used by jobLevels & jobCategories
-  levelType?: string; // Used by jobLevels (افتراضي / معلم / اشراف اكاديمي / اداري / اخرى)
-  extraCode?: string; // Optional policy/code for insurance/banks
+  levelType?: string; // Used by jobLevels
+  // Inquiry Categories (التصنيف المسائلات)
+  penaltyName?: string;
+  isActive?: boolean;
+  // Banks (بنك)
+  bankCode?: string;
+  sabbBankCode?: string;
+  isPayrollDisbursementBank?: boolean;
+  // ID Types (نوع الهوية)
+  idCode?: string;
+  idRuleCharType?: IdRuleCharType;
+  idRuleStartsWith?: string; // comma separated e.g. "1" or "2,3"
+  idRuleMinLength?: number;
+  idRuleMaxLength?: number;
+  displayOrder?: number;
+  acceptedInBanks?: boolean;
+  extraCode?: string;
 }
 
 export type BasicDataLookupsState = Record<BasicLookupKey, BasicLookupItem[]>;
@@ -491,6 +510,9 @@ export interface BasicLookupMenuMeta {
   titleAr: string;
   hasLinkedLeaves?: boolean;
   hasLevelType?: boolean;
+  hasPenaltyAndActive?: boolean;
+  hasBankFields?: boolean;
+  hasIdRuleFields?: boolean;
 }
 
 export const BASIC_LOOKUP_TOP_TABS: readonly { id: BasicLookupTopTabId; titleAr: string }[] = [
@@ -522,12 +544,19 @@ export const BASIC_LOOKUP_MENU_ITEMS: readonly BasicLookupMenuMeta[] = [
   { key: "sectors", topTab: "work_data", titleAr: "القطاع" },
   { key: "currentJobs", topTab: "work_data", titleAr: "الوظيفه الحاليه" },
   { key: "jobTitles", topTab: "work_data", titleAr: "المسمي الوظيفي" },
-  // Tab 2: اعدادات اساسية
-  { key: "nationalities", topTab: "core_data", titleAr: "الجنسيات" },
-  { key: "religions", topTab: "core_data", titleAr: "الديانات" },
-  { key: "maritalStatuses", topTab: "core_data", titleAr: "الحالة الاجتماعية" },
-  { key: "banks", topTab: "core_data", titleAr: "البنوك" },
-  { key: "cities", topTab: "core_data", titleAr: "المدن" },
+  // Tab 2: اعدادات اساسية (exact 7 items from screenshots)
+  {
+    key: "inquiryCategories",
+    topTab: "core_data",
+    titleAr: "التصنيف المسائلات",
+    hasPenaltyAndActive: true,
+  },
+  { key: "maritalStatuses", topTab: "core_data", titleAr: "الحاله الاجتماعيه" },
+  { key: "nationalities", topTab: "core_data", titleAr: "الجنسيه" },
+  { key: "religions", topTab: "core_data", titleAr: "الديانه" },
+  { key: "countries", topTab: "core_data", titleAr: "الدولة" },
+  { key: "banks", topTab: "core_data", titleAr: "بنك", hasBankFields: true },
+  { key: "idTypes", topTab: "core_data", titleAr: "نوع الهوية", hasIdRuleFields: true },
   // Tab 3: اعدادات العقود والمستندات والمؤهلات
   { key: "contractTypes", topTab: "contracts_docs_quals", titleAr: "أنواع العقود" },
   { key: "documentTypes", topTab: "contracts_docs_quals", titleAr: "أنواع المستندات" },
@@ -537,6 +566,100 @@ export const BASIC_LOOKUP_MENU_ITEMS: readonly BasicLookupMenuMeta[] = [
   { key: "insuranceCompanies", topTab: "insurance_company", titleAr: "شركات التأمين الطبي" },
   { key: "insuranceClasses", topTab: "insurance_company", titleAr: "فئات التأمين" },
 ] as const;
+
+export const INQUIRY_PENALTY_OPTIONS = [
+  "غياب آلي من البصمة",
+  "تأخير صباحي آلي من البصمة",
+  "تأخير مسائي آلي من البصمة",
+  "انصراف مبكر صباحي من البصمة",
+  "عدم تسجيل أحد البصمات",
+  "انصراف مبكر مسائي من البصمة",
+  "مساءلات إدارية",
+  "لفت نظر",
+  "إنذار خطي",
+  "خصم يوم",
+] as const;
+
+export const ID_RULE_CHAR_TYPE_LABELS_AR: Record<IdRuleCharType, string> = {
+  digits_only: "أرقام فقط",
+  alphanumeric_en: "حروف إنجليزية وأرقام",
+  letters_only: "حروف فقط",
+  any: "أي نص",
+};
+
+export function formatIdValidationRuleAr(rule: {
+  idRuleCharType?: IdRuleCharType;
+  idRuleStartsWith?: string;
+  idRuleMinLength?: number;
+  idRuleMaxLength?: number;
+}): string {
+  const parts: string[] = [];
+  const charType = rule.idRuleCharType ?? "digits_only";
+  parts.push(ID_RULE_CHAR_TYPE_LABELS_AR[charType]);
+
+  const min = rule.idRuleMinLength && rule.idRuleMinLength > 0 ? rule.idRuleMinLength : undefined;
+  const max = rule.idRuleMaxLength && rule.idRuleMaxLength > 0 ? rule.idRuleMaxLength : undefined;
+  if (min && max && min === max) {
+    parts.push(`عدد الخانات ${min}`);
+  } else if (min && max) {
+    parts.push(`عدد الخانات من ${min} إلى ${max}`);
+  } else if (min) {
+    parts.push(`لا يقل عن ${min} خانات`);
+  } else if (max) {
+    parts.push(`لا يزيد عن ${max} خانة`);
+  }
+
+  const prefixes = (rule.idRuleStartsWith ?? "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (prefixes.length > 0) {
+    parts.push(`يبدأ بـ ${prefixes.join(" أو ")}`);
+  }
+
+  return parts.join("، ");
+}
+
+export function testIdNumberAgainstRule(
+  candidate: string,
+  rule: {
+    idRuleCharType?: IdRuleCharType;
+    idRuleStartsWith?: string;
+    idRuleMinLength?: number;
+    idRuleMaxLength?: number;
+  },
+): { valid: boolean; reasonAr: string } {
+  const value = candidate.trim();
+  if (!value) return { valid: false, reasonAr: "أدخل رقماً للاختبار" };
+
+  const charType = rule.idRuleCharType ?? "digits_only";
+  if (charType === "digits_only" && !/^\d+$/.test(value)) {
+    return { valid: false, reasonAr: "يجب أن يحتوي الرقم على أرقام فقط" };
+  }
+  if (charType === "alphanumeric_en" && !/^[A-Za-z0-9]+$/.test(value)) {
+    return { valid: false, reasonAr: "يجب أن يتكون من حروف إنجليزية وأرقام فقط" };
+  }
+  if (charType === "letters_only" && !/^[A-Za-z\u0600-\u06FF]+$/.test(value)) {
+    return { valid: false, reasonAr: "يجب أن يتكون من حروف فقط" };
+  }
+
+  if (rule.idRuleMinLength && value.length < rule.idRuleMinLength) {
+    return { valid: false, reasonAr: `عدد الخانات أقل من الحد الأدنى (${rule.idRuleMinLength})` };
+  }
+  if (rule.idRuleMaxLength && value.length > rule.idRuleMaxLength) {
+    return { valid: false, reasonAr: `عدد الخانات يتجاوز الحد الأقصى (${rule.idRuleMaxLength})` };
+  }
+
+  const prefixes = (rule.idRuleStartsWith ?? "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (prefixes.length > 0 && !prefixes.some((p) => value.startsWith(p))) {
+    return { valid: false, reasonAr: `يجب أن يبدأ الرقم بـ ${prefixes.join(" أو ")}` };
+  }
+
+  return { valid: true, reasonAr: "مطابق للقاعدة بنجاح" };
+}
 
 export const JOB_LEVEL_TYPE_OPTIONS = [
   "افتراضي",
@@ -1108,37 +1231,247 @@ export function createDefaultBasicDataLookups(): BasicDataLookupsState {
       { id: "jt_4", nameAr: "منسق علاقات عامة", nameEn: "PR Coordinator" },
       { id: "jt_5", nameAr: "مساعد إداري", nameEn: "Administrative Assistant" },
     ],
+    inquiryCategories: [
+      {
+        id: "inq_1",
+        nameAr: "غياب آلي من البصمة",
+        nameEn: "Absence of fingerprint",
+        penaltyName: "غياب آلي من البصمة",
+        isActive: true,
+      },
+      {
+        id: "inq_2",
+        nameAr: "تأخير صباحي آلي من البصمة",
+        nameEn: "Automatic Morning Delay Of Fingerprint",
+        penaltyName: "تأخير صباحي آلي من البصمة",
+        isActive: true,
+      },
+      {
+        id: "inq_3",
+        nameAr: "تأخير مسائي آلي من البصمة",
+        nameEn: "Automatic Evening Delay Of Fingerprint",
+        penaltyName: "تأخير مسائي آلي من البصمة",
+        isActive: true,
+      },
+      {
+        id: "inq_4",
+        nameAr: "انصراف مبكر صباحي من البصمة",
+        nameEn: "Early Morning Departure From The Fingerprint",
+        penaltyName: "انصراف مبكر صباحي من البصمة",
+        isActive: true,
+      },
+      {
+        id: "inq_5",
+        nameAr: "عدم تسجيل أحد البصمات",
+        nameEn: "Failure to register one of the fingerprints",
+        penaltyName: "عدم تسجيل أحد البصمات",
+        isActive: true,
+      },
+      {
+        id: "inq_6",
+        nameAr: "انصراف مبكر مسائي من البصمة",
+        nameEn: "Early Evening Departure From The Fingerprint",
+        penaltyName: "انصراف مبكر مسائي من البصمة",
+        isActive: true,
+      },
+      {
+        id: "inq_7",
+        nameAr: "مساءلات إدارية",
+        nameEn: "Administrative Inquiries",
+        penaltyName: "مساءلات إدارية",
+        isActive: true,
+      },
+    ],
+    maritalStatuses: [
+      { id: "ms_1", nameAr: "أعزب", nameEn: "Single" },
+      { id: "ms_2", nameAr: "متزوج", nameEn: "Married" },
+      { id: "ms_3", nameAr: "أرمل", nameEn: "Widowed" },
+      { id: "ms_4", nameAr: "مطلق / مطلقة", nameEn: "Divorced" },
+      { id: "ms_5", nameAr: "غير متزوج", nameEn: "Unmarried (Male)" },
+      { id: "ms_6", nameAr: "متزوجة", nameEn: "Married (Female)" },
+      { id: "ms_7", nameAr: "غير متزوجة", nameEn: "Unmarried (Female)" },
+    ],
     nationalities: [
       { id: "nat_1", nameAr: "سعودي", nameEn: "Saudi" },
       { id: "nat_2", nameAr: "مصري", nameEn: "Egyptian" },
-      { id: "nat_3", nameAr: "أردني", nameEn: "Jordanian" },
-      { id: "nat_4", nameAr: "سوداني", nameEn: "Sudanese" },
-      { id: "nat_5", nameAr: "فلبيني", nameEn: "Filipino" },
-      { id: "nat_6", nameAr: "هندي", nameEn: "Indian" },
+      { id: "nat_3", nameAr: "سوري", nameEn: "Syrian" },
+      { id: "nat_4", nameAr: "فلسطيني", nameEn: "Palestinian" },
+      { id: "nat_5", nameAr: "هندي", nameEn: "Indian" },
+      { id: "nat_6", nameAr: "يمني", nameEn: "Yemeni" },
+      { id: "nat_7", nameAr: "أردني", nameEn: "Jordanian" },
+      { id: "nat_8", nameAr: "أفغاني", nameEn: "Afghan" },
+      { id: "nat_9", nameAr: "سوداني", nameEn: "Sudanese" },
+      { id: "nat_10", nameAr: "مغربي", nameEn: "Moroccan" },
+      { id: "nat_11", nameAr: "فلبيني", nameEn: "Filipino" },
     ],
     religions: [
       { id: "rel_1", nameAr: "مسلم", nameEn: "Muslim" },
       { id: "rel_2", nameAr: "غير مسلم", nameEn: "Non-Muslim" },
     ],
-    maritalStatuses: [
-      { id: "ms_1", nameAr: "أعزب", nameEn: "Single" },
-      { id: "ms_2", nameAr: "متزوج", nameEn: "Married" },
-      { id: "ms_3", nameAr: "مطلق", nameEn: "Divorced" },
-      { id: "ms_4", nameAr: "أرمل", nameEn: "Widowed" },
+    countries: [
+      { id: "cty_1", nameAr: "المملكة العربية السعودية", nameEn: "Saudi Arabia" },
+      { id: "cty_2", nameAr: "مصر", nameEn: "Egypt" },
+      { id: "cty_3", nameAr: "سوريا", nameEn: "Syria" },
+      { id: "cty_4", nameAr: "السودان", nameEn: "Sudan" },
+      { id: "cty_5", nameAr: "الأردن", nameEn: "Jordan" },
+      { id: "cty_6", nameAr: "سريلانكا", nameEn: "Sri Lanka" },
+      { id: "cty_7", nameAr: "الهند", nameEn: "India" },
+      { id: "cty_8", nameAr: "لبنان", nameEn: "Lebanon" },
+      { id: "cty_9", nameAr: "أفغانستان", nameEn: "Afghanistan" },
+      { id: "cty_10", nameAr: "ألبانيا", nameEn: "Albania" },
+      { id: "cty_11", nameAr: "الجزائر", nameEn: "Algeria" },
+      { id: "cty_12", nameAr: "الإمارات", nameEn: "UAE" },
+      { id: "cty_13", nameAr: "الكويت", nameEn: "Kuwait" },
+      { id: "cty_14", nameAr: "قطر", nameEn: "Qatar" },
     ],
     banks: [
-      { id: "bnk_1", nameAr: "مصرف الراجحي", nameEn: "Al Rajhi Bank" },
-      { id: "bnk_2", nameAr: "البنك الأهلي السعودي (SNB)", nameEn: "Saudi National Bank" },
-      { id: "bnk_3", nameAr: "بنك الرياض", nameEn: "Riyad Bank" },
-      { id: "bnk_4", nameAr: "مصرف الإنماء", nameEn: "Alinma Bank" },
-      { id: "bnk_5", nameAr: "البنك السعودي الأول (SAB)", nameEn: "SAB Bank" },
+      {
+        id: "bnk_1",
+        nameAr: "شركة الراجحي المصرفية للاستثمار",
+        nameEn: "Al Rajhi Bank",
+        bankCode: "RJHI",
+        sabbBankCode: "",
+        isPayrollDisbursementBank: true,
+      },
+      {
+        id: "bnk_2",
+        nameAr: "بنك الرياض",
+        nameEn: "Riyad Bank",
+        bankCode: "RIBL",
+        sabbBankCode: "",
+        isPayrollDisbursementBank: false,
+      },
+      {
+        id: "bnk_3",
+        nameAr: "البنك الأهلي",
+        nameEn: "Saudi National Bank",
+        bankCode: "NCBK",
+        sabbBankCode: "",
+        isPayrollDisbursementBank: false,
+      },
+      {
+        id: "bnk_4",
+        nameAr: "بنك الإنماء",
+        nameEn: "Alinma Bank",
+        bankCode: "INMA",
+        sabbBankCode: "",
+        isPayrollDisbursementBank: true,
+      },
+      {
+        id: "bnk_5",
+        nameAr: "بنك البلاد",
+        nameEn: "Bank Albilad",
+        bankCode: "ALBI",
+        sabbBankCode: "",
+        isPayrollDisbursementBank: false,
+      },
+      {
+        id: "bnk_6",
+        nameAr: "بنك سامبا",
+        nameEn: "Samba",
+        bankCode: "SAMB",
+        sabbBankCode: "",
+        isPayrollDisbursementBank: false,
+      },
+      {
+        id: "bnk_7",
+        nameAr: "البنك الأول",
+        nameEn: "SAB Bank",
+        bankCode: "AAAL",
+        sabbBankCode: "",
+        isPayrollDisbursementBank: false,
+      },
+      {
+        id: "bnk_8",
+        nameAr: "البنك العربي الوطني",
+        nameEn: "Arab National Bank",
+        bankCode: "ARNB",
+        sabbBankCode: "",
+        isPayrollDisbursementBank: false,
+      },
+      {
+        id: "bnk_9",
+        nameAr: "البنك السعودي الفرنسي",
+        nameEn: "Banque Saudi Fransi",
+        bankCode: "BSFR",
+        sabbBankCode: "",
+        isPayrollDisbursementBank: false,
+      },
+      {
+        id: "bnk_10",
+        nameAr: "بنك الجزيرة",
+        nameEn: "Bank AlJazira",
+        bankCode: "BJAZ",
+        sabbBankCode: "",
+        isPayrollDisbursementBank: false,
+      },
     ],
-    cities: [
-      { id: "cty_1", nameAr: "الرياض", nameEn: "Riyadh" },
-      { id: "cty_2", nameAr: "جدة", nameEn: "Jeddah" },
-      { id: "cty_3", nameAr: "الدمام", nameEn: "Dammam" },
-      { id: "cty_4", nameAr: "مكة المكرمة", nameEn: "Makkah" },
-      { id: "cty_5", nameAr: "المدينة المنورة", nameEn: "Madinah" },
+    idTypes: [
+      {
+        id: "idt_1",
+        nameAr: "هوية وطنية",
+        nameEn: "National ID",
+        idCode: "NATIONAL_ID",
+        idRuleCharType: "digits_only",
+        idRuleStartsWith: "1",
+        idRuleMinLength: 10,
+        idRuleMaxLength: 10,
+        displayOrder: 1,
+        acceptedInBanks: true,
+        isActive: true,
+      },
+      {
+        id: "idt_2",
+        nameAr: "إقامة",
+        nameEn: "Iqama",
+        idCode: "IQAMA",
+        idRuleCharType: "digits_only",
+        idRuleStartsWith: "2",
+        idRuleMinLength: 10,
+        idRuleMaxLength: 10,
+        displayOrder: 2,
+        acceptedInBanks: true,
+        isActive: true,
+      },
+      {
+        id: "idt_3",
+        nameAr: "جواز سفر",
+        nameEn: "Passport",
+        idCode: "PASSPORT",
+        idRuleCharType: "alphanumeric_en",
+        idRuleStartsWith: "",
+        idRuleMinLength: 5,
+        idRuleMaxLength: 20,
+        displayOrder: 3,
+        acceptedInBanks: false,
+        isActive: true,
+      },
+      {
+        id: "idt_4",
+        nameAr: "هوية خليجية",
+        nameEn: "GCC ID",
+        idCode: "GCC_ID",
+        idRuleCharType: "digits_only",
+        idRuleStartsWith: "",
+        idRuleMinLength: 8,
+        idRuleMaxLength: 15,
+        displayOrder: 4,
+        acceptedInBanks: false,
+        isActive: true,
+      },
+      {
+        id: "idt_5",
+        nameAr: "رقم حدود",
+        nameEn: "Border Number",
+        idCode: "BORDER_NUMBER",
+        idRuleCharType: "digits_only",
+        idRuleStartsWith: "",
+        idRuleMinLength: 9,
+        idRuleMaxLength: 10,
+        displayOrder: 5,
+        acceptedInBanks: false,
+        isActive: true,
+      },
     ],
     contractTypes: [
       { id: "ct_1", nameAr: "عقد محدد المدة (سنة)", nameEn: "Fixed Term (1 Year)" },

@@ -17,10 +17,12 @@ import {
   createDefaultBasicDataSetupState,
   createDefaultGeneralProgramSettings,
   evaluateDocumentExpiryStatus,
+  formatIdValidationRuleAr,
   getBasicDataStorageKey,
   isValidBasicDataScreen,
   loadBasicDataSetupState,
   saveBasicDataSetupState,
+  testIdNumberAgainstRule,
 } from "../lib/domains/setup/basic-data-setup-store";
 import type { Employee, WorkLocation } from "../types";
 
@@ -284,5 +286,36 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     expect(lookupsPanelSource).toContain('data-testid="basic-data-lookups-panel"');
     expect(lookupsPanelSource).toContain('data-testid="lookup-save-btn"');
     expect(centerSource).toContain("<BasicDataLookupsPanel");
+  });
+
+  it("defines all 7 core_data dictionaries (incl. Banks SABB/Payroll & ID Validation Rule engine)", () => {
+    const coreDataItems = BASIC_LOOKUP_MENU_ITEMS.filter((m) => m.topTab === "core_data");
+    expect(coreDataItems.map((m) => m.titleAr)).toEqual([
+      "التصنيف المسائلات",
+      "الحاله الاجتماعيه",
+      "الجنسيه",
+      "الديانه",
+      "الدولة",
+      "بنك",
+      "نوع الهوية",
+    ]);
+
+    const lookups = createDefaultBasicDataLookups();
+    expect(lookups.inquiryCategories).toHaveLength(7);
+    expect(lookups.banks.length).toBeGreaterThanOrEqual(10);
+    expect(lookups.banks.some((b) => b.bankCode === "RJHI" && b.isPayrollDisbursementBank)).toBe(
+      true,
+    );
+
+    const nationalId = lookups.idTypes.find((t) => t.idCode === "NATIONAL_ID")!;
+    const iqama = lookups.idTypes.find((t) => t.idCode === "IQAMA")!;
+    const passport = lookups.idTypes.find((t) => t.idCode === "PASSPORT")!;
+
+    expect(formatIdValidationRuleAr(nationalId)).toBe("أرقام فقط، عدد الخانات 10، يبدأ بـ 1");
+    expect(testIdNumberAgainstRule("1012345678", nationalId).valid).toBe(true);
+    expect(testIdNumberAgainstRule("2012345678", nationalId).valid).toBe(false);
+    expect(testIdNumberAgainstRule("2012345678", iqama).valid).toBe(true);
+    expect(testIdNumberAgainstRule("A1234567", passport).valid).toBe(true);
+    expect(testIdNumberAgainstRule("A12", passport).valid).toBe(false);
   });
 });

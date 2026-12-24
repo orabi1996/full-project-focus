@@ -75,11 +75,11 @@ const LOOKUP_ICONS: Record<BasicLookupKey, React.ComponentType<{ className?: str
 const LOOKUP_PRINT_CSS = `
 @page { size: A4 portrait; margin: 14mm; }
 body { font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif; color: #0f172a; direction: rtl; margin: 0; padding: 16px; }
-h1 { font-family: "Alexandria", "IBM Plex Sans Arabic", sans-serif; font-size: 18px; margin: 0 0 6px; color: #0c436b; }
+h1 { font-family: "Alexandria", "IBM Plex Sans Arabic", sans-serif; font-size: 18px; margin: 0 0 6px; color: #0066ff; }
 p.sub { font-size: 11px; color: #64748b; margin: 0 0 14px; }
 table { width: 100%; border-collapse: collapse; font-size: 12px; }
-th { background: #0c436b; color: #ffffff; padding: 8px 10px; text-align: right; border: 1px solid #0c436b; }
-td { padding: 7px 10px; border: 1px solid #cbd5e1; text-align: right; }
+th { background: #f1f5f9; color: #0f172a; padding: 8px 10px; text-align: right; border: 1px solid #cbd5e1; font-weight: 700; }
+td { padding: 7px 10px; border: 1px solid #e2e8f0; text-align: right; }
 tr:nth-child(even) td { background: #f8fafc; }
 `;
 
@@ -265,8 +265,8 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
 
   const handleExportCsv = () => {
     const headers = [
-      `اسم الحقل بالعربية (${activeMeta.titleAr})`,
-      `اسم الحقل بالانجليزية (${activeMeta.titleAr})`,
+      "الاسم بالعربية",
+      "الاسم بالإنجليزية",
       ...(activeMeta.hasLevelType ? ["النوع"] : []),
       ...(activeMeta.hasLinkedLeaves ? ["الإجازات المرتبطة"] : []),
     ];
@@ -308,8 +308,8 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
     const thead = document.createElement("thead");
     const trHead = document.createElement("tr");
     const cols = [
-      `اسم الحقل بالعربية (${activeMeta.titleAr})`,
-      `اسم الحقل بالانجليزية (${activeMeta.titleAr})`,
+      "الاسم بالعربية",
+      "الاسم بالإنجليزية",
       ...(activeMeta.hasLevelType ? ["النوع"] : []),
       ...(activeMeta.hasLinkedLeaves ? ["الإجازات المرتبطة"] : []),
     ];
@@ -357,10 +357,10 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
 
   return (
     <div data-testid="basic-data-lookups-panel" className="space-y-4" dir="rtl">
-      {/* Top 4 Sub-Category Tabs matching the reference header bar */}
+      {/* Focus HRMS Material 3 Pill Tabs Strip */}
       <div
         data-testid="basic-lookups-top-tabs"
-        className="flex flex-wrap items-center gap-1 border-b border-border/80 pb-2"
+        className="classera-tabs-strip"
       >
         {BASIC_LOOKUP_TOP_TABS.map((tab) => {
           const isActive = activeTopTab === tab.id;
@@ -368,12 +368,14 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
             <button
               key={tab.id}
               type="button"
+              role="tab"
+              aria-selected={isActive}
               data-testid={`lookup-top-tab-${tab.id}`}
               onClick={() => handleSelectTopTab(tab.id)}
-              className={`px-4 py-2 rounded-t-xl text-xs font-bold transition-all cursor-pointer border-b-2 ${
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                 isActive
-                  ? "text-[#1574b8] border-[#1574b8] bg-[#1574b8]/5"
-                  : "text-muted-foreground border-transparent hover:text-foreground hover:bg-muted/40"
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground hover:bg-card/70"
               }`}
             >
               {tab.titleAr}
@@ -422,12 +424,12 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
                   onClick={() => handleSelectKey(menu.key)}
                   className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold transition-all cursor-pointer text-start ${
                     isActive
-                      ? "bg-[#1574b8] text-white shadow-xs"
+                      ? "bg-primary text-primary-foreground shadow-sm"
                       : "text-foreground/80 hover:bg-muted/70 hover:text-foreground"
                   } ${sidebarCollapsed ? "justify-center px-0" : ""}`}
                 >
                   <Icon
-                    className={`h-4 w-4 shrink-0 ${isActive ? "text-white" : "text-[#1574b8]"}`}
+                    className={`h-4 w-4 shrink-0 ${isActive ? "text-primary-foreground" : "text-primary"}`}
                   />
                   {!sidebarCollapsed && <span className="truncate">{menu.titleAr}</span>}
                 </button>
@@ -438,11 +440,11 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
 
         {/* Left-Hand Content Canvas: Input Card + Toolbar + Navy Header DataGrid + Pagination */}
         <div className="rounded-2xl border border-border/80 bg-card p-4 sm:p-5 shadow-2xs space-y-4 min-w-0">
-          {/* Elevated Soft-Blue Input Form Card */}
-          <div className="rounded-2xl border border-border/70 bg-slate-50/80 dark:bg-muted/20 p-4 sm:p-5 space-y-4 shadow-2xs">
+          {/* Focus HRMS M3 Input Card */}
+          <div className="rounded-2xl border border-border/70 bg-muted/20 p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-black text-foreground flex items-center gap-2">
-                <ActiveIcon className="h-4 w-4 text-[#1574b8]" />
+                <ActiveIcon className="h-4 w-4 text-primary" />
                 <span>{activeMeta.titleAr}</span>
                 {editingId && (
                   <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-800 border border-amber-300">
@@ -472,11 +474,7 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
               }`}
             >
               <div className="space-y-1.5">
-                <label className="block font-bold text-foreground/90">
-                  {activeMeta.hasLinkedLeaves
-                    ? "الاسم"
-                    : `اسم الحقل بالعربية (${activeMeta.titleAr})`}
-                </label>
+                <label className="block font-bold text-foreground/90">الاسم بالعربية</label>
                 <input
                   type="text"
                   disabled={!canManage}
@@ -486,16 +484,12 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
                     if (e.key === "Enter") handleSaveItem();
                   }}
                   placeholder={`أدخل ${activeMeta.titleAr} بالعربية...`}
-                  className="w-full h-10 rounded-lg border border-border bg-background px-3 text-xs"
+                  className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="block font-bold text-foreground/90">
-                  {activeMeta.hasLinkedLeaves
-                    ? "اسم الحقل بالانجليزية"
-                    : `اسم الحقل بالانجليزية (${activeMeta.titleAr})`}
-                </label>
+                <label className="block font-bold text-foreground/90">الاسم بالإنجليزية</label>
                 <input
                   type="text"
                   dir="ltr"
@@ -506,7 +500,7 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
                     if (e.key === "Enter") handleSaveItem();
                   }}
                   placeholder="English name..."
-                  className="w-full h-10 rounded-lg border border-border bg-background px-3 text-xs"
+                  className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs"
                 />
               </div>
 
@@ -537,7 +531,7 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
                             type="checkbox"
                             checked={linkedLeaves.includes(leaveName)}
                             onChange={() => toggleLinkedLeave(leaveName)}
-                            className="accent-[#1574b8]"
+                            className="accent-primary"
                           />
                           <span className="text-xs font-semibold">{leaveName}</span>
                         </label>
@@ -579,45 +573,18 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
                   type="button"
                   data-testid="lookup-save-btn"
                   onClick={handleSaveItem}
-                  className="rounded-full bg-[#0f7d41] hover:bg-[#0c6635] text-white font-bold text-xs h-10 px-8 shadow-sm gap-1.5 cursor-pointer"
+                  className="classera-btn-primary rounded-full font-bold text-xs h-10 px-6 gap-1.5 cursor-pointer"
                 >
                   <Save className="h-3.5 w-3.5" />
-                  حفظ
+                  {editingId ? "تحديث" : "حفظ"}
                 </Button>
               )}
             </div>
           </div>
 
-          {/* Grid Toolbar: Green Action Buttons (PDF, Excel, Reset) + Global Search */}
+          {/* Focus HRMS Modern Action Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={resetFilters}
-                title="تحديث وإعادة ضبط الفلاتر"
-                className="h-8 w-8 rounded-lg bg-[#199e56] hover:bg-[#148246] text-white flex items-center justify-center shadow-2xs cursor-pointer"
-              >
-                <RotateCcw className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={handleExportCsv}
-                title="تصدير إلى Excel / CSV"
-                className="h-8 w-8 rounded-lg bg-[#199e56] hover:bg-[#148246] text-white flex items-center justify-center shadow-2xs cursor-pointer"
-              >
-                <FileSpreadsheet className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={handlePrintPdf}
-                title="طباعة / تصدير PDF"
-                className="h-8 w-8 rounded-lg bg-[#199e56] hover:bg-[#148246] text-white flex items-center justify-center shadow-2xs cursor-pointer"
-              >
-                <Printer className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="relative w-full sm:w-56">
+            <div className="relative w-full sm:w-64">
               <Search className="h-3.5 w-3.5 text-muted-foreground absolute start-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -626,42 +593,65 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
                   setGlobalSearch(e.target.value);
                   setPage(1);
                 }}
-                placeholder="ابحث..."
-                className="w-full h-9 rounded-lg border border-border bg-background ps-8 pe-3 text-xs"
+                placeholder={`بحث في ${activeMeta.titleAr}...`}
+                className="w-full h-9 rounded-full border border-border/80 bg-background ps-8 pe-3 text-xs"
               />
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handleExportCsv}
+                className="rounded-full text-xs font-bold h-8 px-3.5 gap-1.5 cursor-pointer"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+                تصدير Excel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handlePrintPdf}
+                className="rounded-full text-xs font-bold h-8 px-3.5 gap-1.5 cursor-pointer"
+              >
+                <Printer className="h-3.5 w-3.5 text-primary" />
+                طباعة PDF
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={resetFilters}
+                title="إعادة ضبط الفلاتر"
+                className="rounded-full text-xs font-bold h-8 px-3 gap-1 text-muted-foreground cursor-pointer"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                إعادة ضبط
+              </Button>
             </div>
           </div>
 
-          {/* Navy Header Table with Inline Column Filter Row */}
-          <div className="rounded-xl border border-border/80 overflow-hidden">
+          {/* Focus HRMS Clean M3 Table with Inline Column Filters */}
+          <div className="rounded-2xl border border-border/80 overflow-hidden bg-card">
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
-                  <tr className="bg-[#0c436b] text-white font-bold">
-                    <th className="py-3 px-4 text-center border-e border-white/15">
-                      {activeMeta.hasLinkedLeaves
-                        ? "الاسم"
-                        : `اسم الحقل بالعربية (${activeMeta.titleAr})`}
-                    </th>
-                    <th className="py-3 px-4 text-center border-e border-white/15">
-                      {activeMeta.hasLinkedLeaves
-                        ? "اسم الحقل بالانجليزية"
-                        : `اسم الحقل بالانجليزية (${activeMeta.titleAr})`}
-                    </th>
+                  <tr className="classera-table-head">
+                    <th className="py-3 px-4 text-start">الاسم بالعربية</th>
+                    <th className="py-3 px-4 text-start">الاسم بالإنجليزية</th>
                     {activeMeta.hasLevelType && (
-                      <th className="py-3 px-4 text-center border-e border-white/15">النوع</th>
+                      <th className="py-3 px-4 text-start">النوع</th>
                     )}
                     {activeMeta.hasLinkedLeaves && (
-                      <th className="py-3 px-4 text-center border-e border-white/15">
-                        الإجازات المرتبطة
-                      </th>
+                      <th className="py-3 px-4 text-start">الإجازات المرتبطة</th>
                     )}
-                    <th className="py-3 px-3 text-center w-16 border-e border-white/15">تعديل</th>
-                    <th className="py-3 px-3 text-center w-16">حذف</th>
+                    <th className="py-3 px-4 text-end w-28">الإجراءات</th>
                   </tr>
-                  {/* Inline Per-Column Search Row */}
-                  <tr className="bg-muted/30 border-b border-border/80">
-                    <th className="p-1.5 border-e border-border/50">
+                  {/* Inline Per-Column Filter Row */}
+                  <tr className="bg-muted/20 border-b border-border/60">
+                    <th className="p-2">
                       <input
                         type="text"
                         value={filterAr}
@@ -670,10 +660,10 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
                           setPage(1);
                         }}
                         placeholder="تصفية بالعربية..."
-                        className="w-full h-7 rounded border border-border/70 bg-background px-2 text-[11px] font-normal"
+                        className="w-full h-8 rounded-lg border border-border/70 bg-background px-2.5 text-[11px] font-normal"
                       />
                     </th>
-                    <th className="p-1.5 border-e border-border/50">
+                    <th className="p-2">
                       <input
                         type="text"
                         dir="ltr"
@@ -683,11 +673,11 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
                           setPage(1);
                         }}
                         placeholder="Filter..."
-                        className="w-full h-7 rounded border border-border/70 bg-background px-2 text-[11px] font-normal"
+                        className="w-full h-8 rounded-lg border border-border/70 bg-background px-2.5 text-[11px] font-normal"
                       />
                     </th>
                     {activeMeta.hasLevelType && (
-                      <th className="p-1.5 border-e border-border/50">
+                      <th className="p-2">
                         <input
                           type="text"
                           value={filterType}
@@ -696,12 +686,12 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
                             setPage(1);
                           }}
                           placeholder="النوع..."
-                          className="w-full h-7 rounded border border-border/70 bg-background px-2 text-[11px] font-normal"
+                          className="w-full h-8 rounded-lg border border-border/70 bg-background px-2.5 text-[11px] font-normal"
                         />
                       </th>
                     )}
                     {activeMeta.hasLinkedLeaves && (
-                      <th className="p-1.5 border-e border-border/50">
+                      <th className="p-2">
                         <input
                           type="text"
                           value={filterLeaves}
@@ -710,20 +700,19 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
                             setPage(1);
                           }}
                           placeholder="بحث بالإجازة..."
-                          className="w-full h-7 rounded border border-border/70 bg-background px-2 text-[11px] font-normal"
+                          className="w-full h-8 rounded-lg border border-border/70 bg-background px-2.5 text-[11px] font-normal"
                         />
                       </th>
                     )}
-                    <th className="p-1.5 border-e border-border/50" />
-                    <th className="p-1.5" />
+                    <th className="p-2" />
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/60">
+                <tbody className="divide-y divide-border/50">
                   {pagedItems.length === 0 ? (
                     <tr>
                       <td
                         colSpan={
-                          4 +
+                          3 +
                           (activeMeta.hasLevelType ? 1 : 0) +
                           (activeMeta.hasLinkedLeaves ? 1 : 0)
                         }
@@ -734,48 +723,45 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
                     </tr>
                   ) : (
                     pagedItems.map((row) => (
-                      <tr key={row.id} className="hover:bg-muted/25 transition-colors">
-                        <td className="py-2.5 px-4 text-center font-bold text-foreground border-e border-border/40">
-                          {row.nameAr}
-                        </td>
-                        <td
-                          dir="ltr"
-                          className="py-2.5 px-4 text-center text-muted-foreground font-mono border-e border-border/40"
-                        >
-                          {row.nameEn || ""}
+                      <tr key={row.id} className="classera-table-row">
+                        <td className="py-3 px-4 font-bold text-foreground">{row.nameAr}</td>
+                        <td dir="ltr" className="py-3 px-4 text-start text-muted-foreground font-mono">
+                          {row.nameEn || "—"}
                         </td>
                         {activeMeta.hasLevelType && (
-                          <td className="py-2.5 px-4 text-center font-semibold border-e border-border/40">
+                          <td className="py-3 px-4 font-semibold text-foreground/90">
                             {row.levelType || "افتراضي"}
                           </td>
                         )}
                         {activeMeta.hasLinkedLeaves && (
-                          <td className="py-2.5 px-4 text-center text-muted-foreground border-e border-border/40 max-w-[260px] truncate">
-                            {(row.linkedLeaves ?? []).join("، ")}
+                          <td className="py-3 px-4 text-muted-foreground max-w-[280px] truncate">
+                            {(row.linkedLeaves ?? []).join("، ") || "—"}
                           </td>
                         )}
-                        <td className="py-2 px-2 text-center border-e border-border/40">
+                        <td className="py-2.5 px-4">
                           {canManage && (
-                            <button
-                              type="button"
-                              onClick={() => handleStartEdit(row)}
-                              title="تعديل"
-                              className="h-7 w-7 mx-auto rounded-md bg-[#1574b8] hover:bg-[#105d94] text-white flex items-center justify-center cursor-pointer"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </td>
-                        <td className="py-2 px-2 text-center">
-                          {canManage && (
-                            <button
-                              type="button"
-                              onClick={() => handleDelete(row.id)}
-                              title="حذف"
-                              className="h-7 w-7 mx-auto rounded-md text-rose-600 hover:bg-rose-500/10 flex items-center justify-center cursor-pointer"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
+                            <div className="flex items-center justify-end gap-1">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleStartEdit(row)}
+                                title="تعديل"
+                                className="h-7 w-7 p-0 rounded-lg text-primary hover:bg-primary/10 cursor-pointer"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleDelete(row.id)}
+                                title="حذف"
+                                className="h-7 w-7 p-0 rounded-lg text-destructive hover:bg-destructive/10 cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
                           )}
                         </td>
                       </tr>

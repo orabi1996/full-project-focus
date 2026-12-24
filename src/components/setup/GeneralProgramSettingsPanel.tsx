@@ -253,12 +253,12 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                   onClick={() => setActiveTab(tab.id)}
                   className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold transition-all cursor-pointer text-start ${
                     isActive
-                      ? "bg-[#1574b8] text-white shadow-xs"
+                      ? "bg-primary text-primary-foreground shadow-sm"
                       : "text-foreground/80 hover:bg-muted/70 hover:text-foreground"
                   } ${sidebarCollapsed ? "justify-center px-0" : ""}`}
                 >
                   <Icon
-                    className={`h-4 w-4 shrink-0 ${isActive ? "text-white" : "text-[#1574b8]"}`}
+                    className={`h-4 w-4 shrink-0 ${isActive ? "text-white" : "text-primary"}`}
                   />
                   {!sidebarCollapsed && <span className="truncate">{tab.titleAr}</span>}
                 </button>
@@ -272,9 +272,9 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
           {/* ============== 1. تهيئة البريد الالكتروني ============== */}
           {activeTab === "email_config" && (
             <div className="space-y-4">
-              <div className="rounded-2xl border border-border/70 bg-slate-50/75 dark:bg-muted/20 p-4 sm:p-5 space-y-4 shadow-2xs">
+              <div className="rounded-2xl border border-border/70 bg-muted/20 p-4 sm:p-5 space-y-4 shadow-2xs">
                 <h3 className="text-sm font-black text-foreground flex items-center gap-2">
-                  <AtSign className="h-4 w-4 text-[#1574b8]" />
+                  <AtSign className="h-4 w-4 text-primary" />
                   تهيئة البريد الالكتروني
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -334,7 +334,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-border/70 bg-slate-50/75 dark:bg-muted/20 p-4 sm:p-5 shadow-2xs">
+              <div className="rounded-2xl border border-border/70 bg-muted/20 p-4 sm:p-5 shadow-2xs">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                   <div className="space-y-1.5">
                     <label className="block font-bold text-foreground/90">البريد الالكتروني</label>
@@ -408,9 +408,9 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
 
           {/* ============== 2. اعدادات أنشاء الأيميلات ============== */}
           {activeTab === "email_creation" && (
-            <div className="rounded-2xl border border-border/70 bg-slate-50/75 dark:bg-muted/20 p-4 sm:p-5 space-y-4 shadow-2xs">
+            <div className="rounded-2xl border border-border/70 bg-muted/20 p-4 sm:p-5 space-y-4 shadow-2xs">
               <h3 className="text-sm font-black text-foreground flex items-center gap-2">
-                <User className="h-4 w-4 text-[#1574b8]" />
+                <User className="h-4 w-4 text-primary" />
                 اعدادات أنشاء الأيميلات
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -454,9 +454,9 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
 
           {/* ============== 3. اعدادات شاشة الموظف ============== */}
           {activeTab === "employee_screen" && (
-            <div className="rounded-2xl border border-border/70 bg-slate-50/75 dark:bg-muted/20 p-4 sm:p-5 space-y-4 shadow-2xs">
+            <div className="rounded-2xl border border-border/70 bg-muted/20 p-4 sm:p-5 space-y-4 shadow-2xs">
               <h3 className="text-sm font-black text-foreground flex items-center gap-2">
-                <User className="h-4 w-4 text-[#1574b8]" />
+                <User className="h-4 w-4 text-primary" />
                 اعدادات شاشة الموظف (الحقول الإلزامية)
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
@@ -479,7 +479,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                           },
                         })
                       }
-                      className="h-4 w-4 accent-[#1574b8] rounded"
+                      className="h-4 w-4 accent-primary rounded"
                     />
                   </label>
                 ))}
@@ -489,9 +489,9 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
 
           {/* ============== 4. اعدادات المسائلات للحضور والانصراف ============== */}
           {activeTab === "attendance_inquiries" && (
-            <div className="rounded-2xl border border-border/70 bg-slate-50/75 dark:bg-muted/20 p-4 sm:p-5 space-y-5 shadow-2xs text-xs">
+            <div className="rounded-2xl border border-border/70 bg-muted/20 p-4 sm:p-5 space-y-5 shadow-2xs text-xs">
               <h3 className="text-sm font-black text-foreground flex items-center gap-2">
-                <HelpCircle className="h-4 w-4 text-[#1574b8]" />
+                <HelpCircle className="h-4 w-4 text-primary" />
                 اعدادات المسائلات للحضور والانصراف
               </h3>
 
@@ -553,7 +553,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                           disabled={!canManage}
                           checked={cfg.enabled}
                           onChange={(e) => updateInquiryRow(row.key, { enabled: e.target.checked })}
-                          className="h-4 w-4 accent-[#1574b8]"
+                          className="h-4 w-4 accent-primary"
                         />
                         <span>{row.labelAr}</span>
                       </label>
@@ -626,9 +626,9 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
 
           {/* ============== 5. اخرى ============== */}
           {activeTab === "other_rules" && (
-            <div className="rounded-2xl border border-border/70 bg-slate-50/75 dark:bg-muted/20 p-4 sm:p-5 space-y-5 shadow-2xs text-xs">
+            <div className="rounded-2xl border border-border/70 bg-muted/20 p-4 sm:p-5 space-y-5 shadow-2xs text-xs">
               <h3 className="text-sm font-black text-foreground flex items-center gap-2">
-                <MoreHorizontal className="h-4 w-4 text-[#1574b8]" />
+                <MoreHorizontal className="h-4 w-4 text-primary" />
                 اخرى
               </h3>
 
@@ -649,7 +649,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                           otherRules: { ...draft.otherRules, [item.key]: e.target.checked },
                         })
                       }
-                      className="h-4 w-4 accent-[#1574b8]"
+                      className="h-4 w-4 accent-primary"
                     />
                     <span className="font-bold leading-snug text-foreground/90">
                       {item.labelAr}
@@ -921,10 +921,10 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
           {activeTab === "notifications" && (
             <div className="space-y-4 text-xs">
               {/* General + Mobile + Task Delay */}
-              <div className="rounded-2xl border border-border/70 bg-slate-50/75 dark:bg-muted/20 p-4 space-y-4">
+              <div className="rounded-2xl border border-border/70 bg-muted/20 p-4 space-y-4">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <h3 className="text-sm font-black text-foreground flex items-center gap-2">
-                    <Bell className="h-4 w-4 text-[#1574b8]" />
+                    <Bell className="h-4 w-4 text-primary" />
                     الاشعارات
                   </h3>
                   <label className="inline-flex items-center gap-2 font-bold cursor-pointer">
@@ -941,7 +941,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                           },
                         })
                       }
-                      className="h-4 w-4 accent-[#1574b8]"
+                      className="h-4 w-4 accent-primary"
                     />
                     <span>تفعيل نظام الاشعارات</span>
                   </label>
@@ -950,7 +950,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                 {/* Mobile Notifications */}
                 <div className="pt-2 border-t border-border/60 space-y-2.5">
                   <div className="font-black text-foreground flex items-center gap-1.5">
-                    <Smartphone className="h-4 w-4 text-[#1574b8]" />
+                    <Smartphone className="h-4 w-4 text-primary" />
                     إشعارات الموبايل
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1006,7 +1006,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                 {/* Task Delay Notification */}
                 <div className="pt-2 border-t border-border/60 space-y-2.5">
                   <div className="font-black text-foreground flex items-center gap-1.5">
-                    <Clock className="h-4 w-4 text-[#1574b8]" />
+                    <Clock className="h-4 w-4 text-primary" />
                     إعدادات إشعار تأخر المهام
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
@@ -1024,7 +1024,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                             },
                           })
                         }
-                        className="h-4 w-4 accent-[#1574b8]"
+                        className="h-4 w-4 accent-primary"
                       />
                       <span>تفعيل إشعار تأخر المهام</span>
                     </label>
@@ -1051,9 +1051,9 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
               </div>
 
               {/* Probation End */}
-              <div className="rounded-2xl border border-border/70 bg-slate-50/75 dark:bg-muted/20 p-4 space-y-3">
+              <div className="rounded-2xl border border-border/70 bg-muted/20 p-4 space-y-3">
                 <div className="font-black text-foreground flex items-center gap-1.5">
-                  <Hourglass className="h-4 w-4 text-[#1574b8]" />
+                  <Hourglass className="h-4 w-4 text-primary" />
                   إشعار نهاية فترة التجربة
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
@@ -1074,7 +1074,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                           },
                         })
                       }
-                      className="h-4 w-4 accent-[#1574b8]"
+                      className="h-4 w-4 accent-primary"
                     />
                     <span>تفعيل اشعار انتهاء فترة التجربة</span>
                   </label>
@@ -1095,7 +1095,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                           },
                         })
                       }
-                      className="h-4 w-4 accent-[#1574b8]"
+                      className="h-4 w-4 accent-primary"
                     />
                     <span>إشعار الموظف</span>
                   </label>
@@ -1137,9 +1137,9 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
               </div>
 
               {/* Employee Documents */}
-              <div className="rounded-2xl border border-border/70 bg-slate-50/75 dark:bg-muted/20 p-4 space-y-3">
+              <div className="rounded-2xl border border-border/70 bg-muted/20 p-4 space-y-3">
                 <div className="font-black text-foreground flex items-center gap-1.5">
-                  <FileText className="h-4 w-4 text-[#1574b8]" />
+                  <FileText className="h-4 w-4 text-primary" />
                   إشعارات مستندات الموظفين
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-center">
@@ -1160,7 +1160,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                           },
                         })
                       }
-                      className="h-4 w-4 accent-[#1574b8]"
+                      className="h-4 w-4 accent-primary"
                     />
                     <span>تفعيل إشعارات مستندات الموظفين</span>
                   </label>
@@ -1181,7 +1181,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                           },
                         })
                       }
-                      className="h-4 w-4 accent-[#1574b8]"
+                      className="h-4 w-4 accent-primary"
                     />
                     <span>إشعار مالك المستند</span>
                   </label>
@@ -1245,9 +1245,9 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
               </div>
 
               {/* Employee Contracts */}
-              <div className="rounded-2xl border border-border/70 bg-slate-50/75 dark:bg-muted/20 p-4 space-y-3">
+              <div className="rounded-2xl border border-border/70 bg-muted/20 p-4 space-y-3">
                 <div className="font-black text-foreground flex items-center gap-1.5">
-                  <FileSignature className="h-4 w-4 text-[#1574b8]" />
+                  <FileSignature className="h-4 w-4 text-primary" />
                   إشعارات عقود الموظفين
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-center">
@@ -1268,7 +1268,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                           },
                         })
                       }
-                      className="h-4 w-4 accent-[#1574b8]"
+                      className="h-4 w-4 accent-primary"
                     />
                     <span>تفعيل إشعارات عقود الموظفين</span>
                   </label>
@@ -1289,7 +1289,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                           },
                         })
                       }
-                      className="h-4 w-4 accent-[#1574b8]"
+                      className="h-4 w-4 accent-primary"
                     />
                     <span>إشعار مالك العقد</span>
                   </label>
@@ -1375,9 +1375,9 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
               </div>
 
               {/* Company & Branch Documents Notifications */}
-              <div className="rounded-2xl border border-border/70 bg-slate-50/75 dark:bg-muted/20 p-4 space-y-3">
+              <div className="rounded-2xl border border-border/70 bg-muted/20 p-4 space-y-3">
                 <div className="font-black text-foreground flex items-center gap-1.5">
-                  <Building2 className="h-4 w-4 text-[#1574b8]" />
+                  <Building2 className="h-4 w-4 text-primary" />
                   إشعارات مستندات الفروع والشركات
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
@@ -1398,7 +1398,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                           },
                         })
                       }
-                      className="h-4 w-4 accent-[#1574b8]"
+                      className="h-4 w-4 accent-primary"
                     />
                     <span>تفعيل إشعارات مستندات الأفرع والشركات</span>
                   </label>
@@ -1470,9 +1470,9 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
 
           {/* ============== 7. اعدادات مسارات البرامج ============== */}
           {activeTab === "program_paths" && (
-            <div className="rounded-2xl border border-border/70 bg-slate-50/75 dark:bg-muted/20 p-4 sm:p-5 space-y-4 shadow-2xs text-xs">
+            <div className="rounded-2xl border border-border/70 bg-muted/20 p-4 sm:p-5 space-y-4 shadow-2xs text-xs">
               <h3 className="text-sm font-black text-foreground flex items-center gap-2">
-                <FolderOpen className="h-4 w-4 text-[#1574b8]" />
+                <FolderOpen className="h-4 w-4 text-primary" />
                 اعدادات مسارات البرامج
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1582,7 +1582,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                         },
                       })
                     }
-                    className="h-4 w-4 accent-[#1574b8]"
+                    className="h-4 w-4 accent-primary"
                   />
                 </label>
               </div>
@@ -1591,9 +1591,9 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
 
           {/* ============== 8. تهيئة البنك ============== */}
           {activeTab === "bank_setup" && (
-            <div className="rounded-2xl border border-border/70 bg-slate-50/75 dark:bg-muted/20 p-4 sm:p-5 space-y-4 shadow-2xs text-xs">
+            <div className="rounded-2xl border border-border/70 bg-muted/20 p-4 sm:p-5 space-y-4 shadow-2xs text-xs">
               <h3 className="text-sm font-black text-foreground flex items-center gap-2">
-                <Landmark className="h-4 w-4 text-[#1574b8]" />
+                <Landmark className="h-4 w-4 text-primary" />
                 تهيئة البنك
               </h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1705,7 +1705,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                               bankSetup: { ...draft.bankSetup, bankCountryType: opt.id },
                             })
                           }
-                          className="accent-[#1574b8]"
+                          className="accent-primary"
                         />
                         <span>{opt.label}</span>
                       </label>
@@ -1718,9 +1718,9 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
 
           {/* ============== 9. إعدادات الطلبات ============== */}
           {activeTab === "requests_settings" && (
-            <div className="rounded-2xl border border-border/70 bg-slate-50/75 dark:bg-muted/20 p-4 sm:p-5 space-y-5 shadow-2xs text-xs">
+            <div className="rounded-2xl border border-border/70 bg-muted/20 p-4 sm:p-5 space-y-5 shadow-2xs text-xs">
               <h3 className="text-sm font-black text-foreground flex items-center gap-2">
-                <FileText className="h-4 w-4 text-[#1574b8]" />
+                <FileText className="h-4 w-4 text-primary" />
                 إعدادات الطلبات
               </h3>
 
@@ -1740,7 +1740,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                         },
                       })
                     }
-                    className="h-4 w-4 accent-[#1574b8]"
+                    className="h-4 w-4 accent-primary"
                   />
                 </label>
                 <label className="flex flex-col gap-2 rounded-xl border border-border/60 bg-background/80 p-3 cursor-pointer">
@@ -1758,7 +1758,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                         },
                       })
                     }
-                    className="h-4 w-4 accent-[#1574b8]"
+                    className="h-4 w-4 accent-primary"
                   />
                 </label>
                 <label className="flex flex-col gap-2 rounded-xl border border-border/60 bg-background/80 p-3 cursor-pointer">
@@ -1776,7 +1776,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                         },
                       })
                     }
-                    className="h-4 w-4 accent-[#1574b8]"
+                    className="h-4 w-4 accent-primary"
                   />
                 </label>
               </div>
@@ -1806,7 +1806,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
               {/* إذن الذهاب والعودة من البصمة */}
               <div className="pt-4 border-t border-border/60 space-y-3">
                 <div className="font-black text-foreground flex items-center gap-1.5">
-                  <Clock className="h-4 w-4 text-[#1574b8]" />
+                  <Clock className="h-4 w-4 text-primary" />
                   إذن الذهاب والعودة من البصمة
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
@@ -1825,7 +1825,7 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
                           },
                         })
                       }
-                      className="h-4 w-4 accent-[#1574b8]"
+                      className="h-4 w-4 accent-primary"
                     />
                   </label>
                   <div className="space-y-1.5">
@@ -1880,17 +1880,17 @@ export const GeneralProgramSettingsPanel: React.FC<GeneralProgramSettingsPanelPr
             </div>
           )}
 
-          {/* Centered Green Save Button Matching All 9 Screenshots */}
+          {/* Focus HRMS Primary Save Action */}
           {canManage && (
-            <div className="flex justify-center pt-2">
+            <div className="flex justify-end pt-3 border-t border-border/60">
               <Button
                 type="button"
                 data-testid="general-program-save-btn"
                 onClick={handleSave}
-                className="rounded-full bg-[#0f7d41] hover:bg-[#0c6635] text-white font-bold text-xs px-12 h-10 shadow-sm gap-2 cursor-pointer"
+                className="classera-btn-primary rounded-full font-bold text-xs px-8 h-10 gap-2 cursor-pointer"
               >
                 <Save className="h-4 w-4" />
-                حفظ
+                حفظ الإعدادات
               </Button>
             </div>
           )}

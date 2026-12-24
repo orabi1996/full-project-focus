@@ -92,6 +92,12 @@ import {
   useBasicDataSetup,
   type BasicLookupKey,
 } from "../../lib/domains/setup/basic-data-setup-store";
+import {
+  compareIdentityWithExtracted,
+  extractIdentityCandidatesFromText,
+  verifyIdentityDocumentFile,
+  type IdentityVerificationResult,
+} from "../../lib/ai/identity-doc-verifier";
 import { toast } from "sonner";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -568,9 +574,100 @@ export const EmployeesView: React.FC = () => {
   const [pausedDraft, setPausedDraft] = useState(false);
   const [identityDocFile, setIdentityDocFile] = useState<File | null>(null);
   const identityDocInputRef = React.useRef<HTMLInputElement>(null);
+  const [identityScanRawText, setIdentityScanRawText] = useState<string | null>(null);
+  const [identityScanConfidence, setIdentityScanConfidence] = useState<number | undefined>(undefined);
+  const [identityScanning, setIdentityScanning] = useState(false);
+  const [identityScanProgress, setIdentityScanProgress] = useState(0);
   const [nationalAddressDocFile, setNationalAddressDocFile] = useState<File | null>(null);
   const nationalAddressDocInputRef = React.useRef<HTMLInputElement>(null);
   const [contractDocFile, setContractDocFile] = useState<File | null>(null);
+
+  // Live comparison between entered ID/Iqama number and the uploaded document text (re-evaluates on every edit)
+  const identityVerification: IdentityVerificationResult = useMemo(() => {
+    if (identityScanning) {
+      return {
+        status: "scanning",
+        extractedNumber: null,
+        allCandidates: [],
+        extractedExpiryDate: null,
+        messageAr: `جاري فحص ومطابقة الرقم من الملف المرفق (${identityScanProgress}%)...`,
+      };
+    }
+    if (!identityDocFile || identityScanRawText === null) {
+      return {
+        status: "idle",
+        extractedNumber: null,
+        allCandidates: [],
+        extractedExpiryDate: null,
+        messageAr: "",
+      };
+    }
+    const parsed = extractIdentityCandidatesFromText(identityScanRawText, newEmp.identityType);
+    return compareIdentityWithExtracted({
+      enteredNumber: newEmp.nationalIdOrIqama,
+      identityType: newEmp.identityType,
+      candidates: parsed.candidates,
+      detectedOtherType: parsed.detectedOtherType,
+      extractedExpiryDate: parsed.extractedExpiryDate,
+      confidence: identityScanConfidence,
+    });
+  }, [
+    identityScanning,
+    identityScanProgress,
+    identityDocFile,
+    identityScanRawText,
+    identityScanConfidence,
+    newEmp.identityType,
+    newEmp.nationalIdOrIqama,
+  ]);
+
+  const handleSelectIdentityFile = async (file: File) => {
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error("الحد الأقصى لحجم ملف الوثيقة هو 10 ميجابايت");
+      return;
+    }
+    setIdentityDocFile(file);
+    setIdentityScanning(true);
+    setIdentityScanProgress(10);
+    setIdentityScanRawText(null);
+    setIdentityScanConfidence(undefined);
+    try {
+      const scan = await verifyIdentityDocumentFile({
+        file,
+        identityType: newEmp.identityType,
+        enteredNumber: newEmp.nationalIdOrIqama,
+        onProgress: (pct) => setIdentityScanProgress(pct),
+      });
+      setIdentityScanRawText(scan.rawText);
+      setIdentityScanConfidence(scan.confidence);
+
+      // Auto-populate ID number / expiry date if empty in form and cleanly extracted from file
+      if (scan.result.status === "extracted_only" && scan.result.extractedNumber) {
+        setNewEmp((prev) => ({
+          ...prev,
+          nationalIdOrIqama: prev.nationalIdOrIqama.trim() || scan.result.extractedNumber || "",
+          nationalIdExpiry: prev.nationalIdExpiry || scan.extractedExpiryDate || "",
+        }));
+        toast.success(
+          `تم إرفاق الملف واستخراج الرقم تلقائياً: ${scan.result.extractedNumber}`,
+        );
+      } else if (scan.result.status === "matched") {
+        if (scan.extractedExpiryDate && !newEmp.nationalIdExpiry) {
+          setNewEmp((prev) => ({
+            ...prev,
+            nationalIdExpiry: prev.nationalIdExpiry || scan.extractedExpiryDate || "",
+          }));
+        }
+        toast.success(scan.result.messageAr);
+      } else if (scan.result.status === "mismatch") {
+        toast.warning(scan.result.messageAr);
+      } else {
+        toast.info(scan.result.messageAr);
+      }
+    } finally {
+      setIdentityScanning(false);
+    }
+  };
 
   const extractNationalAddressFromFile = async (file: File) => {
     if (file.size > 10 * 1024 * 1024) {
@@ -917,6 +1014,10 @@ export const EmployeesView: React.FC = () => {
     setPausedDraft(false);
     setWizardStep(1);
     setIdentityDocFile(null);
+    setIdentityScanRawText(null);
+    setIdentityScanConfidence(undefined);
+    setIdentityScanning(false);
+    setIdentityScanProgress(0);
     setNationalAddressDocFile(null);
     setContractDocFile(null);
     setNewEmp(createEmptyNewEmp());
@@ -3263,26 +3364,36 @@ export const EmployeesView: React.FC = () => {
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         if (!file) return;
-                        if (file.size > 10 * 1024 * 1024) {
-                          toast.error("الحد الأقصى لحجم ملف الوثيقة هو 10 ميجابايت");
-                          return;
-                        }
-                        setIdentityDocFile(file);
-                        toast.success(`تم إرفاق الملف: ${file.name}`);
+                        void handleSelectIdentityFile(file);
+                        e.target.value = "";
                       }}
                     />
                     {identityDocFile ? (
-                      <div className="flex items-center justify-between gap-2 h-10 rounded-xl border border-emerald-300 bg-emerald-500/10 px-3">
+                      <div
+                        className={`flex items-center justify-between gap-2 h-10 rounded-xl border px-3 ${
+                          identityVerification.status === "mismatch"
+                            ? "border-rose-400 bg-rose-500/10"
+                            : identityVerification.status === "matched"
+                              ? "border-emerald-400 bg-emerald-500/10"
+                              : "border-primary/40 bg-primary/5"
+                        }`}
+                      >
                         <div className="flex items-center gap-1.5 min-w-0">
                           <Paperclip className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                          <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 truncate">
-                            {identityDocFile.name}
+                          <span className="text-[11px] font-bold text-foreground truncate">
+                            {identityScanning
+                              ? `فحص الملف (${identityScanProgress}%)...`
+                              : identityDocFile.name}
                           </span>
                         </div>
                         <button
                           type="button"
                           onClick={() => {
                             setIdentityDocFile(null);
+                            setIdentityScanRawText(null);
+                            setIdentityScanConfidence(undefined);
+                            setIdentityScanning(false);
+                            setIdentityScanProgress(0);
                             if (identityDocInputRef.current) {
                               identityDocInputRef.current.value = "";
                             }
@@ -3302,17 +3413,97 @@ export const EmployeesView: React.FC = () => {
                         <Upload className="h-3.5 w-3.5 shrink-0" />
                         <span className="truncate">
                           {newEmp.identityType === "national_id"
-                            ? "رفع الهوية (PDF / صورة)"
+                            ? "رفع الهوية ومطابقة الرقم"
                             : newEmp.identityType === "iqama"
-                              ? "رفع الإقامة (PDF / صورة)"
+                              ? "رفع الإقامة ومطابقة الرقم"
                               : newEmp.identityType === "passport"
-                                ? "رفع الجواز (PDF / صورة)"
-                                : "رفع الوثيقة (PDF / صورة)"}
+                                ? "رفع الجواز ومطابقة الرقم"
+                                : "رفع الوثيقة ومطابقة الرقم"}
                         </span>
                       </button>
                     )}
                   </div>
                 </div>
+
+                {/* Live Identity OCR Verification Banner (Match / Mismatch / Auto-Fill) */}
+                {identityVerification.status !== "idle" && (
+                  <div
+                    data-testid="identity-verification-banner"
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
+                      identityVerification.status === "matched"
+                        ? "border-emerald-300 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                        : identityVerification.status === "mismatch"
+                          ? "border-rose-300 bg-rose-500/10 text-rose-800 dark:text-rose-300"
+                          : identityVerification.status === "scanning"
+                            ? "border-primary/30 bg-primary/5 text-primary"
+                            : "border-amber-300 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      {identityVerification.status === "matched" ? (
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                      ) : identityVerification.status === "mismatch" ? (
+                        <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+                      ) : (
+                        <ShieldCheck className="h-4 w-4 shrink-0" />
+                      )}
+                      <span className="font-bold">{identityVerification.messageAr}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {identityVerification.status === "mismatch" &&
+                        identityVerification.extractedNumber && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              setNewEmp((prev) => ({
+                                ...prev,
+                                nationalIdOrIqama: identityVerification.extractedNumber || prev.nationalIdOrIqama,
+                              }))
+                            }
+                            className="h-7 rounded-lg text-[11px] font-bold border-rose-400 bg-background hover:bg-rose-500/10 text-rose-700 cursor-pointer"
+                          >
+                            اعتماد الرقم من الوثيقة ({identityVerification.extractedNumber})
+                          </Button>
+                        )}
+                      {identityVerification.status === "mismatch" &&
+                        identityVerification.detectedOtherType && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              setNewEmp((prev) => ({
+                                ...prev,
+                                identityType: identityVerification.detectedOtherType!,
+                              }))
+                            }
+                            className="h-7 rounded-lg text-[11px] font-bold border-amber-400 bg-background cursor-pointer"
+                          >
+                            تصحيح نوع الهوية تلقائياً
+                          </Button>
+                        )}
+                      {identityVerification.extractedExpiryDate &&
+                        identityVerification.extractedExpiryDate !== newEmp.nationalIdExpiry && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              setNewEmp((prev) => ({
+                                ...prev,
+                                nationalIdExpiry: identityVerification.extractedExpiryDate || prev.nationalIdExpiry,
+                              }))
+                            }
+                            className="h-7 rounded-lg text-[11px] font-bold cursor-pointer"
+                          >
+                            تعبئة تاريخ الانتهاء ({identityVerification.extractedExpiryDate})
+                          </Button>
+                        )}
+                    </div>
+                  </div>
+                )}
 
                 {/* Row 2: Demographics — balanced 5-column aligned row (zero orphan fields) */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 items-start pt-1 border-t border-border/50">

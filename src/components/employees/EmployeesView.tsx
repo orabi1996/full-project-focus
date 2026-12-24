@@ -564,7 +564,156 @@ export const EmployeesView: React.FC = () => {
   const [pausedDraft, setPausedDraft] = useState(false);
   const [identityDocFile, setIdentityDocFile] = useState<File | null>(null);
   const identityDocInputRef = React.useRef<HTMLInputElement>(null);
+  const [nationalAddressDocFile, setNationalAddressDocFile] = useState<File | null>(null);
+  const nationalAddressDocInputRef = React.useRef<HTMLInputElement>(null);
   const [contractDocFile, setContractDocFile] = useState<File | null>(null);
+
+  const extractNationalAddressFromFile = async (file: File) => {
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error("الحد الأقصى لحجم مرفق العنوان الوطني هو 10 ميجابايت");
+      return;
+    }
+
+    const extracted: Partial<{
+      shortNationalAddress: string;
+      city: string;
+      district: string;
+      street: string;
+      buildingNo: string;
+      postalCode: string;
+      additionalNo: string;
+      currentResidenceAddress: string;
+    }> = {};
+
+    const shortFromName = file.name.toUpperCase().match(/\b([A-Z]{4}\d{4})\b/)?.[1];
+    if (shortFromName) extracted.shortNationalAddress = shortFromName;
+
+    if (file.size <= 5 * 1024 * 1024 && !file.type.startsWith("image/")) {
+      try {
+        const rawText = await file.text();
+        // 1. Try JSON payload if structured SPL JSON file
+        if (file.name.toLowerCase().endsWith(".json") || rawText.trim().startsWith("{")) {
+          try {
+            const j = JSON.parse(rawText) as Record<string, unknown>;
+            const pick = (...keys: string[]) => {
+              for (const k of keys) {
+                const v = j[k];
+                if (typeof v === "string" && v.trim()) return v.trim();
+                if (typeof v === "number") return String(v);
+              }
+              return "";
+            };
+            extracted.shortNationalAddress =
+              pick("shortAddress", "shortNationalAddress", "ShortAddress") ||
+              extracted.shortNationalAddress;
+            extracted.city = pick("city", "City", "cityAr");
+            extracted.district = pick("district", "District", "districtAr");
+            extracted.street = pick("street", "Street", "streetName", "streetAr");
+            extracted.buildingNo = pick("buildingNo", "buildingNumber", "BuildingNumber");
+            extracted.postalCode = pick("postalCode", "PostCode", "zipCode");
+            extracted.additionalNo = pick("additionalNo", "additionalNumber", "AdditionalNumber");
+            extracted.currentResidenceAddress = pick("unitNo", "unitNumber", "UnitNumber");
+          } catch {
+            // Fall through to regex extraction
+          }
+        }
+
+        // 2. Regex extraction for PDF / TXT / SPL certificate text
+        if (!extracted.shortNationalAddress) {
+          const m = rawText.toUpperCase().match(/\b([A-Z]{4}\d{4})\b/)?.[1];
+          if (m) extracted.shortNationalAddress = m;
+        }
+        if (!extracted.buildingNo) {
+          const m = rawText.match(/(?:رقم\s*المبنى|Building\s*(?:No\.?|Number)?)\s*[:#-]?\s*(\d{4})/i)?.[1];
+          if (m) extracted.buildingNo = m;
+        }
+        if (!extracted.postalCode) {
+          const m =
+            rawText.match(/(?:الرمز\s*البريدي|Postal\s*Code|Post\s*Code|Zip)\s*[:#-]?\s*(\d{5})/i)?.[1] ||
+            rawText.match(/\b([1-9]\d{4})\b/)?.[1];
+          if (m) extracted.postalCode = m;
+        }
+        if (!extracted.additionalNo) {
+          const m = rawText.match(
+            /(?:الرقم\s*(?:الإضافي|الفرعي)|Additional\s*(?:No\.?|Number)?|Secondary\s*(?:No\.?|Number)?)\s*[:#-]?\s*(\d{4})/i,
+          )?.[1];
+          if (m) extracted.additionalNo = m;
+        }
+        if (!extracted.city) {
+          const labeled = rawText.match(/(?:المدينة|City)\s*[:#-]?\s*([^\n\r,;:|]{2,30})/i)?.[1]?.trim();
+          if (labeled) {
+            extracted.city = labeled;
+          } else {
+            const cityMap: Array<[RegExp, string]> = [
+              [/الرياض|Riyadh/i, "الرياض"],
+              [/جدة|Jeddah/i, "جدة"],
+              [/الدمام|Dammam/i, "الدمام"],
+              [/الخبر|Khobar/i, "الخبر"],
+              [/مكة|Makkah|Mecca/i, "مكة المكرمة"],
+              [/المدينة\s*المنورة|Madinah|Medina/i, "المدينة المنورة"],
+              [/الطائف|Taif/i, "الطائف"],
+              [/تبوك|Tabuk/i, "تبوك"],
+              [/أبها|Abha/i, "أبها"],
+              [/بريدة|Buraydah/i, "بريدة"],
+              [/الجبيل|Jubail/i, "الجبيل"],
+              [/ينبع|Yanbu/i, "ينبع"],
+              [/الأحساء|الهفوف|Hofuf|Al-Ahsa/i, "الأحساء"],
+            ];
+            for (const [rx, arName] of cityMap) {
+              if (rx.test(rawText)) {
+                extracted.city = arName;
+                break;
+              }
+            }
+          }
+        }
+        if (!extracted.district) {
+          const m = rawText.match(/(?:الحي|District)\s*[:#-]?\s*([^\n\r,;:|]{2,40})/i)?.[1]?.trim();
+          if (m) extracted.district = m;
+        }
+        if (!extracted.street) {
+          const m = rawText.match(/(?:الشارع|Street(?:\s*Name)?)\s*[:#-]?\s*([^\n\r,;:|]{2,50})/i)?.[1]?.trim();
+          if (m) extracted.street = m;
+        }
+        if (!extracted.currentResidenceAddress) {
+          const m = rawText.match(/(?:رقم\s*الوحدة|Unit\s*(?:No\.?|Number)?)\s*[:#-]?\s*([A-Z0-9-]{1,12})/i)?.[1]?.trim();
+          if (m) extracted.currentResidenceAddress = `وحدة ${m}`;
+        }
+      } catch {
+        // Unreadable binary stream — preserve attachment cleanly
+      }
+    }
+
+    // Derive buildingNo from shortNationalAddress (last 4 digits) if not explicitly parsed
+    if (!extracted.buildingNo && extracted.shortNationalAddress) {
+      const digits = extracted.shortNationalAddress.slice(-4);
+      if (/^\d{4}$/.test(digits)) extracted.buildingNo = digits;
+    }
+
+    setNationalAddressDocFile(file);
+
+    const populatedKeys = Object.entries(extracted).filter(([, v]) => Boolean(v && v.trim()));
+    if (populatedKeys.length > 0) {
+      setNewEmp((prev) => ({
+        ...prev,
+        shortNationalAddress: extracted.shortNationalAddress || prev.shortNationalAddress,
+        city: extracted.city || prev.city,
+        district: extracted.district || prev.district,
+        street: extracted.street || prev.street,
+        buildingNo: extracted.buildingNo || prev.buildingNo,
+        postalCode: extracted.postalCode || prev.postalCode,
+        additionalNo: extracted.additionalNo || prev.additionalNo,
+        currentResidenceAddress: extracted.currentResidenceAddress || prev.currentResidenceAddress,
+      }));
+      toast.success(
+        `تم إرفاق شهادة العنوان الوطني واستخراج ${populatedKeys.length} حقول تلقائياً`,
+      );
+    } else {
+      toast.success(
+        `تم إرفاق شهادة العنوان الوطني (${file.name}) — راجع الحقول أو أكملها يدوياً إذا كان الملف صورة ممسوحة ضوئياً`,
+      );
+    }
+  };
 
   const generateUnifiedContractNo = (
     dur: "fixed_term" | "indefinite" | "ajeer" | "part_time" | "seasonal",
@@ -757,6 +906,7 @@ export const EmployeesView: React.FC = () => {
     setPausedDraft(false);
     setWizardStep(1);
     setIdentityDocFile(null);
+    setNationalAddressDocFile(null);
     setContractDocFile(null);
     setNewEmp(createEmptyNewEmp());
     setIsAddWizardOpen(false);
@@ -1037,9 +1187,9 @@ export const EmployeesView: React.FC = () => {
     );
     const total = Math.max(0, b + h + tr + customAllowancesSum - customDeductionsSum);
 
-    // Compute probation end date if hireDate + probationDays exist
+    // Compute probation end date only when probationDays > 0 (optional)
     let computedProbationEnd: string | undefined;
-    if (newEmp.hireDate && newEmp.probationDays) {
+    if (newEmp.hireDate && Number(newEmp.probationDays) > 0) {
       const start = new Date(newEmp.joiningDate || newEmp.hireDate);
       if (!Number.isNaN(start.getTime())) {
         start.setDate(start.getDate() + Number(newEmp.probationDays));
@@ -1095,7 +1245,7 @@ export const EmployeesView: React.FC = () => {
       joiningDate: newEmp.joiningDate || newEmp.hireDate || undefined,
       annualLeaveCalculation: newEmp.annualLeaveCalculation || undefined,
       experienceYears: Number(newEmp.experienceYears) || 0,
-      probationDays: Number(newEmp.probationDays) || 90,
+      probationDays: Math.max(0, Number(newEmp.probationDays) || 0),
       probationEndDate: computedProbationEnd,
       kingdomEntryDate: newEmp.kingdomEntryDate || undefined,
       highestQualification: newEmp.highestQualification || undefined,
@@ -1231,6 +1381,27 @@ export const EmployeesView: React.FC = () => {
             status: "valid",
           },
           identityDocFile,
+        );
+      }
+
+      // If user attached a National Address (SPL) certificate in Step 2, archive it automatically into the employee's documents
+      if (nationalAddressDocFile) {
+        const sizeKb = Math.max(1, Math.round(nationalAddressDocFile.size / 1024));
+        const fileSizeLabel =
+          sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`;
+        await addEmployeeDocument(
+          {
+            employeeId: created.id,
+            type: "other",
+            titleAr: "شهادة العنوان الوطني (سبل)",
+            titleEn: "Saudi National Address Certificate (SPL)",
+            documentNumber:
+              newEmp.shortNationalAddress.trim() || newEmp.postalCode.trim() || created.employeeNo,
+            fileUrl: "",
+            fileSize: fileSizeLabel,
+            status: "valid",
+          },
+          nationalAddressDocFile,
         );
       }
 
@@ -2806,31 +2977,64 @@ export const EmployeesView: React.FC = () => {
                 </div>
 
                 {/* Controllable Employee No & Biometric ID */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full md:w-auto md:min-w-[340px]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full md:w-auto md:min-w-[380px]">
                   <div className="space-y-1">
-                    <label className="font-bold text-foreground flex items-center justify-between">
+                    <label className="font-bold text-foreground flex items-center justify-between gap-1">
                       <span>الرقم الوظيفي</span>
-                      <span className="text-[10px] text-primary font-semibold">يُنشأ تلقائيًا عند الحفظ</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const prefix = basicDataState.general.employeeCodePrefix || "EMP-";
+                          const nextNum =
+                            (basicDataState.general.employeeCodeStartNumber || 1001) +
+                            directoryEmployees.length;
+                          setNewEmp((prev) => ({
+                            ...prev,
+                            employeeNo: `${prefix}${nextNum}`,
+                          }));
+                        }}
+                        className="text-[10px] text-primary font-bold hover:underline cursor-pointer"
+                      >
+                        توليد تلقائي
+                      </button>
                     </label>
                     <input
                       type="text"
+                      dir="ltr"
                       value={newEmp.employeeNo}
-                      readOnly aria-label="الرقم الوظيفي التلقائي"
-                      placeholder="رقم يحدده النظام عند إنشاء الموظف"
-                      className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      onChange={(e) => setNewEmp({ ...newEmp, employeeNo: e.target.value })}
+                      aria-label="الرقم الوظيفي"
+                      placeholder="مثال: EMP-1001 (أو يُولّد تلقائياً)"
+                      className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 font-mono text-xs text-right focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="font-bold text-foreground flex items-center justify-between">
+                    <label className="font-bold text-foreground flex items-center justify-between gap-1">
                       <span>رقم البصمة (جهاز الحضور)</span>
-                      <span className="text-[10px] text-emerald-600 font-semibold">ربط البصمة</span>
+                      {newEmp.employeeNo.trim() ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setNewEmp((prev) => ({
+                              ...prev,
+                              biometricId: prev.employeeNo.replace(/\D/g, "") || prev.employeeNo.trim(),
+                            }))
+                          }
+                          className="text-[10px] text-emerald-600 font-bold hover:underline cursor-pointer"
+                        >
+                          مطابقة الرقم الوظيفي
+                        </button>
+                      ) : (
+                        <span className="text-[10px] text-emerald-600 font-semibold">ربط البصمة</span>
+                      )}
                     </label>
                     <input
                       type="text"
+                      dir="ltr"
                       value={newEmp.biometricId}
                       onChange={(e) => setNewEmp({ ...newEmp, biometricId: e.target.value })}
-                      placeholder="مثال: BIO-4092"
-                      className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      placeholder="مثال: BIO-4092 أو 1001"
+                      className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 font-mono text-xs text-right focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
                   </div>
                 </div>
@@ -2910,37 +3114,50 @@ export const EmployeesView: React.FC = () => {
               </div>
 
               {/* Dynamic Identity Type & Civil Demographics */}
-              <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-3">
-                <h4 className="font-black text-foreground text-xs flex items-center gap-1.5">
-                  <ShieldCheck className="h-4 w-4 text-primary" />
-                  بيانات الهوية والحالة الشخصية
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="font-black text-foreground text-xs flex items-center gap-1.5">
+                    <ShieldCheck className="h-4 w-4 text-primary" />
+                    بيانات الهوية والحالة الشخصية
+                  </h4>
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {[
+                      { id: "national_id", label: "هوية وطنية" },
+                      { id: "iqama", label: "إقامة" },
+                      { id: "passport", label: "جواز سفر" },
+                      { id: "border_number", label: "رقم حدود" },
+                    ].map((pill) => (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        onClick={() =>
+                          setNewEmp({
+                            ...newEmp,
+                            identityType: pill.id as
+                              | "national_id"
+                              | "iqama"
+                              | "passport"
+                              | "border_number",
+                          })
+                        }
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-all cursor-pointer ${
+                          newEmp.identityType === pill.id
+                            ? "bg-primary text-primary-foreground shadow-xs"
+                            : "bg-muted/80 text-muted-foreground hover:bg-muted"
+                        }`}
+                      >
+                        {pill.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Row 1: Identity Type, Number, Expiry & File Upload — perfectly aligned 4-column row */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <label className="font-bold text-foreground">نوع الهوية *</label>
-                    </div>
-                    <div className="flex flex-wrap gap-1 pb-0.5">
-                      {[
-                        { id: "national_id", label: "هوية وطنية" },
-                        { id: "iqama", label: "إقامة" },
-                        { id: "passport", label: "جواز" },
-                        { id: "border_number", label: "حدود" },
-                      ].map((pill) => (
-                        <button
-                          key={pill.id}
-                          type="button"
-                          onClick={() => setNewEmp({ ...newEmp, identityType: pill.id as any })}
-                          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
-                            newEmp.identityType === pill.id
-                              ? "bg-primary text-primary-foreground shadow-xs"
-                              : "bg-muted/80 text-muted-foreground hover:bg-muted"
-                          }`}
-                        >
-                          {pill.label}
-                        </button>
-                      ))}
-                    </div>
+                    <label className="block h-5 leading-5 font-bold text-foreground">
+                      نوع الهوية *
+                    </label>
                     <select
                       value={newEmp.identityType}
                       onChange={(e) =>
@@ -2963,7 +3180,7 @@ export const EmployeesView: React.FC = () => {
                   </div>
 
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between h-5">
                       <label className="font-bold text-foreground">
                         {newEmp.identityType === "national_id"
                           ? "رقم الهوية الوطنية *"
@@ -2975,12 +3192,13 @@ export const EmployeesView: React.FC = () => {
                       </label>
                       {newEmp.nationalIdOrIqama && newEmp.nationalIdOrIqama.length === 10 && (
                         <span className="text-[10px] font-bold text-emerald-600 flex items-center gap-1">
-                          <CheckCircle2 className="h-3 w-3" /> 10 أرقام مكتملة
+                          <CheckCircle2 className="h-3 w-3" /> 10 أرقام
                         </span>
                       )}
                     </div>
                     <input
                       type="text"
+                      dir="ltr"
                       value={newEmp.nationalIdOrIqama}
                       onChange={(e) => setNewEmp({ ...newEmp, nationalIdOrIqama: e.target.value })}
                       placeholder={
@@ -2992,24 +3210,33 @@ export const EmployeesView: React.FC = () => {
                               ? "A12345678"
                               : "3XXXXXXXXX"
                       }
-                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono text-right focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">تاريخ انتهاء الوثيقة</label>
+                    <label className="block h-5 leading-5 font-bold text-foreground">
+                      تاريخ انتهاء الوثيقة
+                    </label>
                     <input
                       type="date"
+                      dir="ltr"
                       value={newEmp.nationalIdExpiry}
                       onChange={(e) => setNewEmp({ ...newEmp, nationalIdExpiry: e.target.value })}
-                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono text-right focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between h-5">
                       <label className="font-bold text-foreground">
-                        رفع ملف الوثيقة (الهوية / الإقامة)
+                        {newEmp.identityType === "national_id"
+                          ? "ملف الهوية الوطنية"
+                          : newEmp.identityType === "iqama"
+                            ? "ملف الإقامة"
+                            : newEmp.identityType === "passport"
+                              ? "ملف جواز السفر"
+                              : "ملف رقم الحدود"}
                       </label>
                       {identityDocFile && (
                         <span className="text-[10px] font-bold text-emerald-600 flex items-center gap-1">
@@ -3059,26 +3286,38 @@ export const EmployeesView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => identityDocInputRef.current?.click()}
-                        className="w-full h-10 rounded-xl border border-dashed border-primary/50 bg-primary/5 hover:bg-primary/10 px-3 flex items-center justify-center gap-2 text-xs font-bold text-primary transition-colors cursor-pointer"
+                        className="w-full h-10 rounded-xl border border-dashed border-primary/50 bg-primary/5 hover:bg-primary/10 px-3 flex items-center justify-center gap-1.5 text-xs font-bold text-primary transition-colors cursor-pointer"
                       >
-                        <Upload className="h-3.5 w-3.5" />
-                        رفع صورة الهوية / الإقامة (PDF أو صورة)
+                        <Upload className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">
+                          {newEmp.identityType === "national_id"
+                            ? "رفع الهوية (PDF / صورة)"
+                            : newEmp.identityType === "iqama"
+                              ? "رفع الإقامة (PDF / صورة)"
+                              : newEmp.identityType === "passport"
+                                ? "رفع الجواز (PDF / صورة)"
+                                : "رفع الوثيقة (PDF / صورة)"}
+                        </span>
                       </button>
                     )}
                   </div>
+                </div>
 
+                {/* Row 2: Demographics — balanced 5-column aligned row (zero orphan fields) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 items-start pt-1 border-t border-border/50">
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <label className="font-bold text-foreground">الجنسية *</label>
-                    </div>
+                    <label className="block h-5 leading-5 font-bold text-foreground">
+                      الجنسية *
+                    </label>
                     <input
                       type="text"
                       list="nationalities-list"
-                      aria-label="الجنسية" aria-required="true"
+                      aria-label="الجنسية"
+                      aria-required="true"
                       aria-invalid={wizardErrorStep === 1 && !newEmp.nationality.trim()}
                       value={newEmp.nationality}
                       onChange={(e) => setNewEmp({ ...newEmp, nationality: e.target.value })}
-                      placeholder="اختر أو اكتب الجنسية (مثال: سعودي)"
+                      placeholder="اختر أو اكتب الجنسية..."
                       className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
                     <div className="flex flex-wrap gap-1 pt-0.5">
@@ -3098,64 +3337,54 @@ export const EmployeesView: React.FC = () => {
                       ))}
                     </div>
                     <datalist id="nationalities-list">
-                      <option value="سعودي" />
-                      <option value="مصري" />
-                      <option value="أردني" />
-                      <option value="سوري" />
-                      <option value="يمني" />
-                      <option value="سوداني" />
-                      <option value="لبناني" />
-                      <option value="فلسطيني" />
-                      <option value="مغربي" />
-                      <option value="تونسي" />
-                      <option value="باكستاني" />
-                      <option value="هندي" />
-                      <option value="فلبيني" />
+                      {Array.from(
+                        new Set([
+                          ...basicDataState.basicLookups.nationalities.map((n) => n.nameAr),
+                          "سعودي",
+                          "مصري",
+                          "أردني",
+                          "سوري",
+                          "يمني",
+                          "سوداني",
+                          "لبناني",
+                          "فلسطيني",
+                          "مغربي",
+                          "تونسي",
+                          "باكستاني",
+                          "هندي",
+                          "فلبيني",
+                        ]),
+                      ).map((nat) => (
+                        <option key={nat} value={nat} />
+                      ))}
                     </datalist>
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">الديانة</label>
+                    <label className="block h-5 leading-5 font-bold text-foreground">الديانة</label>
                     <select
                       value={newEmp.religion}
                       onChange={(e) => setNewEmp({ ...newEmp, religion: e.target.value })}
                       className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     >
                       <option value="">غير محدد</option>
-                      <option value="مسلم">مسلم</option>
-                      <option value="غير مسلم">غير مسلم</option>
-                      <option value="أخرى">أخرى</option>
+                      {Array.from(
+                        new Set([
+                          ...basicDataState.basicLookups.religions.map((r) => r.nameAr),
+                          "مسلم",
+                          "غير مسلم",
+                          "أخرى",
+                        ]),
+                      ).map((rel) => (
+                        <option key={rel} value={rel}>
+                          {rel}
+                        </option>
+                      ))}
                     </select>
                   </div>
 
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <label className="font-bold text-foreground">الجنس</label>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setNewEmp({ ...newEmp, gender: "male" })}
-                          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
-                            newEmp.gender === "male"
-                              ? "bg-blue-600 text-white shadow-xs"
-                              : "bg-muted text-muted-foreground hover:bg-muted/80"
-                          }`}
-                        >
-                          ذكر
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setNewEmp({ ...newEmp, gender: "female" })}
-                          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
-                            newEmp.gender === "female"
-                              ? "bg-pink-600 text-white shadow-xs"
-                              : "bg-muted text-muted-foreground hover:bg-muted/80"
-                          }`}
-                        >
-                          أنثى
-                        </button>
-                      </div>
-                    </div>
+                    <label className="block h-5 leading-5 font-bold text-foreground">الجنس</label>
                     <select
                       value={newEmp.gender ?? ""}
                       onChange={(e) => setNewEmp({ ...newEmp, gender: e.target.value as Gender })}
@@ -3168,7 +3397,9 @@ export const EmployeesView: React.FC = () => {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">الحالة الاجتماعية</label>
+                    <label className="block h-5 leading-5 font-bold text-foreground">
+                      الحالة الاجتماعية
+                    </label>
                     <select
                       value={newEmp.maritalStatus ?? ""}
                       onChange={(e) =>
@@ -3176,7 +3407,7 @@ export const EmployeesView: React.FC = () => {
                       }
                       className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     >
-                      <option value="">اختر الحالة الاجتماعية...</option>
+                      <option value="">اختر الحالة...</option>
                       <option value="single">أعزب / عزباء</option>
                       <option value="married">متزوج / متزوجة</option>
                       <option value="divorced">مطلق / مطلقة</option>
@@ -3185,16 +3416,19 @@ export const EmployeesView: React.FC = () => {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">عدد أفراد الأسرة (المعالين)</label>
+                    <label className="block h-5 leading-5 font-bold text-foreground">
+                      عدد أفراد الأسرة (المعالين)
+                    </label>
                     <input
                       type="number"
+                      dir="ltr"
                       min={0}
                       max={30}
                       value={newEmp.dependentsCount}
                       onChange={(e) =>
                         setNewEmp({ ...newEmp, dependentsCount: Math.max(0, Number(e.target.value)) })
                       }
-                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono font-bold text-right focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
                   </div>
                 </div>
@@ -3595,9 +3829,10 @@ export const EmployeesView: React.FC = () => {
                     <label className="font-bold text-foreground">تاريخ الميلاد</label>
                     <input
                       type="date"
+                      dir="ltr"
                       value={newEmp.birthDate}
                       onChange={(e) => setNewEmp({ ...newEmp, birthDate: e.target.value })}
-                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono text-right focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
                   </div>
 
@@ -3605,6 +3840,7 @@ export const EmployeesView: React.FC = () => {
                     <label className="font-bold text-foreground">تاريخ التعيين *</label>
                     <input
                       type="date"
+                      dir="ltr"
                       aria-label="تاريخ التعيين" aria-required="true"
                       value={newEmp.hireDate}
                       onChange={(e) => {
@@ -3616,7 +3852,7 @@ export const EmployeesView: React.FC = () => {
                           contractStartDate: selectedDate,
                         });
                       }}
-                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono text-right focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
                   </div>
 
@@ -3629,9 +3865,10 @@ export const EmployeesView: React.FC = () => {
                     </div>
                     <input
                       type="date"
+                      dir="ltr"
                       value={newEmp.joiningDate}
                       onChange={(e) => setNewEmp({ ...newEmp, joiningDate: e.target.value })}
-                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono text-right focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
                   </div>
 
@@ -3676,7 +3913,10 @@ export const EmployeesView: React.FC = () => {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">فترة التجربة (بالأيام)</label>
+                    <div className="flex items-center justify-between gap-1">
+                      <label className="font-bold text-foreground">فترة التجربة (بالأيام)</label>
+                      <span className="text-[10px] font-semibold text-muted-foreground">اختياري</span>
+                    </div>
                     <select
                       value={newEmp.probationDays}
                       onChange={(e) =>
@@ -3684,6 +3924,7 @@ export const EmployeesView: React.FC = () => {
                       }
                       className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     >
+                      <option value={0}>بدون فترة تجربة (اختياري)</option>
                       <option value={30}>30 يوماً</option>
                       <option value={60}>60 يوماً</option>
                       <option value={90}>90 يوماً (القياسية)</option>
@@ -3804,19 +4045,59 @@ export const EmployeesView: React.FC = () => {
               {/* ثانياً: العنوان الوطني (سبل — Saudi National Address) */}
               <div className="rounded-2xl border border-primary/25 bg-card p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="font-black text-foreground text-xs flex items-center gap-1.5">
-                    <MapPin className="h-4 w-4 text-primary" />
-                    ثانياً: العنوان الوطني (سبل — Saudi National Address)
-                  </h4>
-                  {newEmp.shortNationalAddress &&
-                    /^[A-Z]{4}\d{4}$/.test(newEmp.shortNationalAddress.trim()) && (
-                      <Badge
-                        variant="outline"
-                        className="rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-700 border-emerald-400"
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h4 className="font-black text-foreground text-xs flex items-center gap-1.5">
+                      <MapPin className="h-4 w-4 text-primary" />
+                      ثانياً: العنوان الوطني (سبل — Saudi National Address)
+                    </h4>
+                    {newEmp.shortNationalAddress &&
+                      /^[A-Z]{4}\d{4}$/.test(newEmp.shortNationalAddress.trim()) && (
+                        <Badge
+                          variant="outline"
+                          className="rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-700 border-emerald-400"
+                        >
+                          عنوان مختصر مطابق لسبل
+                        </Badge>
+                      )}
+                  </div>
+
+                  {/* إرفاق شهادة العنوان الوطني للتعبئة التلقائية */}
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={nationalAddressDocInputRef}
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png,.webp,.txt,.json"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) void extractNationalAddressFromFile(file);
+                        e.target.value = "";
+                      }}
+                    />
+                    {nationalAddressDocFile ? (
+                      <div className="inline-flex items-center gap-1.5 h-8 rounded-full border border-emerald-300 bg-emerald-500/10 px-3 text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                        <Paperclip className="h-3.5 w-3.5 shrink-0" />
+                        <span className="max-w-[180px] truncate">{nationalAddressDocFile.name}</span>
+                        <button
+                          type="button"
+                          onClick={() => setNationalAddressDocFile(null)}
+                          title="إزالة مرفق العنوان الوطني"
+                          className="h-5 w-5 rounded-full inline-flex items-center justify-center text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => nationalAddressDocInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full border border-dashed border-primary/50 bg-primary/5 hover:bg-primary/10 text-primary font-bold text-[11px] transition-colors cursor-pointer"
                       >
-                        عنوان مختصر مطابق لسبل
-                      </Badge>
+                        <Upload className="h-3.5 w-3.5" />
+                        إرفاق شهادة العنوان الوطني (تعبئة تلقائية)
+                      </button>
                     )}
+                  </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                   <div className="space-y-1.5">
@@ -4735,9 +5016,11 @@ export const EmployeesView: React.FC = () => {
                       setNewEmp({
                         ...newEmp,
                         qiwaContractClauses:
-                          "البند الأول: يلتزم الطرف الثاني (الموظف) بأداء مهام وظيفته بأمانة وإخلاص وفق لوائح العمل المعتمدة في المملكة العربية السعودية ومنصة قوى.\nالبند الثاني: يخضع الموظف لفترة تجربة مدتها (" +
-                          newEmp.probationDays +
-                          " يوماً) تبدأ من تاريخ المباشرة الفعلية.\nالبند الثالث: يلتزم الطرف الثاني بالحفاظ على سرية المعلومات والبيانات الخاصة بالمنشأة وعدم إفشائها.\nالبند الرابع: تحدد أيام الراحة الأسبوعية بـ (" +
+                          "البند الأول: يلتزم الطرف الثاني (الموظف) بأداء مهام وظيفته بأمانة وإخلاص وفق لوائح العمل المعتمدة في المملكة العربية السعودية ومنصة قوى.\n" +
+                          (Number(newEmp.probationDays) > 0
+                            ? `البند الثاني: يخضع الموظف لفترة تجربة مدتها (${newEmp.probationDays} يوماً) تبدأ من تاريخ المباشرة الفعلية.\n`
+                            : "البند الثاني: لا يخضع الموظف لفترة تجربة بموجب الاتفاق بين الطرفين.\n") +
+                          "البند الثالث: يلتزم الطرف الثاني بالحفاظ على سرية المعلومات والبيانات الخاصة بالمنشأة وعدم إفشائها.\nالبند الرابع: تحدد أيام الراحة الأسبوعية بـ (" +
                           Math.max(0, 7 - Number(newEmp.weeklyWorkDays || 5)) +
                           " يوم) مدفوعة الأجر.",
                       })

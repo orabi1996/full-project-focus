@@ -8,13 +8,13 @@
 
 ## 1. الملخص التنفيذي (Executive Summary)
 
-يحتوي المستودع حالياً على **مسارين مستقلين للترحيلات (Dual Migration Tracks)** بإجمالي **114 ملف SQL**:
+يحتوي المستودع حالياً على **مسارين مستقلين للترحيلات (Dual Migration Tracks)** بإجمالي **115 ملف SQL**:
 
 | المسار (Directory) | عدد ملفات SQL | أداة التشغيل / التهيئة | جدول تتبع الحالة | النطاق الزمني | الدور الفعلي في المشروع |
 | :--- | :---: | :--- | :--- | :--- | :--- |
 | **`supabase/migrations/`** | **90** | Supabase CLI (`supabase/config.toml` — `project_id = "rdvelndwxluuxryehlds"`) | `supabase_migrations.schema_migrations` | `20260830132500` → `20261216000000` | المخطط المؤسسي الكامل (Core Schema + 25+ وحدة أعمال + RLS + RPCs + ترحيل توحيد أمان Drizzle) |
-| **`drizzle/migrations/`** | **24** (+ `meta/_journal.json` و14 snapshot) | Drizzle Kit (`drizzle.config.ts` → `LOVABLE_DB_MIGRATION_URL`) | `drizzle.__drizzle_migrations` | `0000` → `0023` | ترحيلات تصحيحية وأمنية إضافية (`ALTER`, `RPC`, `RLS`, `Storage`, `Country Payroll Policies`, `Setup Shift/Leave RPCs`, `Employee Directory Status & Payroll Hold`, `Bulk Excel Import Modules`, `Attendance & Leave Setup RPCs`, `Leave Accrual & Carryover RPCs`, `Tenant Security & PDPL Hardening`, `Core Operational Tables & RPCs`, `Leave Type CRUD & Dedup Guard`) |
-| **الإجمالي** | **114** | مساران غير متزامنين تلقائياً | جدولان منفصلان | — | يستلزم توحيد المصدر ومنع التطبيق العشوائي |
+| **`drizzle/migrations/`** | **25** (+ `meta/_journal.json` و14 snapshot) | Drizzle Kit (`drizzle.config.ts` → `LOVABLE_DB_MIGRATION_URL`) | `drizzle.__drizzle_migrations` | `0000` → `0024` | ترحيلات تصحيحية وأمنية إضافية (`ALTER`, `RPC`, `RLS`, `Storage`, `Country Payroll Policies`, `Setup Shift/Leave RPCs`, `Employee Directory Status & Payroll Hold`, `Bulk Excel Import Modules`, `Attendance & Leave Setup RPCs`, `Leave Accrual & Carryover RPCs`, `Tenant Security & PDPL Hardening`, `Core Operational Tables & RPCs`, `Leave Type CRUD & Dedup Guard`, `Has-Role Grants & Employees RLS Fix`) |
+| **الإجمالي** | **115** | مساران غير متزامنين تلقائياً | جدولان منفصلان | — | يستلزم توحيد المصدر ومنع التطبيق العشوائي |
 
 > [!WARNING]
 > **خطر الانحراف (Schema & Policy Drift):** لأن `supabase/migrations/` و`drizzle/migrations/` يُسجلان في جدولين مختلفين ولا يتحقق أحدهما من الآخر، فإن تطبيق أحدهما دون الآخر — أو تشغيلهما بترتيب خاطئ — قد يؤدي إلى:
@@ -24,7 +24,7 @@
 
 ---
 
-## 2. الجرد الزمني لمسار `drizzle/migrations/` (24 ملف SQL)
+## 2. الجرد الزمني لمسار `drizzle/migrations/` (25 ملف SQL)
 
 المصدر: `drizzle.config.ts` (`schema: "./drizzle/schema.ts"`, `out: "./drizzle/migrations"`) و `drizzle/migrations/meta/_journal.json`.
 
@@ -54,6 +54,7 @@
 | 21 | `0021_harden_tenant_security_and_pdpl.sql` | **مفقود** | تحصين كافة دوال `SECURITY DEFINER` الـ 13 غير المقيّدة بعزل المنشأة (`SET search_path = public, pg_temp` + `can_access_core_company` + `REVOKE/GRANT` صريح)، سد تسريب `company_documents_select` عبر المستأجرين (`0010`)، تقييد سياسات HR على `storage.objects` ببادئة مجلد المنشأة (`companies/<company_id>/...`)، وإنشاء جدولي `pdpl_consents` و`pdpl_dsar_requests` بسياسات عزل `RLS` صارمة مع `NOTIFY pgrst, 'reload schema'` | `20260914010000`..`20260914070000`, `20261109010000`, `20261110020000`, `20261110030000`, `20261216000000` |
 | 22 | `0022_restore_core_operational_tables_and_rpcs.sql` | **مفقود** | استعادة الجداول التشغيلية اليومية الأساسية الـ 15 (`cost_centers`, `job_positions`, `employee_profile_change_requests`, `attendance_periods`, `attendance_exceptions`, `roster_periods`, `roster_assignments`, `shift_swap_requests`, `roster_templates`, `rotation_patterns`, `company_payroll_configs`, `payroll_run_employees`, `loan_installments`, `employee_separations`, `clearance_items`) وجداولها الداعمة بسياسات `RLS` محصّنة حسب المنشأة، واستعادة كافة دوال `SECURITY DEFINER` الـ 48 المحصّنة للعمليات اليومية (`Org`, `Loans/Settlements`, `ESS`, `Attendance`, `Shifts/Rosters`, `Workflow`, `Payroll`, `Documents`, `Assets`) مع `SET search_path = public, pg_temp` و`REVOKE/GRANT` صريح و`NOTIFY pgrst, 'reload schema'` | `20260901153000`, `20260914110000`, `20260924000000`..`20260929000000`, `20261003190000`, `20261008000000` |
 | 23 | `0023_leave_type_crud_and_dedup_guard.sql` | **مفقود** | إضافة دالة تطبيع الأسماء العربية `private_sec.normalize_leave_type_name`، وتحديث `public.create_leave_type` بحارس منع تكرار الأسماء النشطة لكل منشأة (`ERRCODE 23505`)، وإنشاء دالتي `public.update_leave_type` و`public.archive_leave_type` (`SECURITY DEFINER` + `SET search_path = public, pg_temp` + عزل المنشأة + `REVOKE/GRANT` صريح) مع `NOTIFY pgrst, 'reload schema'` | `20260921000000`..`20260922000000` |
+| 24 | `0024_fix_has_role_permissions_and_employees_rls.sql` | **مفقود** | استعادة صلاحية `EXECUTE` على دالتي `public.is_hr(uuid)` و`public.has_role(uuid, public.app_role)` لـ `authenticated` و`service_role` مع `SET search_path = public, pg_temp`، وتحديث سياسة `emp_write` على `public.employees` لتستخدم `private_sec` بعزل المنشأة (`can_access_core_company`) مع `NOTIFY pgrst, 'reload schema'` | `20260903110500`, `20260926030000` |
 
 ---
 

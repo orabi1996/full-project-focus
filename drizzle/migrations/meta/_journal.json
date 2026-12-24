@@ -169,6 +169,13 @@
       "when": 1797832800000,
       "tag": "0023_leave_type_crud_and_dedup_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798108400000,
+      "tag": "0024_fix_has_role_permissions_and_employees_rls",
+      "breakpoints": true
     }
   ]
 }

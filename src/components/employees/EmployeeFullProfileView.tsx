@@ -630,12 +630,18 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
     const housing =
       formData.housingAllowance != null
         ? Number(formData.housingAllowance)
-        : Math.round(basic * 0.25);
+        : (employee.housingAllowance ?? Math.round(basic * 0.25));
     const transport =
       formData.transportAllowance != null
         ? Number(formData.transportAllowance)
-        : Math.round(basic * 0.08);
-    const other = formData.otherAllowances != null ? Number(formData.otherAllowances) : 0;
+        : (employee.transportAllowance ?? Math.round(basic * 0.08));
+    const customAllowancesSum = (formData.customAllowances ?? employee.customAllowances ?? []).reduce(
+      (sum, item) => sum + (Number(item?.amount) || 0),
+      0,
+    );
+    const rawOther =
+      formData.otherAllowances != null ? Number(formData.otherAllowances) : (employee.otherAllowances ?? 0);
+    const other = Math.max(rawOther, customAllowancesSum);
     const total = basic + housing + transport + other;
 
     const selectedDept = orgUnits.find((u) => u.id === formData.departmentId);
@@ -660,8 +666,13 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
       totalSalary: total,
     }).score;
 
+    const { avatarUrl: formAvatarUrl, avatarStoragePath: formAvatarPath, ...restFormData } = formData;
     const updates: Partial<Employee> = {
-      ...formData,
+      ...restFormData,
+      ...(formAvatarUrl !== employee.avatarUrl ? { avatarUrl: formAvatarUrl } : {}),
+      ...(formAvatarPath !== employee.avatarStoragePath
+        ? { avatarStoragePath: formAvatarPath }
+        : {}),
       basicSalary: basic,
       housingAllowance: housing,
       transportAllowance: transport,
@@ -2164,64 +2175,117 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-              <div className="space-y-1.5">
-                <label className="font-bold text-muted-foreground">الراتب الأساسي (ر.س) *</label>
-                {isEditing ? (
-                  <input
-                    type="number"
-                    value={formData.basicSalary || ""}
-                    onChange={(e) => {
-                      const b = Number(e.target.value);
-                      const h = Math.round(b * 0.25);
-                      const tr = Math.round(b * 0.08);
-                      setFormData({
-                        ...formData,
-                        basicSalary: b,
-                        housingAllowance: h,
-                        transportAllowance: tr,
-                        totalSalary: b + h + tr,
-                      });
-                    }}
-                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-mono font-black focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                  />
-                ) : (
-                  <p className="font-mono font-black text-foreground bg-muted/20 p-2.5 rounded-2xl text-sm">
-                    {(employee.basicSalary ?? 0).toLocaleString()} ر.س
-                  </p>
-                )}
-              </div>
+            {(() => {
+              const displayBasic = isEditing
+                ? Number(formData.basicSalary ?? employee.basicSalary ?? 0)
+                : Number(employee.basicSalary ?? 0);
+              const displayHousing = isEditing
+                ? Number(formData.housingAllowance ?? employee.housingAllowance ?? 0)
+                : Number(employee.housingAllowance ?? 0);
+              const displayTransport = isEditing
+                ? Number(formData.transportAllowance ?? employee.transportAllowance ?? 0)
+                : Number(employee.transportAllowance ?? 0);
+              const displayCustomSum = (
+                (isEditing ? formData.customAllowances : employee.customAllowances) ?? []
+              ).reduce((s, item) => s + (Number(item?.amount) || 0), 0);
+              const displayOther = Math.max(
+                Number(isEditing ? (formData.otherAllowances ?? 0) : (employee.otherAllowances ?? 0)),
+                displayCustomSum,
+              );
+              const computedGross = displayBasic + displayHousing + displayTransport + displayOther;
+              const displayTotal = computedGross > 0 ? computedGross : Number(employee.totalSalary ?? 0);
 
-              <div className="space-y-1.5">
-                <label className="font-bold text-muted-foreground">بدل السكن (25%)</label>
-                <p className="font-mono font-bold text-emerald-600 bg-muted/20 p-2.5 rounded-2xl">
-                  +
-                  {(
-                    employee.housingAllowance ?? Math.round((employee.basicSalary ?? 0) * 0.25)
-                  ).toLocaleString()}{" "}
-                  ر.س
-                </p>
-              </div>
+              return (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-muted-foreground">الراتب الأساسي (ر.س) *</label>
+                    {isEditing ? (
+                      <input
+                        type="number"
+                        dir="ltr"
+                        min={0}
+                        value={formData.basicSalary ?? ""}
+                        onChange={(e) => {
+                          const b = Math.max(0, Number(e.target.value) || 0);
+                          const h = Number(formData.housingAllowance ?? 0);
+                          const tr = Number(formData.transportAllowance ?? 0);
+                          setFormData({
+                            ...formData,
+                            basicSalary: b,
+                            totalSalary: b + h + tr + displayOther,
+                          });
+                        }}
+                        className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-mono font-black text-right focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      />
+                    ) : (
+                      <p className="font-mono font-black text-foreground bg-muted/20 p-2.5 rounded-2xl text-sm">
+                        {displayBasic.toLocaleString()} ر.س
+                      </p>
+                    )}
+                  </div>
 
-              <div className="space-y-1.5">
-                <label className="font-bold text-muted-foreground">بدل النقل والمواصلات</label>
-                <p className="font-mono font-bold text-emerald-600 bg-muted/20 p-2.5 rounded-2xl">
-                  +
-                  {(
-                    employee.transportAllowance ?? Math.round((employee.basicSalary ?? 0) * 0.08)
-                  ).toLocaleString()}{" "}
-                  ر.س
-                </p>
-              </div>
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-muted-foreground">بدل السكن (25%)</label>
+                    {isEditing ? (
+                      <input
+                        type="number"
+                        dir="ltr"
+                        min={0}
+                        value={formData.housingAllowance ?? 0}
+                        onChange={(e) => {
+                          const h = Math.max(0, Number(e.target.value) || 0);
+                          const b = Number(formData.basicSalary ?? 0);
+                          const tr = Number(formData.transportAllowance ?? 0);
+                          setFormData({
+                            ...formData,
+                            housingAllowance: h,
+                            totalSalary: b + h + tr + displayOther,
+                          });
+                        }}
+                        className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-mono font-bold text-right text-emerald-700 focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      />
+                    ) : (
+                      <p className="font-mono font-bold text-emerald-600 bg-muted/20 p-2.5 rounded-2xl">
+                        +{displayHousing.toLocaleString()} ر.س
+                      </p>
+                    )}
+                  </div>
 
-              <div className="space-y-1.5">
-                <label className="font-bold text-muted-foreground">
-                  إجمالي الراتب الشهري (Gross)
-                </label>
-                <p className="font-mono font-black text-primary bg-primary/10 p-2.5 rounded-2xl text-sm">
-                  {(employee.totalSalary ?? 0).toLocaleString()} ر.س
-                </p>
-              </div>
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-muted-foreground">بدل النقل والمواصلات</label>
+                    {isEditing ? (
+                      <input
+                        type="number"
+                        dir="ltr"
+                        min={0}
+                        value={formData.transportAllowance ?? 0}
+                        onChange={(e) => {
+                          const tr = Math.max(0, Number(e.target.value) || 0);
+                          const b = Number(formData.basicSalary ?? 0);
+                          const h = Number(formData.housingAllowance ?? 0);
+                          setFormData({
+                            ...formData,
+                            transportAllowance: tr,
+                            totalSalary: b + h + tr + displayOther,
+                          });
+                        }}
+                        className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-mono font-bold text-right text-emerald-700 focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      />
+                    ) : (
+                      <p className="font-mono font-bold text-emerald-600 bg-muted/20 p-2.5 rounded-2xl">
+                        +{displayTransport.toLocaleString()} ر.س
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-muted-foreground">
+                      إجمالي الراتب الشهري (Gross)
+                    </label>
+                    <p className="font-mono font-black text-primary bg-primary/10 p-2.5 rounded-2xl text-sm">
+                      {displayTotal.toLocaleString()} ر.س
+                    </p>
+                  </div>
 
               <div className="space-y-1.5">
                 <label className="font-bold text-muted-foreground">الفئة الوظيفية والكفيل</label>
@@ -2330,10 +2394,10 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                 </div>
                 {(() => {
                   const gosiEmpDeduction =
-                    employee.gosiEmployeeDeduction ?? Math.round((employee.basicSalary ?? 0) * 0.0975);
+                    employee.gosiEmployeeDeduction ?? Math.round(displayBasic * 0.0975);
                   const gosiEmpContribution =
-                    employee.gosiEmployerContribution ?? Math.round((employee.basicSalary ?? 0) * 0.1175);
-                  const netTransferredSalary = (employee.totalSalary ?? 0) - gosiEmpDeduction;
+                    employee.gosiEmployerContribution ?? Math.round(displayBasic * 0.1175);
+                  const netTransferredSalary = Math.max(0, displayTotal - gosiEmpDeduction);
                   return (
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-1">
                       <div className="bg-card/80 p-3 rounded-2xl border border-border/50">
@@ -2365,6 +2429,8 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                 })()}
               </div>
             </div>
+              );
+            })()}
           </div>
         </TabsContent>
 

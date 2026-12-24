@@ -82,9 +82,16 @@ import {
   ShieldCheck,
   UserCheck,
   Ban,
+  Plus,
+  Upload,
+  Paperclip,
 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { Settings, Coins, Sparkles, Save, CheckCheck } from "lucide-react";
+import {
+  useBasicDataSetup,
+  type BasicLookupKey,
+} from "../../lib/domains/setup/basic-data-setup-store";
 import { toast } from "sonner";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -152,12 +159,19 @@ export const EmployeesView: React.FC = () => {
     shifts,
     addEmployee,
     updateEmployee,
+    addOrgUnit,
+    addEmployeeDocument,
     openEmployeeProfile,
     currentRole,
     language,
     t,
     isSaving,
   } = useApp();
+  const { state: basicDataState, updateState: updateBasicDataState } = useBasicDataSetup(
+    company?.id || "default",
+    company?.legalNameAr,
+    company?.crNumber,
+  );
   const canManage = canManageModule(currentRole, "employees");
   const isHrUser = canEditHrProfile(currentRole) || currentRole === "auditor";
   const { bulkChangeStatus } = useBulkChangeStatus();
@@ -548,12 +562,202 @@ export const EmployeesView: React.FC = () => {
   const [creating, setCreating] = useState(false);
   const [wizardErrorStep, setWizardErrorStep] = useState<number | null>(null);
   const [pausedDraft, setPausedDraft] = useState(false);
+  const [identityDocFile, setIdentityDocFile] = useState<File | null>(null);
+  const identityDocInputRef = React.useRef<HTMLInputElement>(null);
+  const [contractDocFile, setContractDocFile] = useState<File | null>(null);
+
+  const generateUnifiedContractNo = (
+    dur: "fixed_term" | "indefinite" | "ajeer" | "part_time" | "seasonal",
+  ) => {
+    const year = new Date().getFullYear();
+    const prefix =
+      dur === "ajeer"
+        ? "AJR"
+        : dur === "indefinite"
+          ? "QW-IN"
+          : dur === "part_time"
+            ? "QW-PT"
+            : dur === "seasonal"
+              ? "QW-SN"
+              : "QW-FT";
+    const seed =
+      newEmp.nationalIdOrIqama.replace(/\D/g, "").slice(-4) ||
+      String(Math.floor(10000 + Math.random() * 89999));
+    return `${prefix}-${year}-${seed}`;
+  };
+
+  const extractQiwaContractDataFromFile = async (file: File) => {
+    const filenameCandidates = [
+      file.name.match(/(?:QW|QIWA|AJR)[-_]?\d{2,4}[-_]?\d{3,10}/i)?.[0],
+      file.name.match(/(?:contract|عقد)[-_ ]?(\d{5,14})/i)?.[1],
+      file.name.match(/\b(\d{8,14})\b/)?.[1],
+    ].filter(Boolean) as string[];
+
+    let extractedNo = filenameCandidates[0] || "";
+    let extractedStart = "";
+    let extractedEnd = "";
+
+    // Scan readable text in PDF / text / JSON files for Qiwa contract numbers & dates
+    if (file.size <= 5 * 1024 * 1024 && !file.type.startsWith("image/")) {
+      try {
+        const rawText = await file.text();
+        if (!extractedNo) {
+          const textMatch =
+            rawText.match(/(?:QW|QIWA|AJR)[-_]?\d{4}[-_]?\d{3,10}/i)?.[0] ||
+            rawText.match(/Contract\s*(?:No|Number|ID|#)\s*[:#-]?\s*([A-Z0-9-]{5,20})/i)?.[1] ||
+            rawText.match(/رقم\s*العقد(?:\s*الموحد)?\s*[:#-]?\s*([A-Z0-9-]{5,20})/i)?.[1];
+          if (textMatch) extractedNo = textMatch.trim();
+        }
+        const dateMatches = Array.from(
+          new Set(rawText.match(/\b20\d{2}-\d{2}-\d{2}\b/g) || []),
+        ).sort();
+        if (dateMatches.length >= 1) extractedStart = dateMatches[0];
+        if (dateMatches.length >= 2) extractedEnd = dateMatches[dateMatches.length - 1];
+      } catch {
+        // Binary/unreadable stream — fallback cleanly
+      }
+    }
+
+    const finalContractNo =
+      extractedNo ||
+      newEmp.qiwaContractNo.trim() ||
+      generateUnifiedContractNo(newEmp.contractDurationType);
+
+    setContractDocFile(file);
+    setNewEmp((prev) => ({
+      ...prev,
+      contractAttachmentName: file.name,
+      qiwaContractNo: finalContractNo,
+      contractStartDate: prev.contractStartDate || extractedStart || prev.hireDate,
+      contractEndDate:
+        prev.contractDurationType === "indefinite"
+          ? ""
+          : prev.contractEndDate || extractedEnd,
+    }));
+
+    if (extractedNo) {
+      toast.success(`تم استرداد رقم العقد الموحد تلقائياً من مرفق قوى: ${extractedNo}`);
+    } else {
+      toast.success(`تم إرفاق ملف العقد وربطه بالرقم الموحد: ${finalContractNo}`);
+    }
+  };
+
+  // Quick-add modal for Work & Assignment lookups (immediately syncs with Basic Data Setup & Org Units)
+  const [quickAddTarget, setQuickAddTarget] = useState<{
+    lookupKey: BasicLookupKey;
+    labelAr: string;
+    field:
+      | "mainDepartment"
+      | "careerTrack"
+      | "departmentId"
+      | "sector"
+      | "jobGrade"
+      | "currentRoleName"
+      | "specialization"
+      | "jobTitleAr";
+  } | null>(null);
+  const [quickAddNameAr, setQuickAddNameAr] = useState("");
+  const [quickAddNameEn, setQuickAddNameEn] = useState("");
+  const [quickAddSaving, setQuickAddSaving] = useState(false);
+
+  const openQuickAddLookup = (
+    lookupKey: BasicLookupKey,
+    labelAr: string,
+    field:
+      | "mainDepartment"
+      | "careerTrack"
+      | "departmentId"
+      | "sector"
+      | "jobGrade"
+      | "currentRoleName"
+      | "specialization"
+      | "jobTitleAr",
+  ) => {
+    setQuickAddNameAr("");
+    setQuickAddNameEn("");
+    setQuickAddTarget({ lookupKey, labelAr, field });
+  };
+
+  const handleConfirmQuickAddLookup = async () => {
+    if (!quickAddTarget) return;
+    const nameAr = quickAddNameAr.trim();
+    const nameEn = quickAddNameEn.trim();
+    if (!nameAr) {
+      toast.error(`يرجى إدخال اسم ${quickAddTarget.labelAr} بالعربية`);
+      return;
+    }
+
+    setQuickAddSaving(true);
+    try {
+      const existingList = basicDataState.basicLookups[quickAddTarget.lookupKey] || [];
+      const alreadyExists = existingList.some(
+        (item) => item.nameAr.trim().toLowerCase() === nameAr.toLowerCase(),
+      );
+      if (!alreadyExists) {
+        updateBasicDataState((prev) => ({
+          ...prev,
+          basicLookups: {
+            ...prev.basicLookups,
+            [quickAddTarget.lookupKey]: [
+              {
+                id: `lk_${quickAddTarget.lookupKey}_${Date.now()}`,
+                nameAr,
+                nameEn: nameEn || undefined,
+              },
+              ...(prev.basicLookups[quickAddTarget.lookupKey] || []),
+            ],
+          },
+        }));
+      }
+
+      if (quickAddTarget.field === "departmentId") {
+        // Also add to live Org Units so the employee's department syncs across Org & Basic Setup
+        const existingUnit = orgUnits.find(
+          (u) => u.nameAr.trim().toLowerCase() === nameAr.toLowerCase(),
+        );
+        if (existingUnit) {
+          setNewEmp((prev) => ({
+            ...prev,
+            departmentId: existingUnit.id,
+            departmentName: existingUnit.nameAr,
+          }));
+        } else {
+          const code = `DEPT-${String(Date.now()).slice(-4)}`;
+          await addOrgUnit({
+            companyId: company.id,
+            nameAr,
+            nameEn: nameEn || transliterateArabicName(nameAr),
+            code,
+            type: "department",
+            status: "active",
+          });
+          setNewEmp((prev) => ({
+            ...prev,
+            departmentId: "",
+            departmentName: nameAr,
+          }));
+        }
+      } else {
+        setNewEmp((prev) => ({
+          ...prev,
+          [quickAddTarget.field]: nameAr,
+        }));
+      }
+
+      toast.success(`تمت إضافة «${nameAr}» وحفظه في تهيئة البيانات الأساسية فوراً`);
+      setQuickAddTarget(null);
+    } finally {
+      setQuickAddSaving(false);
+    }
+  };
 
   const resetWizard = () => {
     avatarVersion.current++;
     setWizardErrorStep(null);
     setPausedDraft(false);
     setWizardStep(1);
+    setIdentityDocFile(null);
+    setContractDocFile(null);
     setNewEmp(createEmptyNewEmp());
     setIsAddWizardOpen(false);
   };
@@ -983,6 +1187,78 @@ export const EmployeesView: React.FC = () => {
     try {
       const created = await createEmployeeWithResult(empData);
       if (!created) return;
+
+      // If user attached an identity/iqama/passport file in Step 1, archive it automatically into the employee's documents
+      if (identityDocFile) {
+        const mappedDocType: "national_id" | "iqama" | "passport" | "other" =
+          newEmp.identityType === "national_id"
+            ? "national_id"
+            : newEmp.identityType === "iqama"
+              ? "iqama"
+              : newEmp.identityType === "passport"
+                ? "passport"
+                : "other";
+        const docTitleAr =
+          newEmp.identityType === "national_id"
+            ? "صورة الهوية الوطنية"
+            : newEmp.identityType === "iqama"
+              ? "صورة الإقامة"
+              : newEmp.identityType === "passport"
+                ? "صورة جواز السفر"
+                : "وثيقة رقم الحدود";
+        const docTitleEn =
+          newEmp.identityType === "national_id"
+            ? "National ID Copy"
+            : newEmp.identityType === "iqama"
+              ? "Iqama Copy"
+              : newEmp.identityType === "passport"
+                ? "Passport Copy"
+                : "Border Number Copy";
+        const sizeKb = Math.max(1, Math.round(identityDocFile.size / 1024));
+        const fileSizeLabel =
+          sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`;
+
+        await addEmployeeDocument(
+          {
+            employeeId: created.id,
+            type: mappedDocType,
+            titleAr: docTitleAr,
+            titleEn: docTitleEn,
+            documentNumber: newEmp.nationalIdOrIqama.trim() || created.employeeNo,
+            expiryDate: newEmp.nationalIdExpiry || undefined,
+            fileUrl: "",
+            fileSize: fileSizeLabel,
+            status: "valid",
+          },
+          identityDocFile,
+        );
+      }
+
+      // If user attached a Qiwa contract file in Step 4, archive it automatically into the employee's documents
+      if (contractDocFile) {
+        const sizeKb = Math.max(1, Math.round(contractDocFile.size / 1024));
+        const fileSizeLabel =
+          sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`;
+        await addEmployeeDocument(
+          {
+            employeeId: created.id,
+            type: "contract",
+            titleAr: "عقد العمل الموحد (قوى)",
+            titleEn: "Unified Employment Contract (Qiwa)",
+            documentNumber: newEmp.qiwaContractNo.trim() || created.employeeNo,
+            issueDate: newEmp.contractStartDate || newEmp.hireDate || undefined,
+            expiryDate:
+              newEmp.contractDurationType === "indefinite"
+                ? undefined
+                : newEmp.contractEndDate || undefined,
+            fileUrl: "",
+            fileSize: fileSizeLabel,
+            status: "valid",
+          },
+          contractDocFile,
+        );
+      }
+
       refetchDirectory();
       resetWizard();
       openEmployeeProfile(created.id);
@@ -2732,6 +3008,67 @@ export const EmployeesView: React.FC = () => {
 
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
+                      <label className="font-bold text-foreground">
+                        رفع ملف الوثيقة (الهوية / الإقامة)
+                      </label>
+                      {identityDocFile && (
+                        <span className="text-[10px] font-bold text-emerald-600 flex items-center gap-1">
+                          <CheckCircle2 className="h-3 w-3" /> مرفق جاهز
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      ref={identityDocInputRef}
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png,.webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        if (file.size > 10 * 1024 * 1024) {
+                          toast.error("الحد الأقصى لحجم ملف الوثيقة هو 10 ميجابايت");
+                          return;
+                        }
+                        setIdentityDocFile(file);
+                        toast.success(`تم إرفاق الملف: ${file.name}`);
+                      }}
+                    />
+                    {identityDocFile ? (
+                      <div className="flex items-center justify-between gap-2 h-10 rounded-xl border border-emerald-300 bg-emerald-500/10 px-3">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <Paperclip className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                          <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 truncate">
+                            {identityDocFile.name}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIdentityDocFile(null);
+                            if (identityDocInputRef.current) {
+                              identityDocInputRef.current.value = "";
+                            }
+                          }}
+                          title="إزالة الملف"
+                          className="h-6 w-6 rounded-lg inline-flex items-center justify-center text-rose-600 hover:bg-rose-500/10 cursor-pointer shrink-0"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => identityDocInputRef.current?.click()}
+                        className="w-full h-10 rounded-xl border border-dashed border-primary/50 bg-primary/5 hover:bg-primary/10 px-3 flex items-center justify-center gap-2 text-xs font-bold text-primary transition-colors cursor-pointer"
+                      >
+                        <Upload className="h-3.5 w-3.5" />
+                        رفع صورة الهوية / الإقامة (PDF أو صورة)
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
                       <label className="font-bold text-foreground">الجنسية *</label>
                     </div>
                     <input
@@ -2922,30 +3259,70 @@ export const EmployeesView: React.FC = () => {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">القسم الرئيسي / الإدارة العامة</label>
-                    <input
-                      type="text"
+                    <div className="flex items-center justify-between gap-1">
+                      <label className="font-bold text-foreground">القسم الرئيسي / الإدارة العامة</label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openQuickAddLookup("mainDepartments", "القسم الرئيسي", "mainDepartment")
+                        }
+                        title="إضافة قسم رئيسي جديد للتهيئة فوراً"
+                        className="h-5 w-5 rounded-md bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary inline-flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <select
                       value={newEmp.mainDepartment}
                       onChange={(e) => setNewEmp({ ...newEmp, mainDepartment: e.target.value })}
-                      placeholder="مثال: قطاع العمليات والتشغيل"
-                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                    />
+                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    >
+                      <option value="">اختر القسم الرئيسي من التهيئة...</option>
+                      {Array.from(
+                        new Set([
+                          ...basicDataState.basicLookups.mainDepartments.map((d) => d.nameAr),
+                          ...(newEmp.mainDepartment ? [newEmp.mainDepartment] : []),
+                        ]),
+                      ).map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">المسار الوظيفي</label>
+                    <div className="flex items-center justify-between gap-1">
+                      <label className="font-bold text-foreground">المسار الوظيفي</label>
+                      <button
+                        type="button"
+                        onClick={() => openQuickAddLookup("tracks", "المسار الوظيفي", "careerTrack")}
+                        title="إضافة مسار وظيفي جديد للتهيئة فوراً"
+                        className="h-5 w-5 rounded-md bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary inline-flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                     <select
                       value={newEmp.careerTrack}
                       onChange={(e) => setNewEmp({ ...newEmp, careerTrack: e.target.value })}
                       className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     >
-                      <option value="">اختر المسار...</option>
-                      <option value="مسار قيادي وتنفيذي">مسار قيادي وتنفيذي</option>
-                      <option value="مسار تقني وهندسي">مسار تقني وهندسي</option>
-                      <option value="مسار إداري وموارد بشرية">مسار إداري وموارد بشرية</option>
-                      <option value="مسار مالي ومحاسبي">مسار مالي ومحاسبي</option>
-                      <option value="مسار مبيعات وتطوير أعمال">مسار مبيعات وتطوير أعمال</option>
-                      <option value="مسار تشغيلي وميداني">مسار تشغيلي وميداني</option>
+                      <option value="">اختر المسار من التهيئة...</option>
+                      {Array.from(
+                        new Set([
+                          ...basicDataState.basicLookups.tracks.map((d) => d.nameAr),
+                          "مسار قيادي وتنفيذي",
+                          "مسار تقني وهندسي",
+                          "مسار إداري وموارد بشرية",
+                          "مسار مالي ومحاسبي",
+                          ...(newEmp.careerTrack ? [newEmp.careerTrack] : []),
+                        ]),
+                      ).map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
@@ -2959,14 +3336,33 @@ export const EmployeesView: React.FC = () => {
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">القسم / الوحدة التنظيمية</label>
+                    <div className="flex items-center justify-between gap-1">
+                      <label className="font-bold text-foreground">القسم / الوحدة التنظيمية</label>
+                      <button
+                        type="button"
+                        onClick={() => openQuickAddLookup("departments", "القسم", "departmentId")}
+                        title="إضافة قسم جديد وتسميعه في التهيئة والهيكل فوراً"
+                        className="h-5 w-5 rounded-md bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary inline-flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                     <select
-                      value={newEmp.departmentId}
+                      value={newEmp.departmentId || (newEmp.departmentName ? `lookup:${newEmp.departmentName}` : "")}
                       onChange={(e) => {
-                        const d = orgUnits.find((u) => u.id === e.target.value);
+                        const val = e.target.value;
+                        if (val.startsWith("lookup:")) {
+                          setNewEmp({
+                            ...newEmp,
+                            departmentId: "",
+                            departmentName: val.slice(7),
+                          });
+                          return;
+                        }
+                        const d = orgUnits.find((u) => u.id === val);
                         setNewEmp({
                           ...newEmp,
-                          departmentId: e.target.value,
+                          departmentId: val,
                           departmentName: d?.nameAr || "",
                         });
                       }}
@@ -2978,29 +3374,83 @@ export const EmployeesView: React.FC = () => {
                           {u.nameAr}
                         </option>
                       ))}
+                      {basicDataState.basicLookups.departments
+                        .filter(
+                          (lk) =>
+                            !orgUnits.some(
+                              (u) => u.nameAr.trim().toLowerCase() === lk.nameAr.trim().toLowerCase(),
+                            ),
+                        )
+                        .map((lk) => (
+                          <option key={lk.id} value={`lookup:${lk.nameAr}`}>
+                            {lk.nameAr}
+                          </option>
+                        ))}
                     </select>
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">القطاع</label>
-                    <input
-                      type="text"
+                    <div className="flex items-center justify-between gap-1">
+                      <label className="font-bold text-foreground">القطاع</label>
+                      <button
+                        type="button"
+                        onClick={() => openQuickAddLookup("sectors", "القطاع", "sector")}
+                        title="إضافة قطاع جديد للتهيئة فوراً"
+                        className="h-5 w-5 rounded-md bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary inline-flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <select
                       value={newEmp.sector}
                       onChange={(e) => setNewEmp({ ...newEmp, sector: e.target.value })}
-                      placeholder="مثال: القطاع الخاص / تقنية"
-                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                    />
+                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    >
+                      <option value="">اختر القطاع من التهيئة...</option>
+                      {Array.from(
+                        new Set([
+                          ...basicDataState.basicLookups.sectors.map((d) => d.nameAr),
+                          ...(newEmp.sector ? [newEmp.sector] : []),
+                        ]),
+                      ).map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">المستوى الوظيفي / الدرجة</label>
-                    <input
-                      type="text"
+                    <div className="flex items-center justify-between gap-1">
+                      <label className="font-bold text-foreground">المستوى الوظيفي / الدرجة</label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openQuickAddLookup("jobLevels", "المستوى الوظيفي", "jobGrade")
+                        }
+                        title="إضافة مستوى وظيفي جديد للتهيئة فوراً"
+                        className="h-5 w-5 rounded-md bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary inline-flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <select
                       value={newEmp.jobGrade}
                       onChange={(e) => setNewEmp({ ...newEmp, jobGrade: e.target.value })}
-                      placeholder="مثال: الدرجة العاشرة / Senior"
-                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                    />
+                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    >
+                      <option value="">اختر المستوى الوظيفي...</option>
+                      {Array.from(
+                        new Set([
+                          ...basicDataState.basicLookups.jobLevels.map((d) => d.nameAr),
+                          ...(newEmp.jobGrade ? [newEmp.jobGrade] : []),
+                        ]),
+                      ).map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <div className="space-y-1.5">
@@ -3036,36 +3486,100 @@ export const EmployeesView: React.FC = () => {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">الوظيفة الحالية</label>
-                    <input
-                      type="text"
+                    <div className="flex items-center justify-between gap-1">
+                      <label className="font-bold text-foreground">الوظيفة الحالية</label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openQuickAddLookup("currentJobs", "الوظيفة الحالية", "currentRoleName")
+                        }
+                        title="إضافة وظيفة حالية جديدة للتهيئة فوراً"
+                        className="h-5 w-5 rounded-md bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary inline-flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <select
                       value={newEmp.currentRoleName}
                       onChange={(e) => setNewEmp({ ...newEmp, currentRoleName: e.target.value })}
-                      placeholder="مثال: أخصائي موارد بشرية"
-                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                    />
+                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    >
+                      <option value="">اختر الوظيفة الحالية من التهيئة...</option>
+                      {Array.from(
+                        new Set([
+                          ...basicDataState.basicLookups.currentJobs.map((d) => d.nameAr),
+                          ...(newEmp.currentRoleName ? [newEmp.currentRoleName] : []),
+                        ]),
+                      ).map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">التخصص المهني</label>
-                    <input
-                      type="text"
+                    <div className="flex items-center justify-between gap-1">
+                      <label className="font-bold text-foreground">التخصص المهني</label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openQuickAddLookup("specialties", "التخصص المهني", "specialization")
+                        }
+                        title="إضافة تخصص مهني جديد للتهيئة فوراً"
+                        className="h-5 w-5 rounded-md bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary inline-flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <select
                       value={newEmp.specialization}
                       onChange={(e) => setNewEmp({ ...newEmp, specialization: e.target.value })}
-                      placeholder="مثال: إدارة الأعمال / هندسة النظم"
-                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                    />
+                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    >
+                      <option value="">اختر التخصص من التهيئة...</option>
+                      {Array.from(
+                        new Set([
+                          ...basicDataState.basicLookups.specialties.map((d) => d.nameAr),
+                          ...(newEmp.specialization ? [newEmp.specialization] : []),
+                        ]),
+                      ).map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">المسمى الوظيفي المعتمد (في العقد) *</label>
+                    <div className="flex items-center justify-between gap-1">
+                      <label className="font-bold text-foreground">
+                        المسمى الوظيفي المعتمد (في العقد) *
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openQuickAddLookup("jobTitles", "المسمى الوظيفي", "jobTitleAr")
+                        }
+                        title="إضافة مسمى وظيفي جديد للتهيئة فوراً"
+                        className="h-5 w-5 rounded-md bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary inline-flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                     <input
                       type="text"
+                      list="wizard-job-titles-list"
                       value={newEmp.jobTitleAr}
                       onChange={(e) => setNewEmp({ ...newEmp, jobTitleAr: e.target.value })}
-                      placeholder="مثال: مدير مشروع تقني"
+                      placeholder="اختر من التهيئة أو اكتب المسمى الوظيفي..."
                       className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
+                    <datalist id="wizard-job-titles-list">
+                      {basicDataState.basicLookups.jobTitles.map((jt) => (
+                        <option key={jt.id} value={jt.nameAr} />
+                      ))}
+                    </datalist>
                   </div>
                 </div>
               </div>
@@ -3093,20 +3607,26 @@ export const EmployeesView: React.FC = () => {
                       type="date"
                       aria-label="تاريخ التعيين" aria-required="true"
                       value={newEmp.hireDate}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const selectedDate = e.target.value;
                         setNewEmp({
                           ...newEmp,
-                          hireDate: e.target.value,
-                          joiningDate: newEmp.joiningDate || e.target.value,
-                          contractStartDate: newEmp.contractStartDate || e.target.value,
-                        })
-                      }
+                          hireDate: selectedDate,
+                          joiningDate: selectedDate,
+                          contractStartDate: selectedDate,
+                        });
+                      }}
                       className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">تاريخ مباشرة العمل الفعلي</label>
+                    <div className="flex items-center justify-between gap-1">
+                      <label className="font-bold text-foreground">تاريخ مباشرة العمل الفعلي</label>
+                      {newEmp.hireDate && newEmp.joiningDate === newEmp.hireDate && (
+                        <span className="text-[10px] font-bold text-emerald-600">متزامن</span>
+                      )}
+                    </div>
                     <input
                       type="date"
                       value={newEmp.joiningDate}
@@ -3209,11 +3729,11 @@ export const EmployeesView: React.FC = () => {
           {/* ================================================================= */}
           {wizardStep === 2 && (
             <div className="space-y-4 py-3 text-xs">
-              {/* 1. أرقام التواصل والطوارئ */}
+              {/* أولاً: قنوات التواصل الأساسية (الجوال والبريد الإلكتروني) */}
               <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-3">
                 <h4 className="font-black text-foreground text-xs flex items-center gap-1.5">
                   <Phone className="h-4 w-4 text-primary" />
-                  أولاً: أرقام التواصل وبيانات الطوارئ
+                  أولاً: قنوات التواصل الأساسية (الجوال والبريد الإلكتروني)
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                   <div className="space-y-1.5">
@@ -3247,115 +3767,63 @@ export const EmployeesView: React.FC = () => {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">اسم جهة اتصال الطوارئ</label>
+                    <label className="font-bold text-foreground">البريد الإلكتروني المستخدم في النظام *</label>
                     <input
-                      type="text"
-                      value={newEmp.emergencyContactName}
-                      onChange={(e) => setNewEmp({ ...newEmp, emergencyContactName: e.target.value })}
-                      placeholder="الاسم الثلاثي"
-                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">صلة القرابة</label>
-                    <input
-                      type="text"
-                      value={newEmp.emergencyContactRelation}
-                      onChange={(e) =>
-                        setNewEmp({ ...newEmp, emergencyContactRelation: e.target.value })
-                      }
-                      placeholder="أب / أخ / زوجة / قريب"
-                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">رقم جوال الطوارئ</label>
-                    <input
-                      type="text"
-                      value={newEmp.emergencyContactPhone}
-                      onChange={(e) =>
-                        setNewEmp({ ...newEmp, emergencyContactPhone: e.target.value })
-                      }
-                      placeholder="+966 5X XXX XXXX"
+                      type="email"
+                      aria-label="البريد الإلكتروني المستخدم في النظام"
+                      aria-required="true"
+                      value={newEmp.email}
+                      onChange={(e) => setNewEmp({ ...newEmp, email: e.target.value })}
+                      placeholder="employee@company.com"
                       className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-foreground">البريد الإلكتروني الشخصي</label>
+                    <input
+                      type="email"
+                      value={newEmp.personalEmail}
+                      onChange={(e) => setNewEmp({ ...newEmp, personalEmail: e.target.value })}
+                      placeholder="personal@gmail.com"
+                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-foreground">مكان الميلاد</label>
+                    <input
+                      type="text"
+                      value={newEmp.birthPlace}
+                      onChange={(e) => setNewEmp({ ...newEmp, birthPlace: e.target.value })}
+                      placeholder="مثال: الرياض / جدة / القاهرة"
+                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
                   </div>
                 </div>
               </div>
 
-              {/* 2. عناوين الإقامة (الحالي والبلد الأم) */}
-              <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-3">
-                <h4 className="font-black text-foreground text-xs flex items-center gap-1.5">
-                  <Building className="h-4 w-4 text-primary" />
-                  ثانياً: عناوين الإقامة (الحالي وعنوان البلد الأم)
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                  <div className="space-y-1.5 sm:col-span-2">
-                    <label className="font-bold text-foreground">عنوان الإقامة الحالي داخل المملكة</label>
-                    <input
-                      type="text"
-                      value={newEmp.currentResidenceAddress}
-                      onChange={(e) =>
-                        setNewEmp({ ...newEmp, currentResidenceAddress: e.target.value })
-                      }
-                      placeholder="المدينة - الحي - الشارع - بجوار..."
-                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">البلد الأم (الدولة)</label>
-                    <input
-                      type="text"
-                      value={newEmp.homeCountry}
-                      onChange={(e) => setNewEmp({ ...newEmp, homeCountry: e.target.value })}
-                      placeholder="مثال: مصر / الأردن / السعودية"
-                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">مدينة البلد الأم</label>
-                    <input
-                      type="text"
-                      value={newEmp.homeCity}
-                      onChange={(e) => setNewEmp({ ...newEmp, homeCity: e.target.value })}
-                      placeholder="مثال: القاهرة / عمّان"
-                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                    />
-                  </div>
-                  <div className="space-y-1.5 sm:col-span-3">
-                    <label className="font-bold text-foreground">العنوان التفصيلي في البلد الأم</label>
-                    <input
-                      type="text"
-                      value={newEmp.homeDetailedAddress}
-                      onChange={(e) => setNewEmp({ ...newEmp, homeDetailedAddress: e.target.value })}
-                      placeholder="المحافظة - المنطقة - الشارع - رقم العقار"
-                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">هاتف التواصل في البلد الأم</label>
-                    <input
-                      type="text"
-                      value={newEmp.homePhone}
-                      onChange={(e) => setNewEmp({ ...newEmp, homePhone: e.target.value })}
-                      placeholder="00201XXXXXXXXX"
-                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                    />
-                  </div>
+              {/* ثانياً: العنوان الوطني (سبل — Saudi National Address) */}
+              <div className="rounded-2xl border border-primary/25 bg-card p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="font-black text-foreground text-xs flex items-center gap-1.5">
+                    <MapPin className="h-4 w-4 text-primary" />
+                    ثانياً: العنوان الوطني (سبل — Saudi National Address)
+                  </h4>
+                  {newEmp.shortNationalAddress &&
+                    /^[A-Z]{4}\d{4}$/.test(newEmp.shortNationalAddress.trim()) && (
+                      <Badge
+                        variant="outline"
+                        className="rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-700 border-emerald-400"
+                      >
+                        عنوان مختصر مطابق لسبل
+                      </Badge>
+                    )}
                 </div>
-              </div>
-
-              {/* 3. المعلومات البريدية و 5. تفاصيل العنوان الوطني */}
-              <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-3">
-                <h4 className="font-black text-foreground text-xs flex items-center gap-1.5">
-                  <MapPin className="h-4 w-4 text-primary" />
-                  ثالثاً وخامساً: المعلومات البريدية وتفاصيل العنوان الوطني (سبل)
-                </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                   <div className="space-y-1.5">
                     <label className="font-bold text-foreground">العنوان الوطني المختصر</label>
                     <input
                       type="text"
+                      maxLength={8}
                       value={newEmp.shortNationalAddress}
                       onChange={(e) =>
                         setNewEmp({ ...newEmp, shortNationalAddress: e.target.value.toUpperCase() })
@@ -3398,6 +3866,7 @@ export const EmployeesView: React.FC = () => {
                     <label className="font-bold text-foreground">رقم المبنى (4 أرقام)</label>
                     <input
                       type="text"
+                      maxLength={4}
                       value={newEmp.buildingNo}
                       onChange={(e) => setNewEmp({ ...newEmp, buildingNo: e.target.value })}
                       placeholder="2929"
@@ -3408,6 +3877,7 @@ export const EmployeesView: React.FC = () => {
                     <label className="font-bold text-foreground">الرمز البريدي (5 أرقام)</label>
                     <input
                       type="text"
+                      maxLength={5}
                       value={newEmp.postalCode}
                       onChange={(e) => setNewEmp({ ...newEmp, postalCode: e.target.value })}
                       placeholder="12214"
@@ -3418,51 +3888,109 @@ export const EmployeesView: React.FC = () => {
                     <label className="font-bold text-foreground">الرقم الإضافي (4 أرقام)</label>
                     <input
                       type="text"
+                      maxLength={4}
                       value={newEmp.additionalNo}
                       onChange={(e) => setNewEmp({ ...newEmp, additionalNo: e.target.value })}
                       placeholder="8118"
                       className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
                   </div>
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-foreground">رقم الوحدة / علامة مميزة</label>
+                    <input
+                      type="text"
+                      value={newEmp.currentResidenceAddress}
+                      onChange={(e) =>
+                        setNewEmp({ ...newEmp, currentResidenceAddress: e.target.value })
+                      }
+                      placeholder="شقة / دور / علامة إضافية"
+                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
                 </div>
               </div>
 
-              {/* 4. البريد الإلكتروني ومكان الميلاد */}
+              {/* ثالثاً: جهة اتصال الطوارئ وعنوان البلد الأم (اختياري) */}
               <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-3">
                 <h4 className="font-black text-foreground text-xs flex items-center gap-1.5">
-                  <Mail className="h-4 w-4 text-primary" />
-                  رابعاً: البريد الإلكتروني (الرسمي والشخصي) ومكان الميلاد
+                  <Building className="h-4 w-4 text-primary" />
+                  ثالثاً: جهة اتصال الطوارئ وعنوان البلد الأم (اختياري)
                 </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">البريد الإلكتروني المستخدم في النظام *</label>
-                    <input
-                      type="email"
-                      aria-label="البريد الإلكتروني المستخدم في النظام" aria-required="true"
-                      value={newEmp.email}
-                      onChange={(e) => setNewEmp({ ...newEmp, email: e.target.value })}
-                      placeholder="employee@company.com"
-                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">البريد الإلكتروني الشخصي</label>
-                    <input
-                      type="email"
-                      value={newEmp.personalEmail}
-                      onChange={(e) => setNewEmp({ ...newEmp, personalEmail: e.target.value })}
-                      placeholder="personal@gmail.com"
-                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">مكان الميلاد</label>
+                    <label className="font-bold text-foreground">اسم جهة اتصال الطوارئ</label>
                     <input
                       type="text"
-                      value={newEmp.birthPlace}
-                      onChange={(e) => setNewEmp({ ...newEmp, birthPlace: e.target.value })}
-                      placeholder="مثال: الرياض / جدة / القاهرة"
+                      value={newEmp.emergencyContactName}
+                      onChange={(e) => setNewEmp({ ...newEmp, emergencyContactName: e.target.value })}
+                      placeholder="الاسم الثلاثي"
                       className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-foreground">صلة القرابة</label>
+                    <input
+                      type="text"
+                      value={newEmp.emergencyContactRelation}
+                      onChange={(e) =>
+                        setNewEmp({ ...newEmp, emergencyContactRelation: e.target.value })
+                      }
+                      placeholder="أب / أخ / زوجة / قريب"
+                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-foreground">رقم جوال الطوارئ</label>
+                    <input
+                      type="text"
+                      value={newEmp.emergencyContactPhone}
+                      onChange={(e) =>
+                        setNewEmp({ ...newEmp, emergencyContactPhone: e.target.value })
+                      }
+                      placeholder="+966 5X XXX XXXX"
+                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 pt-2 border-t border-border/50">
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-foreground">البلد الأم (الدولة)</label>
+                    <input
+                      type="text"
+                      value={newEmp.homeCountry}
+                      onChange={(e) => setNewEmp({ ...newEmp, homeCountry: e.target.value })}
+                      placeholder="مثال: مصر / الأردن / السعودية"
+                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-foreground">مدينة البلد الأم</label>
+                    <input
+                      type="text"
+                      value={newEmp.homeCity}
+                      onChange={(e) => setNewEmp({ ...newEmp, homeCity: e.target.value })}
+                      placeholder="مثال: القاهرة / عمّان"
+                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-foreground">العنوان التفصيلي في البلد الأم</label>
+                    <input
+                      type="text"
+                      value={newEmp.homeDetailedAddress}
+                      onChange={(e) => setNewEmp({ ...newEmp, homeDetailedAddress: e.target.value })}
+                      placeholder="المحافظة - الشارع - رقم العقار"
+                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-foreground">هاتف التواصل في البلد الأم</label>
+                    <input
+                      type="text"
+                      value={newEmp.homePhone}
+                      onChange={(e) => setNewEmp({ ...newEmp, homePhone: e.target.value })}
+                      placeholder="00201XXXXXXXXX"
+                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
                   </div>
                 </div>
@@ -3923,9 +4451,16 @@ export const EmployeesView: React.FC = () => {
                                     newEmp.contractStartDate || newEmp.hireDate,
                                   )
                                 : "");
+                        const shouldAutoPopulateContractNo =
+                          !newEmp.qiwaContractNo.trim() ||
+                          /^(QW-|AJR-)/i.test(newEmp.qiwaContractNo.trim());
+                        const autoContractNo = shouldAutoPopulateContractNo
+                          ? generateUnifiedContractNo(dur)
+                          : newEmp.qiwaContractNo;
                         setNewEmp({
                           ...newEmp,
                           contractDurationType: dur,
+                          qiwaContractNo: autoContractNo,
                           contractType:
                             dur === "ajeer"
                               ? "contractor"
@@ -3956,16 +4491,42 @@ export const EmployeesView: React.FC = () => {
                           : "عقد غير محدد المدة"}
                       </option>
                       <option value="ajeer">عقد أجير (Ajeer)</option>
+                      <option value="part_time">عقد دوام جزئي</option>
+                      <option value="seasonal">عقد عمل موسمي</option>
                     </select>
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">رقم العقد الموحد (قوى)</label>
+                    <div className="flex items-center justify-between gap-1">
+                      <label className="font-bold text-foreground">رقم العقد الموحد (قوى)</label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const generated = generateUnifiedContractNo(newEmp.contractDurationType);
+                          setNewEmp((prev) => ({
+                            ...prev,
+                            qiwaContractNo: generated,
+                            contractStartDate: prev.contractStartDate || prev.hireDate,
+                            contractEndDate:
+                              prev.contractDurationType === "indefinite"
+                                ? ""
+                                : prev.contractEndDate ||
+                                  computeFixedTermOneYearEndDate(
+                                    prev.contractStartDate || prev.hireDate,
+                                  ),
+                          }));
+                          toast.success(`تم استرداد وتوليد رقم العقد الموحد: ${generated}`);
+                        }}
+                        className="text-[10px] font-bold text-primary hover:underline cursor-pointer"
+                      >
+                        توليد / استرداد
+                      </button>
+                    </div>
                     <input
                       type="text"
                       value={newEmp.qiwaContractNo}
                       onChange={(e) => setNewEmp({ ...newEmp, qiwaContractNo: e.target.value })}
-                      placeholder="مثال: QW-2026-98412"
+                      placeholder="مثال: QW-FT-2026-98412"
                       className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
                   </div>
@@ -4215,26 +4776,23 @@ export const EmployeesView: React.FC = () => {
                       />
                     </div>
 
-                    {/* مرفق العقد والتجديد التلقائي */}
+                    {/* مرفق العقد من منصة قوى (مع استخراج تلقائي لرقم العقد) والتجديد التلقائي */}
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                       <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-dashed border-primary/40 bg-primary/5 text-primary font-bold text-xs cursor-pointer hover:bg-primary/10 transition-colors">
-                        <FileText className="h-4 w-4" />
+                        <Upload className="h-4 w-4" />
                         <span>
                           {newEmp.contractAttachmentName
-                            ? `المرفق: ${newEmp.contractAttachmentName}`
-                            : "رفع مرفق العقد (PDF / صورة)"}
+                            ? `مرفق قوى: ${newEmp.contractAttachmentName}`
+                            : "رفع مرفق العقد من قوى (استرداد تلقائي لرقم العقد)"}
                         </span>
                         <input
                           type="file"
-                          accept=".pdf,image/*"
+                          accept=".pdf,image/*,.txt,.json,.csv"
                           className="hidden"
                           onChange={(e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
-                            setNewEmp((prev) => ({
-                              ...prev,
-                              contractAttachmentName: file.name,
-                            }));
+                            void extractQiwaContractDataFromFile(file);
                           }}
                         />
                       </label>
@@ -4318,6 +4876,73 @@ export const EmployeesView: React.FC = () => {
                 </Button>
               )}
             </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Quick-Add Lookup Dialog (syncs immediately with Basic Data Setup & Org Units) */}
+      <Dialog open={Boolean(quickAddTarget)} onOpenChange={(open) => !open && setQuickAddTarget(null)}>
+        <DialogContent className="max-w-md rounded-3xl p-6" dir="rtl">
+          <DialogHeader>
+            <DialogTitle className="text-base font-black flex items-center gap-2">
+              <Plus className="h-4 w-4 text-primary" />
+              إضافة {quickAddTarget?.labelAr} جديد
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              سيُحفظ تلقائياً في «تهيئة البيانات الأساسية» ويُختار مباشرةً في شاشة إضافة الموظف.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2 text-xs">
+            <div className="space-y-1.5">
+              <label className="font-bold text-foreground">
+                الاسم بالعربية ({quickAddTarget?.labelAr}) *
+              </label>
+              <input
+                type="text"
+                autoFocus
+                value={quickAddNameAr}
+                onChange={(e) => setQuickAddNameAr(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void handleConfirmQuickAddLookup();
+                  }
+                }}
+                placeholder={`اكتب اسم ${quickAddTarget?.labelAr || "العنصر"}...`}
+                className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="font-bold text-foreground">الاسم بالإنجليزية (اختياري)</label>
+              <input
+                type="text"
+                value={quickAddNameEn}
+                onChange={(e) => setQuickAddNameEn(e.target.value)}
+                placeholder="English name (optional)"
+                className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setQuickAddTarget(null)}
+              className="rounded-xl text-xs font-bold px-4 cursor-pointer"
+            >
+              إلغاء
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={quickAddSaving}
+              onClick={() => void handleConfirmQuickAddLookup()}
+              className="rounded-xl text-xs font-bold px-5 gap-1.5 cursor-pointer"
+            >
+              <Save className="h-3.5 w-3.5" />
+              {quickAddSaving ? "جارٍ الحفظ..." : "إضافة وتسميع فوري"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

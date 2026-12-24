@@ -131,6 +131,8 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
     workLocations,
     leaveBalances,
     requests,
+    employeeDocs,
+    addEmployeeDocument,
     updateEmployee,
     isSaving,
     currentRole,
@@ -160,6 +162,57 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false);
   const [customAvatarUrl, setCustomAvatarUrl] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const idDocUploadRef = useRef<HTMLInputElement>(null);
+  const [uploadingIdDoc, setUploadingIdDoc] = useState(false);
+
+  const latestIdentityDoc = useMemo(() => {
+    if (!employee) return null;
+    const matches = employeeDocs.filter(
+      (d) =>
+        d.employeeId === employee.id &&
+        (d.type === "national_id" || d.type === "iqama" || d.type === "passport"),
+    );
+    return matches[0] || null;
+  }, [employee, employeeDocs]);
+
+  const handleUploadIdentityDoc = async (file: File) => {
+    if (!employee) return;
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error("الحد الأقصى لحجم ملف الوثيقة هو 10 ميجابايت");
+      return;
+    }
+    setUploadingIdDoc(true);
+    try {
+      const idType = formData.identityType || employee.identityType || "national_id";
+      const docType: "national_id" | "iqama" | "passport" | "other" =
+        idType === "iqama" ? "iqama" : idType === "passport" ? "passport" : idType === "national_id" ? "national_id" : "other";
+      const titleAr =
+        idType === "iqama"
+          ? "صورة الإقامة"
+          : idType === "passport"
+            ? "صورة جواز السفر"
+            : "صورة الهوية الوطنية";
+      const titleEn =
+        idType === "iqama" ? "Iqama Copy" : idType === "passport" ? "Passport Copy" : "National ID Copy";
+      const sizeKb = Math.max(1, Math.round(file.size / 1024));
+      await addEmployeeDocument(
+        {
+          employeeId: employee.id,
+          type: docType,
+          titleAr,
+          titleEn,
+          documentNumber: formData.nationalIdOrIqama || employee.nationalIdOrIqama || employee.employeeNo,
+          expiryDate: formData.nationalIdExpiry || employee.nationalIdExpiry || undefined,
+          fileUrl: "",
+          fileSize: sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`,
+          status: "valid",
+        },
+        file,
+      );
+    } finally {
+      setUploadingIdDoc(false);
+    }
+  };
 
   // Document Modal state
   const [docModalType, setDocModalType] = useState<DocType | null>(null);
@@ -1357,6 +1410,68 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                     {employee.nationalIdExpiry || "غير مسجل"}
                   </p>
                 )}
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-muted-foreground">
+                  مرفق ملف الهوية / الإقامة
+                </label>
+                <input
+                  ref={idDocUploadRef}
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png,.webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void handleUploadIdentityDoc(file);
+                    e.target.value = "";
+                  }}
+                />
+                <div className="flex items-center gap-2">
+                  {latestIdentityDoc ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={async () => {
+                        try {
+                          let url = latestIdentityDoc.fileUrl;
+                          if (url && !/^https?:\/\//i.test(url) && !url.startsWith("data:")) {
+                            const signed = await createSignedDownloadUrl("employee-documents", url, {
+                              expiresInSeconds: 3600,
+                            });
+                            url = signed.signedUrl;
+                          }
+                          if (url) window.open(url, "_blank", "noopener,noreferrer");
+                          else toast.info("الوثيقة مسجّلة بدون رابط تحميل خارجي");
+                        } catch {
+                          toast.error("تعذر فتح ملف الوثيقة");
+                        }
+                      }}
+                      className="h-10 flex-1 rounded-2xl text-xs font-bold gap-1.5 border-emerald-300 bg-emerald-500/10 text-emerald-800 hover:bg-emerald-500/20 cursor-pointer"
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                      <span className="truncate">{latestIdentityDoc.titleAr}</span>
+                    </Button>
+                  ) : (
+                    <span className="flex-1 text-xs text-muted-foreground bg-muted/20 px-3 py-2.5 rounded-2xl">
+                      لا يوجد ملف مرفق بعد
+                    </span>
+                  )}
+                  {(canManageDocuments(currentRole) || canEditHrProfile(currentRole)) && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={uploadingIdDoc}
+                      onClick={() => idDocUploadRef.current?.click()}
+                      className="h-10 rounded-2xl text-xs font-bold gap-1.5 border-primary/40 text-primary hover:bg-primary/10 cursor-pointer shrink-0"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      {uploadingIdDoc ? "جارٍ الرفع..." : latestIdentityDoc ? "تحديث" : "رفع ملف"}
+                    </Button>
+                  )}
+                </div>
               </div>
 
               <div className="space-y-1.5">

@@ -167,7 +167,11 @@ export const EmployeesView: React.FC = () => {
     t,
     isSaving,
   } = useApp();
-  const { state: basicDataState, updateState: updateBasicDataState } = useBasicDataSetup(
+  const {
+    state: basicDataState,
+    updateState: updateBasicDataState,
+    refresh: refreshBasicData,
+  } = useBasicDataSetup(
     company?.id || "default",
     company?.legalNameAr,
     company?.crNumber,
@@ -791,36 +795,43 @@ export const EmployeesView: React.FC = () => {
     }
   };
 
-  // Quick-add modal for Work & Assignment lookups (immediately syncs with Basic Data Setup & Org Units)
+  // Quick-add modal for ALL lookup-backed wizard fields (immediately syncs with Basic Data Setup & Org Units)
+  type QuickAddFieldKey =
+    | "nationality"
+    | "religion"
+    | "homeCountry"
+    | "mainDepartment"
+    | "careerTrack"
+    | "departmentId"
+    | "sector"
+    | "jobGrade"
+    | "currentRoleName"
+    | "specialization"
+    | "jobTitleAr"
+    | "highestQualification"
+    | "jobCategory"
+    | "bankName";
+
   const [quickAddTarget, setQuickAddTarget] = useState<{
     lookupKey: BasicLookupKey;
     labelAr: string;
-    field:
-      | "mainDepartment"
-      | "careerTrack"
-      | "departmentId"
-      | "sector"
-      | "jobGrade"
-      | "currentRoleName"
-      | "specialization"
-      | "jobTitleAr";
+    field: QuickAddFieldKey;
   } | null>(null);
   const [quickAddNameAr, setQuickAddNameAr] = useState("");
   const [quickAddNameEn, setQuickAddNameEn] = useState("");
   const [quickAddSaving, setQuickAddSaving] = useState(false);
 
+  // Always reload freshest Basic Data Setup dictionaries whenever Add Employee Wizard opens
+  useEffect(() => {
+    if (isAddWizardOpen) {
+      refreshBasicData();
+    }
+  }, [isAddWizardOpen, refreshBasicData]);
+
   const openQuickAddLookup = (
     lookupKey: BasicLookupKey,
     labelAr: string,
-    field:
-      | "mainDepartment"
-      | "careerTrack"
-      | "departmentId"
-      | "sector"
-      | "jobGrade"
-      | "currentRoleName"
-      | "specialization"
-      | "jobTitleAr",
+    field: QuickAddFieldKey,
   ) => {
     setQuickAddNameAr("");
     setQuickAddNameEn("");
@@ -3306,9 +3317,17 @@ export const EmployeesView: React.FC = () => {
                 {/* Row 2: Demographics — balanced 5-column aligned row (zero orphan fields) */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 items-start pt-1 border-t border-border/50">
                   <div className="space-y-1.5">
-                    <label className="block h-5 leading-5 font-bold text-foreground">
-                      الجنسية *
-                    </label>
+                    <div className="flex items-center justify-between h-5 gap-1">
+                      <label className="font-bold text-foreground">الجنسية *</label>
+                      <button
+                        type="button"
+                        onClick={() => openQuickAddLookup("nationalities", "الجنسية", "nationality")}
+                        title="إضافة جنسية جديدة للتهيئة فوراً"
+                        className="h-5 w-5 rounded-md bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary inline-flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                     <input
                       type="text"
                       list="nationalities-list"
@@ -3321,20 +3340,28 @@ export const EmployeesView: React.FC = () => {
                       className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
                     <div className="flex flex-wrap gap-1 pt-0.5">
-                      {["سعودي", "مصري", "أردني", "سوري", "سوداني"].map((nat) => (
-                        <button
-                          key={nat}
-                          type="button"
-                          onClick={() => setNewEmp({ ...newEmp, nationality: nat })}
-                          className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
-                            newEmp.nationality === nat
-                              ? "bg-primary text-primary-foreground"
-                              : "bg-muted/70 text-muted-foreground hover:bg-muted"
-                          }`}
-                        >
-                          {nat}
-                        </button>
-                      ))}
+                      {Array.from(
+                        new Set([
+                          ...basicDataState.basicLookups.nationalities.slice(0, 6).map((n) => n.nameAr),
+                          "سعودي",
+                          "مصري",
+                        ]),
+                      )
+                        .slice(0, 6)
+                        .map((nat) => (
+                          <button
+                            key={nat}
+                            type="button"
+                            onClick={() => setNewEmp({ ...newEmp, nationality: nat })}
+                            className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
+                              newEmp.nationality === nat
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-muted/70 text-muted-foreground hover:bg-muted"
+                            }`}
+                          >
+                            {nat}
+                          </button>
+                        ))}
                     </div>
                     <datalist id="nationalities-list">
                       {Array.from(
@@ -3361,7 +3388,17 @@ export const EmployeesView: React.FC = () => {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="block h-5 leading-5 font-bold text-foreground">الديانة</label>
+                    <div className="flex items-center justify-between h-5 gap-1">
+                      <label className="font-bold text-foreground">الديانة</label>
+                      <button
+                        type="button"
+                        onClick={() => openQuickAddLookup("religions", "الديانة", "religion")}
+                        title="إضافة ديانة جديدة للتهيئة فوراً"
+                        className="h-5 w-5 rounded-md bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary inline-flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                     <select
                       value={newEmp.religion}
                       onChange={(e) => setNewEmp({ ...newEmp, religion: e.target.value })}
@@ -3943,7 +3980,23 @@ export const EmployeesView: React.FC = () => {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">آخر مؤهل دراسي</label>
+                    <div className="flex items-center justify-between gap-1">
+                      <label className="font-bold text-foreground">آخر مؤهل دراسي</label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openQuickAddLookup(
+                            "qualifications",
+                            "المؤهل الدراسي",
+                            "highestQualification",
+                          )
+                        }
+                        title="إضافة مؤهل دراسي جديد للتهيئة فوراً"
+                        className="h-5 w-5 rounded-md bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary inline-flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                     <select
                       value={newEmp.highestQualification}
                       onChange={(e) =>
@@ -3951,13 +4004,23 @@ export const EmployeesView: React.FC = () => {
                       }
                       className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     >
-                      <option value="">اختر المؤهل الدراسي...</option>
-                      <option value="دكتوراه">دكتوراه</option>
-                      <option value="ماجستير">ماجستير</option>
-                      <option value="بكالوريوس">بكالوريوس</option>
-                      <option value="دبلوم عالي">دبلوم عالي</option>
-                      <option value="دبلوم متوسط">دبلوم متوسط</option>
-                      <option value="ثانوية عامة">ثانوية عامة</option>
+                      <option value="">اختر المؤهل الدراسي من التهيئة...</option>
+                      {Array.from(
+                        new Set([
+                          ...basicDataState.basicLookups.qualifications.map((q) => q.nameAr),
+                          "دكتوراه",
+                          "ماجستير",
+                          "بكالوريوس",
+                          "دبلوم عالي",
+                          "دبلوم متوسط",
+                          "ثانوية عامة",
+                          ...(newEmp.highestQualification ? [newEmp.highestQualification] : []),
+                        ]),
+                      ).map((qual) => (
+                        <option key={qual} value={qual}>
+                          {qual}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
@@ -4235,14 +4298,39 @@ export const EmployeesView: React.FC = () => {
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 pt-2 border-t border-border/50">
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">البلد الأم (الدولة)</label>
+                    <div className="flex items-center justify-between gap-1">
+                      <label className="font-bold text-foreground">البلد الأم (الدولة)</label>
+                      <button
+                        type="button"
+                        onClick={() => openQuickAddLookup("countries", "الدولة", "homeCountry")}
+                        title="إضافة دولة جديدة للتهيئة فوراً"
+                        className="h-5 w-5 rounded-md bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary inline-flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                     <input
                       type="text"
+                      list="wizard-countries-list"
                       value={newEmp.homeCountry}
                       onChange={(e) => setNewEmp({ ...newEmp, homeCountry: e.target.value })}
-                      placeholder="مثال: مصر / الأردن / السعودية"
+                      placeholder="اختر من التهيئة أو اكتب الدولة..."
                       className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
+                    <datalist id="wizard-countries-list">
+                      {Array.from(
+                        new Set([
+                          ...basicDataState.basicLookups.countries.map((c) => c.nameAr),
+                          "المملكة العربية السعودية",
+                          "مصر",
+                          "الأردن",
+                          "سوريا",
+                          "السودان",
+                        ]),
+                      ).map((country) => (
+                        <option key={country} value={country} />
+                      ))}
+                    </datalist>
                   </div>
                   <div className="space-y-1.5">
                     <label className="font-bold text-foreground">مدينة البلد الأم</label>
@@ -4347,29 +4435,59 @@ export const EmployeesView: React.FC = () => {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">الفئة الوظيفية المالية</label>
+                    <div className="flex items-center justify-between gap-1">
+                      <label className="font-bold text-foreground">الفئة الوظيفية المالية</label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openQuickAddLookup("jobCategories", "الفئة الوظيفية", "jobCategory")
+                        }
+                        title="إضافة فئة وظيفية جديدة للتهيئة فوراً"
+                        className="h-5 w-5 rounded-md bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary inline-flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                     <select
                       value={newEmp.jobCategory}
                       onChange={(e) => setNewEmp({ ...newEmp, jobCategory: e.target.value })}
                       className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     >
-                      <option value="">اختر الفئة...</option>
-                      <option value="الفئة التنفيذية العليا">الفئة التنفيذية العليا</option>
-                      <option value="الفئة الأولى (إشرافية)">الفئة الأولى (إشرافية)</option>
-                      <option value="الفئة الثانية (تخصصية)">الفئة الثانية (تخصصية)</option>
-                      <option value="الفئة الثالثة (فنية وتشغيلية)">الفئة الثالثة (فنية وتشغيلية)</option>
-                      <option value="الفئة الرابعة (مساندة)">الفئة الرابعة (مساندة)</option>
+                      <option value="">اختر الفئة من التهيئة...</option>
+                      {Array.from(
+                        new Set([
+                          ...basicDataState.basicLookups.jobCategories.map((c) => c.nameAr),
+                          ...(newEmp.jobCategory ? [newEmp.jobCategory] : []),
+                        ]),
+                      ).map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div className="space-y-1.5">
                     <label className="font-bold text-foreground">اسم الكفيل / المنشأة الكفيلة</label>
                     <input
                       type="text"
+                      list="wizard-sponsors-list"
                       value={newEmp.sponsorName}
                       onChange={(e) => setNewEmp({ ...newEmp, sponsorName: e.target.value })}
-                      placeholder="اسم الكفيل أو المنشأة"
+                      placeholder="اختر من تهيئة الكفلاء أو اكتب الاسم..."
                       className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
+                    <datalist id="wizard-sponsors-list">
+                      {Array.from(
+                        new Set([
+                          ...basicDataState.sponsors
+                            .filter((s) => s.isActive)
+                            .map((s) => s.nameAr),
+                          ...(company?.legalNameAr ? [company.legalNameAr] : []),
+                        ]),
+                      ).map((sp) => (
+                        <option key={sp} value={sp} />
+                      ))}
+                    </datalist>
                   </div>
                 </div>
               </div>
@@ -4414,24 +4532,33 @@ export const EmployeesView: React.FC = () => {
                   {newEmp.paymentMethod === "bank" && (
                     <>
                       <div className="space-y-1.5">
-                        <label className="font-bold text-foreground">اسم البنك المعتمد</label>
+                        <div className="flex items-center justify-between gap-1">
+                          <label className="font-bold text-foreground">اسم البنك المعتمد</label>
+                          <button
+                            type="button"
+                            onClick={() => openQuickAddLookup("banks", "البنك", "bankName")}
+                            title="إضافة بنك جديد للتهيئة فوراً"
+                            className="h-5 w-5 rounded-md bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary inline-flex items-center justify-center transition-colors cursor-pointer"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                         <select
                           value={newEmp.bankName}
                           onChange={(e) => setNewEmp({ ...newEmp, bankName: e.target.value })}
                           className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                         >
                           <option value="">اختر البنك من التهيئة...</option>
-                          <option value="مصرف الراجحي">مصرف الراجحي (Al Rajhi)</option>
-                          <option value="البنك الأهلي السعودي (SNB)">البنك الأهلي السعودي (SNB)</option>
-                          <option value="بنك الرياض">بنك الرياض (Riyad Bank)</option>
-                          <option value="مصرف الإنماء">مصرف الإنماء (Alinma)</option>
-                          <option value="البنك السعودي الأول (SAB)">البنك السعودي الأول (SAB)</option>
-                          <option value="البنك العربي الوطني (ANB)">البنك العربي الوطني (ANB)</option>
-                          <option value="بنك البلاد">بنك البلاد (Bank Albilad)</option>
-                          <option value="بنك الجزيرة">بنك الجزيرة (Bank AlJazira)</option>
-                          <option value="البنك السعودي الفرنسي">البنك السعودي الفرنسي (BSF)</option>
-                          <option value="البنك السعودي للاستثمار">البنك السعودي للاستثمار (SAIB)</option>
-                          <option value="STC Bank">بنك إس تي سي (STC Bank)</option>
+                          {Array.from(
+                            new Set([
+                              ...basicDataState.basicLookups.banks.map((b) => b.nameAr),
+                              ...(newEmp.bankName ? [newEmp.bankName] : []),
+                            ]),
+                          ).map((bankName) => (
+                            <option key={bankName} value={bankName}>
+                              {bankName}
+                            </option>
+                          ))}
                         </select>
                       </div>
 
@@ -5012,19 +5139,27 @@ export const EmployeesView: React.FC = () => {
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() =>
+                    onClick={() => {
+                      const activeCustomClauses = basicDataState.basicLookups.contractClauses
+                        .filter((c) => c.isActive !== false)
+                        .map((c, idx) =>
+                          c.details
+                            ? `بند تهيئة (${idx + 1}) - ${c.nameAr}: ${c.details}`
+                            : `بند تهيئة (${idx + 1}): ${c.nameAr}`,
+                        );
                       setNewEmp({
                         ...newEmp,
-                        qiwaContractClauses:
-                          "البند الأول: يلتزم الطرف الثاني (الموظف) بأداء مهام وظيفته بأمانة وإخلاص وفق لوائح العمل المعتمدة في المملكة العربية السعودية ومنصة قوى.\n" +
-                          (Number(newEmp.probationDays) > 0
-                            ? `البند الثاني: يخضع الموظف لفترة تجربة مدتها (${newEmp.probationDays} يوماً) تبدأ من تاريخ المباشرة الفعلية.\n`
-                            : "البند الثاني: لا يخضع الموظف لفترة تجربة بموجب الاتفاق بين الطرفين.\n") +
-                          "البند الثالث: يلتزم الطرف الثاني بالحفاظ على سرية المعلومات والبيانات الخاصة بالمنشأة وعدم إفشائها.\nالبند الرابع: تحدد أيام الراحة الأسبوعية بـ (" +
-                          Math.max(0, 7 - Number(newEmp.weeklyWorkDays || 5)) +
-                          " يوم) مدفوعة الأجر.",
-                      })
-                    }
+                        qiwaContractClauses: [
+                          "البند الأول: يلتزم الطرف الثاني (الموظف) بأداء مهام وظيفته بأمانة وإخلاص وفق لوائح العمل المعتمدة في المملكة العربية السعودية ومنصة قوى.",
+                          Number(newEmp.probationDays) > 0
+                            ? `البند الثاني: يخضع الموظف لفترة تجربة مدتها (${newEmp.probationDays} يوماً) تبدأ من تاريخ المباشرة الفعلية.`
+                            : "البند الثاني: لا يخضع الموظف لفترة تجربة بموجب الاتفاق بين الطرفين.",
+                          "البند الثالث: يلتزم الطرف الثاني بالحفاظ على سرية المعلومات والبيانات الخاصة بالمنشأة وعدم إفشائها.",
+                          `البند الرابع: تحدد أيام الراحة الأسبوعية بـ (${Math.max(0, 7 - Number(newEmp.weeklyWorkDays || 5))} يوم) مدفوعة الأجر.`,
+                          ...activeCustomClauses,
+                        ].join("\n"),
+                      });
+                    }}
                     className="h-8 rounded-xl text-[11px] font-bold border-primary/40 text-primary hover:bg-primary/10"
                   >
                     استيراد بنود العقد القياسية من منصة قوى

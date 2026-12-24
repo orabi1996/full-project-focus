@@ -2432,21 +2432,47 @@ export function useBasicDataSetup(
     loadBasicDataSetupState(companyId, companyNameAr, crNumber),
   );
 
-  useEffect(() => {
+  const refresh = useCallback(() => {
     setState(loadBasicDataSetupState(companyId, companyNameAr, crNumber));
   }, [companyId, companyNameAr, crNumber]);
 
   useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  useEffect(() => {
     if (typeof window === "undefined") return;
+    const storageKey = getBasicDataStorageKey(companyId);
+
     const onSync = (event: Event) => {
       const detail = (event as CustomEvent<{ companyId?: string }>).detail;
       if (!detail?.companyId || detail.companyId === companyId) {
-        setState(loadBasicDataSetupState(companyId, companyNameAr, crNumber));
+        refresh();
       }
     };
+
+    const onStorage = (event: StorageEvent) => {
+      if (!event.key || event.key === storageKey) {
+        refresh();
+      }
+    };
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "hidden") return;
+      refresh();
+    };
+
     window.addEventListener(SYNC_EVENT, onSync);
-    return () => window.removeEventListener(SYNC_EVENT, onSync);
-  }, [companyId, companyNameAr, crNumber]);
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+    return () => {
+      window.removeEventListener(SYNC_EVENT, onSync);
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+    };
+  }, [companyId, refresh]);
 
   const updateState = useCallback(
     (updater: (prev: BasicDataSetupState) => BasicDataSetupState) => {
@@ -2459,5 +2485,5 @@ export function useBasicDataSetup(
     [companyId],
   );
 
-  return { state, updateState };
+  return { state, updateState, refresh };
 }

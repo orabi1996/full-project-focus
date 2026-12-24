@@ -398,4 +398,39 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     expect(reloaded.accountLinking.eosb.length).toBe(1);
     expect(centerSource).toContain("<AccountLinkingPanel");
   });
+
+  it("wires all Add Employee Wizard lookup fields to BasicDataSetup with real-time cross-tab sync", () => {
+    const storeSource = readFileSync(
+      resolve(process.cwd(), "src/lib/domains/setup/basic-data-setup-store.ts"),
+      "utf8",
+    );
+    const employeesViewSource = readFileSync(
+      resolve(process.cwd(), "src/components/employees/EmployeesView.tsx"),
+      "utf8",
+    );
+
+    expect(storeSource).toContain('window.addEventListener("storage", onStorage)');
+    expect(storeSource).toContain('window.addEventListener("focus", onFocusOrVisible)');
+
+    for (const lookupProp of [
+      "basicDataState.basicLookups.nationalities",
+      "basicDataState.basicLookups.religions",
+      "basicDataState.basicLookups.countries",
+      "basicDataState.basicLookups.mainDepartments",
+      "basicDataState.basicLookups.tracks",
+      "basicDataState.basicLookups.departments",
+      "basicDataState.basicLookups.sectors",
+      "basicDataState.basicLookups.jobLevels",
+      "basicDataState.basicLookups.currentJobs",
+      "basicDataState.basicLookups.specialties",
+      "basicDataState.basicLookups.jobTitles",
+      "basicDataState.basicLookups.qualifications",
+      "basicDataState.basicLookups.contractClauses",
+      "basicDataState.basicLookups.jobCategories",
+      "basicDataState.basicLookups.banks",
+      "basicDataState.sponsors",
+    ]) {
+      expect(employeesViewSource).toContain(lookupProp);
+    }
+  });
 });

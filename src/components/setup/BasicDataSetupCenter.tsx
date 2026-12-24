@@ -10,7 +10,6 @@ import {
   FileText,
   Landmark,
   Plus,
-  Save,
   Search,
   Settings2,
   SlidersHorizontal,
@@ -42,16 +41,14 @@ import {
   GL_COST_CENTER_MODE_LABELS_AR,
   useBasicDataSetup,
   type BasicDataScreenId,
-  type CalendarSystemType,
   type CompanyBranchDocCategory,
   type CompanyBranchDocumentRecord,
-  type GeneralProgramBasicData,
   type GlAccountMappingRecord,
   type GlCostCenterMode,
   type GlEntrySide,
-  type WeekendPatternType,
 } from "../../lib/domains/setup/basic-data-setup-store";
 import { GeneralProgramSettingsPanel } from "./GeneralProgramSettingsPanel";
+import { BasicDataLookupsPanel } from "./BasicDataLookupsPanel";
 import {
   BranchHeadcountLimitsPanel,
   FiscalYearsMonthsPanel,
@@ -106,7 +103,7 @@ export const BasicDataSetupCenter: React.FC<BasicDataSetupCenterProps> = ({
   onSelectScreen,
   onBackToOverview,
 }) => {
-  const { company, workLocations, employees, currentRole } = useApp();
+  const { company, workLocations, employees, leaveTypes, currentRole } = useApp();
   const canManage = canManageModule(currentRole, "basic_data_setup");
   const [navLayout, setNavLayout] = useState<"sidebar" | "header">("header");
 
@@ -115,12 +112,6 @@ export const BasicDataSetupCenter: React.FC<BasicDataSetupCenterProps> = ({
     company?.legalNameAr,
     company?.crNumber,
   );
-
-  // Local draft for Screen 2 (تهيئة البيانات الأساسية)
-  const [generalDraft, setGeneralDraft] = useState<GeneralProgramBasicData>(state.general);
-  React.useEffect(() => {
-    setGeneralDraft(state.general);
-  }, [state.general]);
 
   // Screen 2 (GL Account Linking) modal state
   const [glModalOpen, setGlModalOpen] = useState(false);
@@ -141,7 +132,7 @@ export const BasicDataSetupCenter: React.FC<BasicDataSetupCenterProps> = ({
   const screenBadges: Record<BasicDataScreenId, string> = useMemo(
     () => ({
       general_program_settings: "9 تبويبات",
-      basic_data_general: generalDraft.defaultCurrency,
+      basic_data_general: "4 أقسام",
       account_linking: `${state.glMappings.length}`,
       company_profile: company?.crNumber ? "مكتمل" : "تجهيز",
       company_branch_docs: `${state.branchDocuments.length}`,
@@ -151,7 +142,6 @@ export const BasicDataSetupCenter: React.FC<BasicDataSetupCenterProps> = ({
       branch_headcount_limits: `${Math.max(workLocations.length, state.branchLimits.length)} فرع`,
     }),
     [
-      generalDraft.defaultCurrency,
       state.glMappings.length,
       company?.crNumber,
       state.branchDocuments.length,
@@ -162,18 +152,6 @@ export const BasicDataSetupCenter: React.FC<BasicDataSetupCenterProps> = ({
       state.branchLimits.length,
     ],
   );
-
-  const handleSaveGeneralBasicData = () => {
-    if (!canManage) {
-      toast.error("ليس لديك صلاحية حفظ تهيئة البيانات الأساسية");
-      return;
-    }
-    updateState((prev) => ({
-      ...prev,
-      general: { ...generalDraft, updatedAt: new Date().toISOString() },
-    }));
-    toast.success("تم حفظ تهيئة البيانات الأساسية بنجاح");
-  };
 
   // Handlers — Screen 2: Account Linking (GL Mapping)
   const openAddGl = () => {
@@ -573,253 +551,20 @@ export const BasicDataSetupCenter: React.FC<BasicDataSetupCenterProps> = ({
           />
         )}
 
-        {/* ================= 2. تهيئة البيانات الأساسية ================= */}
+        {/* ================= 2. تهيئة البيانات الأساسية (4 تبويبات عليا + 9 شاشات بيانات العمل) ================= */}
         {activeScreen === "basic_data_general" && (
-          <div className="space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h3 className="text-base font-black text-foreground flex items-center gap-2">
-                  <Settings2 className="h-5 w-5 text-primary" />
-                  تهيئة البيانات الأساسية
-                </h3>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  البيانات المرجعية للنظام: الدولة، العملة، التقويم، ترقيم الموظفين، فترة التجربة، عطلة نهاية الأسبوع، وضوابط الرواتب.
-                </p>
-              </div>
-              {canManage && (
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={handleSaveGeneralBasicData}
-                  className="rounded-full bg-[#0f7d41] hover:bg-[#0c6635] text-white text-xs font-bold gap-1.5 h-9 px-6 cursor-pointer"
-                >
-                  <Save className="h-4 w-4" />
-                  حفظ
-                </Button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
-              <div className="rounded-2xl border border-border/70 bg-slate-50/75 dark:bg-muted/20 p-4 space-y-3">
-                <div className="font-black text-foreground">الهوية الإقليمية والتقويم</div>
-                <div className="space-y-1">
-                  <label className="font-bold text-muted-foreground">الدولة الافتراضية</label>
-                  <select
-                    disabled={!canManage}
-                    value={generalDraft.defaultCountryCode}
-                    onChange={(e) =>
-                      setGeneralDraft({ ...generalDraft, defaultCountryCode: e.target.value })
-                    }
-                    className="w-full h-9 rounded-lg border border-border bg-background px-3 font-semibold"
-                  >
-                    <option value="SA">المملكة العربية السعودية (SA)</option>
-                    <option value="EG">جمهورية مصر العربية (EG)</option>
-                    <option value="AE">الإمارات العربية المتحدة (AE)</option>
-                    <option value="KW">الكويت (KW)</option>
-                    <option value="QA">قطر (QA)</option>
-                    <option value="BH">البحرين (BH)</option>
-                    <option value="OM">عُمان (OM)</option>
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-muted-foreground">العملة الافتراضية</label>
-                  <select
-                    disabled={!canManage}
-                    value={generalDraft.defaultCurrency}
-                    onChange={(e) =>
-                      setGeneralDraft({ ...generalDraft, defaultCurrency: e.target.value })
-                    }
-                    className="w-full h-9 rounded-lg border border-border bg-background px-3 font-mono font-bold"
-                  >
-                    <option value="SAR">SAR — ريال سعودي</option>
-                    <option value="EGP">EGP — جنيه مصري</option>
-                    <option value="AED">AED — درهم إماراتي</option>
-                    <option value="KWD">KWD — دينار كويتي</option>
-                    <option value="QAR">QAR — ريال قطري</option>
-                    <option value="USD">USD — دولار أمريكي</option>
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-muted-foreground">نظام التقويم المعتمد</label>
-                  <select
-                    disabled={!canManage}
-                    value={generalDraft.calendarSystem}
-                    onChange={(e) =>
-                      setGeneralDraft({
-                        ...generalDraft,
-                        calendarSystem: e.target.value as CalendarSystemType,
-                      })
-                    }
-                    className="w-full h-9 rounded-lg border border-border bg-background px-3 font-semibold"
-                  >
-                    <option value="both">مزدوج (ميلادي + هجري أم القرى)</option>
-                    <option value="gregorian">ميلادي فقط</option>
-                    <option value="hijri">هجري (أم القرى)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-border/70 bg-slate-50/75 dark:bg-muted/20 p-4 space-y-3">
-                <div className="font-black text-foreground">ترقيم الموظفين والعقود</div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="space-y-1">
-                    <label className="font-bold text-muted-foreground">بادئة الرقم الوظيفي</label>
-                    <input
-                      type="text"
-                      disabled={!canManage}
-                      value={generalDraft.employeeCodePrefix}
-                      onChange={(e) =>
-                        setGeneralDraft({ ...generalDraft, employeeCodePrefix: e.target.value })
-                      }
-                      className="w-full h-9 rounded-lg border border-border bg-background px-3 font-mono font-bold"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="font-bold text-muted-foreground">بداية التسلسل</label>
-                    <input
-                      type="number"
-                      min={1}
-                      disabled={!canManage}
-                      value={generalDraft.employeeCodeStartNumber}
-                      onChange={(e) =>
-                        setGeneralDraft({
-                          ...generalDraft,
-                          employeeCodeStartNumber: Number(e.target.value) || 1001,
-                        })
-                      }
-                      className="w-full h-9 rounded-lg border border-border bg-background px-3 font-mono font-bold"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="space-y-1">
-                    <label className="font-bold text-muted-foreground">فترة التجربة (أيام)</label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={180}
-                      disabled={!canManage}
-                      value={generalDraft.defaultProbationDays}
-                      onChange={(e) =>
-                        setGeneralDraft({
-                          ...generalDraft,
-                          defaultProbationDays: Number(e.target.value) || 90,
-                        })
-                      }
-                      className="w-full h-9 rounded-lg border border-border bg-background px-3 font-mono font-bold"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="font-bold text-muted-foreground">مدة العقد (أشهر)</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={60}
-                      disabled={!canManage}
-                      value={generalDraft.defaultContractMonths}
-                      onChange={(e) =>
-                        setGeneralDraft({
-                          ...generalDraft,
-                          defaultContractMonths: Number(e.target.value) || 12,
-                        })
-                      }
-                      className="w-full h-9 rounded-lg border border-border bg-background px-3 font-mono font-bold"
-                    />
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-muted-foreground">عطلة نهاية الأسبوع</label>
-                  <select
-                    disabled={!canManage}
-                    value={generalDraft.weekendPattern}
-                    onChange={(e) =>
-                      setGeneralDraft({
-                        ...generalDraft,
-                        weekendPattern: e.target.value as WeekendPatternType,
-                      })
-                    }
-                    className="w-full h-9 rounded-lg border border-border bg-background px-3 font-semibold"
-                  >
-                    <option value="fri_sat">الجمعة والسبت</option>
-                    <option value="sat_sun">السبت والأحد</option>
-                    <option value="fri_only">الجمعة فقط</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-border/70 bg-slate-50/75 dark:bg-muted/20 p-4 space-y-3">
-                <div className="font-black text-foreground">ضوابط الرواتب والتنبيهات</div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="space-y-1">
-                    <label className="font-bold text-muted-foreground">يوم إقفال الرواتب</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={31}
-                      disabled={!canManage}
-                      value={generalDraft.payrollCutoffDay}
-                      onChange={(e) =>
-                        setGeneralDraft({
-                          ...generalDraft,
-                          payrollCutoffDay: Math.max(1, Math.min(31, Number(e.target.value) || 25)),
-                        })
-                      }
-                      className="w-full h-9 rounded-lg border border-border bg-background px-3 font-mono font-bold"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="font-bold text-muted-foreground">أيام احتساب الشهر</label>
-                    <input
-                      type="number"
-                      min={22}
-                      max={31}
-                      disabled={!canManage}
-                      value={generalDraft.standardMonthlyWorkDays}
-                      onChange={(e) =>
-                        setGeneralDraft({
-                          ...generalDraft,
-                          standardMonthlyWorkDays: Number(e.target.value) || 30,
-                        })
-                      }
-                      className="w-full h-9 rounded-lg border border-border bg-background px-3 font-mono font-bold"
-                    />
-                  </div>
-                </div>
-                <div className="space-y-2 pt-1">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      disabled={!canManage}
-                      checked={generalDraft.enforceBranchHeadcountCap}
-                      onChange={(e) =>
-                        setGeneralDraft({
-                          ...generalDraft,
-                          enforceBranchHeadcountCap: e.target.checked,
-                        })
-                      }
-                      className="accent-[#1574b8]"
-                    />
-                    <span className="font-semibold">تفعيل التحقق من سقف أعداد الفروع عند التعيين</span>
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      disabled={!canManage}
-                      checked={generalDraft.requireReasonOnPayrollHold}
-                      onChange={(e) =>
-                        setGeneralDraft({
-                          ...generalDraft,
-                          requireReasonOnPayrollHold: e.target.checked,
-                        })
-                      }
-                      className="accent-[#1574b8]"
-                    />
-                    <span className="font-semibold">إلزام اختيار سبب إيقاف عند إيقاف المسير</span>
-                  </label>
-                </div>
-              </div>
-            </div>
-          </div>
+          <BasicDataLookupsPanel
+            value={state.basicLookups}
+            leaveTypes={leaveTypes}
+            companyNameAr={company?.legalNameAr}
+            canManage={canManage}
+            onChange={(nextLookups) =>
+              updateState((prev) => ({
+                ...prev,
+                basicLookups: nextLookups,
+              }))
+            }
+          />
         )}
 
         {/* ================= 2. تهيئة ربط الحسابات ================= */}

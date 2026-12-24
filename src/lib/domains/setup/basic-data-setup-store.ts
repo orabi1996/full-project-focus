@@ -442,9 +442,115 @@ export interface BranchHeadcountLimitRecord {
   notes?: string;
 }
 
+export type BasicLookupTopTabId =
+  | "work_data"
+  | "core_data"
+  | "contracts_docs_quals"
+  | "insurance_company";
+
+export type BasicLookupKey =
+  // 1. اعدادات بيانات العمل (9 screens matching screenshots)
+  | "tracks"
+  | "mainDepartments"
+  | "departments"
+  | "jobLevels"
+  | "jobCategories"
+  | "specialties"
+  | "sectors"
+  | "currentJobs"
+  | "jobTitles"
+  // 2. اعدادات اساسية
+  | "nationalities"
+  | "religions"
+  | "maritalStatuses"
+  | "banks"
+  | "cities"
+  // 3. اعدادات العقود والمستندات والمؤهلات
+  | "contractTypes"
+  | "documentTypes"
+  | "qualifications"
+  | "grades"
+  // 4. شركه التامين
+  | "insuranceCompanies"
+  | "insuranceClasses";
+
+export interface BasicLookupItem {
+  id: string;
+  nameAr: string;
+  nameEn?: string;
+  linkedLeaves?: string[]; // Used by jobLevels & jobCategories
+  levelType?: string; // Used by jobLevels (افتراضي / معلم / اشراف اكاديمي / اداري / اخرى)
+  extraCode?: string; // Optional policy/code for insurance/banks
+}
+
+export type BasicDataLookupsState = Record<BasicLookupKey, BasicLookupItem[]>;
+
+export interface BasicLookupMenuMeta {
+  key: BasicLookupKey;
+  topTab: BasicLookupTopTabId;
+  titleAr: string;
+  hasLinkedLeaves?: boolean;
+  hasLevelType?: boolean;
+}
+
+export const BASIC_LOOKUP_TOP_TABS: readonly { id: BasicLookupTopTabId; titleAr: string }[] = [
+  { id: "work_data", titleAr: "اعدادات بيانات العمل" },
+  { id: "core_data", titleAr: "اعدادات اساسية" },
+  { id: "contracts_docs_quals", titleAr: "اعدادات العقود والمستندات والمؤهلات" },
+  { id: "insurance_company", titleAr: "شركه التامين" },
+] as const;
+
+export const BASIC_LOOKUP_MENU_ITEMS: readonly BasicLookupMenuMeta[] = [
+  // Tab 1: اعدادات بيانات العمل (exact 9 items from screenshots)
+  { key: "tracks", topTab: "work_data", titleAr: "المسار" },
+  { key: "mainDepartments", topTab: "work_data", titleAr: "القسم الرئيسي" },
+  { key: "departments", topTab: "work_data", titleAr: "الأقسام" },
+  {
+    key: "jobLevels",
+    topTab: "work_data",
+    titleAr: "المستويات الوظيفية",
+    hasLinkedLeaves: true,
+    hasLevelType: true,
+  },
+  {
+    key: "jobCategories",
+    topTab: "work_data",
+    titleAr: "الفئة الوظيفية",
+    hasLinkedLeaves: true,
+  },
+  { key: "specialties", topTab: "work_data", titleAr: "التخصص" },
+  { key: "sectors", topTab: "work_data", titleAr: "القطاع" },
+  { key: "currentJobs", topTab: "work_data", titleAr: "الوظيفه الحاليه" },
+  { key: "jobTitles", topTab: "work_data", titleAr: "المسمي الوظيفي" },
+  // Tab 2: اعدادات اساسية
+  { key: "nationalities", topTab: "core_data", titleAr: "الجنسيات" },
+  { key: "religions", topTab: "core_data", titleAr: "الديانات" },
+  { key: "maritalStatuses", topTab: "core_data", titleAr: "الحالة الاجتماعية" },
+  { key: "banks", topTab: "core_data", titleAr: "البنوك" },
+  { key: "cities", topTab: "core_data", titleAr: "المدن" },
+  // Tab 3: اعدادات العقود والمستندات والمؤهلات
+  { key: "contractTypes", topTab: "contracts_docs_quals", titleAr: "أنواع العقود" },
+  { key: "documentTypes", topTab: "contracts_docs_quals", titleAr: "أنواع المستندات" },
+  { key: "qualifications", topTab: "contracts_docs_quals", titleAr: "المؤهلات العلمية" },
+  { key: "grades", topTab: "contracts_docs_quals", titleAr: "التقديرات" },
+  // Tab 4: شركه التامين
+  { key: "insuranceCompanies", topTab: "insurance_company", titleAr: "شركات التأمين الطبي" },
+  { key: "insuranceClasses", topTab: "insurance_company", titleAr: "فئات التأمين" },
+] as const;
+
+export const JOB_LEVEL_TYPE_OPTIONS = [
+  "افتراضي",
+  "معلم",
+  "اشراف اكاديمي",
+  "إداري",
+  "تشغيلي",
+  "أخرى",
+] as const;
+
 export interface BasicDataSetupState {
   general: GeneralProgramBasicData;
   generalProgram: GeneralProgramSettings;
+  basicLookups: BasicDataLookupsState;
   glMappings: GlAccountMappingRecord[];
   branchDocuments: CompanyBranchDocumentRecord[];
   fiscalYears: FiscalYearRecord[];
@@ -890,6 +996,191 @@ export function createDefaultGeneralProgramSettings(): GeneralProgramSettings {
   };
 }
 
+export function createDefaultBasicDataLookups(): BasicDataLookupsState {
+  const defaultLeaves = ["إجازة سنوية 30 يوم", "إجازة بدون راتب", "إجازة مرضية"];
+  return {
+    tracks: [
+      { id: "trk_1", nameAr: "مسار سعودي تأمينات", nameEn: "Saudi Track" },
+      { id: "trk_2", nameAr: "مسار مصري", nameEn: "Egyptian Path" },
+      { id: "trk_3", nameAr: "أمريكي", nameEn: "American Track" },
+    ],
+    mainDepartments: [
+      { id: "mdep_1", nameAr: "الإدارة", nameEn: "Administration" },
+      { id: "mdep_2", nameAr: "البنين", nameEn: "Boys Section" },
+      { id: "mdep_3", nameAr: "البنات", nameEn: "Girls Section" },
+    ],
+    departments: [
+      { id: "dep_1", nameAr: "الإدارة العامة", nameEn: "General Administration" },
+      { id: "dep_2", nameAr: "إدارة التشغيل", nameEn: "Operations" },
+      { id: "dep_3", nameAr: "الحسابات", nameEn: "Accounting" },
+      { id: "dep_4", nameAr: "العلاقات العامة", nameEn: "Public Relations" },
+      { id: "dep_5", nameAr: "المشتريات", nameEn: "Procurement" },
+      { id: "dep_6", nameAr: "الخدمات المساندة", nameEn: "Support Services" },
+    ],
+    jobLevels: [
+      {
+        id: "jl_1",
+        nameAr: "المستوى الإداري",
+        nameEn: "Administrative Level",
+        levelType: "إداري",
+        linkedLeaves: [...defaultLeaves],
+      },
+      {
+        id: "jl_2",
+        nameAr: "الكادر التعليمي",
+        nameEn: "Educational Staff",
+        levelType: "معلم",
+        linkedLeaves: [...defaultLeaves],
+      },
+      {
+        id: "jl_3",
+        nameAr: "إشراف أكاديمي",
+        nameEn: "Academic Supervision",
+        levelType: "اشراف اكاديمي",
+        linkedLeaves: [...defaultLeaves],
+      },
+      {
+        id: "jl_4",
+        nameAr: "افتراضي",
+        nameEn: "Default",
+        levelType: "افتراضي",
+        linkedLeaves: [...defaultLeaves],
+      },
+    ],
+    jobCategories: [
+      {
+        id: "jc_1",
+        nameAr: "سعودي تأمينات",
+        nameEn: "Saudi GOSI",
+        linkedLeaves: [...defaultLeaves],
+      },
+      {
+        id: "jc_2",
+        nameAr: "مقيم تأمينات",
+        nameEn: "Expat GOSI",
+        linkedLeaves: [...defaultLeaves],
+      },
+      {
+        id: "jc_3",
+        nameAr: "مقيم خارج التأمينات",
+        nameEn: "Expat Non-GOSI",
+        linkedLeaves: [...defaultLeaves],
+      },
+      {
+        id: "jc_4",
+        nameAr: "سعودي خارج التأمينات",
+        nameEn: "Saudi Non-GOSI",
+        linkedLeaves: [...defaultLeaves],
+      },
+      {
+        id: "jc_5",
+        nameAr: "مقيم بعقد أجير",
+        nameEn: "Ajeer Contract",
+        linkedLeaves: [...defaultLeaves],
+      },
+      {
+        id: "jc_6",
+        nameAr: "إداري",
+        nameEn: "Admin",
+        linkedLeaves: [...defaultLeaves],
+      },
+    ],
+    specialties: [
+      { id: "spec_1", nameAr: "إدارة أعمال", nameEn: "Business Administration" },
+      { id: "spec_2", nameAr: "موارد بشرية", nameEn: "Human Resources" },
+      { id: "spec_3", nameAr: "محاسبة ومالية", nameEn: "Accounting & Finance" },
+      { id: "spec_4", nameAr: "تقنية معلومات", nameEn: "Information Technology" },
+    ],
+    sectors: [
+      { id: "sec_1", nameAr: "هيئة إدارية", nameEn: "Administrative Body" },
+      { id: "sec_2", nameAr: "العمالة والتشغيل", nameEn: "Operations & Labor" },
+    ],
+    currentJobs: [
+      { id: "cj_1", nameAr: "مدير عام", nameEn: "General Manager" },
+      { id: "cj_2", nameAr: "موارد بشرية", nameEn: "HR Specialist" },
+      { id: "cj_3", nameAr: "محاسبة", nameEn: "Accountant" },
+      { id: "cj_4", nameAr: "مساعد إداري", nameEn: "Admin Assistant" },
+    ],
+    jobTitles: [
+      { id: "jt_1", nameAr: "مدير موارد بشرية", nameEn: "HR Manager" },
+      { id: "jt_2", nameAr: "أخصائي شؤون موظفين", nameEn: "Personnel Specialist" },
+      { id: "jt_3", nameAr: "محاسب رواتب", nameEn: "Payroll Accountant" },
+      { id: "jt_4", nameAr: "منسق علاقات عامة", nameEn: "PR Coordinator" },
+      { id: "jt_5", nameAr: "مساعد إداري", nameEn: "Administrative Assistant" },
+    ],
+    nationalities: [
+      { id: "nat_1", nameAr: "سعودي", nameEn: "Saudi" },
+      { id: "nat_2", nameAr: "مصري", nameEn: "Egyptian" },
+      { id: "nat_3", nameAr: "أردني", nameEn: "Jordanian" },
+      { id: "nat_4", nameAr: "سوداني", nameEn: "Sudanese" },
+      { id: "nat_5", nameAr: "فلبيني", nameEn: "Filipino" },
+      { id: "nat_6", nameAr: "هندي", nameEn: "Indian" },
+    ],
+    religions: [
+      { id: "rel_1", nameAr: "مسلم", nameEn: "Muslim" },
+      { id: "rel_2", nameAr: "غير مسلم", nameEn: "Non-Muslim" },
+    ],
+    maritalStatuses: [
+      { id: "ms_1", nameAr: "أعزب", nameEn: "Single" },
+      { id: "ms_2", nameAr: "متزوج", nameEn: "Married" },
+      { id: "ms_3", nameAr: "مطلق", nameEn: "Divorced" },
+      { id: "ms_4", nameAr: "أرمل", nameEn: "Widowed" },
+    ],
+    banks: [
+      { id: "bnk_1", nameAr: "مصرف الراجحي", nameEn: "Al Rajhi Bank" },
+      { id: "bnk_2", nameAr: "البنك الأهلي السعودي (SNB)", nameEn: "Saudi National Bank" },
+      { id: "bnk_3", nameAr: "بنك الرياض", nameEn: "Riyad Bank" },
+      { id: "bnk_4", nameAr: "مصرف الإنماء", nameEn: "Alinma Bank" },
+      { id: "bnk_5", nameAr: "البنك السعودي الأول (SAB)", nameEn: "SAB Bank" },
+    ],
+    cities: [
+      { id: "cty_1", nameAr: "الرياض", nameEn: "Riyadh" },
+      { id: "cty_2", nameAr: "جدة", nameEn: "Jeddah" },
+      { id: "cty_3", nameAr: "الدمام", nameEn: "Dammam" },
+      { id: "cty_4", nameAr: "مكة المكرمة", nameEn: "Makkah" },
+      { id: "cty_5", nameAr: "المدينة المنورة", nameEn: "Madinah" },
+    ],
+    contractTypes: [
+      { id: "ct_1", nameAr: "عقد محدد المدة (سنة)", nameEn: "Fixed Term (1 Year)" },
+      { id: "ct_2", nameAr: "عقد محدد المدة (سنتان)", nameEn: "Fixed Term (2 Years)" },
+      { id: "ct_3", nameAr: "عقد غير محدد المدة", nameEn: "Unlimited Term" },
+      { id: "ct_4", nameAr: "عمل جزئي / مرن", nameEn: "Part-Time / Flexible" },
+    ],
+    documentTypes: [
+      { id: "dt_1", nameAr: "الهوية الوطنية / الإقامة", nameEn: "National ID / Iqama" },
+      { id: "dt_2", nameAr: "جواز السفر", nameEn: "Passport" },
+      { id: "dt_3", nameAr: "شهادة الآيبان البنكي", nameEn: "IBAN Certificate" },
+      { id: "dt_4", nameAr: "العقد الموثق (قوى)", nameEn: "Qiwa Contract" },
+      { id: "dt_5", nameAr: "شهادة التأمين الطبي", nameEn: "Medical Insurance" },
+    ],
+    qualifications: [
+      { id: "ql_1", nameAr: "بكالوريوس", nameEn: "Bachelor" },
+      { id: "ql_2", nameAr: "ماجستير", nameEn: "Master" },
+      { id: "ql_3", nameAr: "دكتوراه", nameEn: "PhD" },
+      { id: "ql_4", nameAr: "دبلوم", nameEn: "Diploma" },
+      { id: "ql_5", nameAr: "ثانوية عامة", nameEn: "High School" },
+    ],
+    grades: [
+      { id: "gr_1", nameAr: "ممتاز", nameEn: "Excellent" },
+      { id: "gr_2", nameAr: "جيد جداً", nameEn: "Very Good" },
+      { id: "gr_3", nameAr: "جيد", nameEn: "Good" },
+      { id: "gr_4", nameAr: "مقبول", nameEn: "Pass" },
+    ],
+    insuranceCompanies: [
+      { id: "ins_1", nameAr: "بوبا العربية", nameEn: "Bupa Arabia" },
+      { id: "ins_2", nameAr: "التعاونية للتأمين", nameEn: "Tawuniya" },
+      { id: "ins_3", nameAr: "ميدغلف", nameEn: "MedGulf" },
+    ],
+    insuranceClasses: [
+      { id: "ic_1", nameAr: "VIP", nameEn: "VIP" },
+      { id: "ic_2", nameAr: "فئة A+", nameEn: "Class A+" },
+      { id: "ic_3", nameAr: "فئة A", nameEn: "Class A" },
+      { id: "ic_4", nameAr: "فئة B", nameEn: "Class B" },
+      { id: "ic_5", nameAr: "فئة C", nameEn: "Class C" },
+    ],
+  };
+}
+
 export function createDefaultBasicDataSetupState(
   companyNameAr?: string,
   crNumber?: string,
@@ -918,6 +1209,7 @@ export function createDefaultBasicDataSetupState(
       updatedAt: now.toISOString(),
     },
     generalProgram: createDefaultGeneralProgramSettings(),
+    basicLookups: createDefaultBasicDataLookups(),
     glMappings: DEFAULT_GL_ACCOUNT_PRESETS.map((item) => ({ ...item })),
     branchDocuments: [],
     fiscalYears: [buildFiscalYear(currentYear, currentMonth)],
@@ -1190,6 +1482,10 @@ export function loadBasicDataSetupState(
           ...defaults.generalProgram.requestsSettings,
           ...(gp?.requestsSettings ?? {}),
         },
+      },
+      basicLookups: {
+        ...defaults.basicLookups,
+        ...(parsed.basicLookups ?? {}),
       },
       glMappings: Array.isArray(parsed.glMappings) ? parsed.glMappings : defaults.glMappings,
       branchDocuments: Array.isArray(parsed.branchDocuments)

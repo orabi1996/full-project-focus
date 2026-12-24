@@ -5,12 +5,15 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   BASIC_DATA_GROUPS,
   BASIC_DATA_SCREENS,
+  BASIC_LOOKUP_MENU_ITEMS,
+  BASIC_LOOKUP_TOP_TABS,
   DEFAULT_GL_ACCOUNT_PRESETS,
   DEFAULT_SUSPENSION_REASON_PRESETS,
   GENERAL_PROGRAM_TABS,
   VALID_BASIC_DATA_SCREENS,
   buildFiscalYear,
   computeBranchHeadcountRows,
+  createDefaultBasicDataLookups,
   createDefaultBasicDataSetupState,
   createDefaultGeneralProgramSettings,
   evaluateDocumentExpiryStatus,
@@ -233,5 +236,53 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     expect(panelSource).toContain('data-testid="general-program-settings-panel"');
     expect(panelSource).toContain('data-testid="general-program-save-btn"');
     expect(centerSource).toContain("<GeneralProgramSettingsPanel");
+  });
+
+  it("defines all 4 Basic Data lookup top tabs and all 9 work_data dictionaries matching screenshots", () => {
+    expect(BASIC_LOOKUP_TOP_TABS.map((t) => t.titleAr)).toEqual([
+      "اعدادات بيانات العمل",
+      "اعدادات اساسية",
+      "اعدادات العقود والمستندات والمؤهلات",
+      "شركه التامين",
+    ]);
+
+    const workDataItems = BASIC_LOOKUP_MENU_ITEMS.filter((m) => m.topTab === "work_data");
+    expect(workDataItems.map((m) => m.titleAr)).toEqual([
+      "المسار",
+      "القسم الرئيسي",
+      "الأقسام",
+      "المستويات الوظيفية",
+      "الفئة الوظيفية",
+      "التخصص",
+      "القطاع",
+      "الوظيفه الحاليه",
+      "المسمي الوظيفي",
+    ]);
+
+    const jobLevelMeta = workDataItems.find((m) => m.key === "jobLevels")!;
+    expect(jobLevelMeta.hasLinkedLeaves).toBe(true);
+    expect(jobLevelMeta.hasLevelType).toBe(true);
+
+    const jobCategoryMeta = workDataItems.find((m) => m.key === "jobCategories")!;
+    expect(jobCategoryMeta.hasLinkedLeaves).toBe(true);
+
+    const lookups = createDefaultBasicDataLookups();
+    expect(lookups.tracks.length).toBeGreaterThanOrEqual(3);
+    expect(lookups.jobLevels[0].linkedLeaves?.length).toBeGreaterThan(0);
+
+    const state = createDefaultBasicDataSetupState("شركة ص");
+    state.basicLookups.tracks.unshift({ id: "trk_custom", nameAr: "مسار دولي", nameEn: "Intl" });
+    saveBasicDataSetupState("tenant_lookups", state);
+
+    const reloaded = loadBasicDataSetupState("tenant_lookups");
+    expect(reloaded.basicLookups.tracks[0].nameAr).toBe("مسار دولي");
+
+    const lookupsPanelSource = readFileSync(
+      resolve(process.cwd(), "src/components/setup/BasicDataLookupsPanel.tsx"),
+      "utf8",
+    );
+    expect(lookupsPanelSource).toContain('data-testid="basic-data-lookups-panel"');
+    expect(lookupsPanelSource).toContain('data-testid="lookup-save-btn"');
+    expect(centerSource).toContain("<BasicDataLookupsPanel");
   });
 });

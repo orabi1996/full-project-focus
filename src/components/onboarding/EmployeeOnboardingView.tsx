@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   Calendar,
   CheckCircle2,
@@ -31,6 +31,7 @@ import {
   rollbackUploadedFile,
 } from "../../lib/storage/storage-service";
 import { supabase } from "../../integrations/supabase/client";
+import { useApp } from "../../lib/context/AppContext";
 
 const MAX_ONBOARDING_DOC_BYTES = 10 * 1024 * 1024; // 10 MB
 const ALLOWED_ONBOARDING_MIMES = new Set(["application/pdf", "image/jpeg", "image/png"]);
@@ -51,7 +52,30 @@ export const EmployeeOnboardingView: React.FC<EmployeeOnboardingViewProps> = ({
   acknowledgements,
   onRefresh,
 }) => {
+  const { company } = useApp();
   const [activeTab, setActiveTab] = useState<"journey" | "docs" | "policies" | "assets">("journey");
+
+  const companyEmailDomain = useMemo(() => {
+    const emailDomain = company?.email?.trim().split("@")[1]?.trim().toLowerCase();
+    if (emailDomain && emailDomain.includes(".")) return emailDomain;
+    const rawWebsite = company?.website?.trim();
+    if (rawWebsite) {
+      try {
+        const normalized = /^https?:\/\//i.test(rawWebsite) ? rawWebsite : `https://${rawWebsite}`;
+        const host = new URL(normalized).hostname.replace(/^www\./i, "").toLowerCase();
+        if (host && host.includes(".")) return host;
+      } catch {
+        const cleaned = rawWebsite
+          .replace(/^https?:\/\//i, "")
+          .replace(/^www\./i, "")
+          .split("/")[0]
+          ?.trim()
+          .toLowerCase();
+        if (cleaned && cleaned.includes(".")) return cleaned;
+      }
+    }
+    return "company.sa";
+  }, [company?.email, company?.website]);
   const [signaturesByPolicy, setSignaturesByPolicy] = useState<Record<string, string>>({});
   const [submittingAck, setSubmittingAck] = useState(false);
 
@@ -668,7 +692,7 @@ export const EmployeeOnboardingView: React.FC<EmployeeOnboardingViewProps> = ({
                 <span className="text-muted-foreground block">البريد الإلكتروني المؤسسي:</span>
                 <span className="font-bold text-foreground font-mono">
                   {onboardingCase.employeeNo
-                    ? `${onboardingCase.employeeNo.toLowerCase()}@madarx.sa`
+                    ? `${onboardingCase.employeeNo.toLowerCase()}@${companyEmailDomain}`
                     : "قيد الإنشاء"}
                 </span>
               </div>

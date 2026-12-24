@@ -255,7 +255,17 @@ export const AssetsDocumentsSetupPanel: React.FC = () => {
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isSubmittingDoc}
+              onClick={() => setIsAddDocOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               disabled={isSubmittingDoc}

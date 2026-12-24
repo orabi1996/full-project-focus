@@ -32,6 +32,7 @@ import {
   FileText,
   Filter,
   Settings,
+  Download,
 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
@@ -84,6 +85,66 @@ import { MentoringModal } from "./MentoringModal";
 import { supabase } from "../../integrations/supabase/client";
 import { useApp } from "../../lib/context/AppContext";
 import { canManageModule, canManageTalent } from "../../lib/auth/permissions";
+import { exportToCSV } from "../../lib/utils/export-helpers";
+
+const SUCCESSION_CANDIDATE_STATUS_LABELS: Record<string, string> = {
+  nominated: "مرشّح",
+  approved: "معتمد",
+  in_development: "قيد التطوير",
+  promoted: "تمت الترقية",
+  withdrawn: "منسحب",
+};
+
+const INTERNAL_APPLICATION_STATUS_LABELS: Record<string, string> = {
+  submitted: "تم التقديم",
+  screening: "قيد الفرز",
+  shortlisted: "القائمة المختصرة",
+  interviewing: "قيد المقابلة",
+  selected: "تم الاختيار",
+  rejected: "مرفوض",
+  withdrawn: "منسحب",
+};
+
+const VACANCY_RISK_LABELS: Record<string, string> = {
+  low: "منخفض",
+  medium: "متوسط",
+  high: "مرتفع",
+  critical: "حرج",
+};
+
+const TALENT_POOL_TYPE_LABELS: Record<string, string> = {
+  leadership: "قيادي",
+  technical: "تقني",
+  high_potential: "إمكانات عالية",
+  future_managers: "مديرو المستقبل",
+  critical_operations: "عمليات حرجة",
+};
+
+const INTERNAL_OPPORTUNITY_STATUS_LABELS: Record<string, string> = {
+  draft: "مسودة",
+  open: "متاحة للتقديم",
+  closed: "مغلقة",
+  filled: "تم شغلها",
+  cancelled: "ملغاة",
+};
+
+const RATING_LEVEL_LABELS: Record<string, string> = {
+  low: "منخفض",
+  medium: "متوسط",
+  high: "مرتفع",
+};
+
+const ASSESSMENT_STATUS_LABELS: Record<string, string> = {
+  draft: "مسودة",
+  submitted: "مقترح",
+  calibrated: "معاير",
+  finalized: "معتمد نهائياً",
+};
+
+function sanitizeCsvText(val: unknown): string {
+  const s = val === null || val === undefined ? "" : String(val);
+  return /^[=+\-@\t\r]/.test(s.trimStart()) ? `'${s}` : s;
+}
 
 interface TalentViewProps {
   companyId?: string;
@@ -356,6 +417,70 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
     }
   };
 
+  // Export Talent Assessments (9-Box) & Succession Readiness to UTF-8 BOM CSV
+  const handleExportTalentCsv = () => {
+    const rows: Array<Record<string, string | number>> = [];
+
+    assessments.forEach((ass) => {
+      const cellCode = ass.calibratedNineBoxCell || ass.nineBoxCell;
+      const cellInfo = getNineBoxCellInfo(cellCode);
+      const perf = ass.calibratedPerformanceRating || ass.performanceRating;
+      const pot = ass.calibratedPotentialRating || ass.potentialRating;
+      rows.push({
+        "نوع السجل": "تقييم المواهب (9-Box)",
+        "الموظف": sanitizeCsvText(ass.employeeName || "—"),
+        "الرقم الوظيفي": sanitizeCsvText(ass.employeeNo || "—"),
+        "الدورة / المنصب الحرج": sanitizeCsvText(ass.cycleTitleAr || "دورة المراجعة الحالية"),
+        "تصنيف 9-Box / الجاهزية": sanitizeCsvText(`${cellCode} - ${cellInfo.titleAr}`),
+        "الأداء": RATING_LEVEL_LABELS[perf] ?? perf,
+        "الإمكانيات": RATING_LEVEL_LABELS[pot] ?? pot,
+        "خطر الاستقالة / الطوارئ": VACANCY_RISK_LABELS[ass.retentionRisk] ?? ass.retentionRisk,
+        "الحالة": ASSESSMENT_STATUS_LABELS[ass.status] ?? ass.status,
+      });
+    });
+
+    successionPlans.forEach((plan) => {
+      const candidates = plan.candidates || [];
+      if (candidates.length === 0) {
+        rows.push({
+          "نوع السجل": "خطة التعاقب الوظيفي",
+          "الموظف": "بدون خليفة مرشّح",
+          "الرقم الوظيفي": "—",
+          "الدورة / المنصب الحرج": sanitizeCsvText(plan.positionTitleAr || "—"),
+          "تصنيف 9-Box / الجاهزية": "تتطلب ترشيح خليفة",
+          "الأداء": "—",
+          "الإمكانيات": "—",
+          "خطر الاستقالة / الطوارئ": "—",
+          "الحالة": "فجوة تعاقب",
+        });
+      } else {
+        candidates.forEach((cand) => {
+          const tl = formatReadinessTimeline(cand.readinessTimeline);
+          rows.push({
+            "نوع السجل": "خطة التعاقب الوظيفي",
+            "الموظف": sanitizeCsvText(cand.employeeName || "—"),
+            "الرقم الوظيفي": sanitizeCsvText(cand.employeeNo || "—"),
+            "الدورة / المنصب الحرج": sanitizeCsvText(plan.positionTitleAr || "—"),
+            "تصنيف 9-Box / الجاهزية": sanitizeCsvText(`مرتبة #${cand.ranking} - ${tl.ar}`),
+            "الأداء": "—",
+            "الإمكانيات": "—",
+            "خطر الاستقالة / الطوارئ": cand.isEmergencySuccessor ? "خليفة طوارئ" : (VACANCY_RISK_LABELS[cand.retentionRisk] ?? cand.retentionRisk),
+            "الحالة": SUCCESSION_CANDIDATE_STATUS_LABELS[cand.status] ?? cand.status,
+          });
+        });
+      }
+    });
+
+    if (rows.length === 0) {
+      toast.info("لا توجد بيانات تقييمات 9-Box أو خطط تعاقب متاحة للتصدير حالياً");
+      return;
+    }
+
+    const stamp = new Date().toISOString().split("T")[0];
+    exportToCSV(`تقرير_المواهب_والتعاقب_${stamp}`, rows);
+    toast.success(`تم تصدير ${rows.length} سجل من تقييمات المواهب وخطط التعاقب (CSV) بنجاح`);
+  };
+
   return (
     <div className="w-full min-w-0 space-y-6" dir="rtl">
       {/* Header Banner */}
@@ -382,70 +507,82 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
         </div>
 
         {/* Global Quick Action Buttons */}
-        {canManage && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => navigate({ to: "/setup?tab=performance_talent_setup" as any })}
-              className="gap-1.5 text-xs font-bold"
-            >
-              <Settings className="h-4 w-4 text-primary" />
-              تهيئة المسارات وأطر الكفاءات
-            </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={handleExportTalentCsv}
+            className="gap-1.5 text-xs font-bold"
+          >
+            <Download className="h-4 w-4 text-emerald-600" />
+            تصدير Excel/CSV
+          </Button>
 
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setIsPathModalOpen(true)}
-              className="gap-1.5 text-xs"
-            >
-              <GitFork className="h-4 w-4" />
-              تصميم مسار
-            </Button>
+          {canManage && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => navigate({ to: "/setup?tab=performance_talent_setup" as any })}
+                className="gap-1.5 text-xs font-bold"
+              >
+                <Settings className="h-4 w-4 text-primary" />
+                تهيئة المسارات وأطر الكفاءات
+              </Button>
 
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                if (currentEmployeeId) {
-                  setAssessmentModalConfig({
-                    employeeId: currentEmployeeId,
-                    employeeName: currentEmployeeName,
-                    isCalibration: true,
-                  });
-                  setIsAssessmentModalOpen(true);
-                } else {
-                  setActiveTab("nine_box");
-                  toast.info("يرجى اختيار موظف من مصفوفة 9-Box للمعايرة");
-                }
-              }}
-              className="gap-1.5 text-xs"
-            >
-              <Grid className="h-4 w-4" />
-              معايرة 9-Box
-            </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setIsPathModalOpen(true)}
+                className="gap-1.5 text-xs"
+              >
+                <GitFork className="h-4 w-4" />
+                تصميم مسار
+              </Button>
 
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setIsPoolModalOpen(true)}
-              className="gap-1.5 text-xs"
-            >
-              <Layers className="h-4 w-4" />
-              مجمع مواهب
-            </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  if (currentEmployeeId) {
+                    setAssessmentModalConfig({
+                      employeeId: currentEmployeeId,
+                      employeeName: currentEmployeeName,
+                      isCalibration: true,
+                    });
+                    setIsAssessmentModalOpen(true);
+                  } else {
+                    setActiveTab("nine_box");
+                    toast.info("يرجى اختيار موظف من مصفوفة 9-Box للمعايرة");
+                  }
+                }}
+                className="gap-1.5 text-xs"
+              >
+                <Grid className="h-4 w-4" />
+                معايرة 9-Box
+              </Button>
 
-            <Button
-              size="sm"
-              onClick={() => setIsOppModalOpen(true)}
-              className="gap-1.5 text-xs shadow-xs"
-            >
-              <Plus className="h-4 w-4" />
-              نشر فرصة داخلية
-            </Button>
-          </div>
-        )}
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setIsPoolModalOpen(true)}
+                className="gap-1.5 text-xs"
+              >
+                <Layers className="h-4 w-4" />
+                مجمع مواهب
+              </Button>
+
+              <Button
+                size="sm"
+                onClick={() => setIsOppModalOpen(true)}
+                className="gap-1.5 text-xs shadow-xs"
+              >
+                <Plus className="h-4 w-4" />
+                نشر فرصة داخلية
+              </Button>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Main Tabs Navigation */}
@@ -609,7 +746,7 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
                               : "bg-amber-500/10 text-amber-600 border-amber-300"
                           }
                         >
-                          خطر الشغور: {cr.vacancyRisk}
+                          خطر الشغور: {VACANCY_RISK_LABELS[cr.vacancyRisk] ?? cr.vacancyRisk}
                         </Badge>
                         {canManage && (
                           <Button
@@ -677,7 +814,8 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
           </div>
 
           <div className="border rounded-lg overflow-hidden bg-card">
-            <table className="w-full text-xs text-right">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-right">
               <thead className="bg-muted/50 border-b font-bold text-muted-foreground">
                 <tr>
                   <th className="p-3">الموظف</th>
@@ -730,6 +868,7 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
                   ))}
               </tbody>
             </table>
+            </div>
           </div>
 
           {/* Readiness Result Drawer / Modal Preview */}
@@ -1113,7 +1252,7 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
                 <CardContent className="p-4 pt-0 space-y-3">
                   <p className="text-xs text-muted-foreground">{pool.descriptionAr || "لا توجد تفاصيل إضافية"}</p>
                   <div className="flex items-center justify-between pt-2 border-t text-[11px] text-muted-foreground">
-                    <span>النوع: {pool.poolType}</span>
+                    <span>النوع: {TALENT_POOL_TYPE_LABELS[pool.poolType] ?? pool.poolType}</span>
                     {pool.isConfidential && (
                       <Badge variant="outline" className="text-[9px] text-amber-600 border-amber-300">
                         مجمع سري
@@ -1177,7 +1316,8 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
                 <CardContent className="p-4 pt-0">
                   {/* Succession Candidates Table */}
                   <div className="border rounded-md overflow-hidden bg-background">
-                    <table className="w-full text-xs text-right">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs text-right">
                       <thead className="bg-muted/40 border-b font-bold text-muted-foreground">
                         <tr>
                           <th className="p-2.5">المرتبة</th>
@@ -1205,7 +1345,9 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
                                     {tl.ar}
                                   </Badge>
                                 </td>
-                                <td className="p-2.5 text-muted-foreground">{cand.status}</td>
+                                <td className="p-2.5 text-muted-foreground">
+                                  {SUCCESSION_CANDIDATE_STATUS_LABELS[cand.status] ?? cand.status}
+                                </td>
                                 <td className="p-2.5">
                                   {cand.isEmergencySuccessor && (
                                     <Badge variant="outline" className="text-[9px] bg-rose-500/10 text-rose-600 border-rose-300">
@@ -1225,6 +1367,7 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
                         )}
                       </tbody>
                     </table>
+                    </div>
                   </div>
                 </CardContent>
               </Card>
@@ -1263,7 +1406,7 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
                       </CardDescription>
                     </div>
                     <Badge variant={opp.status === "open" ? "default" : "secondary"} className="text-[10px]">
-                      {opp.status === "open" ? "متاحة للتقديم" : opp.status}
+                      {INTERNAL_OPPORTUNITY_STATUS_LABELS[opp.status] ?? opp.status}
                     </Badge>
                   </div>
                 </CardHeader>
@@ -1298,7 +1441,8 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
           <div className="mt-6 space-y-2">
             <h4 className="text-xs font-bold text-muted-foreground">طلبات التقديم الداخلي الواردة</h4>
             <div className="border rounded-lg overflow-hidden bg-card">
-              <table className="w-full text-xs text-right">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-right">
                 <thead className="bg-muted/50 border-b font-bold text-muted-foreground">
                   <tr>
                     <th className="p-3">الموظف المتقدم</th>
@@ -1324,7 +1468,9 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
                             {app.matchScore}%
                           </Badge>
                         </td>
-                        <td className="p-3 text-muted-foreground">{app.status}</td>
+                        <td className="p-3 text-muted-foreground">
+                          {INTERNAL_APPLICATION_STATUS_LABELS[app.status] ?? app.status}
+                        </td>
                         <td className="p-3 text-center">
                           {app.status !== "selected" ? (
                             canManage ? (
@@ -1356,6 +1502,7 @@ export const TalentView: React.FC<TalentViewProps> = ({ companyId: propCompanyId
                   )}
                 </tbody>
               </table>
+              </div>
             </div>
           </div>
         </TabsContent>

@@ -86,8 +86,8 @@ export const ProbationDecisionModal: React.FC<ProbationDecisionModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-      <div className="relative w-full max-w-lg rounded-2xl bg-card border border-border p-6 shadow-2xl space-y-6">
+    <div dir="rtl" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+      <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-card border border-border p-6 shadow-2xl space-y-6">
         <div className="flex items-center justify-between border-b border-border pb-4">
           <div>
             <h3 className="text-lg font-bold text-foreground">قرار فترة التجربة النهائي</h3>
@@ -109,7 +109,7 @@ export const ProbationDecisionModal: React.FC<ProbationDecisionModalProps> = ({
             <label className="block text-xs font-semibold text-foreground mb-2">
               نوع القرار الإداري <span className="text-destructive">*</span>
             </label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => setDecision("confirmed")}

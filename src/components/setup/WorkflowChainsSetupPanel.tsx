@@ -430,7 +430,7 @@ export const WorkflowChainsSetupPanel: React.FC = () => {
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div className="space-y-1.5">
                 <label className="font-bold">نوع المعاملة</label>
                 <select
@@ -487,7 +487,7 @@ export const WorkflowChainsSetupPanel: React.FC = () => {
                 </Button>
               </div>
 
-              <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+              <div className="space-y-2 max-h-48 overflow-y-auto pe-1">
                 {chainSteps.map((step, idx) => (
                   <div
                     key={step.sequence}
@@ -538,7 +538,16 @@ export const WorkflowChainsSetupPanel: React.FC = () => {
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setIsNewChainOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9 cursor-pointer"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               onClick={handleCreateNewChain}
@@ -552,7 +561,7 @@ export const WorkflowChainsSetupPanel: React.FC = () => {
 
       {/* MODAL: New Delegation */}
       <Dialog open={isNewDelegationOpen} onOpenChange={setIsNewDelegationOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6" dir="rtl">
+        <DialogContent className="max-w-xl rounded-3xl p-6" dir="rtl">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <ArrowLeftRight className="h-5 w-5 text-emerald-600" />
@@ -582,7 +591,7 @@ export const WorkflowChainsSetupPanel: React.FC = () => {
               </select>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="space-y-1.5">
                 <label className="font-bold">من تاريخ *</label>
                 <input
@@ -629,7 +638,16 @@ export const WorkflowChainsSetupPanel: React.FC = () => {
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setIsNewDelegationOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9 cursor-pointer"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               onClick={handleCreateDelegation}

@@ -247,8 +247,8 @@ export const ManagerOnboardingView: React.FC<ManagerOnboardingViewProps> = ({
 
       {/* Review Submission Modal */}
       {selectedProbCase && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-          <div className="relative w-full max-w-lg rounded-2xl bg-card border border-border p-6 shadow-2xl space-y-5">
+        <div dir="rtl" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+          <div className="relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-card border border-border p-6 shadow-2xl space-y-5">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <div>
                 <h4 className="text-base font-bold text-foreground">
@@ -267,7 +267,7 @@ export const ManagerOnboardingView: React.FC<ManagerOnboardingViewProps> = ({
             </div>
 
             <form onSubmit={handleSubmitReview} className="space-y-4">
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-foreground mb-1">
                     التقييم العام (1-5)
@@ -317,7 +317,7 @@ export const ManagerOnboardingView: React.FC<ManagerOnboardingViewProps> = ({
                 <label className="block text-xs font-semibold text-foreground mb-1.5">
                   توصية المدير المباشر <span className="text-destructive">*</span>
                 </label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => setRecommendation("confirm")}

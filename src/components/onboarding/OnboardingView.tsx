@@ -62,6 +62,40 @@ import { ProbationDecisionModal } from "./ProbationDecisionModal";
 import { EmployeeOnboardingView } from "./EmployeeOnboardingView";
 import { ManagerOnboardingView } from "./ManagerOnboardingView";
 
+const ONBOARDING_STATUS_LABELS_AR: Record<string, string> = {
+  draft: "مسودة",
+  pre_onboarding: "ما قبل المباشرة",
+  in_progress: "قيد التنفيذ",
+  waiting_employee: "بانتظار الموظف",
+  waiting_internal: "بانتظار الجهات الداخلية",
+  ready_to_join: "جاهز للمباشرة",
+  completed: "مكتملة",
+  cancelled: "ملغاة",
+};
+
+const TASK_OWNER_ROLE_LABELS_AR: Record<string, string> = {
+  employee: "الموظف",
+  hr: "الموارد البشرية",
+  manager: "المدير المباشر",
+  it: "تقنية المعلومات",
+  finance: "المالية",
+  payroll: "الرواتب",
+  facilities: "المرافق والخدمات",
+  admin: "الشؤون الإدارية",
+  security: "الأمن والسلامة",
+};
+
+const TASK_CATEGORY_LABELS_AR: Record<string, string> = {
+  document: "الوثائق والمستندات",
+  asset: "العهد والأصول",
+  account: "الحسابات التقنية",
+  policy: "السياسات والإقرارات",
+  orientation: "التوجيه والتعريف",
+  introduction: "التعارف والاندماج",
+  setup: "التجهيز والإعداد",
+  general: "عام",
+};
+
 export const OnboardingView: React.FC = () => {
   const navigate = useNavigate();
   const { company, employees, currentRole } = useApp();
@@ -666,7 +700,7 @@ export const OnboardingView: React.FC = () => {
                         </td>
                         <td className="p-3.5">
                           <span className="px-2 py-0.5 rounded-full bg-muted text-muted-foreground text-[10px] font-bold">
-                            {c.status}
+                            {ONBOARDING_STATUS_LABELS_AR[c.status] || c.status}
                           </span>
                         </td>
                         <td className="p-3.5 text-center">
@@ -956,10 +990,12 @@ export const OnboardingView: React.FC = () => {
                       </td>
                       <td className="p-3.5">
                         <span className="px-2 py-0.5 rounded-full bg-secondary text-secondary-foreground text-[10px] font-bold">
-                          {td.ownerRole}
+                          {TASK_OWNER_ROLE_LABELS_AR[td.ownerRole] || td.ownerRole}
                         </span>
                       </td>
-                      <td className="p-3.5 text-muted-foreground">{td.category}</td>
+                      <td className="p-3.5 text-muted-foreground">
+                        {TASK_CATEGORY_LABELS_AR[td.category] || td.category}
+                      </td>
                       <td className="p-3.5 font-mono font-bold text-foreground">
                         {td.relativeDueDays < 0
                           ? `T${td.relativeDueDays} يوم`
@@ -1005,7 +1041,7 @@ export const OnboardingView: React.FC = () => {
 
       {/* Detail Drawer / Modal for an Onboarding Case */}
       {selectedCaseDetail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
+        <div dir="rtl" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
           <div className="relative w-full max-w-3xl rounded-2xl bg-card border border-border p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-border pb-4">
               <div>
@@ -1065,7 +1101,7 @@ export const OnboardingView: React.FC = () => {
                               {t.titleAr}
                             </span>
                             <span className="block text-[10px] text-muted-foreground">
-                              المسؤول: {t.ownerRole} • الاستحقاق: {t.dueDate}
+                              المسؤول: {TASK_OWNER_ROLE_LABELS_AR[t.ownerRole] || t.ownerRole} • الاستحقاق: {t.dueDate}
                             </span>
                           </div>
                         </div>
@@ -1152,8 +1188,8 @@ export const OnboardingView: React.FC = () => {
 
       {/* Rejection Reason Modal */}
       {canManageOnboarding && rejectingDocId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-card border border-border p-5 space-y-4 shadow-2xl">
+        <div dir="rtl" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-2xl bg-card border border-border p-5 space-y-4 shadow-2xl">
             <h4 className="text-sm font-bold text-foreground">تسجيل سبب رفض الوثيقة</h4>
             <input
               type="text"

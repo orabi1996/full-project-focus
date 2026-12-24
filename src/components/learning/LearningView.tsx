@@ -31,6 +31,8 @@ import {
   Filter,
   Check,
   Settings,
+  Download,
+  Printer,
 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
@@ -79,6 +81,192 @@ import { supabase } from "../../integrations/supabase/client";
 import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
 import { useApp } from "../../lib/context/AppContext";
 import { canManageLearning, canManageModule } from "../../lib/auth/permissions";
+import { exportToCSV } from "../../lib/utils/export-helpers";
+import { renderPrintDocument, buildPrintTitle } from "../../lib/utils/print-window";
+
+const SKILL_CATEGORY_LABELS: Record<string, string> = {
+  technical: "تقني",
+  functional: "تخصصي / وظيفي",
+  behavioral: "سلوكي",
+  leadership: "قيادي",
+  digital: "رقمي",
+  language: "لغوي",
+  safety: "سلامة",
+  compliance: "امتثال",
+  core: "أساسي",
+};
+
+const EMPLOYEE_SKILL_STATUS_LABELS: Record<string, string> = {
+  active: "نشط ومعتمد",
+  pending_verification: "بانتظار الاعتماد",
+  expired: "منتهي الصلاحية",
+  superseded: "مُحدّث",
+};
+
+const SKILL_SOURCE_LABELS: Record<string, string> = {
+  self_assessment: "تقييم ذاتي",
+  manager_assessment: "تقييم المدير",
+  formal_assessment: "تقييم رسمي",
+  training_completion: "إكمال تدريب",
+  certification: "شهادة مهنية",
+  hr_validation: "اعتماد الموارد البشرية",
+};
+
+const ENROLLMENT_SOURCE_LABELS: Record<string, string> = {
+  employee_request: "طلب موظف",
+  manager_nomination: "ترشيح مدير",
+  hr_assignment: "تكليف موارد بشرية",
+  mandatory_assignment: "تدريب إلزامي",
+  development_plan: "خطة تطوير",
+  onboarding: "تهيئة موظف جديد",
+};
+
+const ATTENDANCE_STATUS_LABELS: Record<string, string> = {
+  present: "حاضر",
+  absent: "غائب",
+  late: "متأخر",
+  excused: "غائب بعذر",
+  no_show: "لم يحضر",
+};
+
+const MANDATORY_TARGET_TYPE_LABELS: Record<string, string> = {
+  all_employees: "جميع الموظفين",
+  department: "إدارة محددة",
+  job_position: "منصب وظيفي",
+  new_hires: "الموظفون الجدد",
+  role: "دور وظيفي",
+  grade: "درجة وظيفية",
+};
+
+const CERTIFICATE_PRINT_CSS = `
+  @page { size: A4 landscape; margin: 12mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Tajawal", "Cairo", "Segoe UI", Tahoma, Arial, sans-serif;
+    direction: rtl;
+    margin: 0;
+    padding: 0;
+    background: #ffffff;
+    color: #0f172a;
+  }
+  .cert-sheet {
+    width: 100%;
+    min-height: 182mm;
+    border: 6px double #0f766e;
+    border-radius: 14px;
+    padding: 28px 40px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    position: relative;
+    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  }
+  .cert-header {
+    text-align: center;
+    border-bottom: 1px solid #cbd5e1;
+    padding-bottom: 16px;
+  }
+  .cert-company {
+    font-size: 16px;
+    font-weight: 800;
+    color: #0f766e;
+    margin-bottom: 6px;
+  }
+  .cert-badge {
+    display: inline-block;
+    padding: 4px 16px;
+    border-radius: 999px;
+    background: #ecfdf5;
+    color: #047857;
+    border: 1px solid #a7f3d0;
+    font-size: 12px;
+    font-weight: 700;
+    margin-bottom: 10px;
+  }
+  .cert-title {
+    font-size: 30px;
+    font-weight: 900;
+    color: #0f172a;
+    margin: 4px 0 0;
+  }
+  .cert-body {
+    text-align: center;
+    padding: 22px 16px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 12px;
+  }
+  .cert-intro {
+    font-size: 15px;
+    color: #475569;
+  }
+  .cert-recipient {
+    font-size: 28px;
+    font-weight: 900;
+    color: #0f766e;
+    margin: 4px 0;
+  }
+  .cert-course {
+    font-size: 20px;
+    font-weight: 800;
+    color: #1e293b;
+    padding: 10px 20px;
+    border-radius: 10px;
+    background: #f1f5f9;
+    display: inline-block;
+    margin: 6px auto;
+  }
+  .cert-meta {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 20px;
+    margin-top: 12px;
+    font-size: 13px;
+    color: #334155;
+  }
+  .cert-meta-item {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 6px 14px;
+  }
+  .cert-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    border-top: 1px solid #cbd5e1;
+    padding-top: 18px;
+    margin-top: 16px;
+    font-size: 13px;
+  }
+  .cert-sig {
+    text-align: center;
+    min-width: 180px;
+  }
+  .cert-sig-line {
+    border-top: 1px solid #64748b;
+    margin-top: 34px;
+    padding-top: 6px;
+    font-weight: 700;
+    color: #1e293b;
+  }
+  .cert-ref {
+    text-align: center;
+    font-size: 11px;
+    color: #64748b;
+  }
+  @media print {
+    body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+`;
+
+function sanitizeCsvText(val: unknown): string {
+  const s = val === null || val === undefined ? "" : String(val);
+  return /^[=+\-@\t\r]/.test(s.trimStart()) ? `'${s}` : s;
+}
 
 interface LearningViewProps {
   companyId?: string;
@@ -306,6 +494,205 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
     });
   }, [courses, searchTerm, categoryFilter]);
 
+  // Export Training Enrollments & Certifications to UTF-8 BOM CSV
+  const handleExportLearningCsv = () => {
+    const rows: Array<Record<string, string | number>> = [];
+
+    enrollments.forEach((enr) => {
+      rows.push({
+        "نوع السجل": "تسجيل تدريبي",
+        "الموظف": sanitizeCsvText(enr.employeeName || "—"),
+        "الرقم الوظيفي": sanitizeCsvText(enr.employeeNo || "—"),
+        "الدورة / الشهادة": sanitizeCsvText(enr.courseTitleAr || "—"),
+        "الرمز / الرقم": sanitizeCsvText(enr.sessionCode || "—"),
+        "الجهة / المصدر": ENROLLMENT_SOURCE_LABELS[enr.enrollmentSource] ?? enr.enrollmentSource,
+        "حالة الحضور / الصلاحية": enr.attendanceStatus
+          ? (ATTENDANCE_STATUS_LABELS[enr.attendanceStatus] ?? enr.attendanceStatus)
+          : "قيد الانتظار",
+        "حالة الإكمال / الاعتماد": enr.completionStatus === "completed" ? "مكتمل بنجاح" : "قيد الإنجاز",
+        "الدرجة": enr.score != null ? `${enr.score}%` : "—",
+        "تاريخ الإكمال / الانتهاء": sanitizeCsvText(enr.completionDate || "—"),
+      });
+    });
+
+    employeeCerts.forEach((cert) => {
+      const exp = evaluateCertificationExpiry(cert.expiryDate);
+      const validityLabel =
+        exp.status === "expired"
+          ? "منتهية"
+          : exp.status === "expiring"
+          ? "قاربت على الانتهاء"
+          : "سارية";
+      rows.push({
+        "نوع السجل": "شهادة مهنية",
+        "الموظف": sanitizeCsvText(cert.employeeName || "—"),
+        "الرقم الوظيفي": "—",
+        "الدورة / الشهادة": sanitizeCsvText(cert.certificationNameAr || "—"),
+        "الرمز / الرقم": sanitizeCsvText(cert.certificateNumber || "—"),
+        "الجهة / المصدر": sanitizeCsvText(cert.issuer || "—"),
+        "حالة الحضور / الصلاحية": validityLabel,
+        "حالة الإكمال / الاعتماد": cert.verificationStatus === "verified" ? "معتمدة" : "قيد التدقيق",
+        "الدرجة": "—",
+        "تاريخ الإكمال / الانتهاء": sanitizeCsvText(cert.expiryDate || "دائمة"),
+      });
+    });
+
+    if (rows.length === 0) {
+      toast.info("لا توجد سجلات تدريب أو شهادات مهنية متاحة للتصدير حالياً");
+      return;
+    }
+
+    const stamp = new Date().toISOString().split("T")[0];
+    exportToCSV(`سجل_التدريب_والشهادات_${stamp}`, rows);
+    toast.success(`تم تصدير ${rows.length} سجل من التدريب والشهادات (CSV) بنجاح`);
+  };
+
+  // Isolated A4 Completion Certificate Print using DOM-only renderPrintDocument
+  const handlePrintCertificate = (payload: {
+    employeeName: string;
+    employeeNo?: string;
+    titleAr: string;
+    codeOrNumber?: string;
+    dateLabel: string;
+    dateValue: string;
+    score?: number | null;
+    issuer?: string;
+    kind: "enrollment" | "certification";
+  }) => {
+    const printWindow = window.open("", "_blank", "width=1050,height=780");
+    if (!printWindow) {
+      toast.error("يرجى السماح بالنوافذ المنبثقة لإتمام طباعة شهادة الإتمام");
+      return;
+    }
+
+    try {
+      const sheet = document.createElement("div");
+      sheet.className = "cert-sheet";
+
+      const header = document.createElement("div");
+      header.className = "cert-header";
+
+      const companyEl = document.createElement("div");
+      companyEl.className = "cert-company";
+      companyEl.textContent = company?.legalNameAr || company?.legalNameEn || "منصة الموارد البشرية";
+      header.appendChild(companyEl);
+
+      const badgeEl = document.createElement("div");
+      badgeEl.className = "cert-badge";
+      badgeEl.textContent =
+        payload.kind === "certification" ? "وثيقة اعتماد شهادة مهنية" : "شهادة إتمام برنامج تدريبي";
+      header.appendChild(badgeEl);
+
+      const titleEl = document.createElement("h1");
+      titleEl.className = "cert-title";
+      titleEl.textContent = "شهادة إتمام وإنجاز";
+      header.appendChild(titleEl);
+
+      const body = document.createElement("div");
+      body.className = "cert-body";
+
+      const introEl = document.createElement("div");
+      introEl.className = "cert-intro";
+      introEl.textContent = "تشهد إدارة التعلم والتطوير والموارد البشرية بأن الموظف / الموظفة:";
+      body.appendChild(introEl);
+
+      const recipientEl = document.createElement("div");
+      recipientEl.className = "cert-recipient";
+      recipientEl.textContent = payload.employeeName || "—";
+      body.appendChild(recipientEl);
+
+      const subIntro = document.createElement("div");
+      subIntro.className = "cert-intro";
+      subIntro.textContent =
+        payload.kind === "certification"
+          ? "قد حصل واجتاز بنجاح متطلبات الشهادة المهنية المعتمدة:"
+          : "قد أتمّ بنجاح كافة متطلبات البرنامج التدريبي:";
+      body.appendChild(subIntro);
+
+      const courseEl = document.createElement("div");
+      courseEl.className = "cert-course";
+      courseEl.textContent = payload.titleAr || "—";
+      body.appendChild(courseEl);
+
+      const meta = document.createElement("div");
+      meta.className = "cert-meta";
+
+      const metaPairs: Array<[string, string]> = [
+        [payload.dateLabel, payload.dateValue],
+      ];
+      if (payload.employeeNo) {
+        metaPairs.push(["الرقم الوظيفي", payload.employeeNo]);
+      }
+      if (payload.codeOrNumber) {
+        metaPairs.push([
+          payload.kind === "certification" ? "رقم الشهادة" : "رمز الجلسة",
+          payload.codeOrNumber,
+        ]);
+      }
+      if (payload.score != null) {
+        metaPairs.push(["درجة الإكمال", `${payload.score}%`]);
+      }
+      if (payload.issuer) {
+        metaPairs.push(["الجهة المانحة", payload.issuer]);
+      }
+
+      metaPairs.forEach(([label, value]) => {
+        const item = document.createElement("div");
+        item.className = "cert-meta-item";
+        item.textContent = `${label}: ${value}`;
+        meta.appendChild(item);
+      });
+      body.appendChild(meta);
+
+      const footer = document.createElement("div");
+      footer.className = "cert-footer";
+
+      const sigRight = document.createElement("div");
+      sigRight.className = "cert-sig";
+      const sigRightLine = document.createElement("div");
+      sigRightLine.className = "cert-sig-line";
+      sigRightLine.textContent = "إدارة التعلم والتطوير والموارد البشرية";
+      sigRight.appendChild(sigRightLine);
+
+      const refCenter = document.createElement("div");
+      refCenter.className = "cert-ref";
+      refCenter.textContent = `تاريخ الإصدار: ${new Date().toLocaleDateString("ar-SA")}`;
+
+      const sigLeft = document.createElement("div");
+      sigLeft.className = "cert-sig";
+      const sigLeftLine = document.createElement("div");
+      sigLeftLine.className = "cert-sig-line";
+      sigLeftLine.textContent = "الاعتماد التنفيذي / الختم الرسمي";
+      sigLeft.appendChild(sigLeftLine);
+
+      footer.appendChild(sigRight);
+      footer.appendChild(refCenter);
+      footer.appendChild(sigLeft);
+
+      sheet.appendChild(header);
+      sheet.appendChild(body);
+      sheet.appendChild(footer);
+
+      renderPrintDocument(printWindow.document, {
+        title: buildPrintTitle("شهادة إتمام", payload.titleAr, payload.employeeName),
+        css: CERTIFICATE_PRINT_CSS,
+        body: sheet,
+      });
+
+      printWindow.focus();
+      window.setTimeout(() => {
+        try {
+          printWindow.print();
+        } catch {
+          toast.error("تعذر فتح نافذة الطباعة التلقائية، يمكنك الطباعة مباشرة من النافذة المفتوحة.");
+        }
+      }, 250);
+    } catch {
+      printWindow.close();
+      toast.error("تعذر تجهيز شهادة الإتمام للطباعة.");
+    }
+  };
+
   return (
     <div className="w-full min-w-0 space-y-6" dir="rtl">
       {/* Header Banner */}
@@ -331,39 +718,51 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
           </div>
         </div>
 
-        {canManage && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => navigate({ to: "/setup?tab=learning_er_setup" as any })}
-              className="gap-1.5 text-xs font-bold"
-            >
-              <Settings className="h-4 w-4 text-primary" />
-              تهيئة التدريب الإلزامي ودليل المهارات
-            </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExportLearningCsv}
+            className="gap-1.5 text-xs font-bold"
+          >
+            <Download className="h-4 w-4 text-emerald-600" />
+            تصدير سجل التدريب والشهادات CSV
+          </Button>
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => checkExpiryMutation.mutate()}
-              disabled={checkExpiryMutation.isPending}
-              className="gap-2 text-xs font-bold"
-            >
-              <ShieldCheck className="h-4 w-4 text-emerald-600" />
-              تدقيق صلاحية الشهادات
-            </Button>
+          {canManage && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => navigate({ to: "/setup?tab=learning_er_setup" as any })}
+                className="gap-1.5 text-xs font-bold"
+              >
+                <Settings className="h-4 w-4 text-primary" />
+                تهيئة التدريب الإلزامي ودليل المهارات
+              </Button>
 
-            <Button
-              size="sm"
-              onClick={() => setIsCourseModalOpen(true)}
-              className="gap-2 text-xs font-bold bg-primary text-primary-foreground shadow-xs"
-            >
-              <Plus className="h-4 w-4" />
-              إضافة دورة تدريبية
-            </Button>
-          </div>
-        )}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => checkExpiryMutation.mutate()}
+                disabled={checkExpiryMutation.isPending}
+                className="gap-2 text-xs font-bold"
+              >
+                <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                تدقيق صلاحية الشهادات
+              </Button>
+
+              <Button
+                size="sm"
+                onClick={() => setIsCourseModalOpen(true)}
+                className="gap-2 text-xs font-bold bg-primary text-primary-foreground shadow-xs"
+              >
+                <Plus className="h-4 w-4" />
+                إضافة دورة تدريبية
+              </Button>
+            </>
+          )}
+        </div>
       </div>
       <CentralizedSetupRedirectBanner moduleId="learning" compact />
 
@@ -765,10 +1164,11 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
           </div>
 
           <div className="rounded-xl border bg-card overflow-hidden">
-            <table className="w-full text-xs">
-              <thead className="bg-secondary/40 border-b">
-                <tr>
-                  <th className="p-3 text-right font-bold">رمز الجلسة</th>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-secondary/40 border-b">
+                  <tr>
+                    <th className="p-3 text-right font-bold">رمز الجلسة</th>
                   <th className="p-3 text-right font-bold">الدورة التدريبية</th>
                   <th className="p-3 text-right font-bold">المواعيد</th>
                   <th className="p-3 text-right font-bold">المدرب / القاعة</th>
@@ -835,6 +1235,7 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
                 )}
               </tbody>
             </table>
+            </div>
           </div>
         </TabsContent>
 
@@ -845,11 +1246,12 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
           </div>
 
           <div className="rounded-xl border bg-card overflow-hidden">
-            <table className="w-full text-xs">
-              <thead className="bg-secondary/40 border-b">
-                <tr>
-                  <th className="p-3 text-right font-bold">الموظف</th>
-                  <th className="p-3 text-right font-bold">الجلسة والدورة</th>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-secondary/40 border-b">
+                  <tr>
+                    <th className="p-3 text-right font-bold">الموظف</th>
+                    <th className="p-3 text-right font-bold">الجلسة والدورة</th>
                   <th className="p-3 text-right font-bold">المصدر</th>
                   <th className="p-3 text-center font-bold">حالة الحضور</th>
                   <th className="p-3 text-center font-bold">النتيجة والإكمال</th>
@@ -875,14 +1277,16 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
                         <div className="text-[10px] font-mono text-muted-foreground">{enr.sessionCode}</div>
                       </td>
                       <td className="p-3 text-muted-foreground">
-                        {enr.enrollmentSource}
+                        {ENROLLMENT_SOURCE_LABELS[enr.enrollmentSource] ?? enr.enrollmentSource}
                       </td>
                       <td className="p-3 text-center">
                         <Badge
                           variant={enr.attendanceStatus === "present" ? "default" : "outline"}
                           className="text-[10px]"
                         >
-                          {enr.attendanceStatus || "قيد الانتظار"}
+                          {enr.attendanceStatus
+                            ? (ATTENDANCE_STATUS_LABELS[enr.attendanceStatus] ?? enr.attendanceStatus)
+                            : "قيد الانتظار"}
                         </Badge>
                       </td>
                       <td className="p-3 text-center">
@@ -901,63 +1305,92 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
                         </div>
                       </td>
                       <td className="p-3 text-center">
-                        {canManage ? (
-                          <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                            <Input
-                              type="number"
-                              min={0}
-                              max={100}
-                              step="0.5"
-                              aria-label={`درجة الإكمال للموظف ${enr.employeeName || ""}`}
-                              placeholder="الدرجة %"
-                              value={
-                                completionScores[enr.id] ??
-                                (enr.score != null ? String(enr.score) : "")
-                              }
-                              onChange={(e) =>
-                                setCompletionScores((prev) => ({
-                                  ...prev,
-                                  [enr.id]: e.target.value,
-                                }))
-                              }
-                              className="h-7 w-20 text-[11px] font-mono text-center px-1.5"
-                            />
+                        <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                          {(enr.completionStatus === "completed" || enr.status === "completed") && (
                             <Button
                               size="sm"
                               variant="outline"
-                              className="h-7 text-[10px] gap-1 text-emerald-600 hover:text-emerald-700"
-                              onClick={() => handleMarkCompleted(enr)}
-                              disabled={updateAttendanceMutation.isPending}
-                            >
-                              <Check className="h-3 w-3" />
-                              حضر واكتمل
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-7 text-[10px] gap-1 text-rose-600 hover:text-rose-700"
+                              className="h-7 text-[10px] gap-1 text-primary border-primary/30 hover:bg-primary/10"
                               onClick={() =>
-                                updateAttendanceMutation.mutate({
-                                  enrollmentId: enr.id,
-                                  attendanceStatus: "absent",
-                                  completionStatus: "failed",
+                                handlePrintCertificate({
+                                  employeeName: enr.employeeName || "—",
+                                  employeeNo: enr.employeeNo,
+                                  titleAr: enr.courseTitleAr || "برنامج تدريبي",
+                                  codeOrNumber: enr.sessionCode,
+                                  dateLabel: "تاريخ الإكمال",
+                                  dateValue: enr.completionDate
+                                    ? new Date(enr.completionDate).toLocaleDateString("ar-SA")
+                                    : new Date().toLocaleDateString("ar-SA"),
+                                  score: enr.score,
+                                  kind: "enrollment",
                                 })
                               }
-                              disabled={updateAttendanceMutation.isPending}
                             >
-                              <XCircle className="h-3 w-3" />
-                              غياب
+                              <Printer className="h-3 w-3" />
+                              طباعة شهادة إتمام
                             </Button>
-                          </div>
-                        ) : (
-                          <span className="text-[11px] text-muted-foreground">للعرض فقط</span>
-                        )}
+                          )}
+                          {canManage ? (
+                            <>
+                              <Input
+                                type="number"
+                                min={0}
+                                max={100}
+                                step="0.5"
+                                aria-label={`درجة الإكمال للموظف ${enr.employeeName || ""}`}
+                                placeholder="الدرجة %"
+                                value={
+                                  completionScores[enr.id] ??
+                                  (enr.score != null ? String(enr.score) : "")
+                                }
+                                onChange={(e) =>
+                                  setCompletionScores((prev) => ({
+                                    ...prev,
+                                    [enr.id]: e.target.value,
+                                  }))
+                                }
+                                className="h-7 w-20 text-[11px] font-mono text-center px-1.5"
+                              />
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 text-[10px] gap-1 text-emerald-600 hover:text-emerald-700"
+                                onClick={() => handleMarkCompleted(enr)}
+                                disabled={updateAttendanceMutation.isPending}
+                              >
+                                <Check className="h-3 w-3" />
+                                حضر واكتمل
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 text-[10px] gap-1 text-rose-600 hover:text-rose-700"
+                                onClick={() =>
+                                  updateAttendanceMutation.mutate({
+                                    enrollmentId: enr.id,
+                                    attendanceStatus: "absent",
+                                    completionStatus: "failed",
+                                  })
+                                }
+                                disabled={updateAttendanceMutation.isPending}
+                              >
+                                <XCircle className="h-3 w-3" />
+                                غياب
+                              </Button>
+                            </>
+                          ) : (
+                            !(enr.completionStatus === "completed" || enr.status === "completed") && (
+                              <span className="text-[11px] text-muted-foreground">للعرض فقط</span>
+                            )
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))
                 )}
               </tbody>
             </table>
+            </div>
           </div>
         </TabsContent>
 
@@ -986,7 +1419,7 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
                       {skill.code}
                     </span>
                     <Badge variant="outline" className="text-[10px]">
-                      {skill.category}
+                      {SKILL_CATEGORY_LABELS[skill.category] ?? skill.category}
                     </Badge>
                   </div>
                   <CardTitle className="text-base font-bold mt-1">
@@ -1016,11 +1449,12 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
           </div>
 
           <div className="rounded-xl border bg-card overflow-hidden">
-            <table className="w-full text-xs">
-              <thead className="bg-secondary/40 border-b">
-                <tr>
-                  <th className="p-3 text-right font-bold">الموظف</th>
-                  <th className="p-3 text-right font-bold">المهارة</th>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-secondary/40 border-b">
+                  <tr>
+                    <th className="p-3 text-right font-bold">الموظف</th>
+                    <th className="p-3 text-right font-bold">المهارة</th>
                   <th className="p-3 text-center font-bold">المستوى الذاتي</th>
                   <th className="p-3 text-center font-bold">المستوى المعتمد</th>
                   <th className="p-3 text-right font-bold">المصدر</th>
@@ -1051,11 +1485,11 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
                         L{es.currentProficiency}
                       </td>
                       <td className="p-3 text-muted-foreground">
-                        {es.source}
+                        {SKILL_SOURCE_LABELS[es.source] ?? es.source}
                       </td>
                       <td className="p-3 text-center">
                         <Badge variant="outline" className="text-[10px]">
-                          {es.status}
+                          {EMPLOYEE_SKILL_STATUS_LABELS[es.status] ?? es.status}
                         </Badge>
                       </td>
                     </tr>
@@ -1063,6 +1497,7 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
                 )}
               </tbody>
             </table>
+            </div>
           </div>
         </TabsContent>
 
@@ -1088,11 +1523,12 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
           </div>
 
           <div className="rounded-xl border bg-card overflow-hidden">
-            <table className="w-full text-xs">
-              <thead className="bg-secondary/40 border-b">
-                <tr>
-                  <th className="p-3 text-right font-bold">الموظف</th>
-                  <th className="p-3 text-right font-bold">الشهادة المهنية</th>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-secondary/40 border-b">
+                  <tr>
+                    <th className="p-3 text-right font-bold">الموظف</th>
+                    <th className="p-3 text-right font-bold">الشهادة المهنية</th>
                   <th className="p-3 text-right font-bold">رقم الشهادة / الجهة</th>
                   <th className="p-3 text-right font-bold">تاريخ الانتهاء</th>
                   <th className="p-3 text-center font-bold">حالة الصلاحية</th>
@@ -1152,21 +1588,48 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
                           </Badge>
                         </td>
                         <td className="p-3 text-center">
-                          {canManage ? (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => {
-                                setSelectedCert(cert);
-                                setIsVerifyModalOpen(true);
-                              }}
-                              className="text-xs font-bold text-primary"
-                            >
-                              تدقيق
-                            </Button>
-                          ) : (
-                            <span className="text-[11px] text-muted-foreground">—</span>
-                          )}
+                          <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                            {(cert.verificationStatus === "verified" || cert.status === "valid") && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  handlePrintCertificate({
+                                    employeeName: cert.employeeName || "—",
+                                    titleAr: cert.certificationNameAr || "شهادة مهنية",
+                                    codeOrNumber: cert.certificateNumber,
+                                    dateLabel: "تاريخ الإصدار / الانتهاء",
+                                    dateValue: cert.expiryDate
+                                      ? `${cert.issueDate || "—"} حتى ${cert.expiryDate}`
+                                      : cert.issueDate || "دائمة",
+                                    issuer: cert.issuer,
+                                    kind: "certification",
+                                  })
+                                }
+                                className="h-7 text-[10px] gap-1 text-primary border-primary/30 hover:bg-primary/10"
+                              >
+                                <Printer className="h-3 w-3" />
+                                طباعة شهادة إتمام
+                              </Button>
+                            )}
+                            {canManage ? (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => {
+                                  setSelectedCert(cert);
+                                  setIsVerifyModalOpen(true);
+                                }}
+                                className="text-xs font-bold text-primary"
+                              >
+                                تدقيق
+                              </Button>
+                            ) : (
+                              !(cert.verificationStatus === "verified" || cert.status === "valid") && (
+                                <span className="text-[11px] text-muted-foreground">—</span>
+                              )
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -1174,6 +1637,7 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
                 )}
               </tbody>
             </table>
+            </div>
           </div>
         </TabsContent>
 
@@ -1204,7 +1668,9 @@ export const LearningView: React.FC<LearningViewProps> = ({ companyId: propCompa
                   <div className="grid grid-cols-2 gap-2 text-muted-foreground">
                     <div>
                       <span className="block text-[10px] font-bold">الفئة المستهدفة:</span>
-                      <span className="font-bold text-foreground">{rule.targetType}</span>
+                      <span className="font-bold text-foreground">
+                        {MANDATORY_TARGET_TYPE_LABELS[rule.targetType] ?? rule.targetType}
+                      </span>
                     </div>
                     <div>
                       <span className="block text-[10px] font-bold">مهلة الإكمال:</span>

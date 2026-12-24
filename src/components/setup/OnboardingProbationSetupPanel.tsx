@@ -24,6 +24,29 @@ import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { toast } from "sonner";
 
+const TASK_OWNER_ROLE_LABELS_AR: Record<string, string> = {
+  employee: "الموظف",
+  hr: "الموارد البشرية",
+  manager: "المدير المباشر",
+  it: "تقنية المعلومات",
+  finance: "المالية",
+  payroll: "الرواتب",
+  facilities: "المرافق والخدمات",
+  admin: "الشؤون الإدارية",
+  security: "الأمن والسلامة",
+};
+
+const TASK_CATEGORY_LABELS_AR: Record<string, string> = {
+  document: "الوثائق والمستندات",
+  asset: "العهد والأصول",
+  account: "الحسابات التقنية",
+  policy: "السياسات والإقرارات",
+  orientation: "التوجيه والتعريف",
+  introduction: "التعارف والاندماج",
+  setup: "التجهيز والإعداد",
+  general: "عام",
+};
+
 export const OnboardingProbationSetupPanel: React.FC = () => {
   const { company, employees } = useApp();
   const navigate = useNavigate();
@@ -222,10 +245,12 @@ export const OnboardingProbationSetupPanel: React.FC = () => {
                   </td>
                   <td className="py-3 px-4">
                     <Badge variant="outline" className="text-[10px] rounded-full font-bold">
-                      {td.ownerRole}
+                      {TASK_OWNER_ROLE_LABELS_AR[td.ownerRole] || td.ownerRole}
                     </Badge>
                   </td>
-                  <td className="py-3 px-4 text-muted-foreground">{td.category}</td>
+                  <td className="py-3 px-4 text-muted-foreground">
+                    {TASK_CATEGORY_LABELS_AR[td.category] || td.category}
+                  </td>
                   <td className="py-3 px-4 text-center font-mono font-bold text-foreground">
                     {td.relativeDueDays < 0
                       ? `T${td.relativeDueDays} يوم`

@@ -32,6 +32,7 @@ import {
   FileText,
   Building,
   Settings,
+  Download,
 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
@@ -42,6 +43,12 @@ import { Card, CardHeader, CardTitle, CardContent, CardDescription } from "../ui
 import { supabase } from "../../integrations/supabase/client";
 import { useApp } from "../../lib/context/AppContext";
 import { canManageModule } from "../../lib/auth/permissions";
+import { exportToCSV } from "../../lib/utils/export-helpers";
+
+function sanitizeCsvText(val: unknown): string {
+  const s = val === null || val === undefined ? "" : String(val);
+  return /^[=+\-@\t\r]/.test(s.trimStart()) ? `'${s}` : s;
+}
 import { engagementQueryKeys } from "../../lib/query/engagement-query-keys";
 import {
   fetchEngagementKpis,
@@ -230,6 +237,71 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
     }
   };
 
+  // Export Surveys, eNPS & Recognitions Summary to UTF-8 BOM CSV
+  const handleExportEngagementCsv = () => {
+    const rows: Array<Record<string, string | number>> = [];
+
+    surveys.forEach((s) => {
+      const snap = s.snapshot;
+      const enpsVal = snap?.enpsScore != null
+        ? (snap.enpsScore > 0 ? `+${snap.enpsScore}` : String(snap.enpsScore))
+        : "0";
+      rows.push({
+        "القسم / نوع التقرير": "نتائج الاستبيان وeNPS",
+        "الرمز": sanitizeCsvText(s.code),
+        "العنوان / الإدارة / المستلم": sanitizeCsvText(s.titleAr),
+        "التصنيف / النوع": formatSurveyType(s.surveyType).labelAr,
+        "الحالة / السرية": `${formatSurveyStatus(s.status).labelAr} (${s.anonymityMode === "anonymous" ? "سري" : "معلن"})`,
+        "المكتمل / المؤهل": `${snap?.completedCount ?? 0} / ${snap?.eligibleCount ?? 0}`,
+        "نسبة المشاركة (%)": `${snap?.participationRate ?? 0}%`,
+        "معدل الارتباط (%)": `${snap?.overallEngagementScore ?? 0}%`,
+        "مؤشر الولاء (eNPS)": sanitizeCsvText(enpsVal),
+        "تفاصيل إضافية": `مروجون: ${snap?.promotersCount ?? 0} | محايدون: ${snap?.passivesCount ?? 0} | منتقدون: ${snap?.detractorsCount ?? 0}`,
+      });
+    });
+
+    if (activeSurveyForAnalytics?.snapshot?.departmentScores?.length) {
+      activeSurveyForAnalytics.snapshot.departmentScores.forEach((ds) => {
+        rows.push({
+          "القسم / نوع التقرير": "تحليل الإدارات (الاستبيان المختار)",
+          "الرمز": sanitizeCsvText(activeSurveyForAnalytics.code),
+          "العنوان / الإدارة / المستلم": sanitizeCsvText(ds.department_name),
+          "التصنيف / النوع": "تحليل إداري",
+          "الحالة / السرية": ds.suppressed ? "محجوب لحماية السرية (< 5)" : "مستوفي لحد السرية",
+          "المكتمل / المؤهل": String(ds.response_count),
+          "نسبة المشاركة (%)": "—",
+          "معدل الارتباط (%)": ds.suppressed ? "[تم الحجب للخصوصية]" : `${ds.score ?? 0}%`,
+          "مؤشر الولاء (eNPS)": "—",
+          "تفاصيل إضافية": sanitizeCsvText(activeSurveyForAnalytics.titleAr),
+        });
+      });
+    }
+
+    recognitions.forEach((r) => {
+      rows.push({
+        "القسم / نوع التقرير": "ملخص التقدير والشارات",
+        "الرمز": sanitizeCsvText(r.id.slice(0, 8)),
+        "العنوان / الإدارة / المستلم": sanitizeCsvText(r.recipientNameAr || "زميل"),
+        "التصنيف / النوع": sanitizeCsvText(r.badgeNameAr || r.categoryNameAr || "شكر وتقدير"),
+        "الحالة / السرية": "تقدير معلن",
+        "المكتمل / المؤهل": "1",
+        "نسبة المشاركة (%)": "—",
+        "معدل الارتباط (%)": "—",
+        "مؤشر الولاء (eNPS)": "—",
+        "تفاصيل إضافية": sanitizeCsvText(`المرسل: ${r.senderNameAr || "زميل"} | التاريخ: ${new Date(r.createdAt).toLocaleDateString("ar-SA")}`),
+      });
+    });
+
+    if (rows.length === 0) {
+      toast.info("لا توجد بيانات استبيانات أو تقدير متاحة للتصدير حالياً");
+      return;
+    }
+
+    const stamp = new Date().toISOString().split("T")[0];
+    exportToCSV(`نتائج_الاستبيانات_و_eNPS_${stamp}`, rows);
+    toast.success(`تم تصدير ${rows.length} سجل من الاستبيانات ومؤشر eNPS والتقدير (CSV) بنجاح`);
+  };
+
   return (
     <div className="space-y-6 p-4 md:p-6" dir="rtl">
       {/* 1. Header & Actions Bar */}
@@ -256,6 +328,15 @@ export const EngagementView: React.FC<EngagementViewProps> = ({ companyId: propC
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            onClick={handleExportEngagementCsv}
+            variant="outline"
+            className="gap-2 text-xs font-bold"
+          >
+            <Download className="h-4 w-4 text-emerald-600" />
+            <span>تصدير نتائج الاستبيانات وeNPS (CSV)</span>
+          </Button>
+
           {canManage && (
             <Button
               onClick={() => navigate({ to: "/setup?tab=engagement_setup" as any })}

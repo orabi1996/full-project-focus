@@ -214,7 +214,7 @@ export const ExpensesPolicySetupPanel: React.FC = () => {
 
       {/* Add Category Modal */}
       <Dialog open={isAddCatModalOpen} onOpenChange={setIsAddCatModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6" dir="rtl">
+        <DialogContent className="max-w-xl rounded-3xl p-6" dir="rtl">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <Settings className="h-5 w-5 text-primary" />
@@ -248,7 +248,7 @@ export const ExpensesPolicySetupPanel: React.FC = () => {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="space-y-1.5">
                 <label className="font-bold">سقف التحذير (ر.س)</label>
                 <input
@@ -294,7 +294,17 @@ export const ExpensesPolicySetupPanel: React.FC = () => {
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isAddingCategory}
+              onClick={() => setIsAddCatModalOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               disabled={isAddingCategory}

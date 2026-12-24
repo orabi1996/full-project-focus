@@ -80,6 +80,26 @@ import {
 } from "../../lib/domains/integrations";
 import { SaudiGovLaunchReadinessPanel } from "./SaudiGovLaunchReadinessPanel";
 
+const INTEGRATION_CATEGORY_LABELS_AR: Record<string, string> = {
+  employees: "الموظفون",
+  attendance: "الحضور والانصراف",
+  leaves: "الإجازات",
+  payroll: "الرواتب والمستحقات",
+  expenses: "النفقات والمصروفات",
+  organization: "الهيكل التنظيمي",
+  integrations: "التكاملات",
+  webhooks: "الـ Webhooks",
+  system: "النظام والمراقبة",
+  recruitment: "التوظيف",
+  onboarding: "التهيئة والمباشرة",
+  performance: "الأداء",
+};
+
+const formatIntegrationCategoryAr = (category?: string): string => {
+  if (!category) return "عام";
+  return INTEGRATION_CATEGORY_LABELS_AR[category.toLowerCase()] || category;
+};
+
 export const IntegrationsView: React.FC = () => {
   const { accountingJournals, currentRole, language, t } = useApp();
   const canManage = canManageModule(currentRole, "integrations");
@@ -999,13 +1019,13 @@ export const IntegrationsView: React.FC = () => {
                 <p className="text-xs text-muted-foreground">الأحداث المتاحة للبث اللحظي</p>
               </div>
 
-              <div className="space-y-3 overflow-y-auto max-h-[460px] pr-1">
+              <div className="space-y-3 overflow-y-auto max-h-[460px] pe-1">
                 {WEBHOOK_EVENT_CATALOG.map((evt) => (
                   <div key={evt.code} className="p-3 rounded-2xl bg-muted/20 border border-border/60 space-y-1">
                     <div className="flex items-center justify-between">
                       <span className="font-black text-xs text-foreground">{evt.nameAr}</span>
-                      <Badge variant="outline" className="font-mono text-[9px] rounded-full border-border">
-                        {evt.category}
+                      <Badge variant="outline" className="text-[9px] rounded-full border-border">
+                        {formatIntegrationCategoryAr(evt.category)}
                       </Badge>
                     </div>
                     <code className="text-[10px] text-primary font-mono block font-bold">{evt.code}</code>
@@ -1089,13 +1109,13 @@ export const IntegrationsView: React.FC = () => {
                 <p className="text-xs text-muted-foreground">صلاحيات الوصول حسب مبدأ الامتياز الأقل (Least Privilege)</p>
               </div>
 
-              <div className="space-y-3 overflow-y-auto max-h-[460px] pr-1">
+              <div className="space-y-3 overflow-y-auto max-h-[460px] pe-1">
                 {API_SCOPES_CATALOG.map((sc) => (
                   <div key={sc.scope} className="p-3 rounded-2xl bg-muted/20 border border-border/60 space-y-1">
                     <div className="flex items-center justify-between">
                       <span className="font-black text-xs text-foreground">{sc.nameAr}</span>
                       <Badge variant="outline" className="text-[9px] rounded-full border-border">
-                        {sc.category}
+                        {formatIntegrationCategoryAr(sc.category)}
                       </Badge>
                     </div>
                     <code className="text-[10px] text-primary font-mono block font-bold">{sc.scope}</code>
@@ -1350,7 +1370,16 @@ export const IntegrationsView: React.FC = () => {
             )}
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setIsTestModalOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               onClick={handleExecuteTest}
@@ -1367,7 +1396,7 @@ export const IntegrationsView: React.FC = () => {
       {/* MODAL 2: CONFIGURE CONNECTOR */}
       {/* =================================================================== */}
       <Dialog open={isConfigureModalOpen} onOpenChange={setIsConfigureModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
+        <DialogContent className="max-w-xl rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <Sliders className="h-5 w-5 text-primary" />
@@ -1459,7 +1488,16 @@ export const IntegrationsView: React.FC = () => {
             </label>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setIsConfigureModalOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               data-testid="save-connector-config-btn"
@@ -1587,16 +1625,27 @@ export const IntegrationsView: React.FC = () => {
             </div>
           )}
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2">
             {!generatedSecretResult ? (
-              <Button
-                size="sm"
-                onClick={handleCreateClient}
-                disabled={createApiClientMutation.isPending}
-                className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-5 h-9"
-              >
-                توليد المفتاح واعتماد الصلاحيات
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setIsNewClientModalOpen(false)}
+                  className="rounded-full text-xs font-bold px-4 h-9"
+                >
+                  إلغاء
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={handleCreateClient}
+                  disabled={createApiClientMutation.isPending}
+                  className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-5 h-9"
+                >
+                  توليد المفتاح واعتماد الصلاحيات
+                </Button>
+              </>
             ) : (
               <Button
                 size="sm"
@@ -1674,7 +1723,16 @@ export const IntegrationsView: React.FC = () => {
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setIsAddWebhookOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               onClick={handleSaveWebhook}
@@ -1717,7 +1775,16 @@ export const IntegrationsView: React.FC = () => {
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setIsSyncJournalOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               onClick={handleSyncJournals}

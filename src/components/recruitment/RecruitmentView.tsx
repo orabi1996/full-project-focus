@@ -66,6 +66,7 @@ import {
 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { createSignedDownloadUrl, getSignedUrlForFileId } from "../../lib/storage";
+import { buildPrintTitle, renderPrintDocument } from "../../lib/utils/print-window";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
@@ -80,6 +81,175 @@ import {
 } from "../ui/dialog";
 
 const ATS_PREFILL_STORAGE_KEY = "madarx_ats_prefill_requisition";
+
+const INTERVIEW_TYPE_LABELS_AR: Record<string, string> = {
+  screening: "فحص أولي",
+  technical: "مقابلة تقنية",
+  hr: "مقابلة موارد بشرية",
+  phone: "مقابلة هاتفية",
+  in_person: "مقابلة حضورية",
+  onsite: "مقابلة حضورية",
+  on_site: "مقابلة حضورية",
+  panel: "مقابلة لجنة",
+  cultural: "توافق ثقافي",
+  culture: "توافق ثقافي",
+  executive: "مقابلة قيادية",
+  final: "مقابلة نهائية",
+  video: "مقابلة مرئية",
+};
+
+const formatInterviewTypeAr = (type?: string | null): string => {
+  if (!type) return "مقابلة شخصية";
+  return INTERVIEW_TYPE_LABELS_AR[type.toLowerCase()] || type;
+};
+
+const OFFER_LETTER_PRINT_CSS = `
+@page {
+  size: A4 portrait;
+  margin: 14mm;
+}
+* {
+  box-sizing: border-box;
+  -webkit-print-color-adjust: exact !important;
+  print-color-adjust: exact !important;
+}
+html, body {
+  margin: 0;
+  padding: 0;
+  background: #ffffff;
+  color: #0f172a;
+  direction: rtl;
+  font-family: "Cairo", "Tajawal", "Segoe UI", Tahoma, Arial, system-ui, sans-serif;
+  font-size: 12px;
+  line-height: 1.75;
+}
+.ol-sheet {
+  width: 100%;
+  max-width: 185mm;
+  margin: 0 auto;
+  padding: 18px 22px;
+  background: #ffffff;
+  color: #0f172a;
+}
+.ol-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 2px solid #0f172a;
+  padding-bottom: 14px;
+  margin-bottom: 18px;
+}
+.ol-company-ar {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 900;
+  color: #0f172a;
+}
+.ol-company-en {
+  margin: 2px 0 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+  direction: ltr;
+  text-align: right;
+}
+.ol-cr {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: #475569;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.ol-meta {
+  text-align: left;
+  font-size: 11px;
+  color: #334155;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: nowrap;
+}
+.ol-title-box {
+  text-align: center;
+  padding: 10px 14px;
+  margin: 0 0 18px;
+  border-top: 2px solid #0f172a;
+  border-bottom: 2px solid #0f172a;
+  background: #f8fafc;
+}
+.ol-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 900;
+  color: #0f172a;
+}
+.ol-body p {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+}
+.ol-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 16px 0;
+  font-size: 12px;
+}
+.ol-table th, .ol-table td {
+  border: 1px solid #cbd5e1;
+  padding: 9px 12px;
+  text-align: right;
+}
+.ol-table thead th {
+  background: #f1f5f9;
+  font-weight: 800;
+  color: #0f172a;
+}
+.ol-table .ol-num {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 700;
+}
+.ol-table .ol-total td {
+  background: #ecfdf5;
+  color: #065f46;
+  font-weight: 900;
+  font-size: 13px;
+}
+.ol-terms {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #cbd5e1;
+  font-size: 11.5px;
+  color: #334155;
+}
+.ol-terms h4 {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #0f172a;
+}
+.ol-terms ul {
+  margin: 0;
+  padding-inline-start: 18px;
+}
+.ol-terms li {
+  margin-bottom: 4px;
+}
+.ol-signatures {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 32px;
+  margin-top: 32px;
+  padding-top: 18px;
+  border-top: 1px solid #cbd5e1;
+  font-size: 12px;
+}
+.ol-sig-label {
+  font-weight: 800;
+  color: #0f172a;
+  margin-bottom: 42px;
+}
+.ol-sig-line {
+  border-bottom: 1px solid #64748b;
+  width: 85%;
+}
+`;
 
 interface WorkforceAtsHandoffPayload {
   departmentId?: string;
@@ -220,6 +390,44 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
   const [offerNotes, setOfferNotes] = useState("");
   const [offerFile, setOfferFile] = useState<File | null>(null);
   const offerFileInputRef = React.useRef<HTMLInputElement>(null);
+  const offerPrintRef = React.useRef<HTMLDivElement>(null);
+
+  const handleExecutePrintOfferLetter = () => {
+    if (!offerToPrint) return;
+    const sheetNode = offerPrintRef.current;
+    if (!sheetNode) {
+      toast.error("تعذر تجهيز خطاب العرض الوظيفي للطباعة");
+      return;
+    }
+    const printWindow = window.open("", "_blank", "width=920,height=1100");
+    if (!printWindow) {
+      toast.error("يرجى السماح بالنوافذ المنبثقة لإتمام طباعة خطاب العرض الوظيفي");
+      return;
+    }
+    try {
+      renderPrintDocument(printWindow.document, {
+        title: buildPrintTitle(
+          "خطاب عرض وظيفي رسمي",
+          offerToPrint.offerCode,
+          offerToPrint.candidateName,
+          company?.legalNameAr || "المنشأة",
+        ),
+        css: OFFER_LETTER_PRINT_CSS,
+        body: sheetNode,
+      });
+      printWindow.focus();
+      window.setTimeout(() => {
+        try {
+          printWindow.print();
+        } catch {
+          toast.error("تعذر فتح نافذة الطباعة التلقائية، يمكنك الطباعة مباشرة من النافذة المفتوحة.");
+        }
+      }, 250);
+    } catch {
+      printWindow.close();
+      toast.error("تعذر تجهيز خطاب العرض الوظيفي للطباعة.");
+    }
+  };
 
   // Form States - Onboarding Wizard (Convert to Employee)
   const [onboardFirstName, setOnboardFirstName] = useState("");
@@ -1146,7 +1354,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
                       </span>
                     </div>
                     <Badge variant="outline" className="text-[10px] font-bold bg-purple-50 text-purple-700 border-purple-200">
-                      {i.interviewType}
+                      {formatInterviewTypeAr(i.interviewType)}
                     </Badge>
                   </div>
                 ))}
@@ -1690,7 +1898,8 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
           ) : (
             /* List View */
             <div className="rounded-3xl border border-border/80 bg-card overflow-hidden shadow-xs">
-              <table className="w-full text-right text-xs">
+              <div className="overflow-x-auto">
+                <table className="w-full text-right text-xs">
                 <thead className="bg-muted/40 border-b border-border/60 text-muted-foreground font-bold">
                   <tr>
                     <th className="p-3">الرمز</th>
@@ -1760,6 +1969,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
                   )}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
         </TabsContent>
@@ -1808,7 +2018,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
                         : "bg-purple-50 text-purple-700 border-purple-200"
                     }`}
                   >
-                    {int.interviewType}
+                    {formatInterviewTypeAr(int.interviewType)}
                   </Badge>
                 </div>
 
@@ -2122,7 +2332,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
       {/* MODAL 1: CREATE REQUISITION */}
       {/* ========================================================================= */}
       <Dialog open={isRequisitionModalOpen} onOpenChange={setIsRequisitionModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
+        <DialogContent className="max-w-xl rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <FileText className="h-5 w-5 text-indigo-600" />
@@ -2145,7 +2355,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="space-y-1.5">
                 <label className="font-bold">الإدارة / القسم *</label>
                 <select
@@ -2174,7 +2384,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="space-y-1.5">
                 <label className="font-bold">الحد الأدنى للراتب (اختياري)</label>
                 <input
@@ -2208,7 +2418,16 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setIsRequisitionModalOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               onClick={handleCreateRequisition}
@@ -2236,7 +2455,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
           </DialogHeader>
 
           <div className="space-y-3.5 text-xs py-2">
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="space-y-1.5">
                 <label className="font-bold">المسمى بالعربية *</label>
                 <input
@@ -2259,7 +2478,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="space-y-1.5">
                 <label className="font-bold">الإدارة / القسم *</label>
                 <select
@@ -2292,7 +2511,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div className="space-y-1.5">
                 <label className="font-bold">عدد الشواغر *</label>
                 <input
@@ -2336,7 +2555,16 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setIsAddJobOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               onClick={handleCreateJobOpening}
@@ -2352,7 +2580,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
       {/* MODAL 3: APPLY CANDIDATE */}
       {/* ========================================================================= */}
       <Dialog open={isApplyModalOpen} onOpenChange={setIsApplyModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
+        <DialogContent className="max-w-xl rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <UserPlus className="h-5 w-5 text-primary" />
@@ -2391,7 +2619,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="space-y-1.5">
                 <label className="font-bold">البريد الإلكتروني *</label>
                 <input
@@ -2414,7 +2642,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="space-y-1.5">
                 <label className="font-bold">رقم الهوية / الإقامة</label>
                 <input
@@ -2550,7 +2778,16 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setIsApplyModalOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               disabled={!applicantConsent}
@@ -2567,7 +2804,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
       {/* MODAL 4: SCHEDULE INTERVIEW */}
       {/* ========================================================================= */}
       <Dialog open={isScheduleInterviewOpen} onOpenChange={setIsScheduleInterviewOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
+        <DialogContent className="max-w-xl rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <Calendar className="h-5 w-5 text-purple-600" />
@@ -2599,7 +2836,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
               </select>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="space-y-1.5">
                 <label className="font-bold">نوع المقابلة</label>
                 <select
@@ -2659,7 +2896,16 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setIsScheduleInterviewOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               onClick={handleScheduleInterview}
@@ -2676,7 +2922,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
       {/* ========================================================================= */}
       {selectedInterview && (
         <Dialog open={isScorecardOpen} onOpenChange={setIsScorecardOpen}>
-          <DialogContent className="max-w-md rounded-3xl p-6">
+          <DialogContent className="max-w-xl rounded-3xl p-6">
             <DialogHeader>
               <DialogTitle className="text-base font-black flex items-center gap-2">
                 <Award className="h-5 w-5 text-purple-600" />
@@ -2801,7 +3047,16 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
               </div>
             </div>
 
-            <DialogFooter className="mt-3">
+            <DialogFooter className="mt-3 gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setIsScorecardOpen(false)}
+                className="rounded-full text-xs font-bold px-4 h-9"
+              >
+                إلغاء
+              </Button>
               <Button
                 size="sm"
                 onClick={handleSubmitScorecard}
@@ -2818,7 +3073,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
       {/* MODAL 6: CREATE / ISSUE JOB OFFER */}
       {/* ========================================================================= */}
       <Dialog open={isOfferModalOpen} onOpenChange={setIsOfferModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
+        <DialogContent className="max-w-xl rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <DollarSign className="h-5 w-5 text-emerald-600" />
@@ -2861,7 +3116,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="space-y-1.5">
                 <label className="font-bold">بدل السكن (ر.س)</label>
                 <input
@@ -2891,7 +3146,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="space-y-1.5">
                 <label className="font-bold">تاريخ المباشرة المقترح</label>
                 <input
@@ -2922,12 +3177,21 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
                 type="file"
                 accept=".pdf,.png,.jpg,.jpeg"
                 onChange={(e) => setOfferFile(e.target.files?.[0] || null)}
-                className="w-full text-xs file:mr-2 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer"
+                className="w-full text-xs file:me-2 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20 cursor-pointer"
               />
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setIsOfferModalOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               onClick={handleCreateOffer}
@@ -2961,7 +3225,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
             </DialogHeader>
 
             <div className="space-y-3.5 text-xs py-2">
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <label className="space-y-1.5 font-bold">
                   الاسم الأول بالعربية *
                   <input
@@ -2980,7 +3244,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
                 </label>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div className="space-y-1.5">
                   <label className="font-bold">تاريخ المباشرة الرسمي *</label>
                   <input
@@ -2995,7 +3259,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div className="space-y-1.5">
                   <label className="font-bold">الإدارة / القسم *</label>
                   <select
@@ -3028,7 +3292,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div className="space-y-1.5">
                   <label className="font-bold">نوع العقد *</label>
                   <select
@@ -3062,7 +3326,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
                   <span className="font-black text-xs text-foreground block">
                     البيانات المالية التعاقدية (ر.س)
                   </span>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div>
                       <label className="text-[10px] text-muted-foreground block">الأساسي</label>
                       <input
@@ -3095,7 +3359,17 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
               )}
             </div>
 
-            <DialogFooter className="mt-3">
+            <DialogFooter className="mt-3 gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isConvertingCandidate}
+                onClick={() => setIsOnboardingModalOpen(false)}
+                className="rounded-full text-xs font-bold px-4 h-9"
+              >
+                إلغاء
+              </Button>
               <Button
                 size="sm"
                 onClick={handleCompleteOnboarding}
@@ -3113,7 +3387,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
       {/* MODAL 8: ADD TO TALENT POOL */}
       {/* ========================================================================= */}
       <Dialog open={isTalentPoolModalOpen} onOpenChange={setIsTalentPoolModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
+        <DialogContent className="max-w-xl rounded-3xl p-6">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <Sparkles className="h-5 w-5 text-amber-500" />
@@ -3176,7 +3450,16 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
             </div>
           </div>
 
-          <DialogFooter className="mt-3">
+          <DialogFooter className="mt-3 gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setIsTalentPoolModalOpen(false)}
+              className="rounded-full text-xs font-bold px-4 h-9"
+            >
+              إلغاء
+            </Button>
             <Button
               size="sm"
               onClick={handleAddToTalentPool}
@@ -3199,13 +3482,13 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
               <div className="flex items-center justify-between border-b-2 border-primary/20 pb-4">
                 <div>
                   <h2 className="text-xl font-black text-primary">
-                    {company?.legalNameAr || "شركة فوكس للحلول المتطورة"}
+                    {company?.legalNameAr || "المنشأة"}
                   </h2>
                   <p className="text-xs text-muted-foreground font-mono">
-                    سجل تجاري: {company?.crNumber || "1010000000"}
+                    سجل تجاري: {company?.crNumber || "—"}
                   </p>
                 </div>
-                <div className="text-left font-mono text-xs text-muted-foreground">
+                <div className="text-end font-mono text-xs text-muted-foreground">
                   <div>الرقم المرجعي: {offerToPrint.offerCode}</div>
                   <div>التاريخ: {new Date(offerToPrint.createdAt).toLocaleDateString("ar-SA")}</div>
                 </div>
@@ -3232,40 +3515,42 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
 
               {/* Compensation Table */}
               <div className="rounded-2xl border border-border/80 overflow-hidden text-xs">
-                <table className="w-full text-right">
-                  <thead className="bg-muted/40 font-bold border-b border-border/80">
-                    <tr>
-                      <th className="p-2.5">البند التعاقدي</th>
-                      <th className="p-2.5">المبلغ الشهري (بالريال السعودي)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/60 font-mono">
-                    <tr>
-                      <td className="p-2.5 font-bold">الراتب الأساسي</td>
-                      <td className="p-2.5">{offerToPrint.basicSalary.toLocaleString()} ر.س</td>
-                    </tr>
-                    <tr>
-                      <td className="p-2.5 font-bold">بدل السكن</td>
-                      <td className="p-2.5">{offerToPrint.housingAllowance.toLocaleString()} ر.س</td>
-                    </tr>
-                    <tr>
-                      <td className="p-2.5 font-bold">بدل النقل</td>
-                      <td className="p-2.5">{offerToPrint.transportAllowance.toLocaleString()} ر.س</td>
-                    </tr>
-                    <tr className="bg-secondary/40 font-bold text-primary">
-                      <td className="p-2.5">إجمالي الأجر الشهري</td>
-                      <td className="p-2.5 text-sm font-black">
-                        {offerToPrint.totalSalary.toLocaleString()} ر.س
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-right">
+                    <thead className="bg-muted/40 font-bold border-b border-border/80">
+                      <tr>
+                        <th className="p-2.5">البند التعاقدي</th>
+                        <th className="p-2.5">المبلغ الشهري (بالريال السعودي)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/60 font-mono">
+                      <tr>
+                        <td className="p-2.5 font-bold">الراتب الأساسي</td>
+                        <td className="p-2.5">{offerToPrint.basicSalary.toLocaleString()} ر.س</td>
+                      </tr>
+                      <tr>
+                        <td className="p-2.5 font-bold">بدل السكن</td>
+                        <td className="p-2.5">{offerToPrint.housingAllowance.toLocaleString()} ر.س</td>
+                      </tr>
+                      <tr>
+                        <td className="p-2.5 font-bold">بدل النقل</td>
+                        <td className="p-2.5">{offerToPrint.transportAllowance.toLocaleString()} ر.س</td>
+                      </tr>
+                      <tr className="bg-secondary/40 font-bold text-primary">
+                        <td className="p-2.5">إجمالي الأجر الشهري</td>
+                        <td className="p-2.5 text-sm font-black">
+                          {offerToPrint.totalSalary.toLocaleString()} ر.س
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
               {/* Terms & Conditions */}
               <div className="space-y-2 text-[11px] text-muted-foreground leading-relaxed border-t border-border/60 pt-4">
                 <h4 className="font-bold text-foreground">الشروط والأحكام العامة:</h4>
-                <ul className="list-disc pr-4 space-y-1">
+                <ul className="list-disc ps-4 space-y-1">
                   <li>يخضع هذا العرض لأحكام نظام العمل السعودي ولائحته التنفيذية.</li>
                   <li>يخضع الموظف لفترة تجربة نظامية مدتها 90 يوماً قابلة للتمديد وفق النظام.</li>
                   {offerToPrint.proposedStartDate && (
@@ -3278,7 +3563,7 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
               </div>
 
               {/* Signature Blocks */}
-              <div className="grid grid-cols-2 gap-8 pt-8 border-t border-border/60 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 pt-8 border-t border-border/60 text-xs">
                 <div className="space-y-10">
                   <span className="font-bold block">توقيع ممثل الشركة / الموارد البشرية:</span>
                   <div className="border-b border-muted-foreground/40 w-48" />
@@ -3290,10 +3575,108 @@ export const RecruitmentView: React.FC<RecruitmentViewProps> = ({
               </div>
             </div>
 
-            <DialogFooter className="mt-6 print:hidden">
+            {/* Isolated Printable A4 Offer Letter Template (cloned via renderPrintDocument) */}
+            <div className="hidden" aria-hidden="true">
+              <div ref={offerPrintRef} className="ol-sheet">
+                <div className="ol-header">
+                  <div>
+                    <h1 className="ol-company-ar">{company?.legalNameAr || "المنشأة"}</h1>
+                    {company?.legalNameEn && (
+                      <p className="ol-company-en">{company.legalNameEn}</p>
+                    )}
+                    {company?.crNumber && (
+                      <p className="ol-cr">سجل تجاري: {company.crNumber}</p>
+                    )}
+                  </div>
+                  <div className="ol-meta">
+                    <div>الرقم المرجعي: {offerToPrint.offerCode}</div>
+                    <div>التاريخ: {new Date(offerToPrint.createdAt).toLocaleDateString("ar-SA")}</div>
+                  </div>
+                </div>
+
+                <div className="ol-title-box">
+                  <h2 className="ol-title">خطاب عرض وظيفي رسمي (Job Offer Letter)</h2>
+                </div>
+
+                <div className="ol-body">
+                  <p>
+                    السيد / المحترم: <strong>{offerToPrint.candidateName || "المرشح"}</strong>،
+                  </p>
+                  <p>
+                    يسر إدارة <strong>{company?.legalNameAr || "المنشأة"}</strong> أن تقدم لكم هذا العرض
+                    للانضمام إلى فريق عملنا لشغل وظيفة{" "}
+                    <strong>{offerToPrint.jobTitle || "الوظيفة"}</strong>، وذلك وفق الحزمة المالية
+                    والمزايا التعاقدية التالية:
+                  </p>
+                </div>
+
+                <table className="ol-table">
+                  <thead>
+                    <tr>
+                      <th>البند التعاقدي</th>
+                      <th>المبلغ الشهري (بالريال السعودي)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>الراتب الأساسي</td>
+                      <td className="ol-num">{offerToPrint.basicSalary.toLocaleString()} ر.س</td>
+                    </tr>
+                    <tr>
+                      <td>بدل السكن</td>
+                      <td className="ol-num">{offerToPrint.housingAllowance.toLocaleString()} ر.س</td>
+                    </tr>
+                    <tr>
+                      <td>بدل النقل</td>
+                      <td className="ol-num">{offerToPrint.transportAllowance.toLocaleString()} ر.س</td>
+                    </tr>
+                    <tr className="ol-total">
+                      <td>إجمالي الأجر الشهري</td>
+                      <td className="ol-num">{offerToPrint.totalSalary.toLocaleString()} ر.س</td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <div className="ol-terms">
+                  <h4>الشروط والأحكام العامة:</h4>
+                  <ul>
+                    <li>يخضع هذا العرض لأحكام نظام العمل السعودي ولائحته التنفيذية.</li>
+                    <li>يخضع الموظف لفترة تجربة نظامية مدتها 90 يوماً قابلة للتمديد وفق النظام.</li>
+                    {offerToPrint.proposedStartDate && (
+                      <li>تاريخ المباشرة المتوقع: {offerToPrint.proposedStartDate}.</li>
+                    )}
+                    {offerToPrint.expiryDate && (
+                      <li>ينتهي هذا العرض بتاريخ: {offerToPrint.expiryDate}.</li>
+                    )}
+                  </ul>
+                </div>
+
+                <div className="ol-signatures">
+                  <div>
+                    <div className="ol-sig-label">توقيع ممثل الشركة / الموارد البشرية:</div>
+                    <div className="ol-sig-line" />
+                  </div>
+                  <div>
+                    <div className="ol-sig-label">موافقة وقبول المرشح:</div>
+                    <div className="ol-sig-line" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <DialogFooter className="mt-6 gap-2 print:hidden">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setOfferToPrint(null)}
+                className="rounded-full text-xs font-bold px-4 h-9"
+              >
+                إلغاء
+              </Button>
               <Button
                 size="sm"
-                onClick={() => window.print()}
+                onClick={handleExecutePrintOfferLetter}
                 className="rounded-full text-xs bg-primary text-primary-foreground font-bold px-6 h-9 gap-1.5"
               >
                 <Printer className="h-4 w-4" />

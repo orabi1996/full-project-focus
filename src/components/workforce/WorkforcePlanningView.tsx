@@ -11,6 +11,7 @@ import {
   Dialog,
   DialogContent,
   DialogHeader,
+  DialogFooter,
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
@@ -37,7 +38,10 @@ import {
   Settings,
   Briefcase,
   Lock,
+  Download,
 } from "lucide-react";
+import { toast } from "sonner";
+import { exportToCSV } from "@/lib/utils/export-helpers";
 import { useNavigate } from "@tanstack/react-router";
 import { useApp } from "@/lib/context/AppContext";
 import { canManageModule } from "@/lib/auth/permissions";
@@ -59,6 +63,10 @@ import {
 // ────────────────────────────────────────────────
 function fmtN(n: number) {
   return n.toLocaleString("ar-SA");
+}
+function sanitizeCsvText(val: unknown): string {
+  const s = val === null || val === undefined ? "" : String(val);
+  return /^[=+\-@\t\r]/.test(s.trimStart()) ? `'${s}` : s;
 }
 function fmtCurrency(n: number) {
   if (!n) return "0 ر.س";
@@ -280,14 +288,7 @@ function CreatePlanDialog({
           </div>
         </div>
 
-        <div className="flex gap-2 pt-2">
-          <Button
-            onClick={handleSubmit}
-            disabled={domain.isCreatingPlan || !form.titleAr.trim()}
-            className="flex-1 rounded-xl text-xs font-bold"
-          >
-            {domain.isCreatingPlan ? "جاري الإنشاء..." : "إنشاء الخطة"}
-          </Button>
+        <DialogFooter className="gap-2.5">
           <Button
             variant="outline"
             onClick={onClose}
@@ -295,7 +296,14 @@ function CreatePlanDialog({
           >
             إلغاء
           </Button>
-        </div>
+          <Button
+            onClick={handleSubmit}
+            disabled={domain.isCreatingPlan || !form.titleAr.trim()}
+            className="rounded-xl text-xs font-bold"
+          >
+            {domain.isCreatingPlan ? "جاري الإنشاء..." : "إنشاء الخطة"}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -424,18 +432,18 @@ function CreateHeadcountRequestDialog({
           </label>
         </div>
 
-        <div className="flex gap-2 pt-2">
-          <Button
-            onClick={handleSubmit}
-            disabled={domain.isCreatingRequest || !form.positionTitleAr.trim()}
-            className="flex-1 rounded-xl text-xs font-bold"
-          >
-            {domain.isCreatingRequest ? "جاري الإنشاء..." : "رفع الطلب"}
-          </Button>
+        <DialogFooter className="gap-2.5">
           <Button variant="outline" onClick={onClose} className="rounded-xl text-xs font-bold">
             إلغاء
           </Button>
-        </div>
+          <Button
+            onClick={handleSubmit}
+            disabled={domain.isCreatingRequest || !form.positionTitleAr.trim()}
+            className="rounded-xl text-xs font-bold"
+          >
+            {domain.isCreatingRequest ? "جاري الإنشاء..." : "رفع الطلب"}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -498,6 +506,42 @@ function PlanDetailPanel({
     return domain.generateForecast(companyId, plan.id, plan.fiscalYear);
   };
 
+  const handleExportPlanBudgetCsv = () => {
+    const rows: Array<Record<string, string | number>> = lines.map((line) => ({
+      "كود الخطة": sanitizeCsvText(plan.planCode || "—"),
+      "الخطة": sanitizeCsvText(plan.titleAr),
+      "السنة المالية": plan.fiscalYear,
+      "المنصب الوظيفي": sanitizeCsvText(line.positionTitleAr),
+      "المخطط": line.plannedHeadcount,
+      "المستهدف": line.targetHeadcount,
+      "التعيينات المخططة": line.hiresPlanned,
+      "FTE لكل موظف": Number(line.ftePerHead.toFixed(1)),
+      "متوسط التعويض الشهري (ر.س)": line.avgMonthlyCompensation,
+      "التكلفة الشهرية الإجمالية (ر.س)": line.avgMonthlyCompensation * line.targetHeadcount,
+      "التكلفة السنوية الإجمالية (ر.س)": line.avgMonthlyCompensation * line.targetHeadcount * 12,
+    }));
+
+    if (rows.length === 0) {
+      rows.push({
+        "كود الخطة": sanitizeCsvText(plan.planCode || "—"),
+        "الخطة": sanitizeCsvText(plan.titleAr),
+        "السنة المالية": plan.fiscalYear,
+        "المنصب الوظيفي": "إجمالي الخطة",
+        "المخطط": plan.targetHeadcount,
+        "المستهدف": plan.targetHeadcount,
+        "التعيينات المخططة": plan.plannedHires,
+        "FTE لكل موظف": Number(plan.fteBudget.toFixed(1)),
+        "متوسط التعويض الشهري (ر.س)": Math.round(plan.totalCompensationBudget / 12),
+        "التكلفة الشهرية الإجمالية (ر.س)": Math.round(plan.totalCompensationBudget / 12),
+        "التكلفة السنوية الإجمالية (ر.س)": plan.totalCompensationBudget,
+      });
+    }
+
+    const stamp = new Date().toISOString().split("T")[0];
+    exportToCSV(`ميزانية_الوظائف_${plan.planCode || plan.fiscalYear}_${stamp}`, rows);
+    toast.success("تم تصدير ميزانية الوظائف للمراجعة المالية (CSV) بنجاح");
+  };
+
   const statusBadge = planStatusBadge(plan.status);
 
   return (
@@ -533,6 +577,15 @@ function PlanDetailPanel({
             وضع القراءة والمراجعة فقط
           </Badge>
         )}
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={handleExportPlanBudgetCsv}
+          className="rounded-xl text-xs font-bold gap-1.5"
+        >
+          <Download className="h-3.5 w-3.5 text-emerald-600" />
+          تصدير ميزانية الوظائف Excel/CSV
+        </Button>
         {canManage && plan.status === "draft" && (
           <Button
             size="sm"
@@ -672,11 +725,12 @@ function PlanDetailPanel({
             </div>
           ) : (
             <div className="rounded-3xl border border-border/80 bg-card overflow-hidden shadow-xs">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-border/60 bg-muted/30">
-                    <th className="text-right px-4 py-3 font-bold text-muted-foreground">المنصب</th>
-                    <th className="text-center px-3 py-3 font-bold text-muted-foreground">المخطط</th>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-border/60 bg-muted/30">
+                      <th className="text-right px-4 py-3 font-bold text-muted-foreground">المنصب</th>
+                      <th className="text-center px-3 py-3 font-bold text-muted-foreground">المخطط</th>
                     <th className="text-center px-3 py-3 font-bold text-muted-foreground">المستهدف</th>
                     <th className="text-center px-3 py-3 font-bold text-muted-foreground">تعيينات</th>
                     <th className="text-center px-3 py-3 font-bold text-muted-foreground">FTE</th>
@@ -730,6 +784,7 @@ function PlanDetailPanel({
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
         </TabsContent>
@@ -764,11 +819,12 @@ function PlanDetailPanel({
                   <div className="p-4 border-b border-border/60">
                     <h4 className="text-sm font-black">تفصيل الفجوة بحسب المنصب</h4>
                   </div>
-                  <table className="w-full text-xs">
-                    <thead>
-                      <tr className="border-b border-border/60 bg-muted/30">
-                        <th className="text-right px-4 py-3 font-bold text-muted-foreground">المنصب</th>
-                        <th className="text-center px-3 py-3 font-bold text-muted-foreground">المستهدف</th>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-border/60 bg-muted/30">
+                          <th className="text-right px-4 py-3 font-bold text-muted-foreground">المنصب</th>
+                          <th className="text-center px-3 py-3 font-bold text-muted-foreground">المستهدف</th>
                         <th className="text-center px-3 py-3 font-bold text-muted-foreground">الفعلي</th>
                         <th className="text-center px-3 py-3 font-bold text-muted-foreground">الفجوة</th>
                         <th className="text-center px-3 py-3 font-bold text-muted-foreground">الإجراء</th>
@@ -816,6 +872,7 @@ function PlanDetailPanel({
                       })}
                     </tbody>
                   </table>
+                  </div>
                 </div>
               )}
             </div>
@@ -839,11 +896,12 @@ function PlanDetailPanel({
               <div className="p-4 border-b border-border/60">
                 <h4 className="text-sm font-black">تفصيل التكلفة بحسب المنصب</h4>
               </div>
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-border/60 bg-muted/30">
-                    <th className="text-right px-4 py-3 font-bold text-muted-foreground">المنصب</th>
-                    <th className="text-center px-3 py-3 font-bold text-muted-foreground">العدد</th>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-border/60 bg-muted/30">
+                      <th className="text-right px-4 py-3 font-bold text-muted-foreground">المنصب</th>
+                      <th className="text-center px-3 py-3 font-bold text-muted-foreground">العدد</th>
                     <th className="text-center px-3 py-3 font-bold text-muted-foreground">تعويض / شهر</th>
                     <th className="text-center px-3 py-3 font-bold text-muted-foreground">تكلفة شهرية</th>
                     <th className="text-center px-3 py-3 font-bold text-muted-foreground">تكلفة سنوية</th>
@@ -874,6 +932,7 @@ function PlanDetailPanel({
                   </tr>
                 </tbody>
               </table>
+              </div>
             </div>
           )}
         </TabsContent>
@@ -889,10 +948,11 @@ function PlanDetailPanel({
             </div>
           ) : (
             <div className="rounded-3xl border border-border/80 bg-card overflow-hidden shadow-xs">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-border/60 bg-muted/30">
-                    <th className="text-right px-4 py-3 font-bold text-muted-foreground">الشهر</th>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-border/60 bg-muted/30">
+                      <th className="text-right px-4 py-3 font-bold text-muted-foreground">الشهر</th>
                     <th className="text-center px-3 py-3 font-bold text-muted-foreground">عدد القوى العاملة</th>
                     <th className="text-center px-3 py-3 font-bold text-muted-foreground">تعيينات</th>
                     <th className="text-center px-3 py-3 font-bold text-muted-foreground">مغادرات</th>
@@ -927,6 +987,7 @@ function PlanDetailPanel({
                   })}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
         </TabsContent>
@@ -1009,6 +1070,78 @@ export function WorkforcePlanningView({ companyId }: WorkforcePlanningViewProps)
   const pendingPlans = useMemo(() => plans.filter((p) => p.status === "pending_approval"), [plans]);
   const draftPlans = useMemo(() => plans.filter((p) => p.status === "draft"), [plans]);
 
+  // Export Workforce Manpower Budget & Headcount Plans for CFO Review (UTF-8 BOM CSV)
+  const handleExportWorkforceBudgetCsv = useCallback(() => {
+    const rows: Array<Record<string, string | number>> = [];
+
+    plans.forEach((p) => {
+      const statusInfo = planStatusBadge(p.status);
+      const planTypeAr =
+        p.planType === "annual" ? "سنوية" : p.planType === "quarterly" ? "ربع سنوية" : "مشروع";
+      rows.push({
+        "نوع السجل": "خطة قوى عاملة وميزانية",
+        "الكود / رقم الطلب": sanitizeCsvText(p.planCode || "—"),
+        "البيان / المنصب / القسم": sanitizeCsvText(p.titleAr),
+        "السنة / النوع": `${p.fiscalYear} - ${planTypeAr}`,
+        "الحالة": statusInfo.label,
+        "العدد المستهدف / المطلوب": p.targetHeadcount,
+        "التعيينات المخططة": p.plannedHires,
+        "المغادرات المخططة": p.plannedExits,
+        "معادل الدوام الكامل (FTE)": Number(p.fteBudget.toFixed(1)),
+        "الميزانية الشهرية التقديرية (ر.س)": Math.round(p.totalCompensationBudget / 12),
+        "ميزانية التعويضات السنوية (ر.س)": p.totalCompensationBudget,
+        "مستهدف السعودة (%)": `${p.saudizationTargetPct}%`,
+      });
+    });
+
+    if (actualHc?.deptBreakdown?.length) {
+      actualHc.deptBreakdown.forEach((d) => {
+        rows.push({
+          "نوع السجل": "التوزيع الفعلي للأقسام",
+          "الكود / رقم الطلب": sanitizeCsvText(d.department_id.slice(0, 8)),
+          "البيان / المنصب / القسم": sanitizeCsvText(d.department_name),
+          "السنة / النوع": String(fiscalYearFilter),
+          "الحالة": `نشط: ${d.active} | تجربة: ${d.probation} | إجازة: ${d.on_leave}`,
+          "العدد المستهدف / المطلوب": d.total_employed,
+          "التعيينات المخططة": 0,
+          "المغادرات المخططة": 0,
+          "معادل الدوام الكامل (FTE)": 0,
+          "الميزانية الشهرية التقديرية (ر.س)": 0,
+          "ميزانية التعويضات السنوية (ر.س)": 0,
+          "مستهدف السعودة (%)": "—",
+        });
+      });
+    }
+
+    requests.forEach((req) => {
+      const pBadge = requestPriorityBadge(req.priority);
+      const sBadge = planStatusBadge(req.status);
+      rows.push({
+        "نوع السجل": "طلب احتياج بشري",
+        "الكود / رقم الطلب": sanitizeCsvText(req.requestNo),
+        "البيان / المنصب / القسم": sanitizeCsvText(req.positionTitleAr),
+        "السنة / النوع": `أولوية: ${pBadge.label}`,
+        "الحالة": sBadge.label,
+        "العدد المستهدف / المطلوب": req.requestedHeadcount,
+        "التعيينات المخططة": req.approvedHeadcount ?? req.requestedHeadcount,
+        "المغادرات المخططة": 0,
+        "معادل الدوام الكامل (FTE)": 0,
+        "الميزانية الشهرية التقديرية (ر.س)": 0,
+        "ميزانية التعويضات السنوية (ر.س)": 0,
+        "مستهدف السعودة (%)": "—",
+      });
+    });
+
+    if (rows.length === 0) {
+      toast.info("لا توجد خطط أو ميزانيات وظائف متاحة للتصدير حالياً");
+      return;
+    }
+
+    const stamp = new Date().toISOString().split("T")[0];
+    exportToCSV(`ميزانية_الوظائف_والقوى_العاملة_${fiscalYearFilter}_${stamp}`, rows);
+    toast.success(`تم تصدير ${rows.length} سجل من ميزانية الوظائف للمراجعة المالية (CSV) بنجاح`);
+  }, [plans, actualHc, requests, fiscalYearFilter]);
+
   // If user selected a plan, show detail panel instead
   if (selectedPlan) {
     return (
@@ -1063,6 +1196,15 @@ export function WorkforcePlanningView({ companyId }: WorkforcePlanningViewProps)
               تهيئة الهيكل والمقار
             </Button>
           )}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={handleExportWorkforceBudgetCsv}
+            className="rounded-xl text-xs font-bold gap-1.5"
+          >
+            <Download className="h-3.5 w-3.5 text-emerald-600" />
+            تصدير ميزانية الوظائف Excel/CSV
+          </Button>
           <Button
             size="sm"
             variant="outline"
@@ -1307,10 +1449,11 @@ export function WorkforcePlanningView({ companyId }: WorkforcePlanningViewProps)
                 <h4 className="text-sm font-black">توزيع القوى العاملة الفعلية حسب الأقسام</h4>
                 <p className="text-xs text-muted-foreground mt-0.5">مصدر: سجل الموظفين المباشر (نشط + تحت التجربة + في إجازة)</p>
               </div>
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-border/60 bg-muted/30">
-                    <th className="text-right px-4 py-3 font-bold text-muted-foreground">القسم</th>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-border/60 bg-muted/30">
+                      <th className="text-right px-4 py-3 font-bold text-muted-foreground">القسم</th>
                     <th className="text-center px-3 py-3 font-bold text-muted-foreground">نشط</th>
                     <th className="text-center px-3 py-3 font-bold text-muted-foreground">تحت تجربة</th>
                     <th className="text-center px-3 py-3 font-bold text-muted-foreground">في إجازة</th>
@@ -1329,6 +1472,7 @@ export function WorkforcePlanningView({ companyId }: WorkforcePlanningViewProps)
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
         </TabsContent>
@@ -1346,10 +1490,11 @@ export function WorkforcePlanningView({ companyId }: WorkforcePlanningViewProps)
               <div className="p-4 border-b border-border/60">
                 <h4 className="text-sm font-black">ميزانية الخطط المعتمدة</h4>
               </div>
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-border/60 bg-muted/30">
-                    <th className="text-right px-4 py-3 font-bold text-muted-foreground">الخطة</th>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-border/60 bg-muted/30">
+                      <th className="text-right px-4 py-3 font-bold text-muted-foreground">الخطة</th>
                     <th className="text-center px-3 py-3 font-bold text-muted-foreground">السنة</th>
                     <th className="text-center px-3 py-3 font-bold text-muted-foreground">ميزانية التعويضات</th>
                     <th className="text-center px-3 py-3 font-bold text-muted-foreground">FTE المخطط</th>
@@ -1372,6 +1517,7 @@ export function WorkforcePlanningView({ companyId }: WorkforcePlanningViewProps)
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
         </TabsContent>
@@ -1407,10 +1553,11 @@ export function WorkforcePlanningView({ companyId }: WorkforcePlanningViewProps)
             </div>
           ) : (
             <div className="rounded-3xl border border-border/80 bg-card overflow-hidden shadow-xs">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-border/60 bg-muted/30">
-                    <th className="text-right px-4 py-3 font-bold text-muted-foreground">رقم الطلب</th>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-border/60 bg-muted/30">
+                      <th className="text-right px-4 py-3 font-bold text-muted-foreground">رقم الطلب</th>
                     <th className="text-right px-3 py-3 font-bold text-muted-foreground">المنصب</th>
                     <th className="text-center px-3 py-3 font-bold text-muted-foreground">العدد</th>
                     <th className="text-center px-3 py-3 font-bold text-muted-foreground">الأولوية</th>
@@ -1475,6 +1622,7 @@ export function WorkforcePlanningView({ companyId }: WorkforcePlanningViewProps)
                   })}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
         </TabsContent>
@@ -1561,7 +1709,7 @@ function PlanCard({ plan, onClick }: { plan: WorkforcePlanEnriched; onClick: () 
           {badge.label}
         </Badge>
       </div>
-      <div className="grid grid-cols-4 gap-2 text-xs">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
         <div className="rounded-xl border border-border/50 p-2.5 bg-muted/20">
           <p className="text-muted-foreground font-bold text-[10px]">الهدف</p>
           <p className="font-black text-foreground font-mono">{plan.targetHeadcount}</p>

@@ -1,0 +1,180 @@
+// @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  BASIC_DATA_GROUPS,
+  BASIC_DATA_SCREENS,
+  DEFAULT_GL_ACCOUNT_PRESETS,
+  DEFAULT_SUSPENSION_REASON_PRESETS,
+  VALID_BASIC_DATA_SCREENS,
+  buildFiscalYear,
+  computeBranchHeadcountRows,
+  createDefaultBasicDataSetupState,
+  evaluateDocumentExpiryStatus,
+  getBasicDataStorageKey,
+  isValidBasicDataScreen,
+  loadBasicDataSetupState,
+  saveBasicDataSetupState,
+} from "../lib/domains/setup/basic-data-setup-store";
+import type { Employee, WorkLocation } from "../types";
+
+const centerSource = readFileSync(
+  resolve(process.cwd(), "src/components/setup/BasicDataSetupCenter.tsx"),
+  "utf8",
+);
+const setupDashboardSource = readFileSync(
+  resolve(process.cwd(), "src/components/setup/SetupDashboard.tsx"),
+  "utf8",
+);
+const sidebarSource = readFileSync(
+  resolve(process.cwd(), "src/components/layout/AppSidebar.tsx"),
+  "utf8",
+);
+
+describe("System Settings — Basic Data Setup (تهيئة البيانات الأساسية)", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it("defines the exact 3 groups and 8 Arabic screens without duplicates or orphans", () => {
+    expect(BASIC_DATA_GROUPS.map((g) => g.titleAr)).toEqual([
+      "التهيئة العامة للبرنامج",
+      "تهيئة بيانات الشركات والأفرع",
+      "إعدادات أخرى",
+    ]);
+
+    expect(BASIC_DATA_SCREENS.map((s) => s.titleAr)).toEqual([
+      "تهيئة البيانات الأساسية",
+      "تهيئة ربط الحسابات",
+      "تهيئة بيانات الشركة",
+      "مستندات الشركة والأفرع",
+      "تهيئة السنوات والشهور",
+      "تهيئة الكفلاء",
+      "تهيئة أسباب الإيقاف",
+      "تحديد أعداد الموظفين في الفروع",
+    ]);
+
+    const groupedScreens = BASIC_DATA_GROUPS.flatMap((g) => g.screens);
+    expect(groupedScreens).toHaveLength(VALID_BASIC_DATA_SCREENS.length);
+    expect(new Set(groupedScreens).size).toBe(8);
+
+    expect(isValidBasicDataScreen("sponsors_setup")).toBe(true);
+    expect(isValidBasicDataScreen("branch_headcount_limits")).toBe(true);
+    expect(isValidBasicDataScreen("invalid_key")).toBe(false);
+  });
+
+  it("auto-generates 12 accurate monthly periods for any fiscal year including leap years", () => {
+    const fy2028 = buildFiscalYear(2028, 3);
+    expect(fy2028.year).toBe(2028);
+    expect(fy2028.months).toHaveLength(12);
+    expect(fy2028.months[1].endDate).toBe("2028-02-29");
+    expect(fy2028.months[2].isCurrent).toBe(true);
+    expect(fy2028.months[11].periodCode).toBe("2028-12");
+    expect(fy2028.months[11].endDate).toBe("2028-12-31");
+  });
+
+  it("ships Saudi ERP GL account presets and Saudi Labor Law suspension reason presets", () => {
+    expect(DEFAULT_GL_ACCOUNT_PRESETS.length).toBeGreaterThanOrEqual(8);
+    expect(DEFAULT_GL_ACCOUNT_PRESETS.some((g) => g.entrySide === "debit")).toBe(true);
+    expect(DEFAULT_GL_ACCOUNT_PRESETS.some((g) => g.entrySide === "credit")).toBe(true);
+
+    expect(DEFAULT_SUSPENSION_REASON_PRESETS.length).toBeGreaterThanOrEqual(6);
+    expect(
+      DEFAULT_SUSPENSION_REASON_PRESETS.some(
+        (r) => r.category === "termination_art80" && r.eosbImpact === "none",
+      ),
+    ).toBe(true);
+    expect(
+      DEFAULT_SUSPENSION_REASON_PRESETS.some(
+        (r) => r.category === "contract_end_art84" && r.eosbImpact === "full",
+      ),
+    ).toBe(true);
+  });
+
+  it("classifies company and branch document expiry dates accurately", () => {
+    const ref = new Date("2026-06-01T00:00:00");
+    expect(evaluateDocumentExpiryStatus("2026-05-15", 30, ref).status).toBe("expired");
+    expect(evaluateDocumentExpiryStatus("2026-06-20", 30, ref).status).toBe("expiring_soon");
+    expect(evaluateDocumentExpiryStatus("2026-12-01", 30, ref).status).toBe("valid");
+    expect(evaluateDocumentExpiryStatus("", 30, ref).status).toBe("no_expiry");
+  });
+
+  it("computes branch headcount quotas, actuals, Saudization %, vacancies, and over-quota alerts", () => {
+    const locations = [
+      { id: "loc_ruh", nameAr: "فرع الرياض", city: "الرياض" },
+      { id: "loc_jed", nameAr: "فرع جدة", city: "جدة" },
+    ] as WorkLocation[];
+
+    const employees = [
+      { id: "e1", status: "active", workLocationId: "loc_ruh", nationality: "سعودي" },
+      { id: "e2", status: "active", workLocationId: "loc_ruh", nationality: "مصري" },
+      { id: "e3", status: "active", workLocationId: "loc_ruh", nationality: "سعودي" },
+      { id: "e4", status: "terminated", workLocationId: "loc_ruh", nationality: "أردني" },
+      { id: "e5", status: "active", workLocationId: "loc_jed", nationality: "سعودي" },
+    ] as Employee[];
+
+    const rows = computeBranchHeadcountRows(locations, employees, [
+      {
+        branchId: "loc_ruh",
+        branchNameAr: "فرع الرياض",
+        city: "الرياض",
+        plannedHeadcount: 2,
+        targetSaudiPercent: 50,
+        monthlyBudgetCap: 50000,
+        enforceHardStop: true,
+      },
+      {
+        branchId: "loc_jed",
+        branchNameAr: "فرع جدة",
+        city: "جدة",
+        plannedHeadcount: 5,
+        targetSaudiPercent: 40,
+        monthlyBudgetCap: 80000,
+        enforceHardStop: false,
+      },
+    ]);
+
+    const riyadh = rows.find((r) => r.branchId === "loc_ruh")!;
+    expect(riyadh.actualHeadcount).toBe(3); // excludes terminated e4
+    expect(riyadh.isOverQuota).toBe(true);
+    expect(riyadh.remainingVacancies).toBe(-1);
+    expect(riyadh.actualSaudiPercent).toBe(67);
+    expect(riyadh.meetsSaudiTarget).toBe(true);
+
+    const jeddah = rows.find((r) => r.branchId === "loc_jed")!;
+    expect(jeddah.actualHeadcount).toBe(1);
+    expect(jeddah.isOverQuota).toBe(false);
+    expect(jeddah.remainingVacancies).toBe(4);
+    expect(jeddah.occupancyPercent).toBe(20);
+  });
+
+  it("isolates persisted basic data setup strictly per company tenant", () => {
+    const stateA = createDefaultBasicDataSetupState("شركة أ", "1010111111");
+    stateA.sponsors.push({
+      id: "sp_a_only",
+      code: "KAF-A",
+      nameAr: "كفيل خاص بالشركة أ",
+      unifiedNumber: "7001111111",
+      sponsorType: "sister_company",
+      maxVisaQuota: 20,
+      isActive: true,
+    });
+    saveBasicDataSetupState("company_A", stateA);
+
+    const loadedA = loadBasicDataSetupState("company_A", "شركة أ", "1010111111");
+    const loadedB = loadBasicDataSetupState("company_B", "شركة ب", "1010222222");
+
+    expect(getBasicDataStorageKey("company_A")).not.toBe(getBasicDataStorageKey("company_B"));
+    expect(loadedA.sponsors.some((s) => s.id === "sp_a_only")).toBe(true);
+    expect(loadedB.sponsors.some((s) => s.id === "sp_a_only")).toBe(false);
+  });
+
+  it("mounts BasicDataSetupCenter inside SetupDashboard and updates sidebar labels cleanly", () => {
+    expect(setupDashboardSource).toContain("<BasicDataSetupCenter");
+    expect(centerSource).toContain('data-testid="basic-data-setup-center"');
+    expect(centerSource).toContain("<CompanyProfilePanel />");
+    expect(sidebarSource).toContain("إعدادات النظام");
+    expect(sidebarSource).toContain("تهيئة البيانات الأساسية");
+  });
+});

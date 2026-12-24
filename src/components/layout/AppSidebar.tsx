@@ -285,15 +285,15 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       ],
     },
     {
-      groupTitle: language === "ar" ? "تهيئة النظام" : "System Setup",
+      groupTitle: language === "ar" ? "إعدادات النظام" : "System Settings",
       items: [
         {
           id: "setup",
-          label: t.nav.setup,
+          label: language === "ar" ? "تهيئة البيانات الأساسية" : t.nav.setup,
           iconName: "tune",
           iconSource: "material",
           accentColor: "#64748B",
-          badge: "الإعداد",
+          badge: language === "ar" ? "الإعدادات" : "Setup",
           badgeVariant: "outline",
         },
         {

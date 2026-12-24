@@ -3675,9 +3675,9 @@ export const EmployeesView: React.FC = () => {
                   <MapPin className="h-4 w-4 text-primary" />
                   أولاً: المنطقة والفرع والمسار التنظيمي
                 </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">المنطقة الإدارية</label>
+                    <label className="block h-5 leading-5 font-bold text-foreground">المنطقة الإدارية</label>
                     <select
                       value={newEmp.region}
                       onChange={(e) => setNewEmp({ ...newEmp, region: e.target.value })}
@@ -3698,7 +3698,7 @@ export const EmployeesView: React.FC = () => {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">الفرع / موقع العمل</label>
+                    <label className="block h-5 leading-5 font-bold text-foreground">الفرع / موقع العمل</label>
                     <select
                       value={newEmp.workLocationId}
                       onChange={(e) => {
@@ -3721,7 +3721,7 @@ export const EmployeesView: React.FC = () => {
                   </div>
 
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-1">
+                    <div className="flex items-center justify-between h-5 gap-1">
                       <label className="font-bold text-foreground">القسم الرئيسي / الإدارة العامة</label>
                       <button
                         type="button"
@@ -3754,7 +3754,7 @@ export const EmployeesView: React.FC = () => {
                   </div>
 
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-1">
+                    <div className="flex items-center justify-between h-5 gap-1">
                       <label className="font-bold text-foreground">المسار الوظيفي</label>
                       <button
                         type="button"
@@ -3796,9 +3796,9 @@ export const EmployeesView: React.FC = () => {
                   <Briefcase className="h-4 w-4 text-primary" />
                   ثانياً: بيانات الوظيفة والتفاصيل الإدارية
                 </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-1">
+                    <div className="flex items-center justify-between h-5 gap-1">
                       <label className="font-bold text-foreground">القسم / الوحدة التنظيمية</label>
                       <button
                         type="button"
@@ -3916,7 +3916,7 @@ export const EmployeesView: React.FC = () => {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">المدير المباشر</label>
+                    <label className="block h-5 leading-5 font-bold text-foreground">المدير المباشر</label>
                     <select
                       value={newEmp.managerId}
                       onChange={(e) => setNewEmp({ ...newEmp, managerId: e.target.value })}
@@ -3932,7 +3932,7 @@ export const EmployeesView: React.FC = () => {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">جدول الدوام (الوردية)</label>
+                    <label className="block h-5 leading-5 font-bold text-foreground">جدول الدوام (الوردية)</label>
                     <select
                       value={newEmp.shiftId}
                       onChange={(e) => setNewEmp({ ...newEmp, shiftId: e.target.value })}
@@ -4052,7 +4052,7 @@ export const EmployeesView: React.FC = () => {
                   <Calendar className="h-4 w-4 text-primary" />
                   ثالثاً: التواريخ الوظيفية واحتساب الإجازة السنوية
                 </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
                   <div className="space-y-1.5">
                     <label className="font-bold text-foreground">تاريخ الميلاد</label>
                     <input
@@ -4125,7 +4125,7 @@ export const EmployeesView: React.FC = () => {
                   <Award className="h-4 w-4 text-primary" />
                   رابعاً: الخبرة العملية، فترة التجربة، والمؤهل الدراسي
                 </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
                   <div className="space-y-1.5">
                     <label className="font-bold text-foreground">مدة الخبرة السابقة (بالسنوات)</label>
                     <input
@@ -4487,9 +4487,9 @@ export const EmployeesView: React.FC = () => {
                     />
                   </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 pt-2 border-t border-border/50">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end pt-2 border-t border-border/50">
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-1">
+                    <div className="flex items-center justify-between h-5 gap-1">
                       <label className="font-bold text-foreground">البلد الأم (الدولة)</label>
                       <button
                         type="button"
@@ -4569,9 +4569,9 @@ export const EmployeesView: React.FC = () => {
                   <CreditCard className="h-4 w-4 text-primary" />
                   أولاً: الراتب الأساسي، البدلات القياسية، الفئة الوظيفية، والكفيل
                 </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 items-end">
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">الراتب الأساسي (ر.س) *</label>
+                    <label className="block h-5 leading-5 font-bold text-foreground">الراتب الأساسي (ر.س) *</label>
                     <input
                       type="number"
                       min={0}
@@ -4592,7 +4592,7 @@ export const EmployeesView: React.FC = () => {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">بدل السكن (ر.س)</label>
+                    <label className="block h-5 leading-5 font-bold text-foreground">بدل السكن (ر.س)</label>
                     <input
                       type="number"
                       min={0}
@@ -4609,7 +4609,7 @@ export const EmployeesView: React.FC = () => {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">بدل النقل (ر.س)</label>
+                    <label className="block h-5 leading-5 font-bold text-foreground">بدل النقل (ر.س)</label>
                     <input
                       type="number"
                       min={0}
@@ -4626,7 +4626,7 @@ export const EmployeesView: React.FC = () => {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-1">
+                    <div className="flex items-center justify-between h-5 gap-1">
                       <label className="font-bold text-foreground">الفئة الوظيفية المالية</label>
                       <button
                         type="button"
@@ -4658,7 +4658,7 @@ export const EmployeesView: React.FC = () => {
                     </select>
                   </div>
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">اسم الكفيل / المنشأة الكفيلة</label>
+                    <label className="block h-5 leading-5 font-bold text-foreground">اسم الكفيل / المنشأة الكفيلة</label>
                     <input
                       type="text"
                       list="wizard-sponsors-list"
@@ -4701,9 +4701,9 @@ export const EmployeesView: React.FC = () => {
                   </label>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 items-end">
                   <div className="space-y-1.5">
-                    <label className="font-bold text-foreground">طريقة القبض *</label>
+                    <label className="block h-5 leading-5 font-bold text-foreground">طريقة القبض *</label>
                     <select
                       value={newEmp.paymentMethod}
                       onChange={(e) =>
@@ -4723,13 +4723,13 @@ export const EmployeesView: React.FC = () => {
                   {newEmp.paymentMethod === "bank" && (
                     <>
                       <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-1">
+                        <div className="flex items-center justify-between h-5 gap-1">
                           <label className="font-bold text-foreground">اسم البنك المعتمد</label>
                           <button
                             type="button"
                             onClick={() => openQuickAddLookup("banks", "البنك", "bankName")}
                             title="إضافة بنك جديد للتهيئة فوراً"
-                            className="h-5 w-5 rounded-md bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary inline-flex items-center justify-center transition-colors cursor-pointer"
+                            className="h-5 w-5 rounded-md bg-primary/10 hover:bg-primary hover:text-primary-foreground text-primary inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
                           >
                             <Plus className="h-3.5 w-3.5" />
                           </button>
@@ -4754,7 +4754,7 @@ export const EmployeesView: React.FC = () => {
                       </div>
 
                       <div className="space-y-1.5">
-                        <label className="font-bold text-foreground">حالة عمولة التحويل البنكي</label>
+                        <label className="block h-5 leading-5 font-bold text-foreground">حالة عمولة التحويل البنكي</label>
                         <select
                           value={newEmp.bankCommissionStatus}
                           onChange={(e) =>
@@ -4771,20 +4771,21 @@ export const EmployeesView: React.FC = () => {
                       </div>
 
                       <div className="space-y-1.5">
-                        <label className="font-bold text-foreground">رقم الحساب البنكي</label>
+                        <label className="block h-5 leading-5 font-bold text-foreground">رقم الحساب البنكي</label>
                         <input
                           type="text"
+                          dir="ltr"
                           value={newEmp.bankAccountNumber}
                           onChange={(e) =>
                             setNewEmp({ ...newEmp, bankAccountNumber: e.target.value })
                           }
                           placeholder="رقم الحساب المحلي"
-                          className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                          className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono text-right focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                         />
                       </div>
 
                       <div className="space-y-1.5">
-                        <label className="font-bold text-foreground">رقم الآيبان (IBAN)</label>
+                        <label className="block h-5 leading-5 font-bold text-foreground">رقم الآيبان (IBAN)</label>
                         <input
                           type="text"
                           value={newEmp.iban}

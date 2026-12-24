@@ -142,7 +142,7 @@ const CERTIFICATE_PRINT_CSS = `
   @page { size: A4 landscape; margin: 12mm; }
   * { box-sizing: border-box; }
   body {
-    font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif;
+    font-family: "Inter", "Readex Pro", "Segoe UI", Tahoma, Arial, sans-serif; font-variant-numeric: tabular-nums;
     direction: rtl;
     margin: 0;
     padding: 0;
@@ -150,7 +150,7 @@ const CERTIFICATE_PRINT_CSS = `
     color: #0f172a;
   }
   .cert-company, .cert-title {
-    font-family: "Alexandria", "IBM Plex Sans Arabic", sans-serif;
+    font-family: "Inter", "Readex Pro", sans-serif;
   }
   .cert-sheet {
     width: 100%;

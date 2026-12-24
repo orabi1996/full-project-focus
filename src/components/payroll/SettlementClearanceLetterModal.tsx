@@ -168,12 +168,12 @@ html, body {
   background: #ffffff;
   color: #0f172a;
   direction: rtl;
-  font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, Arial, system-ui, sans-serif;
+  font-family: "Inter", "Readex Pro", "Segoe UI", Tahoma, Arial, system-ui, sans-serif; font-variant-numeric: tabular-nums;
   font-size: 12px;
   line-height: 1.65;
 }
 h1, h2, h3, .scl-title, .scl-company-ar {
-  font-family: "Alexandria", "IBM Plex Sans Arabic", sans-serif;
+  font-family: "Inter", "Readex Pro", sans-serif;
 }
 .scl-sheet {
   width: 100%;

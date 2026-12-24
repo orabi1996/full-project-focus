@@ -47,11 +47,11 @@ export function openMonthlyPayrollPdf(meta: PayrollPdfMeta, rows: PayrollPdfRow[
   win.document.write(`<!doctype html>
 <html dir="rtl" lang="ar"><head><meta charset="utf-8">
 <title>تقرير الرواتب — ${esc(meta.period)}</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@500;600;700;800;900&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
 <style>
   *{box-sizing:border-box}
-  body{font-family:"IBM Plex Sans Arabic","Segoe UI",Tahoma,Arial,sans-serif;margin:24px;color:#1c1b1f}
-  h1,.card b{font-family:"Alexandria","IBM Plex Sans Arabic",sans-serif}
+  body{font-family:"Inter","Readex Pro","Segoe UI",Tahoma,Arial,sans-serif;font-variant-numeric:tabular-nums;margin:24px;color:#1c1b1f}
+  h1,.card b{font-family:"Inter","Readex Pro",sans-serif;font-variant-numeric:tabular-nums}
   h1{font-size:20px;margin:0 0 4px}
   .sub{color:#666;font-size:12px;margin-bottom:16px}
   .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:18px}

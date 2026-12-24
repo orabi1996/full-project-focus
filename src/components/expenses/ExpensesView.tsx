@@ -105,7 +105,7 @@ const EXPENSE_VOUCHER_PRINT_CSS = `
 @page { size: A4; margin: 14mm; }
 * { box-sizing: border-box; }
 body {
-  font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif;
+  font-family: "Inter", "Readex Pro", "Segoe UI", Tahoma, Arial, sans-serif; font-variant-numeric: tabular-nums;
   direction: rtl;
   color: #0f172a;
   background: #ffffff;
@@ -114,7 +114,7 @@ body {
   font-size: 12px;
   line-height: 1.6;
 }
-.ev-company, .ev-doc-title { font-family: "Alexandria", "IBM Plex Sans Arabic", sans-serif; }
+.ev-company, .ev-doc-title { font-family: "Inter", "Readex Pro", sans-serif; }
 .ev-sheet { max-width: 780px; margin: 0 auto; padding: 8px; }
 .ev-header {
   display: flex;

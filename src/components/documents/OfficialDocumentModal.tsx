@@ -22,13 +22,13 @@ import { toast } from "sonner";
 import { AppLogo } from "../common/AppLogo";
 import { buildPrintTitle, buildStandaloneHtml, renderPrintDocument } from "@/lib/utils/print-window";
 
-const PRINT_CSS = `body { font-family: 'IBM Plex Sans Arabic', system-ui, sans-serif; margin: 0; padding: 32px; background: #fff; color: #0f172a; direction: rtl; }
-h1, h2, h3 { font-family: 'Alexandria', 'IBM Plex Sans Arabic', sans-serif; }
+const PRINT_CSS = `body { font-family: 'Inter', 'Readex Pro', system-ui, sans-serif; font-variant-numeric: tabular-nums; margin: 0; padding: 32px; background: #fff; color: #0f172a; direction: rtl; }
+h1, h2, h3 { font-family: 'Inter', 'Readex Pro', sans-serif; letter-spacing: -0.01em; }
 * { box-sizing: border-box; }
-table { width: 100%; border-collapse: collapse; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { border: 1px solid #cbd5e1; padding: 8px; font-size: 12px; }
 @media print { body { padding: 8px; } }`;
-const DOWNLOAD_CSS = `body { font-family: 'IBM Plex Sans Arabic', system-ui, sans-serif; padding: 40px; background: #fff; direction: rtl; } h1, h2, h3 { font-family: 'Alexandria', 'IBM Plex Sans Arabic', sans-serif; } table { width: 100%; border-collapse: collapse; } th, td { border: 1px solid #cbd5e1; padding: 8px; }`;
+const DOWNLOAD_CSS = `body { font-family: 'Inter', 'Readex Pro', system-ui, sans-serif; font-variant-numeric: tabular-nums; padding: 40px; background: #fff; direction: rtl; } h1, h2, h3 { font-family: 'Inter', 'Readex Pro', sans-serif; letter-spacing: -0.01em; } table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; } th, td { border: 1px solid #cbd5e1; padding: 8px; }`;
 
 export type DocType =
   | "salary_certificate"

@@ -17,11 +17,15 @@ export function MaterialDesignProvider({ children }: { children: ReactNode }) {
     document.documentElement.setAttribute("data-theme", "material-3");
     document.documentElement.style.setProperty(
       "--font-sans",
-      "'IBM Plex Sans Arabic', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
+      "'Inter', 'Readex Pro', system-ui, -apple-system, sans-serif",
     );
     document.documentElement.style.setProperty(
       "--font-display",
-      "'Alexandria', 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif",
+      "'Inter', 'Readex Pro', system-ui, -apple-system, sans-serif",
+    );
+    document.documentElement.style.setProperty(
+      "--font-mono",
+      "'IBM Plex Mono', 'Readex Pro', monospace",
     );
   }, []);
 

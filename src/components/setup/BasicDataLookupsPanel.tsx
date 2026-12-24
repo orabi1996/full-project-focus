@@ -102,8 +102,8 @@ const LOOKUP_ICONS: Record<BasicLookupKey, React.ComponentType<{ className?: str
 
 const LOOKUP_PRINT_CSS = `
 @page { size: A4 portrait; margin: 14mm; }
-body { font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif; color: #0f172a; direction: rtl; margin: 0; padding: 16px; }
-h1 { font-family: "Alexandria", "IBM Plex Sans Arabic", sans-serif; font-size: 18px; margin: 0 0 6px; color: #0066ff; }
+body { font-family: "Inter", "Readex Pro", "Segoe UI", Tahoma, Arial, sans-serif; font-variant-numeric: tabular-nums; color: #0f172a; direction: rtl; margin: 0; padding: 16px; }
+h1 { font-family: "Inter", "Readex Pro", sans-serif; font-size: 18px; margin: 0 0 6px; color: #0066ff; }
 p.sub { font-size: 11px; color: #64748b; margin: 0 0 14px; }
 table { width: 100%; border-collapse: collapse; font-size: 12px; }
 th { background: #f1f5f9; color: #0f172a; padding: 8px 10px; text-align: right; border: 1px solid #cbd5e1; font-weight: 700; }

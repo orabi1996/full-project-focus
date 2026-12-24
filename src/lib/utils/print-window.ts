@@ -13,18 +13,21 @@ export function buildPrintTitle(...parts: Array<string | null | undefined>): str
   return parts.map((p) => String(p ?? "").replace(/\s+/g, " ").trim()).filter(Boolean).join(" - ");
 }
 
-/** Shared Google Fonts stylesheet for Focus HRMS print windows (Alexandria + IBM Plex Sans Arabic). */
+/** Shared Google Fonts stylesheet for Focus HRMS print windows (Readex Pro + Inter + IBM Plex Mono). */
 export const PRINT_GOOGLE_FONTS_HREF =
-  "https://fonts.googleapis.com/css2?family=Alexandria:wght@500;600;700;800;900&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap";
+  "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap";
 
 export const PRINT_FONT_SANS =
-  '"IBM Plex Sans Arabic", "Segoe UI", Tahoma, Arial, system-ui, sans-serif';
+  '"Inter", "Readex Pro", "Segoe UI", Tahoma, Arial, system-ui, sans-serif';
 export const PRINT_FONT_DISPLAY =
-  '"Alexandria", "IBM Plex Sans Arabic", "Segoe UI", Tahoma, Arial, system-ui, sans-serif';
+  '"Inter", "Readex Pro", "Segoe UI", Tahoma, Arial, system-ui, sans-serif';
+export const PRINT_FONT_MONO =
+  '"IBM Plex Mono", "Readex Pro", monospace';
 
 const PRINT_BASE_TYPOGRAPHY_CSS = `
-html, body { font-family: ${PRINT_FONT_SANS}; }
-h1, h2, h3 { font-family: ${PRINT_FONT_DISPLAY}; }
+html, body { font-family: ${PRINT_FONT_SANS}; font-variant-numeric: tabular-nums; line-height: 1.6; }
+h1, h2, h3 { font-family: ${PRINT_FONT_DISPLAY}; letter-spacing: -0.01em; }
+code, pre, .font-mono { font-family: ${PRINT_FONT_MONO}; }
 `;
 
 /**

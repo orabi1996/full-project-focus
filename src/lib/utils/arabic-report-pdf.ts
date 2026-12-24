@@ -55,11 +55,11 @@ export function openArabicReportPdf(options: ArabicReportOptions) {
 
   win.document.write(`<!doctype html>
 <html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(options.title)} | Focus HRMS — MadarX ERP</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@500;600;700;800;900&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Readex+Pro:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
 <style>
   *{box-sizing:border-box}
-  body{font-family:"IBM Plex Sans Arabic","Segoe UI",Tahoma,Arial,sans-serif;margin:22px;color:#0f172a}
-  h1,h2,.card b{font-family:"Alexandria","IBM Plex Sans Arabic",sans-serif}
+  body{font-family:"Inter","Readex Pro","Segoe UI",Tahoma,Arial,sans-serif;font-variant-numeric:tabular-nums;margin:22px;color:#0f172a}
+  h1,h2,.card b{font-family:"Inter","Readex Pro",sans-serif;font-variant-numeric:tabular-nums}
   .rep-header{display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #0066FF;padding-bottom:12px;margin-bottom:16px}
   .rep-brand{display:flex;align-items:center;gap:12px}
   .rep-logo{height:48px;max-width:200px;object-fit:contain}

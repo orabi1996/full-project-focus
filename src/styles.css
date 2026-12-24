@@ -9,9 +9,9 @@
  */
 
 @theme inline {
-  --font-sans: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  --font-display: 'Alexandria', 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
+  --font-sans: 'Inter', 'Readex Pro', system-ui, -apple-system, sans-serif;
+  --font-display: 'Inter', 'Readex Pro', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Readex Pro', monospace;
   
   --radius-xs: 0.25rem;
   --radius-sm: 0.5rem;
@@ -161,9 +161,19 @@
     font-family: var(--font-sans);
     min-width: 320px;
     margin: 0;
-    font-feature-settings: "kern" 1, "liga" 1;
+    line-height: 1.6;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "kern" 1, "liga" 1, "tnum" 1, "cv02" 1, "cv03" 1, "cv04" 1;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
+  }
+
+  table,
+  td,
+  th,
+  input[type="number"],
+  input[type="date"] {
+    font-variant-numeric: tabular-nums;
   }
 
   h1,
@@ -175,6 +185,7 @@
   [data-slot="card-title"],
   .font-display {
     font-family: var(--font-display);
+    letter-spacing: -0.01em;
   }
 
   button,

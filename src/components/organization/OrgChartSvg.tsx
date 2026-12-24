@@ -358,7 +358,7 @@ export const OrgChartSvg: React.FC<OrgChartSvgProps> = ({
     clone.setAttribute("height", String(height));
     clone.setAttribute("viewBox", `0 0 ${width} ${height}`);
     const styles = document.createElement("style");
-    styles.textContent = `text{font-family:'IBM Plex Sans Arabic','Alexandria','Plus Jakarta Sans',sans-serif}`;
+    styles.textContent = `text{font-family:'Inter','Readex Pro',system-ui,sans-serif}`;
     clone.insertBefore(styles as unknown as Node, clone.firstChild);
     return new XMLSerializer().serializeToString(clone);
   };

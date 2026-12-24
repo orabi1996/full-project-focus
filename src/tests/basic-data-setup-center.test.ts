@@ -8,13 +8,19 @@ import {
   BASIC_DATA_SCREENS,
   BASIC_LOOKUP_MENU_ITEMS,
   BASIC_LOOKUP_TOP_TABS,
+  DEFAULT_BANK_COMMISSION_PRESETS,
+  DEFAULT_DEDUCTIONS_REGULATION_PRESETS,
+  DEFAULT_EARNINGS_REGULATION_PRESETS,
   DEFAULT_GL_ACCOUNT_PRESETS,
+  DEFAULT_LOAN_POLICY_PRESETS,
   DEFAULT_SUSPENSION_REASON_PRESETS,
   GENERAL_PROGRAM_TABS,
   VALID_BASIC_DATA_SCREENS,
   buildFiscalYear,
   computeAccountLinkingReadiness,
   computeBranchHeadcountRows,
+  computeEarningPreviewAmount,
+  computeLoanMaxPreviewAmount,
   createDefaultAccountLinkingConfig,
   createDefaultBasicDataLookups,
   createDefaultBasicDataSetupState,
@@ -48,10 +54,11 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     window.localStorage.clear();
   });
 
-  it("defines the exact 3 groups and 9 Arabic screens without duplicates or orphans", () => {
+  it("defines the exact 4 groups and 17 Arabic screens without duplicates or orphans", () => {
     expect(BASIC_DATA_GROUPS.map((g) => g.titleAr)).toEqual([
       "تهيئة البيانات الأساسية",
       "تهيئة بيانات الشركات والأفرع",
+      "تهيئة اللوائح والسياسات التشغيلية",
       "إعدادات أخرى",
     ]);
 
@@ -60,7 +67,15 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
       "تهيئة البيانات الأساسية",
       "تهيئة ربط الحسابات",
       "تهيئة بيانات الشركة",
+      "الهيكل التنظيمي والمقار والفروع",
       "مستندات الشركة والأفرع",
+      "لائحة الاستحقاقات",
+      "لائحة الاستقطاعات",
+      "تهيئة العمولات البنكية",
+      "تهيئة الإجازات",
+      "تهيئة مجموعات الدوام",
+      "تهيئة السلف",
+      "تهيئة سلاسل الموافقات",
       "تهيئة السنوات والشهور",
       "تهيئة الكفلاء",
       "تهيئة أسباب الإيقاف",
@@ -69,9 +84,17 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
 
     const groupedScreens = BASIC_DATA_GROUPS.flatMap((g) => g.screens);
     expect(groupedScreens).toHaveLength(VALID_BASIC_DATA_SCREENS.length);
-    expect(new Set(groupedScreens).size).toBe(9);
+    expect(new Set(groupedScreens).size).toBe(17);
 
     expect(isValidBasicDataScreen("general_program_settings")).toBe(true);
+    expect(isValidBasicDataScreen("org_structure")).toBe(true);
+    expect(isValidBasicDataScreen("earnings_regulation")).toBe(true);
+    expect(isValidBasicDataScreen("deductions_regulation")).toBe(true);
+    expect(isValidBasicDataScreen("bank_commissions_setup")).toBe(true);
+    expect(isValidBasicDataScreen("leaves_setup")).toBe(true);
+    expect(isValidBasicDataScreen("work_groups_setup")).toBe(true);
+    expect(isValidBasicDataScreen("loans_setup")).toBe(true);
+    expect(isValidBasicDataScreen("approval_chains_setup")).toBe(true);
     expect(isValidBasicDataScreen("sponsors_setup")).toBe(true);
     expect(isValidBasicDataScreen("branch_headcount_limits")).toBe(true);
     expect(isValidBasicDataScreen("invalid_key")).toBe(false);
@@ -432,5 +455,57 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     ]) {
       expect(employeesViewSource).toContain(lookupProp);
     }
+  });
+
+  it("includes all 7 unified operational policy screens, presets, calculators, and tenant persistence", () => {
+    expect(DEFAULT_EARNINGS_REGULATION_PRESETS.length).toBeGreaterThanOrEqual(7);
+    expect(DEFAULT_DEDUCTIONS_REGULATION_PRESETS.length).toBeGreaterThanOrEqual(6);
+    expect(DEFAULT_BANK_COMMISSION_PRESETS.length).toBeGreaterThanOrEqual(6);
+    expect(DEFAULT_LOAN_POLICY_PRESETS.length).toBeGreaterThanOrEqual(4);
+
+    // Housing 25% of 10,000 basic = 2,500
+    expect(computeEarningPreviewAmount({ calcType: "percent_of_basic", defaultValue: 25 }, 10000)).toBe(2500);
+    expect(computeEarningPreviewAmount({ calcType: "fixed", defaultValue: 750 }, 10000)).toBe(750);
+
+    // Personal loan 3x basic (10,000) over 12 installments = 30,000 total / 2,500 monthly
+    const loanPreview = computeLoanMaxPreviewAmount(
+      { maxAmountType: "months_of_basic", maxAmountValue: 3, maxInstallments: 12 },
+      10000,
+    );
+    expect(loanPreview.maxLoanAmount).toBe(30000);
+    expect(loanPreview.monthlyInstallment).toBe(2500);
+
+    const state = createDefaultBasicDataSetupState("شركة د");
+    state.earningsRegulations.push({
+      id: "ern_custom_test",
+      code: "ERN-099",
+      nameAr: "بدل نوبة ليلية",
+      nameEn: "Night Shift Allowance",
+      calcType: "fixed",
+      defaultValue: 600,
+      isTaxableGosi: false,
+      includeInEosb: false,
+      includeInLeavePay: false,
+      includeInOvertimeBase: false,
+      isRecurring: true,
+      linkedGlAccountCode: "510203",
+      isActive: true,
+    });
+    state.loanPolicies[0] = { ...state.loanPolicies[0], maxInstallments: 2 };
+    saveBasicDataSetupState("tenant_ops_policies", state);
+
+    const reloaded = loadBasicDataSetupState("tenant_ops_policies");
+    expect(reloaded.earningsRegulations.some((e) => e.id === "ern_custom_test")).toBe(true);
+    expect(reloaded.loanPolicies[0].maxInstallments).toBe(2);
+
+    // Verify unified screens are wired inside BasicDataSetupCenter
+    expect(centerSource).toContain("<OrganizationView />");
+    expect(centerSource).toContain("<EarningsRegulationPanel");
+    expect(centerSource).toContain("<DeductionsRegulationPanel");
+    expect(centerSource).toContain("<BankCommissionsSetupPanel");
+    expect(centerSource).toContain("<LeavePoliciesSetupPanel />");
+    expect(centerSource).toContain("<WorkGroupsSetupPanel />");
+    expect(centerSource).toContain("<LoanPoliciesSetupPanel");
+    expect(centerSource).toContain("<WorkflowChainsSetupPanel />");
   });
 });

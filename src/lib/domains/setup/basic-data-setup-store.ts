@@ -13,6 +13,7 @@ import type { Employee, WorkLocation } from "../../../types";
 export type BasicDataGroupId =
   | "general_program"
   | "companies_branches"
+  | "operational_policies"
   | "other_settings";
 
 export type BasicDataScreenId =
@@ -20,7 +21,15 @@ export type BasicDataScreenId =
   | "basic_data_general"
   | "account_linking"
   | "company_profile"
+  | "org_structure"
   | "company_branch_docs"
+  | "earnings_regulation"
+  | "deductions_regulation"
+  | "bank_commissions_setup"
+  | "leaves_setup"
+  | "work_groups_setup"
+  | "loans_setup"
+  | "approval_chains_setup"
   | "fiscal_years_months"
   | "sponsors_setup"
   | "suspension_reasons"
@@ -50,8 +59,22 @@ export const BASIC_DATA_GROUPS: readonly BasicDataGroupMeta[] = [
   {
     id: "companies_branches",
     titleAr: "تهيئة بيانات الشركات والأفرع",
-    subtitleAr: "ملف المنشأة والأفرع والوثائق الرسمية",
-    screens: ["company_profile", "company_branch_docs"],
+    subtitleAr: "ملف المنشأة والهيكل التنظيمي والفروع والوثائق الرسمية",
+    screens: ["company_profile", "org_structure", "company_branch_docs"],
+  },
+  {
+    id: "operational_policies",
+    titleAr: "تهيئة اللوائح والسياسات التشغيلية",
+    subtitleAr: "الاستحقاقات، الاستقطاعات، العمولات البنكية، الإجازات، الدوام، السلف، وسلاسل الموافقات",
+    screens: [
+      "earnings_regulation",
+      "deductions_regulation",
+      "bank_commissions_setup",
+      "leaves_setup",
+      "work_groups_setup",
+      "loans_setup",
+      "approval_chains_setup",
+    ],
   },
   {
     id: "other_settings",
@@ -92,10 +115,58 @@ export const BASIC_DATA_SCREENS: readonly BasicDataScreenMeta[] = [
     subtitleAr: "الاسم القانوني، السجل التجاري، الضريبة، والحسابات البنكية WPS",
   },
   {
+    id: "org_structure",
+    groupId: "companies_branches",
+    titleAr: "الهيكل التنظيمي والمقار والفروع",
+    subtitleAr: "الإدارات والأقسام، الفروع والمقار الجغرافية GPS، مراكز التكلفة، والوظائف",
+  },
+  {
     id: "company_branch_docs",
     groupId: "companies_branches",
     titleAr: "مستندات الشركة والأفرع",
     subtitleAr: "السجلات، التراخيص البلدية، التأمينات، عقود الإيجار وتنبيهات الانتهاء",
+  },
+  {
+    id: "earnings_regulation",
+    groupId: "operational_policies",
+    titleAr: "لائحة الاستحقاقات",
+    subtitleAr: "تعريف البدلات والمزايا الثابتة والنسبية وخضوعها للتأمينات GOSI ونهاية الخدمة والإجازة",
+  },
+  {
+    id: "deductions_regulation",
+    groupId: "operational_policies",
+    titleAr: "لائحة الاستقطاعات",
+    subtitleAr: "تعريف قواعد الخصم والاستقطاعات وأولويتها وسقف المادة 93 والربط المحاسبي",
+  },
+  {
+    id: "bank_commissions_setup",
+    groupId: "operational_policies",
+    titleAr: "تهيئة العمولات البنكية",
+    subtitleAr: "رسوم التحويل الداخلي والمحلي والدولي وWPS لكل بنك وتحديد الجهة المتحملة للعمولة",
+  },
+  {
+    id: "leaves_setup",
+    groupId: "operational_policies",
+    titleAr: "تهيئة الإجازات",
+    subtitleAr: "أنواع الإجازات السنوية والمرضية والوضع والأمومة وقواعد الاستحقاق والترحيل",
+  },
+  {
+    id: "work_groups_setup",
+    groupId: "operational_policies",
+    titleAr: "تهيئة مجموعات الدوام",
+    subtitleAr: "الورديات الثابتة والمرنة وساعات العمل وسياسات الحضور والتأخير والإضافي وGPS",
+  },
+  {
+    id: "loans_setup",
+    groupId: "operational_policies",
+    titleAr: "تهيئة السلف",
+    subtitleAr: "أنواع السلف وسقوفها وعدد الأقساط ونسبة الاستقطاع الشهري وشروط الأهلية",
+  },
+  {
+    id: "approval_chains_setup",
+    groupId: "operational_policies",
+    titleAr: "تهيئة سلاسل الموافقات",
+    subtitleAr: "تصميم مسارات الاعتماد للإجازات والسلف والنفقات والرواتب وقواعد التفويض والتصعيد",
   },
   {
     id: "fiscal_years_months",
@@ -1149,12 +1220,549 @@ export const JOB_LEVEL_TYPE_OPTIONS = [
   "أخرى",
 ] as const;
 
+// ============================================================================
+// Operational Policies & Regulations (الاستحقاقات، الاستقطاعات، العمولات البنكية، السلف)
+// ============================================================================
+
+export type EarningCalcType = "fixed" | "percent_of_basic" | "daily_rate";
+
+export interface EarningRegulationItem {
+  id: string;
+  code: string;
+  nameAr: string;
+  nameEn: string;
+  calcType: EarningCalcType;
+  defaultValue: number;
+  isTaxableGosi: boolean;
+  includeInEosb: boolean;
+  includeInLeavePay: boolean;
+  includeInOvertimeBase: boolean;
+  isRecurring: boolean;
+  linkedGlAccountCode: string;
+  isActive: boolean;
+  notes?: string;
+}
+
+export type DeductionCalcType =
+  | "fixed"
+  | "percent_of_basic"
+  | "percent_of_gross"
+  | "per_day"
+  | "per_hour";
+
+export type DeductionCategory =
+  | "statutory"
+  | "attendance"
+  | "penalty"
+  | "loan"
+  | "insurance"
+  | "other";
+
+export interface DeductionRegulationItem {
+  id: string;
+  code: string;
+  nameAr: string;
+  nameEn: string;
+  category: DeductionCategory;
+  calcType: DeductionCalcType;
+  defaultValue: number;
+  priority: number;
+  subjectToArt93Cap: boolean;
+  requiresApproval: boolean;
+  linkedGlAccountCode: string;
+  isActive: boolean;
+  notes?: string;
+}
+
+export type BankFeeBearer = "company" | "employee" | "split_50_50";
+
+export interface BankCommissionRule {
+  id: string;
+  bankCode: string;
+  bankNameAr: string;
+  sameBankFee: number;
+  localBankFee: number;
+  internationalFee: number;
+  wpsFileFee: number;
+  feeBearer: BankFeeBearer;
+  vatIncluded: boolean;
+  linkedGlAccountCode: string;
+  isActive: boolean;
+  notes?: string;
+}
+
+export type LoanCategory =
+  | "salary_advance"
+  | "personal_loan"
+  | "housing_loan"
+  | "emergency_loan"
+  | "education_loan";
+
+export type LoanMaxAmountType = "fixed" | "months_of_basic" | "months_of_gross";
+
+export interface LoanPolicyRule {
+  id: string;
+  code: string;
+  nameAr: string;
+  nameEn: string;
+  loanCategory: LoanCategory;
+  maxAmountType: LoanMaxAmountType;
+  maxAmountValue: number;
+  maxInstallments: number;
+  maxSalaryDeductionPercent: number;
+  minServiceMonths: number;
+  allowMultipleActive: boolean;
+  requireGuarantor: boolean;
+  deductFromEosbOnExit: boolean;
+  linkedGlAccountCode: string;
+  isActive: boolean;
+  notes?: string;
+}
+
+export const EARNING_CALC_TYPE_LABELS_AR: Record<EarningCalcType, string> = {
+  fixed: "مبلغ شهري ثابت (ر.س)",
+  percent_of_basic: "نسبة من الراتب الأساسي (%)",
+  daily_rate: "أجر يومي (ر.س / يوم)",
+};
+
+export const DEDUCTION_CALC_TYPE_LABELS_AR: Record<DeductionCalcType, string> = {
+  fixed: "مبلغ ثابت (ر.س)",
+  percent_of_basic: "نسبة من الأساسي (%)",
+  percent_of_gross: "نسبة من الإجمالي (%)",
+  per_day: "باليوم (معامل يومي)",
+  per_hour: "بالساعة (معامل ساعي)",
+};
+
+export const DEDUCTION_CATEGORY_LABELS_AR: Record<DeductionCategory, string> = {
+  statutory: "نظامي / تأمينات",
+  attendance: "حضور وتأخير وغياب",
+  penalty: "جزاءات ومخالفات",
+  loan: "سلف وأقساط",
+  insurance: "تأمين طبي ومزايا",
+  other: "استقطاعات أخرى",
+};
+
+export const BANK_FEE_BEARER_LABELS_AR: Record<BankFeeBearer, string> = {
+  company: "تتحملها المنشأة بالكامل",
+  employee: "تُستقطع من الموظف",
+  split_50_50: "مناصفة (50% منشأة / 50% موظف)",
+};
+
+export const LOAN_CATEGORY_LABELS_AR: Record<LoanCategory, string> = {
+  salary_advance: "سلفة راتب سريعة",
+  personal_loan: "سلفة شخصية ميسّرة",
+  housing_loan: "سلفة بدل سكن مقدم",
+  emergency_loan: "سلفة طوارئ إنسانية / طبية",
+  education_loan: "سلفة تعليم وتطوير",
+};
+
+export const LOAN_MAX_AMOUNT_TYPE_LABELS_AR: Record<LoanMaxAmountType, string> = {
+  fixed: "مبلغ مقطوع (ر.س)",
+  months_of_basic: "مضاعف الراتب الأساسي (أشهر)",
+  months_of_gross: "مضاعف إجمالي الراتب (أشهر)",
+};
+
+export const DEFAULT_EARNINGS_REGULATION_PRESETS: readonly EarningRegulationItem[] = [
+  {
+    id: "ern_housing",
+    code: "ERN-001",
+    nameAr: "بدل سكن",
+    nameEn: "Housing Allowance",
+    calcType: "percent_of_basic",
+    defaultValue: 25,
+    isTaxableGosi: true,
+    includeInEosb: true,
+    includeInLeavePay: true,
+    includeInOvertimeBase: false,
+    isRecurring: true,
+    linkedGlAccountCode: "510201",
+    isActive: true,
+    notes: "يخضع للتأمينات الاجتماعية GOSI ومكافأة نهاية الخدمة وفق نظام العمل السعودي",
+  },
+  {
+    id: "ern_transport",
+    code: "ERN-002",
+    nameAr: "بدل نقل ومواصلات",
+    nameEn: "Transportation Allowance",
+    calcType: "percent_of_basic",
+    defaultValue: 10,
+    isTaxableGosi: false,
+    includeInEosb: true,
+    includeInLeavePay: true,
+    includeInOvertimeBase: false,
+    isRecurring: true,
+    linkedGlAccountCode: "510202",
+    isActive: true,
+    notes: "بدل مواصلات شهري معتاد يدخل ضمن الأجر الفعلي لنهاية الخدمة",
+  },
+  {
+    id: "ern_work_nature",
+    code: "ERN-003",
+    nameAr: "بدل طبيعة عمل / خطر",
+    nameEn: "Work Nature Allowance",
+    calcType: "fixed",
+    defaultValue: 500,
+    isTaxableGosi: false,
+    includeInEosb: true,
+    includeInLeavePay: false,
+    includeInOvertimeBase: false,
+    isRecurring: true,
+    linkedGlAccountCode: "510203",
+    isActive: true,
+  },
+  {
+    id: "ern_phone",
+    code: "ERN-004",
+    nameAr: "بدل اتصال وإنترنت",
+    nameEn: "Communication Allowance",
+    calcType: "fixed",
+    defaultValue: 300,
+    isTaxableGosi: false,
+    includeInEosb: false,
+    includeInLeavePay: true,
+    includeInOvertimeBase: false,
+    isRecurring: true,
+    linkedGlAccountCode: "510203",
+    isActive: true,
+  },
+  {
+    id: "ern_supervision",
+    code: "ERN-005",
+    nameAr: "بدل إشراف وإدارة",
+    nameEn: "Supervision Allowance",
+    calcType: "fixed",
+    defaultValue: 1000,
+    isTaxableGosi: false,
+    includeInEosb: true,
+    includeInLeavePay: true,
+    includeInOvertimeBase: false,
+    isRecurring: true,
+    linkedGlAccountCode: "510203",
+    isActive: true,
+  },
+  {
+    id: "ern_overtime",
+    code: "ERN-006",
+    nameAr: "أجر عمل إضافي (150%)",
+    nameEn: "Overtime Pay",
+    calcType: "daily_rate",
+    defaultValue: 0,
+    isTaxableGosi: false,
+    includeInEosb: false,
+    includeInLeavePay: false,
+    includeInOvertimeBase: false,
+    isRecurring: false,
+    linkedGlAccountCode: "510301",
+    isActive: true,
+    notes: "المادة 107 — أجر الساعة الأساسي + 50% من الأجر الأساسي",
+  },
+  {
+    id: "ern_bonus",
+    code: "ERN-007",
+    nameAr: "مكافأة أداء وحوافز",
+    nameEn: "Performance Bonus",
+    calcType: "fixed",
+    defaultValue: 0,
+    isTaxableGosi: false,
+    includeInEosb: false,
+    includeInLeavePay: false,
+    includeInOvertimeBase: false,
+    isRecurring: false,
+    linkedGlAccountCode: "510302",
+    isActive: true,
+  },
+] as const;
+
+export const DEFAULT_DEDUCTIONS_REGULATION_PRESETS: readonly DeductionRegulationItem[] = [
+  {
+    id: "ded_gosi_emp",
+    code: "DED-001",
+    nameAr: "حصة الموظف في التأمينات (GOSI + ساند)",
+    nameEn: "Employee GOSI & SANED",
+    category: "statutory",
+    calcType: "percent_of_basic",
+    defaultValue: 9.75,
+    priority: 1,
+    subjectToArt93Cap: false,
+    requiresApproval: false,
+    linkedGlAccountCode: "210201",
+    isActive: true,
+    notes: "استقطاع نظامي إلزامي (9% معاشات + 0.75% ساند للسعوديين)",
+  },
+  {
+    id: "ded_loan_inst",
+    code: "DED-002",
+    nameAr: "قسط السلف والقروض الشهرية",
+    nameEn: "Monthly Loan Installment",
+    category: "loan",
+    calcType: "fixed",
+    defaultValue: 0,
+    priority: 2,
+    subjectToArt93Cap: true,
+    requiresApproval: false,
+    linkedGlAccountCode: "110501",
+    isActive: true,
+    notes: "يُراعى سقف الاستقطاع الشهري طبقاً للمادة 93 من نظام العمل",
+  },
+  {
+    id: "ded_absence",
+    code: "DED-003",
+    nameAr: "خصم غياب بدون عذر",
+    nameEn: "Unexcused Absence Deduction",
+    category: "attendance",
+    calcType: "per_day",
+    defaultValue: 1,
+    priority: 3,
+    subjectToArt93Cap: true,
+    requiresApproval: false,
+    linkedGlAccountCode: "510101",
+    isActive: true,
+  },
+  {
+    id: "ded_lateness",
+    code: "DED-004",
+    nameAr: "خصم تأخير وانصراف مبكر",
+    nameEn: "Lateness & Early Leave Deduction",
+    category: "attendance",
+    calcType: "per_hour",
+    defaultValue: 1,
+    priority: 4,
+    subjectToArt93Cap: true,
+    requiresApproval: false,
+    linkedGlAccountCode: "510101",
+    isActive: true,
+  },
+  {
+    id: "ded_disciplinary",
+    code: "DED-005",
+    nameAr: "جزاءات ومخالفات لائحة العمل",
+    nameEn: "Disciplinary Penalty",
+    category: "penalty",
+    calcType: "per_day",
+    defaultValue: 1,
+    priority: 5,
+    subjectToArt93Cap: true,
+    requiresApproval: true,
+    linkedGlAccountCode: "210301",
+    isActive: true,
+    notes: "المادة 66 — لا يجوز اقتطاع أكثر من أجر 5 أيام في الشهر الواحد للمخالفة",
+  },
+  {
+    id: "ded_med_dependents",
+    code: "DED-006",
+    nameAr: "استقطاع ترقية تأمين طبي / مرافقين",
+    nameEn: "Medical Insurance Upgrade / Dependents",
+    category: "insurance",
+    calcType: "fixed",
+    defaultValue: 0,
+    priority: 6,
+    subjectToArt93Cap: true,
+    requiresApproval: true,
+    linkedGlAccountCode: "210205",
+    isActive: true,
+  },
+] as const;
+
+export const DEFAULT_BANK_COMMISSION_PRESETS: readonly BankCommissionRule[] = [
+  {
+    id: "bcom_alrajhi",
+    bankCode: "RJHI",
+    bankNameAr: "مصرف الراجحي",
+    sameBankFee: 0,
+    localBankFee: 1.15,
+    internationalFee: 45,
+    wpsFileFee: 0,
+    feeBearer: "company",
+    vatIncluded: true,
+    linkedGlAccountCode: "520401",
+    isActive: true,
+    notes: "حماية الأجور WPS — تحويل داخلي مجاني",
+  },
+  {
+    id: "bcom_snb",
+    bankCode: "NCBK",
+    bankNameAr: "البنك الأهلي السعودي (SNB)",
+    sameBankFee: 0,
+    localBankFee: 1.15,
+    internationalFee: 50,
+    wpsFileFee: 0,
+    feeBearer: "company",
+    vatIncluded: true,
+    linkedGlAccountCode: "520401",
+    isActive: true,
+  },
+  {
+    id: "bcom_riyad",
+    bankCode: "RIBL",
+    bankNameAr: "بنك الرياض",
+    sameBankFee: 0,
+    localBankFee: 1.15,
+    internationalFee: 45,
+    wpsFileFee: 0,
+    feeBearer: "company",
+    vatIncluded: true,
+    linkedGlAccountCode: "520401",
+    isActive: true,
+  },
+  {
+    id: "bcom_alinma",
+    bankCode: "INMA",
+    bankNameAr: "مصرف الإنماء",
+    sameBankFee: 0,
+    localBankFee: 1.15,
+    internationalFee: 40,
+    wpsFileFee: 0,
+    feeBearer: "company",
+    vatIncluded: true,
+    linkedGlAccountCode: "520401",
+    isActive: true,
+  },
+  {
+    id: "bcom_sab",
+    bankCode: "SABB",
+    bankNameAr: "البنك السعودي الأول (SAB)",
+    sameBankFee: 0,
+    localBankFee: 1.15,
+    internationalFee: 50,
+    wpsFileFee: 0,
+    feeBearer: "company",
+    vatIncluded: true,
+    linkedGlAccountCode: "520401",
+    isActive: true,
+  },
+  {
+    id: "bcom_anb",
+    bankCode: "ARNB",
+    bankNameAr: "البنك العربي الوطني (ANB)",
+    sameBankFee: 0,
+    localBankFee: 1.15,
+    internationalFee: 45,
+    wpsFileFee: 0,
+    feeBearer: "company",
+    vatIncluded: true,
+    linkedGlAccountCode: "520401",
+    isActive: true,
+  },
+] as const;
+
+export const DEFAULT_LOAN_POLICY_PRESETS: readonly LoanPolicyRule[] = [
+  {
+    id: "ln_salary_advance",
+    code: "LN-001",
+    nameAr: "سلفة راتب سريعة",
+    nameEn: "Quick Salary Advance",
+    loanCategory: "salary_advance",
+    maxAmountType: "months_of_basic",
+    maxAmountValue: 0.5,
+    maxInstallments: 1,
+    maxSalaryDeductionPercent: 50,
+    minServiceMonths: 1,
+    allowMultipleActive: false,
+    requireGuarantor: false,
+    deductFromEosbOnExit: true,
+    linkedGlAccountCode: "110501",
+    isActive: true,
+    notes: "تُستقطع بالكامل من مسير نفس الشهر",
+  },
+  {
+    id: "ln_personal",
+    code: "LN-002",
+    nameAr: "سلفة شخصية ميسّرة",
+    nameEn: "Personal Employee Loan",
+    loanCategory: "personal_loan",
+    maxAmountType: "months_of_basic",
+    maxAmountValue: 3,
+    maxInstallments: 12,
+    maxSalaryDeductionPercent: 25,
+    minServiceMonths: 6,
+    allowMultipleActive: false,
+    requireGuarantor: true,
+    deductFromEosbOnExit: true,
+    linkedGlAccountCode: "110501",
+    isActive: true,
+    notes: "بحد أقصى 25% من الراتب الشهري التزاماً بضوابط الاستقطاع",
+  },
+  {
+    id: "ln_housing_advance",
+    code: "LN-003",
+    nameAr: "سلفة بدل سكن مقدم",
+    nameEn: "Housing Allowance Advance",
+    loanCategory: "housing_loan",
+    maxAmountType: "months_of_basic",
+    maxAmountValue: 3,
+    maxInstallments: 12,
+    maxSalaryDeductionPercent: 25,
+    minServiceMonths: 3,
+    allowMultipleActive: false,
+    requireGuarantor: false,
+    deductFromEosbOnExit: true,
+    linkedGlAccountCode: "110501",
+    isActive: true,
+    notes: "تُعاد تلقائياً بخصم بدل السكن الشهري على 12 شهراً",
+  },
+  {
+    id: "ln_emergency",
+    code: "LN-004",
+    nameAr: "سلفة طوارئ إنسانية / طبية",
+    nameEn: "Emergency Loan",
+    loanCategory: "emergency_loan",
+    maxAmountType: "fixed",
+    maxAmountValue: 10000,
+    maxInstallments: 10,
+    maxSalaryDeductionPercent: 20,
+    minServiceMonths: 0,
+    allowMultipleActive: true,
+    requireGuarantor: false,
+    deductFromEosbOnExit: true,
+    linkedGlAccountCode: "110501",
+    isActive: true,
+    notes: "متاحة فور المباشرة للحالات الطارئة بموافقة الإدارة العليا",
+  },
+] as const;
+
+export function computeEarningPreviewAmount(
+  item: Pick<EarningRegulationItem, "calcType" | "defaultValue">,
+  sampleBasicSalary = 10000,
+): number {
+  const val = Number(item.defaultValue) || 0;
+  if (item.calcType === "percent_of_basic") {
+    return Math.round((sampleBasicSalary * val) / 100);
+  }
+  if (item.calcType === "daily_rate") {
+    return Math.round(val * 30);
+  }
+  return Math.round(val);
+}
+
+export function computeLoanMaxPreviewAmount(
+  policy: Pick<LoanPolicyRule, "maxAmountType" | "maxAmountValue" | "maxInstallments">,
+  sampleBasicSalary = 10000,
+  sampleGrossSalary = 13500,
+): { maxLoanAmount: number; monthlyInstallment: number } {
+  const val = Number(policy.maxAmountValue) || 0;
+  const maxLoanAmount =
+    policy.maxAmountType === "months_of_basic"
+      ? Math.round(sampleBasicSalary * val)
+      : policy.maxAmountType === "months_of_gross"
+        ? Math.round(sampleGrossSalary * val)
+        : Math.round(val);
+  const installments = Math.max(1, Math.floor(Number(policy.maxInstallments) || 1));
+  return {
+    maxLoanAmount,
+    monthlyInstallment: Math.round(maxLoanAmount / installments),
+  };
+}
+
 export interface BasicDataSetupState {
   general: GeneralProgramBasicData;
   generalProgram: GeneralProgramSettings;
   basicLookups: BasicDataLookupsState;
   glMappings: GlAccountMappingRecord[];
   accountLinking: AccountLinkingConfig;
+  earningsRegulations: EarningRegulationItem[];
+  deductionsRegulations: DeductionRegulationItem[];
+  bankCommissions: BankCommissionRule[];
+  loanPolicies: LoanPolicyRule[];
   branchDocuments: CompanyBranchDocumentRecord[];
   fiscalYears: FiscalYearRecord[];
   sponsors: SponsorRecord[];
@@ -2078,6 +2686,10 @@ export function createDefaultBasicDataSetupState(
     basicLookups: createDefaultBasicDataLookups(),
     glMappings: DEFAULT_GL_ACCOUNT_PRESETS.map((item) => ({ ...item })),
     accountLinking: createDefaultAccountLinkingConfig(),
+    earningsRegulations: DEFAULT_EARNINGS_REGULATION_PRESETS.map((item) => ({ ...item })),
+    deductionsRegulations: DEFAULT_DEDUCTIONS_REGULATION_PRESETS.map((item) => ({ ...item })),
+    bankCommissions: DEFAULT_BANK_COMMISSION_PRESETS.map((item) => ({ ...item })),
+    loanPolicies: DEFAULT_LOAN_POLICY_PRESETS.map((item) => ({ ...item })),
     branchDocuments: [],
     fiscalYears: [buildFiscalYear(currentYear, currentMonth)],
     sponsors: companyNameAr
@@ -2355,6 +2967,18 @@ export function loadBasicDataSetupState(
         ...(parsed.basicLookups ?? {}),
       },
       glMappings: Array.isArray(parsed.glMappings) ? parsed.glMappings : defaults.glMappings,
+      earningsRegulations: Array.isArray(parsed.earningsRegulations)
+        ? parsed.earningsRegulations
+        : defaults.earningsRegulations,
+      deductionsRegulations: Array.isArray(parsed.deductionsRegulations)
+        ? parsed.deductionsRegulations
+        : defaults.deductionsRegulations,
+      bankCommissions: Array.isArray(parsed.bankCommissions)
+        ? parsed.bankCommissions
+        : defaults.bankCommissions,
+      loanPolicies: Array.isArray(parsed.loanPolicies)
+        ? parsed.loanPolicies
+        : defaults.loanPolicies,
       accountLinking: {
         ...defaults.accountLinking,
         ...(parsed.accountLinking ?? {}),

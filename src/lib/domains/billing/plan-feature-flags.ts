@@ -13,6 +13,7 @@ export type SeatUsageStatus = "ok" | "soft_overage" | "hard_limit";
 export type PlanModuleId =
   | "dashboard"
   | "setup"
+  | "basic_data_setup"
   | "organization"
   | "employees"
   | "documents"
@@ -47,6 +48,7 @@ export type PlanModuleId =
 export interface PlanModuleGates {
   dashboard: "basic" | "executive_360" | "multi_country";
   setup: boolean;
+  basic_data_setup: boolean;
   organization: boolean;
   employees: boolean;
   documents: boolean;
@@ -163,6 +165,7 @@ export const SAAS_PRICING_CONSTANTS = Object.freeze({
 const GROWTH_MODULE_GATES: Readonly<PlanModuleGates> = Object.freeze({
   dashboard: "basic",
   setup: true,
+  basic_data_setup: true,
   organization: true,
   employees: true,
   documents: true,
@@ -198,6 +201,7 @@ const GROWTH_MODULE_GATES: Readonly<PlanModuleGates> = Object.freeze({
 const ENTERPRISE_MODULE_GATES: Readonly<PlanModuleGates> = Object.freeze({
   dashboard: "executive_360",
   setup: true,
+  basic_data_setup: true,
   organization: true,
   employees: true,
   documents: true,
@@ -233,6 +237,7 @@ const ENTERPRISE_MODULE_GATES: Readonly<PlanModuleGates> = Object.freeze({
 const SOVEREIGN_AI_MODULE_GATES: Readonly<PlanModuleGates> = Object.freeze({
   dashboard: "multi_country",
   setup: true,
+  basic_data_setup: true,
   organization: true,
   employees: true,
   documents: true,

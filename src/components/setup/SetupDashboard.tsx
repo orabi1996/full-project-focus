@@ -771,25 +771,100 @@ export const SetupDashboard: React.FC = () => {
           </TabsContent>
 
           {/* ===================== FULL-WIDTH DETAIL SETTINGS PANELS (ALL 18) ===================== */}
-          <TabsContent value="company" className="mt-0">
+          <TabsContent value="company" className="mt-0 space-y-3">
+            <div className="rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="text-foreground">
+                <span className="font-black text-primary">موحّدة داخل «إعدادات النظام»: </span>
+                <span>هذه الشاشة مرتبطة مباشرة بنفس ملف تهيئة بيانات الشركة في إعدادات النظام (بدون تكرار للبيانات).</span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => navigate({ to: "/basic-data-setup", search: { screen: "company_profile" } as never })}
+                className="rounded-full text-[11px] font-bold h-8 px-3.5 shrink-0 cursor-pointer"
+              >
+                فتح في إعدادات النظام
+              </Button>
+            </div>
             <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-2xs">
               <CompanyProfilePanel />
             </div>
           </TabsContent>
 
-          <TabsContent value="org" className="mt-0">
+          <TabsContent value="org" className="mt-0 space-y-3">
+            <div className="rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="text-foreground">
+                <span className="font-black text-primary">موحّدة داخل «إعدادات النظام»: </span>
+                <span>أصبح الهيكل التنظيمي والمقار والفروع متاحاً مباشرة بجانب تهيئة بيانات الشركة ومستندات الأفرع.</span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => navigate({ to: "/basic-data-setup", search: { screen: "org_structure" } as never })}
+                className="rounded-full text-[11px] font-bold h-8 px-3.5 shrink-0 cursor-pointer"
+              >
+                فتح في إعدادات النظام
+              </Button>
+            </div>
             <OrganizationView />
           </TabsContent>
 
-          <TabsContent value="shifts" className="mt-0">
+          <TabsContent value="shifts" className="mt-0 space-y-3">
+            <div className="rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="text-foreground">
+                <span className="font-black text-primary">موحّدة داخل «إعدادات النظام»: </span>
+                <span>تجد الورديات وسياسات الحضور معاً تحت «تهيئة مجموعات الدوام» في إعدادات النظام.</span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => navigate({ to: "/basic-data-setup", search: { screen: "work_groups_setup" } as never })}
+                className="rounded-full text-[11px] font-bold h-8 px-3.5 shrink-0 cursor-pointer"
+              >
+                فتح تهيئة مجموعات الدوام
+              </Button>
+            </div>
             <ShiftDefinitionsSetupPanel />
           </TabsContent>
 
-          <TabsContent value="attendance_policy" className="mt-0">
+          <TabsContent value="attendance_policy" className="mt-0 space-y-3">
+            <div className="rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="text-foreground">
+                <span className="font-black text-primary">موحّدة داخل «إعدادات النظام»: </span>
+                <span>تجد سياسات الحضور والبصمة بجانب الورديات تحت «تهيئة مجموعات الدوام».</span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => navigate({ to: "/basic-data-setup", search: { screen: "work_groups_setup" } as never })}
+                className="rounded-full text-[11px] font-bold h-8 px-3.5 shrink-0 cursor-pointer"
+              >
+                فتح تهيئة مجموعات الدوام
+              </Button>
+            </div>
             <AttendancePolicySetupPanel />
           </TabsContent>
 
-          <TabsContent value="leaves" className="mt-0">
+          <TabsContent value="leaves" className="mt-0 space-y-3">
+            <div className="rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="text-foreground">
+                <span className="font-black text-primary">موحّدة داخل «إعدادات النظام»: </span>
+                <span>تجد تهيئة الإجازات مباشرة ضمن مجموعة «تهيئة اللوائح والسياسات التشغيلية» في إعدادات النظام.</span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => navigate({ to: "/basic-data-setup", search: { screen: "leaves_setup" } as never })}
+                className="rounded-full text-[11px] font-bold h-8 px-3.5 shrink-0 cursor-pointer"
+              >
+                فتح تهيئة الإجازات
+              </Button>
+            </div>
             <LeavePoliciesSetupPanel />
           </TabsContent>
 
@@ -833,7 +908,22 @@ export const SetupDashboard: React.FC = () => {
             <UserCompanyAccessPanel />
           </TabsContent>
 
-          <TabsContent value="workflows" className="mt-0">
+          <TabsContent value="workflows" className="mt-0 space-y-3">
+            <div className="rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="text-foreground">
+                <span className="font-black text-primary">موحّدة داخل «إعدادات النظام»: </span>
+                <span>تجد سلاسل الموافقات والتفويض مباشرة ضمن مجموعة «تهيئة اللوائح والسياسات التشغيلية» في إعدادات النظام.</span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => navigate({ to: "/basic-data-setup", search: { screen: "approval_chains_setup" } as never })}
+                className="rounded-full text-[11px] font-bold h-8 px-3.5 shrink-0 cursor-pointer"
+              >
+                فتح تهيئة سلاسل الموافقات
+              </Button>
+            </div>
             <WorkflowChainsSetupPanel />
           </TabsContent>
 

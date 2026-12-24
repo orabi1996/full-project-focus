@@ -105,9 +105,9 @@ describe("Sprint 5 Track 1 — SaaS PlanFeatureFlags, Seat Metering & ZATCA Quot
       }
     });
 
-    it("synchronizes moduleGates 1-to-1 with all 32 REGISTERED_MODULE_IDS in permissions.ts", () => {
+    it("synchronizes moduleGates 1-to-1 with all 33 REGISTERED_MODULE_IDS in permissions.ts", () => {
       const expectedModules = [...REGISTERED_MODULE_IDS].sort();
-      expect(expectedModules).toHaveLength(32);
+      expect(expectedModules).toHaveLength(33);
 
       for (const tier of SAAS_PLAN_ORDER) {
         const flags = getPlanFeatureFlags(tier);
@@ -144,10 +144,10 @@ describe("Sprint 5 Track 1 — SaaS PlanFeatureFlags, Seat Metering & ZATCA Quot
         expect(isModuleEnabledForPlan("sovereign_ai", mod), `sovereign_ai should enable ${mod}`).toBe(true);
       }
 
-      // Module counts progress strictly from Growth -> Enterprise == Sovereign AI (32/32)
-      expect(countEnabledModulesForPlan("growth")).toBe(22);
-      expect(countEnabledModulesForPlan("enterprise")).toBe(32);
-      expect(countEnabledModulesForPlan("sovereign_ai")).toBe(32);
+      // Module counts progress strictly from Growth -> Enterprise == Sovereign AI (33/33)
+      expect(countEnabledModulesForPlan("growth")).toBe(23);
+      expect(countEnabledModulesForPlan("enterprise")).toBe(33);
+      expect(countEnabledModulesForPlan("sovereign_ai")).toBe(33);
 
       // Tier capability differentiation for AI copilot, audit, and multi-currency consolidation
       expect(getPlanFeatureFlags("growth").moduleGates.ai_copilot).toBe("off");

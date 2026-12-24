@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from "react";
 import {
+  Award,
+  BookOpen,
   Briefcase,
   Check,
   CheckCircle2,
@@ -28,8 +30,10 @@ import {
   Settings,
   ShieldCheck,
   Signpost,
+  Star,
   Tag,
   Trash2,
+  Trophy,
   UserSquare2,
   X,
   XCircle,
@@ -42,6 +46,7 @@ import { buildPrintTitle, renderPrintDocument } from "../../lib/utils/print-wind
 import {
   BASIC_LOOKUP_MENU_ITEMS,
   BASIC_LOOKUP_TOP_TABS,
+  DOCUMENT_BAND_TYPE_OPTIONS,
   formatIdValidationRuleAr,
   ID_RULE_CHAR_TYPE_LABELS_AR,
   INQUIRY_PENALTY_OPTIONS,
@@ -80,9 +85,13 @@ const LOOKUP_ICONS: Record<BasicLookupKey, React.ComponentType<{ className?: str
   banks: Landmark,
   idTypes: IdCard,
   contractTypes: FileText,
+  universities: GraduationCap,
+  qualifications: Award,
+  contractClauses: List,
   documentTypes: Folder,
-  qualifications: GraduationCap,
-  grades: List,
+  evaluationCriteria: Star,
+  grades: Trophy,
+  trainingTypes: BookOpen,
   insuranceCompanies: HeartPulse,
   insuranceClasses: Layers,
 };
@@ -138,6 +147,15 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
   const [acceptedInBanks, setAcceptedInBanks] = useState<boolean>(false);
   const [idTestSample, setIdTestSample] = useState<string>("");
 
+  // Contracts, Clauses, Documents & Evaluation extras (Tab 3)
+  const [isAjeer, setIsAjeer] = useState<boolean>(false);
+  const [details, setDetails] = useState<string>("");
+  const [docBandType, setDocBandType] = useState<string>("");
+  const [docOrderNumber, setDocOrderNumber] = useState<number>(0);
+  const [alertDaysBefore, setAlertDaysBefore] = useState<number>(90);
+  const [jobName, setJobName] = useState<string>("");
+  const [scoreWeight, setScoreWeight] = useState<string>("");
+
   // Table search, column filters & pagination
   const [globalSearch, setGlobalSearch] = useState("");
   const [filterAr, setFilterAr] = useState("");
@@ -173,6 +191,14 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
       "إجازة أمومة / وضع",
     ];
   }, [leaveTypes]);
+
+  const availableJobOptions = useMemo(() => {
+    const names = [
+      ...(value.currentJobs ?? []).map((j) => j.nameAr),
+      ...(value.jobTitles ?? []).map((j) => j.nameAr),
+    ].filter(Boolean);
+    return Array.from(new Set(names));
+  }, [value.currentJobs, value.jobTitles]);
 
   const liveIdRuleObj = useMemo(
     () => ({
@@ -214,6 +240,13 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
     setDisplayOrder(0);
     setAcceptedInBanks(false);
     setIdTestSample("");
+    setIsAjeer(false);
+    setDetails("");
+    setDocBandType("");
+    setDocOrderNumber(0);
+    setAlertDaysBefore(90);
+    setJobName("");
+    setScoreWeight("");
   };
 
   const resetFilters = () => {
@@ -256,6 +289,10 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
         item.bankCode,
         item.sabbBankCode,
         item.idCode,
+        item.details,
+        item.docBandType,
+        item.jobName,
+        item.scoreWeight !== undefined ? String(item.scoreWeight) : "",
         activeMeta.hasIdRuleFields ? formatIdValidationRuleAr(item) : "",
       ]
         .filter(Boolean)
@@ -318,6 +355,21 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
             isActive,
           }
         : {}),
+      ...(activeMeta.hasAjeerFlag ? { isAjeer } : {}),
+      ...(activeMeta.hasDetailsAndActive ? { details: details.trim(), isActive } : {}),
+      ...(activeMeta.hasDocumentBandFields
+        ? {
+            docBandType: docBandType || "أخرى",
+            docOrderNumber: Number(docOrderNumber) || 0,
+            alertDaysBefore: Number(alertDaysBefore) || 0,
+          }
+        : {}),
+      ...(activeMeta.hasEvaluationFields
+        ? {
+            jobName: jobName || "",
+            scoreWeight: scoreWeight ? Number(scoreWeight) : 0,
+          }
+        : {}),
     };
 
     const nextList = editingId
@@ -355,6 +407,13 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
     setDisplayOrder(row.displayOrder ?? 0);
     setAcceptedInBanks(Boolean(row.acceptedInBanks));
     setIdTestSample("");
+    setIsAjeer(Boolean(row.isAjeer));
+    setDetails(row.details ?? "");
+    setDocBandType(row.docBandType ?? "");
+    setDocOrderNumber(row.docOrderNumber ?? 0);
+    setAlertDaysBefore(row.alertDaysBefore ?? 90);
+    setJobName(row.jobName ?? "");
+    setScoreWeight(row.scoreWeight !== undefined ? String(row.scoreWeight) : "");
     setLeavePickerOpen(false);
   };
 
@@ -394,6 +453,12 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
     if (activeMeta.hasIdRuleFields) {
       headers.push("الكود", "قاعدة التحقق", "مقبول في البنوك", "مفعّل");
     }
+    if (activeMeta.hasAjeerFlag) headers.push("أجير");
+    if (activeMeta.hasDetailsAndActive) headers.push("تفاصيل", "تفعيل");
+    if (activeMeta.hasDocumentBandFields) {
+      headers.push("رقم المستند", "عدد أيام التنبيه", "نوع البند");
+    }
+    if (activeMeta.hasEvaluationFields) headers.push("درجة", "الوظيفة");
 
     const rows = filteredItems.map((r) => {
       const cells: string[] = [r.nameAr, r.nameEn ?? ""];
@@ -416,6 +481,20 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
           r.acceptedInBanks ? "نعم" : "لا",
           (r.isActive ?? true) ? "مفعّل" : "موقوف",
         );
+      }
+      if (activeMeta.hasAjeerFlag) cells.push(r.isAjeer ? "نعم" : "لا");
+      if (activeMeta.hasDetailsAndActive) {
+        cells.push(r.details ?? "", (r.isActive ?? true) ? "مفعّل" : "موقوف");
+      }
+      if (activeMeta.hasDocumentBandFields) {
+        cells.push(
+          String(r.docOrderNumber ?? 0),
+          String(r.alertDaysBefore ?? 0),
+          r.docBandType ?? "",
+        );
+      }
+      if (activeMeta.hasEvaluationFields) {
+        cells.push(String(r.scoreWeight ?? 0), r.jobName ?? "");
       }
       return cells;
     });
@@ -498,7 +577,11 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
     (activeMeta.hasLinkedLeaves ? 1 : 0) +
     (activeMeta.hasPenaltyAndActive ? 2 : 0) +
     (activeMeta.hasBankFields ? 3 : 0) +
-    (activeMeta.hasIdRuleFields ? 4 : 0);
+    (activeMeta.hasIdRuleFields ? 4 : 0) +
+    (activeMeta.hasAjeerFlag ? 1 : 0) +
+    (activeMeta.hasDetailsAndActive ? 2 : 0) +
+    (activeMeta.hasDocumentBandFields ? 3 : 0) +
+    (activeMeta.hasEvaluationFields ? 2 : 0);
 
   return (
     <div data-testid="basic-data-lookups-panel" className="space-y-4" dir="rtl">
@@ -883,13 +966,168 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
                   )}
                 </div>
               </div>
+            ) : activeMeta.hasDocumentBandFields ? (
+              /* ======== SPECIALIZED FORM: المستندات (Document Band + Number + Alert Days) ======== */
+              <div className="space-y-3.5 text-xs">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">نوع البند</label>
+                    <select
+                      disabled={!canManage}
+                      value={docBandType}
+                      onChange={(e) => setDocBandType(e.target.value)}
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs"
+                    >
+                      <option value="">اختر ...</option>
+                      {DOCUMENT_BAND_TYPE_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">الاسم بالعربية</label>
+                    <input
+                      type="text"
+                      disabled={!canManage}
+                      value={nameAr}
+                      onChange={(e) => setNameAr(e.target.value)}
+                      placeholder="مثال: الهوية / عقد العمل / الجواز"
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">الاسم بالإنجليزية</label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      disabled={!canManage}
+                      value={nameEn}
+                      onChange={(e) => setNameEn(e.target.value)}
+                      placeholder="Identity / Contract / Passport"
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-3.5 items-end">
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">رقم المستند</label>
+                    <input
+                      type="number"
+                      min={0}
+                      disabled={!canManage}
+                      value={docOrderNumber}
+                      onChange={(e) => setDocOrderNumber(Number(e.target.value) || 0)}
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 font-mono text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">عدد أيام التنبيه</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={365}
+                      disabled={!canManage}
+                      value={alertDaysBefore}
+                      onChange={(e) => setAlertDaysBefore(Number(e.target.value) || 0)}
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 font-mono text-xs"
+                    />
+                  </div>
+                  {canManage && (
+                    <Button
+                      type="button"
+                      data-testid="lookup-save-btn"
+                      onClick={handleSaveItem}
+                      className="classera-btn-primary rounded-full font-bold text-xs h-10 px-8 gap-1.5 cursor-pointer"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      {editingId ? "تحديث" : "حفظ"}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ) : activeMeta.hasEvaluationFields ? (
+              /* ======== SPECIALIZED FORM: التقيم (Job + Name Ar/En + Score Weight) ======== */
+              <div className="space-y-3.5 text-xs">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">الوظيفة</label>
+                    <select
+                      disabled={!canManage}
+                      value={jobName}
+                      onChange={(e) => setJobName(e.target.value)}
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs"
+                    >
+                      <option value="">اختر ...</option>
+                      {availableJobOptions.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">الاسم بالعربية</label>
+                    <input
+                      type="text"
+                      disabled={!canManage}
+                      value={nameAr}
+                      onChange={(e) => setNameAr(e.target.value)}
+                      placeholder="معيار التقييم بالعربية..."
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">الاسم بالإنجليزية</label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      disabled={!canManage}
+                      value={nameEn}
+                      onChange={(e) => setNameEn(e.target.value)}
+                      placeholder="Evaluation criterion..."
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-3.5 items-end">
+                  <div className="space-y-1.5 max-w-sm">
+                    <label className="block font-bold text-foreground/90">درجة</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      disabled={!canManage}
+                      value={scoreWeight}
+                      onChange={(e) => setScoreWeight(e.target.value)}
+                      placeholder="مثال: 20"
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 font-mono text-xs"
+                    />
+                  </div>
+                  {canManage && (
+                    <Button
+                      type="button"
+                      data-testid="lookup-save-btn"
+                      onClick={handleSaveItem}
+                      className="classera-btn-primary rounded-full font-bold text-xs h-10 px-8 gap-1.5 cursor-pointer"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      {editingId ? "تحديث" : "حفظ"}
+                    </Button>
+                  )}
+                </div>
+              </div>
             ) : (
-              /* ======== STANDARD & EXTENDED FORM (Work Data + Inquiry Categories + Core Lookups) ======== */
+              /* ======== STANDARD & EXTENDED FORM (Work Data + Inquiry + Contract Types/Clauses) ======== */
               <div
                 className={`grid grid-cols-1 gap-3.5 items-end text-xs ${
                   activeMeta.hasLevelType
                     ? "md:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_180px_auto]"
-                    : activeMeta.hasLinkedLeaves || activeMeta.hasPenaltyAndActive
+                    : activeMeta.hasLinkedLeaves ||
+                        activeMeta.hasPenaltyAndActive ||
+                        activeMeta.hasAjeerFlag ||
+                        activeMeta.hasDetailsAndActive
                       ? "md:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_auto]"
                       : "md:grid-cols-[1fr_1fr_auto]"
                 }`}
@@ -941,6 +1179,33 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
                         </option>
                       ))}
                     </select>
+                  </div>
+                )}
+
+                {activeMeta.hasAjeerFlag && (
+                  <label className="flex items-center justify-center gap-2.5 h-10 rounded-xl border border-border bg-background px-4 font-bold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={!canManage}
+                      checked={isAjeer}
+                      onChange={(e) => setIsAjeer(e.target.checked)}
+                      className="h-4 w-4 accent-primary"
+                    />
+                    <span>أجير</span>
+                  </label>
+                )}
+
+                {activeMeta.hasDetailsAndActive && (
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">تفاصيل</label>
+                    <input
+                      type="text"
+                      disabled={!canManage}
+                      value={details}
+                      onChange={(e) => setDetails(e.target.value)}
+                      placeholder="تفاصيل بند العقد..."
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs"
+                    />
                   </div>
                 )}
 
@@ -1107,6 +1372,28 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
                         <th className="py-3 px-4 text-center">مفعّل</th>
                       </>
                     )}
+                    {activeMeta.hasAjeerFlag && (
+                      <th className="py-3 px-4 text-center">أجير</th>
+                    )}
+                    {activeMeta.hasDetailsAndActive && (
+                      <>
+                        <th className="py-3 px-4 text-start">تفاصيل</th>
+                        <th className="py-3 px-4 text-center">تفعيل</th>
+                      </>
+                    )}
+                    {activeMeta.hasDocumentBandFields && (
+                      <>
+                        <th className="py-3 px-4 text-start">رقم المستند</th>
+                        <th className="py-3 px-4 text-start">عدد أيام التنبيه</th>
+                        <th className="py-3 px-4 text-start">نوع البند</th>
+                      </>
+                    )}
+                    {activeMeta.hasEvaluationFields && (
+                      <>
+                        <th className="py-3 px-4 text-start">درجة</th>
+                        <th className="py-3 px-4 text-start">الوظيفة</th>
+                      </>
+                    )}
                     <th className="py-3 px-4 text-end w-28">الإجراءات</th>
                   </tr>
                   {/* Inline Per-Column Filter Row */}
@@ -1258,6 +1545,64 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
                                     <X className="h-4 w-4 text-muted-foreground" />
                                   )}
                                 </button>
+                              </td>
+                            </>
+                          )}
+                          {activeMeta.hasAjeerFlag && (
+                            <td className="py-3 px-4 text-center">
+                              {row.isAjeer ? (
+                                <Badge
+                                  variant="outline"
+                                  className="rounded-full text-[10px] font-bold bg-primary/10 text-primary border-primary/25"
+                                >
+                                  أجير
+                                </Badge>
+                              ) : (
+                                <span className="text-muted-foreground">—</span>
+                              )}
+                            </td>
+                          )}
+                          {activeMeta.hasDetailsAndActive && (
+                            <>
+                              <td className="py-3 px-4 text-muted-foreground max-w-[260px] truncate">
+                                {row.details || "—"}
+                              </td>
+                              <td className="py-3 px-4 text-center">
+                                <button
+                                  type="button"
+                                  disabled={!canManage}
+                                  onClick={() => handleToggleRowActive(row.id)}
+                                  className={`rounded-full px-3 py-0.5 text-[10px] font-bold border transition-colors cursor-pointer ${
+                                    rowActive
+                                      ? "bg-primary/10 text-primary border-primary/30"
+                                      : "bg-muted text-muted-foreground border-border"
+                                  }`}
+                                >
+                                  {rowActive ? "مفعّل" : "موقوف"}
+                                </button>
+                              </td>
+                            </>
+                          )}
+                          {activeMeta.hasDocumentBandFields && (
+                            <>
+                              <td className="py-3 px-4 font-mono font-bold text-foreground">
+                                {row.docOrderNumber ?? 0}
+                              </td>
+                              <td className="py-3 px-4 font-mono font-bold text-primary">
+                                {row.alertDaysBefore ?? 0}
+                              </td>
+                              <td className="py-3 px-4 font-semibold text-foreground/90">
+                                {row.docBandType || "—"}
+                              </td>
+                            </>
+                          )}
+                          {activeMeta.hasEvaluationFields && (
+                            <>
+                              <td className="py-3 px-4 font-mono font-bold text-primary">
+                                {row.scoreWeight ?? 0}
+                              </td>
+                              <td className="py-3 px-4 font-semibold text-foreground/90">
+                                {row.jobName || "—"}
                               </td>
                             </>
                           )}

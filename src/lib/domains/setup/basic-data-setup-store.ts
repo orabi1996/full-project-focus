@@ -467,11 +467,15 @@ export type BasicLookupKey =
   | "countries"
   | "banks"
   | "idTypes"
-  // 3. اعدادات العقود والمستندات والمؤهلات
+  // 3. اعدادات العقود والمستندات والمؤهلات (8 exact screens matching screenshots)
   | "contractTypes"
-  | "documentTypes"
+  | "universities"
   | "qualifications"
+  | "contractClauses"
+  | "documentTypes"
+  | "evaluationCriteria"
   | "grades"
+  | "trainingTypes"
   // 4. شركه التامين
   | "insuranceCompanies"
   | "insuranceClasses";
@@ -499,6 +503,14 @@ export interface BasicLookupItem {
   idRuleMaxLength?: number;
   displayOrder?: number;
   acceptedInBanks?: boolean;
+  // Contracts, Clauses, Documents & Evaluation (Tab 3)
+  isAjeer?: boolean;
+  details?: string;
+  docBandType?: string;
+  docOrderNumber?: number;
+  alertDaysBefore?: number;
+  jobName?: string;
+  scoreWeight?: number;
   extraCode?: string;
 }
 
@@ -513,6 +525,10 @@ export interface BasicLookupMenuMeta {
   hasPenaltyAndActive?: boolean;
   hasBankFields?: boolean;
   hasIdRuleFields?: boolean;
+  hasAjeerFlag?: boolean;
+  hasDetailsAndActive?: boolean;
+  hasDocumentBandFields?: boolean;
+  hasEvaluationFields?: boolean;
 }
 
 export const BASIC_LOOKUP_TOP_TABS: readonly { id: BasicLookupTopTabId; titleAr: string }[] = [
@@ -557,14 +573,48 @@ export const BASIC_LOOKUP_MENU_ITEMS: readonly BasicLookupMenuMeta[] = [
   { key: "countries", topTab: "core_data", titleAr: "الدولة" },
   { key: "banks", topTab: "core_data", titleAr: "بنك", hasBankFields: true },
   { key: "idTypes", topTab: "core_data", titleAr: "نوع الهوية", hasIdRuleFields: true },
-  // Tab 3: اعدادات العقود والمستندات والمؤهلات
-  { key: "contractTypes", topTab: "contracts_docs_quals", titleAr: "أنواع العقود" },
-  { key: "documentTypes", topTab: "contracts_docs_quals", titleAr: "أنواع المستندات" },
-  { key: "qualifications", topTab: "contracts_docs_quals", titleAr: "المؤهلات العلمية" },
-  { key: "grades", topTab: "contracts_docs_quals", titleAr: "التقديرات" },
+  // Tab 3: اعدادات العقود والمستندات والمؤهلات (exact 8 items from screenshots)
+  {
+    key: "contractTypes",
+    topTab: "contracts_docs_quals",
+    titleAr: "نوع العقد",
+    hasAjeerFlag: true,
+  },
+  { key: "universities", topTab: "contracts_docs_quals", titleAr: "الجامعة" },
+  { key: "qualifications", topTab: "contracts_docs_quals", titleAr: "المؤهلات الدراسيه" },
+  {
+    key: "contractClauses",
+    topTab: "contracts_docs_quals",
+    titleAr: "بنود العقد",
+    hasDetailsAndActive: true,
+  },
+  {
+    key: "documentTypes",
+    topTab: "contracts_docs_quals",
+    titleAr: "المستندات",
+    hasDocumentBandFields: true,
+  },
+  {
+    key: "evaluationCriteria",
+    topTab: "contracts_docs_quals",
+    titleAr: "التقيم",
+    hasEvaluationFields: true,
+  },
+  { key: "grades", topTab: "contracts_docs_quals", titleAr: "التقدير" },
+  { key: "trainingTypes", topTab: "contracts_docs_quals", titleAr: "نوع التدريب" },
   // Tab 4: شركه التامين
   { key: "insuranceCompanies", topTab: "insurance_company", titleAr: "شركات التأمين الطبي" },
   { key: "insuranceClasses", topTab: "insurance_company", titleAr: "فئات التأمين" },
+] as const;
+
+export const DOCUMENT_BAND_TYPE_OPTIONS = [
+  "الهوية",
+  "العقد",
+  "وثيقة جواز",
+  "التأمين الطبي",
+  "رخصة مهنية",
+  "شهادة بنكية",
+  "أخرى",
 ] as const;
 
 export const INQUIRY_PENALTY_OPTIONS = [
@@ -1474,17 +1524,16 @@ export function createDefaultBasicDataLookups(): BasicDataLookupsState {
       },
     ],
     contractTypes: [
-      { id: "ct_1", nameAr: "عقد محدد المدة (سنة)", nameEn: "Fixed Term (1 Year)" },
-      { id: "ct_2", nameAr: "عقد محدد المدة (سنتان)", nameEn: "Fixed Term (2 Years)" },
-      { id: "ct_3", nameAr: "عقد غير محدد المدة", nameEn: "Unlimited Term" },
-      { id: "ct_4", nameAr: "عمل جزئي / مرن", nameEn: "Part-Time / Flexible" },
+      { id: "ct_1", nameAr: "عقد غير محدد المدة", nameEn: "Unlimited Term", isAjeer: false },
+      { id: "ct_2", nameAr: "عقد محدد المدة", nameEn: "Fixed Term", isAjeer: false },
+      { id: "ct_3", nameAr: "عقد أجير", nameEn: "Ajeer Contract", isAjeer: true },
     ],
-    documentTypes: [
-      { id: "dt_1", nameAr: "الهوية الوطنية / الإقامة", nameEn: "National ID / Iqama" },
-      { id: "dt_2", nameAr: "جواز السفر", nameEn: "Passport" },
-      { id: "dt_3", nameAr: "شهادة الآيبان البنكي", nameEn: "IBAN Certificate" },
-      { id: "dt_4", nameAr: "العقد الموثق (قوى)", nameEn: "Qiwa Contract" },
-      { id: "dt_5", nameAr: "شهادة التأمين الطبي", nameEn: "Medical Insurance" },
+    universities: [
+      { id: "uni_1", nameAr: "جامعة الرياض", nameEn: "Riyadh University" },
+      { id: "uni_2", nameAr: "جامعة الملك عبدالعزيز", nameEn: "King Abdulaziz University" },
+      { id: "uni_3", nameAr: "جامعة الملك فيصل", nameEn: "King Faisal University" },
+      { id: "uni_4", nameAr: "جامعة القاهرة", nameEn: "Cairo University" },
+      { id: "uni_5", nameAr: "جامعة عين شمس", nameEn: "Ain Shams University" },
     ],
     qualifications: [
       { id: "ql_1", nameAr: "بكالوريوس", nameEn: "Bachelor" },
@@ -1493,11 +1542,53 @@ export function createDefaultBasicDataLookups(): BasicDataLookupsState {
       { id: "ql_4", nameAr: "دبلوم", nameEn: "Diploma" },
       { id: "ql_5", nameAr: "ثانوية عامة", nameEn: "High School" },
     ],
+    contractClauses: [
+      {
+        id: "cc_1",
+        nameAr: "يجدد تلقائي لنفس المدة",
+        nameEn: "Auto-renewed for same period",
+        details: "يتجدد العقد تلقائياً لمدة مماثلة ما لم يُخطر أحد الطرفين الآخر قبل الانتهاء بـ 60 يوماً.",
+        isActive: true,
+      },
+    ],
+    documentTypes: [
+      {
+        id: "dt_1",
+        nameAr: "الهوية",
+        nameEn: "Identity",
+        docOrderNumber: 5,
+        alertDaysBefore: 90,
+        docBandType: "الهوية",
+      },
+      {
+        id: "dt_2",
+        nameAr: "عقد العمل",
+        nameEn: "Contract",
+        docOrderNumber: 0,
+        alertDaysBefore: 90,
+        docBandType: "العقد",
+      },
+      {
+        id: "dt_3",
+        nameAr: "الجواز",
+        nameEn: "Passport",
+        docOrderNumber: 0,
+        alertDaysBefore: 90,
+        docBandType: "وثيقة جواز",
+      },
+    ],
+    evaluationCriteria: [],
     grades: [
       { id: "gr_1", nameAr: "ممتاز", nameEn: "Excellent" },
       { id: "gr_2", nameAr: "جيد جداً", nameEn: "Very Good" },
       { id: "gr_3", nameAr: "جيد", nameEn: "Good" },
       { id: "gr_4", nameAr: "مقبول", nameEn: "Pass" },
+    ],
+    trainingTypes: [
+      { id: "tr_1", nameAr: "تدريب حضوري", nameEn: "In-Person Training" },
+      { id: "tr_2", nameAr: "تدريب عن بُعد", nameEn: "Online Training" },
+      { id: "tr_3", nameAr: "ورشة عمل", nameEn: "Workshop" },
+      { id: "tr_4", nameAr: "شهادة مهنية", nameEn: "Professional Certification" },
     ],
     insuranceCompanies: [
       { id: "ins_1", nameAr: "بوبا العربية", nameEn: "Bupa Arabia" },

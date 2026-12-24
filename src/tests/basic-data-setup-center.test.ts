@@ -318,4 +318,26 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     expect(testIdNumberAgainstRule("A1234567", passport).valid).toBe(true);
     expect(testIdNumberAgainstRule("A12", passport).valid).toBe(false);
   });
+
+  it("defines all 8 contracts_docs_quals dictionaries matching screenshots (incl. Ajeer, clauses, doc alerts & evaluation)", () => {
+    const tab3Items = BASIC_LOOKUP_MENU_ITEMS.filter((m) => m.topTab === "contracts_docs_quals");
+    expect(tab3Items.map((m) => m.titleAr)).toEqual([
+      "نوع العقد",
+      "الجامعة",
+      "المؤهلات الدراسيه",
+      "بنود العقد",
+      "المستندات",
+      "التقيم",
+      "التقدير",
+      "نوع التدريب",
+    ]);
+
+    const lookups = createDefaultBasicDataLookups();
+    expect(lookups.contractTypes.some((c) => c.isAjeer)).toBe(true);
+    expect(lookups.universities.length).toBeGreaterThanOrEqual(5);
+    expect(lookups.contractClauses[0].isActive).toBe(true);
+    expect(lookups.documentTypes[0].alertDaysBefore).toBe(90);
+    expect(lookups.documentTypes[0].docBandType).toBe("الهوية");
+    expect(lookups.trainingTypes.length).toBeGreaterThanOrEqual(3);
+  });
 });

@@ -14,6 +14,7 @@ export type PlanModuleId =
   | "dashboard"
   | "setup"
   | "basic_data_setup"
+  | "regulations_setup"
   | "organization"
   | "employees"
   | "documents"
@@ -49,6 +50,7 @@ export interface PlanModuleGates {
   dashboard: "basic" | "executive_360" | "multi_country";
   setup: boolean;
   basic_data_setup: boolean;
+  regulations_setup: boolean;
   organization: boolean;
   employees: boolean;
   documents: boolean;
@@ -166,6 +168,7 @@ const GROWTH_MODULE_GATES: Readonly<PlanModuleGates> = Object.freeze({
   dashboard: "basic",
   setup: true,
   basic_data_setup: true,
+  regulations_setup: true,
   organization: true,
   employees: true,
   documents: true,
@@ -202,6 +205,7 @@ const ENTERPRISE_MODULE_GATES: Readonly<PlanModuleGates> = Object.freeze({
   dashboard: "executive_360",
   setup: true,
   basic_data_setup: true,
+  regulations_setup: true,
   organization: true,
   employees: true,
   documents: true,
@@ -238,6 +242,7 @@ const SOVEREIGN_AI_MODULE_GATES: Readonly<PlanModuleGates> = Object.freeze({
   dashboard: "multi_country",
   setup: true,
   basic_data_setup: true,
+  regulations_setup: true,
   organization: true,
   employees: true,
   documents: true,

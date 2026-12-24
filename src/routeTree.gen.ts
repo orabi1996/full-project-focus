@@ -36,6 +36,7 @@ import { Route as AuthenticatedOrganizationRouteImport } from './routes/_authent
 import { Route as AuthenticatedPerformanceRouteImport } from './routes/_authenticated/performance'
 import { Route as AuthenticatedRbacRouteImport } from './routes/_authenticated/rbac'
 import { Route as AuthenticatedRecruitmentRouteImport } from './routes/_authenticated/recruitment'
+import { Route as AuthenticatedRegulationsSetupRouteImport } from './routes/_authenticated/regulations-setup'
 import { Route as AuthenticatedReportsRouteImport } from './routes/_authenticated/reports'
 import { Route as AuthenticatedSetupRouteImport } from './routes/_authenticated/setup'
 import { Route as AuthenticatedShiftsRouteImport } from './routes/_authenticated/shifts'
@@ -190,6 +191,12 @@ const AuthenticatedRecruitmentRoute =
     path: '/recruitment',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedRegulationsSetupRoute =
+  AuthenticatedRegulationsSetupRouteImport.update({
+    id: '/regulations-setup',
+    path: '/regulations-setup',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedReportsRoute = AuthenticatedReportsRouteImport.update({
   id: '/reports',
   path: '/reports',
@@ -277,6 +284,7 @@ export interface FileRoutesByFullPath {
   '/performance': typeof AuthenticatedPerformanceRoute
   '/rbac': typeof AuthenticatedRbacRoute
   '/recruitment': typeof AuthenticatedRecruitmentRoute
+  '/regulations-setup': typeof AuthenticatedRegulationsSetupRoute
   '/reports': typeof AuthenticatedReportsRoute
   '/setup': typeof AuthenticatedSetupRoute
   '/shifts': typeof AuthenticatedShiftsRoute
@@ -316,6 +324,7 @@ export interface FileRoutesByTo {
   '/performance': typeof AuthenticatedPerformanceRoute
   '/rbac': typeof AuthenticatedRbacRoute
   '/recruitment': typeof AuthenticatedRecruitmentRoute
+  '/regulations-setup': typeof AuthenticatedRegulationsSetupRoute
   '/reports': typeof AuthenticatedReportsRoute
   '/setup': typeof AuthenticatedSetupRoute
   '/shifts': typeof AuthenticatedShiftsRoute
@@ -357,6 +366,7 @@ export interface FileRoutesById {
   '/_authenticated/performance': typeof AuthenticatedPerformanceRoute
   '/_authenticated/rbac': typeof AuthenticatedRbacRoute
   '/_authenticated/recruitment': typeof AuthenticatedRecruitmentRoute
+  '/_authenticated/regulations-setup': typeof AuthenticatedRegulationsSetupRoute
   '/_authenticated/reports': typeof AuthenticatedReportsRoute
   '/_authenticated/setup': typeof AuthenticatedSetupRoute
   '/_authenticated/shifts': typeof AuthenticatedShiftsRoute
@@ -398,6 +408,7 @@ export interface FileRouteTypes {
     | '/performance'
     | '/rbac'
     | '/recruitment'
+    | '/regulations-setup'
     | '/reports'
     | '/setup'
     | '/shifts'
@@ -437,6 +448,7 @@ export interface FileRouteTypes {
     | '/performance'
     | '/rbac'
     | '/recruitment'
+    | '/regulations-setup'
     | '/reports'
     | '/setup'
     | '/shifts'
@@ -477,6 +489,7 @@ export interface FileRouteTypes {
     | '/_authenticated/performance'
     | '/_authenticated/rbac'
     | '/_authenticated/recruitment'
+    | '/_authenticated/regulations-setup'
     | '/_authenticated/reports'
     | '/_authenticated/setup'
     | '/_authenticated/shifts'
@@ -688,6 +701,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedRecruitmentRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/regulations-setup': {
+      id: '/_authenticated/regulations-setup'
+      path: '/regulations-setup'
+      fullPath: '/regulations-setup'
+      preLoaderRoute: typeof AuthenticatedRegulationsSetupRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/reports': {
       id: '/_authenticated/reports'
       path: '/reports'
@@ -793,6 +813,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedPerformanceRoute: typeof AuthenticatedPerformanceRoute
   AuthenticatedRbacRoute: typeof AuthenticatedRbacRoute
   AuthenticatedRecruitmentRoute: typeof AuthenticatedRecruitmentRoute
+  AuthenticatedRegulationsSetupRoute: typeof AuthenticatedRegulationsSetupRoute
   AuthenticatedReportsRoute: typeof AuthenticatedReportsRoute
   AuthenticatedSetupRoute: typeof AuthenticatedSetupRoute
   AuthenticatedShiftsRoute: typeof AuthenticatedShiftsRoute
@@ -830,6 +851,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedPerformanceRoute: AuthenticatedPerformanceRoute,
   AuthenticatedRbacRoute: AuthenticatedRbacRoute,
   AuthenticatedRecruitmentRoute: AuthenticatedRecruitmentRoute,
+  AuthenticatedRegulationsSetupRoute: AuthenticatedRegulationsSetupRoute,
   AuthenticatedReportsRoute: AuthenticatedReportsRoute,
   AuthenticatedSetupRoute: AuthenticatedSetupRoute,
   AuthenticatedShiftsRoute: AuthenticatedShiftsRoute,

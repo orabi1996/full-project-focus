@@ -2,25 +2,19 @@ import React, { useMemo, useState } from "react";
 import {
   AlertTriangle,
   Ban,
-  Banknote,
   BookOpen,
   Building2,
-  CalendarCheck,
   CalendarDays,
   CheckCircle2,
-  Clock,
   Edit3,
   FileText,
   Landmark,
-  Layers,
   Network,
   Plus,
   Search,
   Settings2,
   SlidersHorizontal,
   Trash2,
-  TrendingDown,
-  TrendingUp,
   UserCheck,
   Users,
 } from "lucide-react";
@@ -39,15 +33,6 @@ import {
 } from "../ui/dialog";
 import { CompanyProfilePanel } from "../organization/CompanyProfilePanel";
 import { OrganizationView } from "../organization/OrganizationView";
-import { LeavePoliciesSetupPanel } from "./LeavePoliciesSetupPanel";
-import { WorkflowChainsSetupPanel } from "./WorkflowChainsSetupPanel";
-import {
-  BankCommissionsSetupPanel,
-  DeductionsRegulationPanel,
-  EarningsRegulationPanel,
-  LoanPoliciesSetupPanel,
-  WorkGroupsSetupPanel,
-} from "./OperationalPoliciesSetupPanels";
 import {
   BASIC_DATA_GROUPS,
   DOC_CATEGORY_LABELS_AR,
@@ -75,13 +60,6 @@ const SCREEN_ICONS: Record<BasicDataScreenId, React.ComponentType<{ className?: 
   company_profile: Building2,
   org_structure: Network,
   company_branch_docs: FileText,
-  earnings_regulation: TrendingUp,
-  deductions_regulation: TrendingDown,
-  bank_commissions_setup: Landmark,
-  leaves_setup: CalendarCheck,
-  work_groups_setup: Clock,
-  loans_setup: Banknote,
-  approval_chains_setup: Layers,
   fiscal_years_months: CalendarDays,
   sponsors_setup: UserCheck,
   suspension_reasons: Ban,
@@ -112,7 +90,7 @@ export const BasicDataSetupCenter: React.FC<BasicDataSetupCenterProps> = ({
   onSelectScreen,
   onBackToOverview,
 }) => {
-  const { company, orgUnits, workLocations, employees, shifts, leaveTypes, currentRole } = useApp();
+  const { company, orgUnits, workLocations, employees, leaveTypes, currentRole } = useApp();
   const canManage = canManageModule(currentRole, "basic_data_setup");
   const [navLayout, setNavLayout] = useState<"sidebar" | "header">("header");
 
@@ -141,13 +119,6 @@ export const BasicDataSetupCenter: React.FC<BasicDataSetupCenterProps> = ({
       company_profile: company?.crNumber ? "مكتمل" : "تجهيز",
       org_structure: `${orgUnits.length + workLocations.length}`,
       company_branch_docs: `${state.branchDocuments.length}`,
-      earnings_regulation: `${state.earningsRegulations.length}`,
-      deductions_regulation: `${state.deductionsRegulations.length}`,
-      bank_commissions_setup: `${state.bankCommissions.length}`,
-      leaves_setup: `${leaveTypes.length}`,
-      work_groups_setup: `${shifts.length}`,
-      loans_setup: `${state.loanPolicies.length}`,
-      approval_chains_setup: "سلاسل",
       fiscal_years_months: `${state.fiscalYears.length} سنة`,
       sponsors_setup: `${state.sponsors.length}`,
       suspension_reasons: `${state.suspensionReasons.length}`,
@@ -158,12 +129,6 @@ export const BasicDataSetupCenter: React.FC<BasicDataSetupCenterProps> = ({
       orgUnits.length,
       workLocations.length,
       state.branchDocuments.length,
-      state.earningsRegulations.length,
-      state.deductionsRegulations.length,
-      state.bankCommissions.length,
-      leaveTypes.length,
-      shifts.length,
-      state.loanPolicies.length,
       state.fiscalYears.length,
       state.sponsors.length,
       state.suspensionReasons.length,
@@ -425,7 +390,7 @@ export const BasicDataSetupCenter: React.FC<BasicDataSetupCenterProps> = ({
           className={
             navLayout === "sidebar"
               ? "rounded-3xl border border-border/80 bg-card p-4 shadow-2xs lg:sticky lg:top-4 space-y-4"
-              : "rounded-3xl border border-border/80 bg-card p-4 shadow-2xs grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5"
+              : "rounded-3xl border border-border/80 bg-card p-4 shadow-2xs grid grid-cols-1 lg:grid-cols-3 gap-4"
           }
         >
           {BASIC_DATA_GROUPS.map((group, groupIndex) => (
@@ -540,45 +505,6 @@ export const BasicDataSetupCenter: React.FC<BasicDataSetupCenterProps> = ({
 
         {/* ================= 3b. الهيكل التنظيمي والمقار والفروع ================= */}
         {activeScreen === "org_structure" && <OrganizationView />}
-
-        {/* ================= تهيئة اللوائح والسياسات التشغيلية (7 شاشات) ================= */}
-        {activeScreen === "earnings_regulation" && (
-          <EarningsRegulationPanel
-            state={state}
-            updateState={updateState}
-            canManage={canManage}
-          />
-        )}
-
-        {activeScreen === "deductions_regulation" && (
-          <DeductionsRegulationPanel
-            state={state}
-            updateState={updateState}
-            canManage={canManage}
-          />
-        )}
-
-        {activeScreen === "bank_commissions_setup" && (
-          <BankCommissionsSetupPanel
-            state={state}
-            updateState={updateState}
-            canManage={canManage}
-          />
-        )}
-
-        {activeScreen === "leaves_setup" && <LeavePoliciesSetupPanel />}
-
-        {activeScreen === "work_groups_setup" && <WorkGroupsSetupPanel />}
-
-        {activeScreen === "loans_setup" && (
-          <LoanPoliciesSetupPanel
-            state={state}
-            updateState={updateState}
-            canManage={canManage}
-          />
-        )}
-
-        {activeScreen === "approval_chains_setup" && <WorkflowChainsSetupPanel />}
 
         {/* ================= 4. مستندات الشركة والأفرع ================= */}
         {activeScreen === "company_branch_docs" && (

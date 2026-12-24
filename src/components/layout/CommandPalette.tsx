@@ -244,6 +244,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       cat: "تحديث البيانات",
     },
     {
+      id: "regulations_setup",
+      labelAr: "تهيئة اللوائح (الاستحقاقات، الاستقطاعات، العمولات البنكية، الإجازات، الدوام، السلف، الموافقات)",
+      icon: SlidersHorizontal,
+      cat: "تهيئة اللوائح",
+    },
+    {
       id: "basic_data_setup",
       labelAr: "إعدادات النظام — تهيئة البيانات الأساسية",
       icon: SlidersHorizontal,

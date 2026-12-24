@@ -285,6 +285,20 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       ],
     },
     {
+      groupTitle: language === "ar" ? "تهيئة اللوائح" : "Regulations Setup",
+      items: [
+        {
+          id: "regulations_setup",
+          label: language === "ar" ? "تهيئة اللوائح" : "Regulations Setup",
+          iconName: "gavel",
+          iconSource: "material",
+          accentColor: "#0EA5E9",
+          badge: language === "ar" ? "7 لوائح" : "7 Rules",
+          badgeVariant: "secondary",
+        },
+      ],
+    },
+    {
       groupTitle: language === "ar" ? "إعدادات النظام" : "System Settings",
       items: [
         {

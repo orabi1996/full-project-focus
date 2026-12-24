@@ -814,17 +814,17 @@ export const SetupDashboard: React.FC = () => {
           <TabsContent value="shifts" className="mt-0 space-y-3">
             <div className="rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
               <div className="text-foreground">
-                <span className="font-black text-primary">موحّدة داخل «إعدادات النظام»: </span>
-                <span>تجد الورديات وسياسات الحضور معاً تحت «تهيئة مجموعات الدوام» في إعدادات النظام.</span>
+                <span className="font-black text-primary">موحّدة داخل «تهيئة اللوائح»: </span>
+                <span>تجد الورديات وسياسات الحضور معاً تحت «تهيئة مجموعات الدوام» في شاشة تهيئة اللوائح المستقلة.</span>
               </div>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => navigate({ to: "/basic-data-setup", search: { screen: "work_groups_setup" } as never })}
+                onClick={() => navigate({ to: "/regulations-setup" as never, search: { screen: "work_groups_setup" } as never })}
                 className="rounded-full text-[11px] font-bold h-8 px-3.5 shrink-0 cursor-pointer"
               >
-                فتح تهيئة مجموعات الدوام
+                فتح في تهيئة اللوائح
               </Button>
             </div>
             <ShiftDefinitionsSetupPanel />
@@ -833,17 +833,17 @@ export const SetupDashboard: React.FC = () => {
           <TabsContent value="attendance_policy" className="mt-0 space-y-3">
             <div className="rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
               <div className="text-foreground">
-                <span className="font-black text-primary">موحّدة داخل «إعدادات النظام»: </span>
-                <span>تجد سياسات الحضور والبصمة بجانب الورديات تحت «تهيئة مجموعات الدوام».</span>
+                <span className="font-black text-primary">موحّدة داخل «تهيئة اللوائح»: </span>
+                <span>تجد سياسات الحضور والبصمة بجانب الورديات تحت «تهيئة مجموعات الدوام» في تهيئة اللوائح.</span>
               </div>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => navigate({ to: "/basic-data-setup", search: { screen: "work_groups_setup" } as never })}
+                onClick={() => navigate({ to: "/regulations-setup" as never, search: { screen: "work_groups_setup" } as never })}
                 className="rounded-full text-[11px] font-bold h-8 px-3.5 shrink-0 cursor-pointer"
               >
-                فتح تهيئة مجموعات الدوام
+                فتح في تهيئة اللوائح
               </Button>
             </div>
             <AttendancePolicySetupPanel />
@@ -852,17 +852,17 @@ export const SetupDashboard: React.FC = () => {
           <TabsContent value="leaves" className="mt-0 space-y-3">
             <div className="rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
               <div className="text-foreground">
-                <span className="font-black text-primary">موحّدة داخل «إعدادات النظام»: </span>
-                <span>تجد تهيئة الإجازات مباشرة ضمن مجموعة «تهيئة اللوائح والسياسات التشغيلية» في إعدادات النظام.</span>
+                <span className="font-black text-primary">موحّدة داخل «تهيئة اللوائح»: </span>
+                <span>تجد تهيئة الإجازات مباشرة ضمن شاشة «تهيئة اللوائح» المستقلة في القائمة الجانبية.</span>
               </div>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => navigate({ to: "/basic-data-setup", search: { screen: "leaves_setup" } as never })}
+                onClick={() => navigate({ to: "/regulations-setup" as never, search: { screen: "leaves_setup" } as never })}
                 className="rounded-full text-[11px] font-bold h-8 px-3.5 shrink-0 cursor-pointer"
               >
-                فتح تهيئة الإجازات
+                فتح في تهيئة اللوائح
               </Button>
             </div>
             <LeavePoliciesSetupPanel />
@@ -911,17 +911,17 @@ export const SetupDashboard: React.FC = () => {
           <TabsContent value="workflows" className="mt-0 space-y-3">
             <div className="rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
               <div className="text-foreground">
-                <span className="font-black text-primary">موحّدة داخل «إعدادات النظام»: </span>
-                <span>تجد سلاسل الموافقات والتفويض مباشرة ضمن مجموعة «تهيئة اللوائح والسياسات التشغيلية» في إعدادات النظام.</span>
+                <span className="font-black text-primary">موحّدة داخل «تهيئة اللوائح»: </span>
+                <span>تجد سلاسل الموافقات والتفويض مباشرة ضمن شاشة «تهيئة اللوائح» المستقلة في القائمة الجانبية.</span>
               </div>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => navigate({ to: "/basic-data-setup", search: { screen: "approval_chains_setup" } as never })}
+                onClick={() => navigate({ to: "/regulations-setup" as never, search: { screen: "approval_chains_setup" } as never })}
                 className="rounded-full text-[11px] font-bold h-8 px-3.5 shrink-0 cursor-pointer"
               >
-                فتح تهيئة سلاسل الموافقات
+                فتح في تهيئة اللوائح
               </Button>
             </div>
             <WorkflowChainsSetupPanel />

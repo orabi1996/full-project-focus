@@ -13,7 +13,6 @@ import type { Employee, WorkLocation } from "../../../types";
 export type BasicDataGroupId =
   | "general_program"
   | "companies_branches"
-  | "operational_policies"
   | "other_settings";
 
 export type BasicDataScreenId =
@@ -23,17 +22,77 @@ export type BasicDataScreenId =
   | "company_profile"
   | "org_structure"
   | "company_branch_docs"
+  | "fiscal_years_months"
+  | "sponsors_setup"
+  | "suspension_reasons"
+  | "branch_headcount_limits";
+
+export type RegulationScreenId =
   | "earnings_regulation"
   | "deductions_regulation"
   | "bank_commissions_setup"
   | "leaves_setup"
   | "work_groups_setup"
   | "loans_setup"
-  | "approval_chains_setup"
-  | "fiscal_years_months"
-  | "sponsors_setup"
-  | "suspension_reasons"
-  | "branch_headcount_limits";
+  | "approval_chains_setup";
+
+export interface RegulationScreenMeta {
+  id: RegulationScreenId;
+  titleAr: string;
+  subtitleAr: string;
+}
+
+export const REGULATIONS_SETUP_SCREENS: readonly RegulationScreenMeta[] = [
+  {
+    id: "earnings_regulation",
+    titleAr: "لائحة الاستحقاقات",
+    subtitleAr: "تعريف البدلات والمزايا الثابتة والنسبية وخضوعها للتأمينات GOSI ونهاية الخدمة والإجازة",
+  },
+  {
+    id: "deductions_regulation",
+    titleAr: "لائحة الاستقطاعات",
+    subtitleAr: "تعريف قواعد الخصم والاستقطاعات وأولويتها وسقف المادة 93 والربط المحاسبي",
+  },
+  {
+    id: "bank_commissions_setup",
+    titleAr: "تهيئة العمولات البنكية",
+    subtitleAr: "رسوم التحويل الداخلي والمحلي والدولي وWPS لكل بنك وتحديد الجهة المتحملة للعمولة",
+  },
+  {
+    id: "leaves_setup",
+    titleAr: "تهيئة الإجازات",
+    subtitleAr: "أنواع الإجازات السنوية والمرضية والوضع والأمومة وقواعد الاستحقاق والترحيل",
+  },
+  {
+    id: "work_groups_setup",
+    titleAr: "تهيئة مجموعات الدوام",
+    subtitleAr: "الورديات الثابتة والمرنة وساعات العمل وسياسات الحضور والتأخير والإضافي وGPS",
+  },
+  {
+    id: "loans_setup",
+    titleAr: "تهيئة السلف",
+    subtitleAr: "أنواع السلف وسقوفها وعدد الأقساط ونسبة الاستقطاع الشهري وشروط الأهلية",
+  },
+  {
+    id: "approval_chains_setup",
+    titleAr: "تهيئة سلاسل الموافقات",
+    subtitleAr: "تصميم مسارات الاعتماد للإجازات والسلف والنفقات والرواتب وقواعد التفويض والتصعيد",
+  },
+] as const;
+
+export const VALID_REGULATIONS_SCREENS: readonly RegulationScreenId[] =
+  REGULATIONS_SETUP_SCREENS.map((s) => s.id);
+
+export function isValidRegulationScreen(
+  value: string | null | undefined,
+): value is RegulationScreenId {
+  if (!value) return false;
+  return (VALID_REGULATIONS_SCREENS as readonly string[]).includes(value);
+}
+
+export function getRegulationScreenMeta(id: RegulationScreenId): RegulationScreenMeta {
+  return REGULATIONS_SETUP_SCREENS.find((s) => s.id === id) ?? REGULATIONS_SETUP_SCREENS[0];
+}
 
 export interface BasicDataScreenMeta {
   id: BasicDataScreenId;
@@ -61,20 +120,6 @@ export const BASIC_DATA_GROUPS: readonly BasicDataGroupMeta[] = [
     titleAr: "تهيئة بيانات الشركات والأفرع",
     subtitleAr: "ملف المنشأة والهيكل التنظيمي والفروع والوثائق الرسمية",
     screens: ["company_profile", "org_structure", "company_branch_docs"],
-  },
-  {
-    id: "operational_policies",
-    titleAr: "تهيئة اللوائح والسياسات التشغيلية",
-    subtitleAr: "الاستحقاقات، الاستقطاعات، العمولات البنكية، الإجازات، الدوام، السلف، وسلاسل الموافقات",
-    screens: [
-      "earnings_regulation",
-      "deductions_regulation",
-      "bank_commissions_setup",
-      "leaves_setup",
-      "work_groups_setup",
-      "loans_setup",
-      "approval_chains_setup",
-    ],
   },
   {
     id: "other_settings",
@@ -125,48 +170,6 @@ export const BASIC_DATA_SCREENS: readonly BasicDataScreenMeta[] = [
     groupId: "companies_branches",
     titleAr: "مستندات الشركة والأفرع",
     subtitleAr: "السجلات، التراخيص البلدية، التأمينات، عقود الإيجار وتنبيهات الانتهاء",
-  },
-  {
-    id: "earnings_regulation",
-    groupId: "operational_policies",
-    titleAr: "لائحة الاستحقاقات",
-    subtitleAr: "تعريف البدلات والمزايا الثابتة والنسبية وخضوعها للتأمينات GOSI ونهاية الخدمة والإجازة",
-  },
-  {
-    id: "deductions_regulation",
-    groupId: "operational_policies",
-    titleAr: "لائحة الاستقطاعات",
-    subtitleAr: "تعريف قواعد الخصم والاستقطاعات وأولويتها وسقف المادة 93 والربط المحاسبي",
-  },
-  {
-    id: "bank_commissions_setup",
-    groupId: "operational_policies",
-    titleAr: "تهيئة العمولات البنكية",
-    subtitleAr: "رسوم التحويل الداخلي والمحلي والدولي وWPS لكل بنك وتحديد الجهة المتحملة للعمولة",
-  },
-  {
-    id: "leaves_setup",
-    groupId: "operational_policies",
-    titleAr: "تهيئة الإجازات",
-    subtitleAr: "أنواع الإجازات السنوية والمرضية والوضع والأمومة وقواعد الاستحقاق والترحيل",
-  },
-  {
-    id: "work_groups_setup",
-    groupId: "operational_policies",
-    titleAr: "تهيئة مجموعات الدوام",
-    subtitleAr: "الورديات الثابتة والمرنة وساعات العمل وسياسات الحضور والتأخير والإضافي وGPS",
-  },
-  {
-    id: "loans_setup",
-    groupId: "operational_policies",
-    titleAr: "تهيئة السلف",
-    subtitleAr: "أنواع السلف وسقوفها وعدد الأقساط ونسبة الاستقطاع الشهري وشروط الأهلية",
-  },
-  {
-    id: "approval_chains_setup",
-    groupId: "operational_policies",
-    titleAr: "تهيئة سلاسل الموافقات",
-    subtitleAr: "تصميم مسارات الاعتماد للإجازات والسلف والنفقات والرواتب وقواعد التفويض والتصعيد",
   },
   {
     id: "fiscal_years_months",

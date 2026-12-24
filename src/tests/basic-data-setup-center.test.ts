@@ -15,7 +15,9 @@ import {
   DEFAULT_LOAN_POLICY_PRESETS,
   DEFAULT_SUSPENSION_REASON_PRESETS,
   GENERAL_PROGRAM_TABS,
+  REGULATIONS_SETUP_SCREENS,
   VALID_BASIC_DATA_SCREENS,
+  VALID_REGULATIONS_SCREENS,
   buildFiscalYear,
   computeAccountLinkingReadiness,
   computeBranchHeadcountRows,
@@ -30,6 +32,7 @@ import {
   formatIdValidationRuleAr,
   getBasicDataStorageKey,
   isValidBasicDataScreen,
+  isValidRegulationScreen,
   loadBasicDataSetupState,
   saveBasicDataSetupState,
   testIdNumberAgainstRule,
@@ -54,11 +57,10 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     window.localStorage.clear();
   });
 
-  it("defines the exact 4 groups and 17 Arabic screens without duplicates or orphans", () => {
+  it("defines the exact 3 Basic Data groups (10 screens) cleanly separated from standalone Regulations Setup (7 screens)", () => {
     expect(BASIC_DATA_GROUPS.map((g) => g.titleAr)).toEqual([
       "تهيئة البيانات الأساسية",
       "تهيئة بيانات الشركات والأفرع",
-      "تهيئة اللوائح والسياسات التشغيلية",
       "إعدادات أخرى",
     ]);
 
@@ -69,13 +71,6 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
       "تهيئة بيانات الشركة",
       "الهيكل التنظيمي والمقار والفروع",
       "مستندات الشركة والأفرع",
-      "لائحة الاستحقاقات",
-      "لائحة الاستقطاعات",
-      "تهيئة العمولات البنكية",
-      "تهيئة الإجازات",
-      "تهيئة مجموعات الدوام",
-      "تهيئة السلف",
-      "تهيئة سلاسل الموافقات",
       "تهيئة السنوات والشهور",
       "تهيئة الكفلاء",
       "تهيئة أسباب الإيقاف",
@@ -84,20 +79,34 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
 
     const groupedScreens = BASIC_DATA_GROUPS.flatMap((g) => g.screens);
     expect(groupedScreens).toHaveLength(VALID_BASIC_DATA_SCREENS.length);
-    expect(new Set(groupedScreens).size).toBe(17);
+    expect(new Set(groupedScreens).size).toBe(10);
+
+    expect(REGULATIONS_SETUP_SCREENS.map((s) => s.titleAr)).toEqual([
+      "لائحة الاستحقاقات",
+      "لائحة الاستقطاعات",
+      "تهيئة العمولات البنكية",
+      "تهيئة الإجازات",
+      "تهيئة مجموعات الدوام",
+      "تهيئة السلف",
+      "تهيئة سلاسل الموافقات",
+    ]);
+    expect(VALID_REGULATIONS_SCREENS).toHaveLength(7);
 
     expect(isValidBasicDataScreen("general_program_settings")).toBe(true);
     expect(isValidBasicDataScreen("org_structure")).toBe(true);
-    expect(isValidBasicDataScreen("earnings_regulation")).toBe(true);
-    expect(isValidBasicDataScreen("deductions_regulation")).toBe(true);
-    expect(isValidBasicDataScreen("bank_commissions_setup")).toBe(true);
-    expect(isValidBasicDataScreen("leaves_setup")).toBe(true);
-    expect(isValidBasicDataScreen("work_groups_setup")).toBe(true);
-    expect(isValidBasicDataScreen("loans_setup")).toBe(true);
-    expect(isValidBasicDataScreen("approval_chains_setup")).toBe(true);
     expect(isValidBasicDataScreen("sponsors_setup")).toBe(true);
     expect(isValidBasicDataScreen("branch_headcount_limits")).toBe(true);
+    expect(isValidBasicDataScreen("earnings_regulation")).toBe(false);
     expect(isValidBasicDataScreen("invalid_key")).toBe(false);
+
+    expect(isValidRegulationScreen("earnings_regulation")).toBe(true);
+    expect(isValidRegulationScreen("deductions_regulation")).toBe(true);
+    expect(isValidRegulationScreen("bank_commissions_setup")).toBe(true);
+    expect(isValidRegulationScreen("leaves_setup")).toBe(true);
+    expect(isValidRegulationScreen("work_groups_setup")).toBe(true);
+    expect(isValidRegulationScreen("loans_setup")).toBe(true);
+    expect(isValidRegulationScreen("approval_chains_setup")).toBe(true);
+    expect(isValidRegulationScreen("company_profile")).toBe(false);
   });
 
   it("auto-generates 12 accurate monthly periods for any fiscal year including leap years", () => {
@@ -498,14 +507,27 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     expect(reloaded.earningsRegulations.some((e) => e.id === "ern_custom_test")).toBe(true);
     expect(reloaded.loanPolicies[0].maxInstallments).toBe(2);
 
-    // Verify unified screens are wired inside BasicDataSetupCenter
+    // Verify standalone RegulationsSetupCenter mounts all 7 regulation screens outside BasicDataSetupCenter
+    const regulationsCenterSource = readFileSync(
+      resolve(process.cwd(), "src/components/setup/RegulationsSetupCenter.tsx"),
+      "utf8",
+    );
+    const regulationsRouteSource = readFileSync(
+      resolve(process.cwd(), "src/routes/_authenticated/regulations-setup.tsx"),
+      "utf8",
+    );
+    expect(regulationsRouteSource).toContain('createFileRoute("/_authenticated/regulations-setup")');
+    expect(regulationsRouteSource).toContain("<RegulationsSetupCenter");
+    expect(sidebarSource).toContain("regulations_setup");
+    expect(sidebarSource).toContain("تهيئة اللوائح");
     expect(centerSource).toContain("<OrganizationView />");
-    expect(centerSource).toContain("<EarningsRegulationPanel");
-    expect(centerSource).toContain("<DeductionsRegulationPanel");
-    expect(centerSource).toContain("<BankCommissionsSetupPanel");
-    expect(centerSource).toContain("<LeavePoliciesSetupPanel />");
-    expect(centerSource).toContain("<WorkGroupsSetupPanel />");
-    expect(centerSource).toContain("<LoanPoliciesSetupPanel");
-    expect(centerSource).toContain("<WorkflowChainsSetupPanel />");
+    expect(centerSource).not.toContain("<EarningsRegulationPanel");
+    expect(regulationsCenterSource).toContain("<EarningsRegulationPanel");
+    expect(regulationsCenterSource).toContain("<DeductionsRegulationPanel");
+    expect(regulationsCenterSource).toContain("<BankCommissionsSetupPanel");
+    expect(regulationsCenterSource).toContain("<LeavePoliciesSetupPanel />");
+    expect(regulationsCenterSource).toContain("<WorkGroupsSetupPanel />");
+    expect(regulationsCenterSource).toContain("<LoanPoliciesSetupPanel");
+    expect(regulationsCenterSource).toContain("<WorkflowChainsSetupPanel />");
   });
 });

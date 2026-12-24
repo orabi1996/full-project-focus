@@ -13,7 +13,6 @@ import {
   Search,
   Settings2,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
   UserCheck,
   Users,
@@ -34,21 +33,17 @@ import {
 import { CompanyProfilePanel } from "../organization/CompanyProfilePanel";
 import {
   BASIC_DATA_GROUPS,
-  DEFAULT_GL_ACCOUNT_PRESETS,
   DOC_CATEGORY_LABELS_AR,
   evaluateDocumentExpiryStatus,
   getBasicDataScreenMeta,
-  GL_COST_CENTER_MODE_LABELS_AR,
   useBasicDataSetup,
   type BasicDataScreenId,
   type CompanyBranchDocCategory,
   type CompanyBranchDocumentRecord,
-  type GlAccountMappingRecord,
-  type GlCostCenterMode,
-  type GlEntrySide,
 } from "../../lib/domains/setup/basic-data-setup-store";
 import { GeneralProgramSettingsPanel } from "./GeneralProgramSettingsPanel";
 import { BasicDataLookupsPanel } from "./BasicDataLookupsPanel";
+import { AccountLinkingPanel } from "./AccountLinkingPanel";
 import {
   BranchHeadcountLimitsPanel,
   FiscalYearsMonthsPanel,
@@ -73,17 +68,6 @@ interface BasicDataSetupCenterProps {
   onSelectScreen: (screen: BasicDataScreenId) => void;
   onBackToOverview?: () => void;
 }
-
-const emptyGlForm: Omit<GlAccountMappingRecord, "id"> = {
-  componentKey: "",
-  componentNameAr: "",
-  glAccountCode: "",
-  glAccountNameAr: "",
-  entrySide: "debit",
-  costCenterMode: "by_department",
-  isActive: true,
-  notes: "",
-};
 
 const emptyDocForm: Omit<CompanyBranchDocumentRecord, "id"> = {
   category: "cr",
@@ -113,11 +97,6 @@ export const BasicDataSetupCenter: React.FC<BasicDataSetupCenterProps> = ({
     company?.crNumber,
   );
 
-  // Screen 2 (GL Account Linking) modal state
-  const [glModalOpen, setGlModalOpen] = useState(false);
-  const [editingGlId, setEditingGlId] = useState<string | null>(null);
-  const [glForm, setGlForm] = useState<Omit<GlAccountMappingRecord, "id">>({ ...emptyGlForm });
-
   // Screen 4 (Company & Branch Docs) state
   const [docSearch, setDocSearch] = useState("");
   const [docBranchFilter, setDocBranchFilter] = useState("all");
@@ -133,7 +112,7 @@ export const BasicDataSetupCenter: React.FC<BasicDataSetupCenterProps> = ({
     () => ({
       general_program_settings: "9 تبويبات",
       basic_data_general: "4 أقسام",
-      account_linking: `${state.glMappings.length}`,
+      account_linking: "9 تبويبات",
       company_profile: company?.crNumber ? "مكتمل" : "تجهيز",
       company_branch_docs: `${state.branchDocuments.length}`,
       fiscal_years_months: `${state.fiscalYears.length} سنة`,
@@ -142,7 +121,6 @@ export const BasicDataSetupCenter: React.FC<BasicDataSetupCenterProps> = ({
       branch_headcount_limits: `${Math.max(workLocations.length, state.branchLimits.length)} فرع`,
     }),
     [
-      state.glMappings.length,
       company?.crNumber,
       state.branchDocuments.length,
       state.fiscalYears.length,
@@ -152,71 +130,6 @@ export const BasicDataSetupCenter: React.FC<BasicDataSetupCenterProps> = ({
       state.branchLimits.length,
     ],
   );
-
-  // Handlers — Screen 2: Account Linking (GL Mapping)
-  const openAddGl = () => {
-    setEditingGlId(null);
-    setGlForm({ ...emptyGlForm });
-    setGlModalOpen(true);
-  };
-
-  const openEditGl = (row: GlAccountMappingRecord) => {
-    setEditingGlId(row.id);
-    setGlForm({
-      componentKey: row.componentKey,
-      componentNameAr: row.componentNameAr,
-      glAccountCode: row.glAccountCode,
-      glAccountNameAr: row.glAccountNameAr,
-      entrySide: row.entrySide,
-      costCenterMode: row.costCenterMode,
-      isActive: row.isActive,
-      notes: row.notes ?? "",
-    });
-    setGlModalOpen(true);
-  };
-
-  const handleSaveGl = () => {
-    if (!canManage) return;
-    if (!glForm.componentNameAr.trim() || !glForm.glAccountCode.trim()) {
-      toast.error("يرجى إدخال اسم البند ورقم الحساب المحاسبي (GL)");
-      return;
-    }
-    if (editingGlId) {
-      updateState((prev) => ({
-        ...prev,
-        glMappings: prev.glMappings.map((g) =>
-          g.id === editingGlId ? { ...glForm, id: editingGlId } : g,
-        ),
-      }));
-      toast.success("تم تحديث ربط الحساب المحاسبي بنجاح");
-    } else {
-      const created: GlAccountMappingRecord = {
-        ...glForm,
-        id: `gl_${Date.now()}`,
-        componentKey: glForm.componentKey.trim() || `custom_${Date.now()}`,
-      };
-      updateState((prev) => ({ ...prev, glMappings: [...prev.glMappings, created] }));
-      toast.success("تم إضافة ربط الحساب المحاسبي بنجاح");
-    }
-    setGlModalOpen(false);
-  };
-
-  const handleApplyDefaultCoa = () => {
-    if (!canManage) return;
-    updateState((prev) => {
-      const existing = new Set(prev.glMappings.map((g) => g.componentKey));
-      const missing = DEFAULT_GL_ACCOUNT_PRESETS.filter((p) => !existing.has(p.componentKey));
-      if (missing.length === 0) {
-        toast.info("جميع بنود دليل الحسابات الافتراضية مربوطة بالفعل");
-        return prev;
-      }
-      toast.success(`تمت إضافة ${missing.length} حسابات قياسية من دليل الحسابات السعودي`);
-      return {
-        ...prev,
-        glMappings: [...prev.glMappings, ...missing.map((m) => ({ ...m }))],
-      };
-    });
-  };
 
   // Handlers — Screen 4: Company & Branch Official Documents
   const branchOptions = useMemo(() => {
@@ -569,132 +482,17 @@ export const BasicDataSetupCenter: React.FC<BasicDataSetupCenterProps> = ({
 
         {/* ================= 2. تهيئة ربط الحسابات ================= */}
         {activeScreen === "account_linking" && (
-          <div className="space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h3 className="text-base font-black text-foreground flex items-center gap-2">
-                  <Landmark className="h-5 w-5 text-primary" />
-                  تهيئة ربط الحسابات المحاسبية (GL Mapping)
-                </h3>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  ربط بنود مسيرات الرواتب والبدلات والتأمينات والسلف ونهاية الخدمة بأرقام شجرة الحسابات لتوليد القيود المحاسبية آلياً.
-                </p>
-              </div>
-              {canManage && (
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={handleApplyDefaultCoa}
-                    className="rounded-full text-xs font-bold gap-1.5 h-9 px-3.5 cursor-pointer"
-                  >
-                    <Sparkles className="h-3.5 w-3.5 text-primary" />
-                    تعبئة دليل الحسابات القياسي
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={openAddGl}
-                    className="rounded-full text-xs font-bold gap-1.5 h-9 px-4 cursor-pointer"
-                  >
-                    <Plus className="h-4 w-4" />
-                    إضافة ربط حساب
-                  </Button>
-                </div>
-              )}
-            </div>
-
-            <div className="rounded-2xl border border-border/80 bg-card overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="classera-table-head">
-                      <th className="py-3 px-4 text-start">بند الموارد البشرية / الرواتب</th>
-                      <th className="py-3 px-4 text-start">رقم الحساب (GL)</th>
-                      <th className="py-3 px-4 text-start">اسم الحساب المحاسبي</th>
-                      <th className="py-3 px-4 text-start">الطبيعة</th>
-                      <th className="py-3 px-4 text-start">توجيه مركز التكلفة</th>
-                      <th className="py-3 px-4 text-start">الحالة</th>
-                      <th className="py-3 px-4 text-end">إجراءات</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/50">
-                    {state.glMappings.map((row) => (
-                      <tr key={row.id} className="classera-table-row">
-                        <td className="py-3 px-4 font-bold text-foreground">
-                          {row.componentNameAr}
-                        </td>
-                        <td className="py-3 px-4 font-mono font-black text-primary">
-                          {row.glAccountCode}
-                        </td>
-                        <td className="py-3 px-4 text-foreground/90">{row.glAccountNameAr}</td>
-                        <td className="py-3 px-4">
-                          <Badge
-                            variant="outline"
-                            className={`rounded-full text-[10px] font-bold ${
-                              row.entrySide === "debit"
-                                ? "bg-blue-500/10 text-blue-700 border-blue-300"
-                                : "bg-amber-500/10 text-amber-800 border-amber-300"
-                            }`}
-                          >
-                            {row.entrySide === "debit" ? "مدين (Debit)" : "دائن (Credit)"}
-                          </Badge>
-                        </td>
-                        <td className="py-3 px-4 text-muted-foreground">
-                          {GL_COST_CENTER_MODE_LABELS_AR[row.costCenterMode]}
-                        </td>
-                        <td className="py-3 px-4">
-                          <Badge
-                            variant="outline"
-                            className={`rounded-full text-[10px] font-bold ${
-                              row.isActive
-                                ? "bg-emerald-500/10 text-emerald-700 border-emerald-300"
-                                : "bg-slate-500/10 text-slate-600 border-slate-300"
-                            }`}
-                          >
-                            {row.isActive ? "مفعّل" : "معطّل"}
-                          </Badge>
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="flex items-center justify-end gap-1">
-                            {canManage && (
-                              <>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={() => openEditGl(row)}
-                                  className="h-7 w-7 p-0 rounded-lg cursor-pointer"
-                                >
-                                  <Edit3 className="h-3.5 w-3.5" />
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={() => {
-                                    updateState((prev) => ({
-                                      ...prev,
-                                      glMappings: prev.glMappings.filter((g) => g.id !== row.id),
-                                    }));
-                                    toast.success("تم حذف ربط الحساب");
-                                  }}
-                                  className="h-7 w-7 p-0 rounded-lg text-destructive hover:text-destructive cursor-pointer"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </Button>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
+          <AccountLinkingPanel
+            config={state.accountLinking}
+            lookups={state.basicLookups}
+            branchNames={workLocations.map((w) => w.nameAr || w.nameEn || w.code || "فرع")}
+            leaveTypeNames={leaveTypes.map((l) => l.nameAr || l.nameEn || l.code)}
+            companyNameAr={company?.legalNameAr}
+            canManage={canManage}
+            onChange={(nextAccountLinking) =>
+              updateState((prev) => ({ ...prev, accountLinking: nextAccountLinking }))
+            }
+          />
         )}
 
         {/* ================= 3. تهيئة بيانات الشركة ================= */}
@@ -918,95 +716,6 @@ export const BasicDataSetupCenter: React.FC<BasicDataSetupCenterProps> = ({
         </main>
       </div>
 
-      {/* Modal — GL Account Mapping */}
-      <Dialog open={glModalOpen} onOpenChange={setGlModalOpen}>
-        <DialogContent className="max-w-xl rounded-3xl p-6" dir="rtl">
-          <DialogHeader>
-            <DialogTitle className="text-base font-black">
-              {editingGlId ? "تعديل ربط الحساب المحاسبي" : "إضافة ربط حساب محاسبي جديد"}
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              حدد بند الرواتب أو الموارد البشرية ورقم الحساب المقابل في شجرة الحسابات.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 py-2 text-xs">
-            <div className="space-y-1 sm:col-span-2">
-              <label className="font-bold">بند الرواتب / الموارد البشرية *</label>
-              <input
-                type="text"
-                value={glForm.componentNameAr}
-                onChange={(e) => setGlForm({ ...glForm, componentNameAr: e.target.value })}
-                placeholder="مثال: مصروف بدل السكن"
-                className="w-full rounded-xl border border-border bg-background px-3 py-2"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="font-bold">رقم الحساب المحاسبي (GL Code) *</label>
-              <input
-                type="text"
-                value={glForm.glAccountCode}
-                onChange={(e) => setGlForm({ ...glForm, glAccountCode: e.target.value })}
-                placeholder="510101"
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 font-mono font-bold"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="font-bold">اسم الحساب في الشجرة</label>
-              <input
-                type="text"
-                value={glForm.glAccountNameAr}
-                onChange={(e) => setGlForm({ ...glForm, glAccountNameAr: e.target.value })}
-                placeholder="رواتب وأجور الموظفين"
-                className="w-full rounded-xl border border-border bg-background px-3 py-2"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="font-bold">طبيعة القيد</label>
-              <select
-                value={glForm.entrySide}
-                onChange={(e) => setGlForm({ ...glForm, entrySide: e.target.value as GlEntrySide })}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2"
-              >
-                <option value="debit">مدين (Debit)</option>
-                <option value="credit">دائن (Credit)</option>
-              </select>
-            </div>
-            <div className="space-y-1">
-              <label className="font-bold">توجيه مركز التكلفة</label>
-              <select
-                value={glForm.costCenterMode}
-                onChange={(e) =>
-                  setGlForm({ ...glForm, costCenterMode: e.target.value as GlCostCenterMode })
-                }
-                className="w-full rounded-xl border border-border bg-background px-3 py-2"
-              >
-                {(Object.keys(GL_COST_CENTER_MODE_LABELS_AR) as GlCostCenterMode[]).map((k) => (
-                  <option key={k} value={k}>
-                    {GL_COST_CENTER_MODE_LABELS_AR[k]}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setGlModalOpen(false)}
-              className="rounded-full text-xs font-bold px-4"
-            >
-              إلغاء
-            </Button>
-            <Button
-              type="button"
-              onClick={handleSaveGl}
-              className="rounded-full text-xs font-bold px-5"
-            >
-              حفظ الربط
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {/* Modal — Company & Branch Document */}
       <Dialog open={docModalOpen} onOpenChange={setDocModalOpen}>

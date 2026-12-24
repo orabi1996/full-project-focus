@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  ACCOUNT_LINKING_TABS,
   BASIC_DATA_GROUPS,
   BASIC_DATA_SCREENS,
   BASIC_LOOKUP_MENU_ITEMS,
@@ -12,10 +13,13 @@ import {
   GENERAL_PROGRAM_TABS,
   VALID_BASIC_DATA_SCREENS,
   buildFiscalYear,
+  computeAccountLinkingReadiness,
   computeBranchHeadcountRows,
+  createDefaultAccountLinkingConfig,
   createDefaultBasicDataLookups,
   createDefaultBasicDataSetupState,
   createDefaultGeneralProgramSettings,
+  createStandardSocpaAccountLinkingConfig,
   evaluateDocumentExpiryStatus,
   formatIdValidationRuleAr,
   getBasicDataStorageKey,
@@ -354,5 +358,44 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     expect(lookups.insuranceCompanies[0].startDate).toBeTruthy();
     expect(lookups.insuranceClasses[0].insuranceCompanyName).toBe("بوبا العربية");
     expect(Array.isArray(lookups.insuranceAgeBrackets)).toBe(true);
+  });
+
+  it("implements all 9 Account Linking tabs with SOCPA presets, readiness scoring & tenant persistence", () => {
+    expect(ACCOUNT_LINKING_TABS.map((t) => t.titleAr)).toEqual([
+      "ربط لائحة",
+      "ربط مراكز التكلفة",
+      "ربط المصروفات الحكومية",
+      "ربط الإجازات",
+      "ربط الاستحقاقات",
+      "ربط الاستقطاعات",
+      "ربط الجزاءات",
+      "ربط نهاية الخدمة",
+      "ربط نوع العمليات للحسابات العامة",
+    ]);
+
+    const defaults = createDefaultAccountLinkingConfig();
+    expect(defaults.chartOfAccounts.length).toBeGreaterThanOrEqual(20);
+    expect(defaults.regulations.overtimeDebitAccount).toContain("5.1.1.1.7");
+    expect(defaults.regulations.netSalaryCreditAccount).toContain("2.1.1.1.1");
+    expect(defaults.journalOperations.payrollPosting).toBe("قيود يومية");
+    expect(defaults.journalOperations.blockPostingIfUnmapped).toBe(true);
+
+    const defaultReadiness = computeAccountLinkingReadiness(defaults);
+    expect(defaultReadiness.completedTabs).toBe(2);
+    expect(defaultReadiness.totalTabs).toBe(9);
+
+    const socpa = createStandardSocpaAccountLinkingConfig("المقر الرئيسي");
+    const socpaReadiness = computeAccountLinkingReadiness(socpa);
+    expect(socpaReadiness.completedTabs).toBe(9);
+    expect(socpaReadiness.percent).toBe(100);
+
+    const state = createDefaultBasicDataSetupState("شركة ج");
+    state.accountLinking = socpa;
+    saveBasicDataSetupState("tenant_acct_link", state);
+
+    const reloaded = loadBasicDataSetupState("tenant_acct_link");
+    expect(reloaded.accountLinking.earnings.length).toBeGreaterThanOrEqual(3);
+    expect(reloaded.accountLinking.eosb.length).toBe(1);
+    expect(centerSource).toContain("<AccountLinkingPanel");
   });
 });

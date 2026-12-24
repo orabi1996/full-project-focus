@@ -341,6 +341,393 @@ export interface GlAccountMappingRecord {
   notes?: string;
 }
 
+export type AccountLinkingTabId =
+  | "regulations"
+  | "cost_centers"
+  | "gov_expenses"
+  | "leaves"
+  | "earnings"
+  | "deductions"
+  | "penalties"
+  | "eosb"
+  | "journal_ops";
+
+export interface ChartOfAccountOption {
+  code: string;
+  nameAr: string;
+  category: "asset" | "liability" | "expense" | "revenue";
+}
+
+export interface RegulationAccountLinks {
+  overtimeDebitAccount: string;
+  absenceCreditAccount: string;
+  latenessCreditAccount: string;
+  loansCreditAccount: string;
+  earlyLeaveCreditAccount: string;
+  netSalaryCreditAccount: string;
+  biometricCreditAccount: string;
+}
+
+export interface CostCenterLinkRecord {
+  id: string;
+  branch: string;
+  department: string;
+  specialty: string;
+  sector: string;
+  mainDepartment: string;
+  currentJob: string;
+  track: string;
+  adminUnit: string;
+  costCenter: string;
+}
+
+export interface GovExpenseLinkRecord {
+  id: string;
+  expenseName: string;
+  jobLevel: string;
+  expenseDebitAccount: string;
+  accrualCreditAccount: string;
+}
+
+export interface LeaveAccountLinkRecord {
+  id: string;
+  leaveName: string;
+  jobLevel: string;
+  expenseDebitAccount: string;
+  provisionCreditAccount: string;
+}
+
+export interface EarningAccountLinkRecord {
+  id: string;
+  earningName: string;
+  jobLevel: string;
+  debitAccount: string;
+}
+
+export interface DeductionAccountLinkRecord {
+  id: string;
+  deductionName: string;
+  jobLevel: string;
+  creditAccount: string;
+}
+
+export interface PenaltyAccountLinkRecord {
+  id: string;
+  penaltyName: string;
+  jobLevel: string;
+  creditAccount: string;
+}
+
+export interface EosbAccountLinkRecord {
+  id: string;
+  jobLevel: string;
+  expenseDebitAccount: string;
+  provisionCreditAccount: string;
+}
+
+export interface JournalOperationLinks {
+  loanInstallmentRepayment: string;
+  payrollPosting: string;
+  payrollSettlementPosting: string;
+  payrollAdjustmentPosting: string;
+  employeeAdminUnitTransfer: string;
+  eosbPosting: string;
+  visaFinePayment: string;
+  annualLeaveAllowancePosting: string;
+  loanInstallmentPosting: string;
+  consolidatedLoanPosting: string;
+  blockPostingIfUnmapped: boolean;
+}
+
+export interface AccountLinkingConfig {
+  chartOfAccounts: ChartOfAccountOption[];
+  regulations: RegulationAccountLinks;
+  costCenters: CostCenterLinkRecord[];
+  govExpenses: GovExpenseLinkRecord[];
+  leaves: LeaveAccountLinkRecord[];
+  earnings: EarningAccountLinkRecord[];
+  deductions: DeductionAccountLinkRecord[];
+  penalties: PenaltyAccountLinkRecord[];
+  eosb: EosbAccountLinkRecord[];
+  journalOperations: JournalOperationLinks;
+}
+
+export const ACCOUNT_LINKING_TABS: readonly { id: AccountLinkingTabId; titleAr: string }[] = [
+  { id: "regulations", titleAr: "ربط لائحة" },
+  { id: "cost_centers", titleAr: "ربط مراكز التكلفة" },
+  { id: "gov_expenses", titleAr: "ربط المصروفات الحكومية" },
+  { id: "leaves", titleAr: "ربط الإجازات" },
+  { id: "earnings", titleAr: "ربط الاستحقاقات" },
+  { id: "deductions", titleAr: "ربط الاستقطاعات" },
+  { id: "penalties", titleAr: "ربط الجزاءات" },
+  { id: "eosb", titleAr: "ربط نهاية الخدمة" },
+  { id: "journal_ops", titleAr: "ربط نوع العمليات للحسابات العامة" },
+] as const;
+
+export const DEFAULT_CHART_OF_ACCOUNTS: ChartOfAccountOption[] = [
+  { code: "5.1.1.1.1", nameAr: "مصروف الرواتب والأجور الأساسية", category: "expense" },
+  { code: "5.1.1.1.2", nameAr: "مصروف بدل السكن", category: "expense" },
+  { code: "5.1.1.1.3", nameAr: "مصروف بدل المواصلات والانتقال", category: "expense" },
+  { code: "5.1.1.1.4", nameAr: "مصروف البدلات والمكافآت الأخرى", category: "expense" },
+  { code: "5.1.1.1.7", nameAr: "بدل العمل الإضافي - م تشغيل", category: "expense" },
+  { code: "5.1.1.2.1", nameAr: "مصروف التأمينات الاجتماعية (حصة المنشأة)", category: "expense" },
+  { code: "5.1.1.2.2", nameAr: "مصروف التأمين الطبي للموظفين", category: "expense" },
+  { code: "5.1.1.2.3", nameAr: "مصروف الإجازات السنوية والمدفوعة", category: "expense" },
+  { code: "5.1.1.2.4", nameAr: "مصروف مكافأة نهاية الخدمة", category: "expense" },
+  { code: "5.1.1.2.5", nameAr: "مصروف الرسوم الحكومية والإقامات والتأشيرات", category: "expense" },
+  { code: "5.1.1.3.1", nameAr: "حسم الغياب", category: "revenue" },
+  { code: "5.1.1.3.2", nameAr: "حسم التأخير الصباحي", category: "revenue" },
+  { code: "5.1.1.3.3", nameAr: "حسم الانصراف المبكر", category: "revenue" },
+  { code: "5.1.1.3.4", nameAr: "حسم عدم البصمة", category: "revenue" },
+  { code: "5.1.1.3.5", nameAr: "حسومات الجزاءات والمخالفات", category: "revenue" },
+  { code: "1.1.6.2.1", nameAr: "سلف وعهد العاملين", category: "asset" },
+  { code: "2.1.1.1.1", nameAr: "م مستحقة - الرواتب والأجور الشهرية", category: "liability" },
+  { code: "2.1.1.1.2", nameAr: "مستحقات التأمينات الاجتماعية (GOSI)", category: "liability" },
+  { code: "2.1.1.1.3", nameAr: "مستحقات الرسوم الحكومية والتأشيرات", category: "liability" },
+  { code: "2.1.1.1.4", nameAr: "مخصص الإجازات السنوية", category: "liability" },
+  { code: "2.1.1.1.5", nameAr: "استقطاعات وحسومات مستحقة للغير", category: "liability" },
+  { code: "2.2.1.1.1", nameAr: "مخصص مكافأة نهاية الخدمة", category: "liability" },
+];
+
+export function formatChartAccountLabel(opt: Pick<ChartOfAccountOption, "code" | "nameAr">): string {
+  return `${opt.code} - ${opt.nameAr}`;
+}
+
+export const DEFAULT_COST_CENTER_OPTIONS = [
+  "جميع المراحل",
+  "الإدارة العامة",
+  "إدارة التشغيل",
+  "المبيعات والتسويق",
+  "المشاريع والعمليات",
+  "تقنية المعلومات",
+  "المالية والمحاسبة",
+  "الموارد البشرية",
+] as const;
+
+export const DEFAULT_GOV_EXPENSE_TYPES = [
+  "رسوم إصدار وتجديد الإقامة",
+  "رسوم رخصة العمل والمقابل المالي",
+  "رسوم تأشيرة خروج وعودة",
+  "رسوم تأشيرة استقدام عمل",
+  "رسوم نقل كفالة / خدمات",
+  "رسوم التأمين الطبي الإلزامي",
+  "رسوم تجديد جوازات ووثائق رسمية",
+] as const;
+
+export const DEFAULT_EARNING_TYPES = [
+  "الراتب الأساسي",
+  "بدل السكن",
+  "بدل المواصلات",
+  "بدل طبيعة عمل",
+  "بدل إشراف وإدارة",
+  "بدل هاتف واتصالات",
+  "بدل تذاكر سفر",
+  "مكافأة أداء وحوافز",
+  "عمولات مبيعات",
+] as const;
+
+export const DEFAULT_DEDUCTION_TYPES = [
+  "التأمينات الاجتماعية (حصة الموظف)",
+  "تأمين طبي إضافي / مرافقين",
+  "استقطاع سلف وقروض",
+  "استقطاع عهد وأصول",
+  "حسم غياب بدون عذر",
+  "حسم تأخير وانصراف مبكر",
+  "استقطاعات أخرى",
+] as const;
+
+export const JOURNAL_OPERATION_TYPE_OPTIONS = [
+  "قيود يومية",
+  "سند صرف",
+  "سند قبض",
+  "قيد تسوية",
+  "قيد مخصص",
+  "قيد استحقاق رواتب",
+] as const;
+
+export function createDefaultAccountLinkingConfig(): AccountLinkingConfig {
+  return {
+    chartOfAccounts: DEFAULT_CHART_OF_ACCOUNTS.map((a) => ({ ...a })),
+    regulations: {
+      overtimeDebitAccount: "5.1.1.1.7 - بدل العمل الإضافي - م تشغيل",
+      absenceCreditAccount: "5.1.1.3.1 - حسم الغياب",
+      latenessCreditAccount: "5.1.1.3.2 - حسم التأخير الصباحي",
+      loansCreditAccount: "1.1.6.2.1 - سلف وعهد العاملين",
+      earlyLeaveCreditAccount: "5.1.1.3.3 - حسم الانصراف المبكر",
+      netSalaryCreditAccount: "2.1.1.1.1 - م مستحقة - الرواتب والأجور الشهرية",
+      biometricCreditAccount: "5.1.1.3.4 - حسم عدم البصمة",
+    },
+    costCenters: [],
+    govExpenses: [],
+    leaves: [],
+    earnings: [],
+    deductions: [],
+    penalties: [],
+    eosb: [],
+    journalOperations: {
+      loanInstallmentRepayment: "قيود يومية",
+      payrollPosting: "قيود يومية",
+      payrollSettlementPosting: "قيود يومية",
+      payrollAdjustmentPosting: "قيود يومية",
+      employeeAdminUnitTransfer: "قيود يومية",
+      eosbPosting: "قيود يومية",
+      visaFinePayment: "قيود يومية",
+      annualLeaveAllowancePosting: "قيود يومية",
+      loanInstallmentPosting: "قيود يومية",
+      consolidatedLoanPosting: "قيود يومية",
+      blockPostingIfUnmapped: true,
+    },
+  };
+}
+
+export function createStandardSocpaAccountLinkingConfig(
+  companyBranchName = "المقر الرئيسي",
+): AccountLinkingConfig {
+  const base = createDefaultAccountLinkingConfig();
+  return {
+    ...base,
+    costCenters: [
+      {
+        id: "cc_std_1",
+        branch: companyBranchName,
+        department: "الإدارة العامة",
+        specialty: "",
+        sector: "",
+        mainDepartment: "الإدارة العليا",
+        currentJob: "",
+        track: "",
+        adminUnit: companyBranchName,
+        costCenter: "جميع المراحل",
+      },
+      {
+        id: "cc_std_2",
+        branch: companyBranchName,
+        department: "إدارة التشغيل",
+        specialty: "",
+        sector: "",
+        mainDepartment: "العمليات والتشغيل",
+        currentJob: "",
+        track: "",
+        adminUnit: companyBranchName,
+        costCenter: "إدارة التشغيل",
+      },
+    ],
+    govExpenses: [
+      {
+        id: "gov_std_1",
+        expenseName: "رسوم إصدار وتجديد الإقامة",
+        jobLevel: "افتراضي",
+        expenseDebitAccount: "5.1.1.2.5 - مصروف الرسوم الحكومية والإقامات والتأشيرات",
+        accrualCreditAccount: "2.1.1.1.3 - مستحقات الرسوم الحكومية والتأشيرات",
+      },
+      {
+        id: "gov_std_2",
+        expenseName: "رسوم رخصة العمل والمقابل المالي",
+        jobLevel: "افتراضي",
+        expenseDebitAccount: "5.1.1.2.5 - مصروف الرسوم الحكومية والإقامات والتأشيرات",
+        accrualCreditAccount: "2.1.1.1.3 - مستحقات الرسوم الحكومية والتأشيرات",
+      },
+    ],
+    leaves: [
+      {
+        id: "lv_std_1",
+        leaveName: "إجازة سنوية",
+        jobLevel: "افتراضي",
+        expenseDebitAccount: "5.1.1.2.3 - مصروف الإجازات السنوية والمدفوعة",
+        provisionCreditAccount: "2.1.1.1.4 - مخصص الإجازات السنوية",
+      },
+    ],
+    earnings: [
+      {
+        id: "earn_std_1",
+        earningName: "الراتب الأساسي",
+        jobLevel: "افتراضي",
+        debitAccount: "5.1.1.1.1 - مصروف الرواتب والأجور الأساسية",
+      },
+      {
+        id: "earn_std_2",
+        earningName: "بدل السكن",
+        jobLevel: "افتراضي",
+        debitAccount: "5.1.1.1.2 - مصروف بدل السكن",
+      },
+      {
+        id: "earn_std_3",
+        earningName: "بدل المواصلات",
+        jobLevel: "افتراضي",
+        debitAccount: "5.1.1.1.3 - مصروف بدل المواصلات والانتقال",
+      },
+    ],
+    deductions: [
+      {
+        id: "ded_std_1",
+        deductionName: "التأمينات الاجتماعية (حصة الموظف)",
+        jobLevel: "افتراضي",
+        creditAccount: "2.1.1.1.2 - مستحقات التأمينات الاجتماعية (GOSI)",
+      },
+      {
+        id: "ded_std_2",
+        deductionName: "استقطاع سلف وقروض",
+        jobLevel: "افتراضي",
+        creditAccount: "1.1.6.2.1 - سلف وعهد العاملين",
+      },
+    ],
+    penalties: [
+      {
+        id: "pen_std_1",
+        penaltyName: "غياب آلي من البصمة",
+        jobLevel: "افتراضي",
+        creditAccount: "5.1.1.3.1 - حسم الغياب",
+      },
+      {
+        id: "pen_std_2",
+        penaltyName: "مساءلات إدارية",
+        jobLevel: "افتراضي",
+        creditAccount: "5.1.1.3.5 - حسومات الجزاءات والمخالفات",
+      },
+    ],
+    eosb: [
+      {
+        id: "eosb_std_1",
+        jobLevel: "افتراضي",
+        expenseDebitAccount: "5.1.1.2.4 - مصروف مكافأة نهاية الخدمة",
+        provisionCreditAccount: "2.2.1.1.1 - مخصص مكافأة نهاية الخدمة",
+      },
+    ],
+  };
+}
+
+export function computeAccountLinkingReadiness(config: AccountLinkingConfig): {
+  completedTabs: number;
+  totalTabs: number;
+  percent: number;
+  tabStatus: Record<AccountLinkingTabId, boolean>;
+} {
+  const regFilled = Object.values(config.regulations).every((v) => v.trim().length > 0);
+  const opsFilled = Object.entries(config.journalOperations)
+    .filter(([k]) => k !== "blockPostingIfUnmapped")
+    .every(([, v]) => typeof v === "string" && v.trim().length > 0);
+
+  const tabStatus: Record<AccountLinkingTabId, boolean> = {
+    regulations: regFilled,
+    cost_centers: config.costCenters.length > 0,
+    gov_expenses: config.govExpenses.length > 0,
+    leaves: config.leaves.length > 0,
+    earnings: config.earnings.length > 0,
+    deductions: config.deductions.length > 0,
+    penalties: config.penalties.length > 0,
+    eosb: config.eosb.length > 0,
+    journal_ops: opsFilled,
+  };
+  const totalTabs = ACCOUNT_LINKING_TABS.length;
+  const completedTabs = Object.values(tabStatus).filter(Boolean).length;
+  return {
+    completedTabs,
+    totalTabs,
+    percent: Math.round((completedTabs / totalTabs) * 100),
+    tabStatus,
+  };
+}
+
 export type CompanyBranchDocCategory =
   | "cr"
   | "zatca_vat"
@@ -767,6 +1154,7 @@ export interface BasicDataSetupState {
   generalProgram: GeneralProgramSettings;
   basicLookups: BasicDataLookupsState;
   glMappings: GlAccountMappingRecord[];
+  accountLinking: AccountLinkingConfig;
   branchDocuments: CompanyBranchDocumentRecord[];
   fiscalYears: FiscalYearRecord[];
   sponsors: SponsorRecord[];
@@ -1689,6 +2077,7 @@ export function createDefaultBasicDataSetupState(
     generalProgram: createDefaultGeneralProgramSettings(),
     basicLookups: createDefaultBasicDataLookups(),
     glMappings: DEFAULT_GL_ACCOUNT_PRESETS.map((item) => ({ ...item })),
+    accountLinking: createDefaultAccountLinkingConfig(),
     branchDocuments: [],
     fiscalYears: [buildFiscalYear(currentYear, currentMonth)],
     sponsors: companyNameAr
@@ -1966,6 +2355,44 @@ export function loadBasicDataSetupState(
         ...(parsed.basicLookups ?? {}),
       },
       glMappings: Array.isArray(parsed.glMappings) ? parsed.glMappings : defaults.glMappings,
+      accountLinking: {
+        ...defaults.accountLinking,
+        ...(parsed.accountLinking ?? {}),
+        chartOfAccounts:
+          Array.isArray(parsed.accountLinking?.chartOfAccounts) &&
+          parsed.accountLinking.chartOfAccounts.length > 0
+            ? parsed.accountLinking.chartOfAccounts
+            : defaults.accountLinking.chartOfAccounts,
+        regulations: {
+          ...defaults.accountLinking.regulations,
+          ...(parsed.accountLinking?.regulations ?? {}),
+        },
+        costCenters: Array.isArray(parsed.accountLinking?.costCenters)
+          ? parsed.accountLinking.costCenters
+          : defaults.accountLinking.costCenters,
+        govExpenses: Array.isArray(parsed.accountLinking?.govExpenses)
+          ? parsed.accountLinking.govExpenses
+          : defaults.accountLinking.govExpenses,
+        leaves: Array.isArray(parsed.accountLinking?.leaves)
+          ? parsed.accountLinking.leaves
+          : defaults.accountLinking.leaves,
+        earnings: Array.isArray(parsed.accountLinking?.earnings)
+          ? parsed.accountLinking.earnings
+          : defaults.accountLinking.earnings,
+        deductions: Array.isArray(parsed.accountLinking?.deductions)
+          ? parsed.accountLinking.deductions
+          : defaults.accountLinking.deductions,
+        penalties: Array.isArray(parsed.accountLinking?.penalties)
+          ? parsed.accountLinking.penalties
+          : defaults.accountLinking.penalties,
+        eosb: Array.isArray(parsed.accountLinking?.eosb)
+          ? parsed.accountLinking.eosb
+          : defaults.accountLinking.eosb,
+        journalOperations: {
+          ...defaults.accountLinking.journalOperations,
+          ...(parsed.accountLinking?.journalOperations ?? {}),
+        },
+      },
       branchDocuments: Array.isArray(parsed.branchDocuments)
         ? parsed.branchDocuments
         : defaults.branchDocuments,

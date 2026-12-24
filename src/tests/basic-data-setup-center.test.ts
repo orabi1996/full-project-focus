@@ -340,4 +340,19 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     expect(lookups.documentTypes[0].docBandType).toBe("الهوية");
     expect(lookups.trainingTypes.length).toBeGreaterThanOrEqual(3);
   });
+
+  it("defines all 3 insurance_company screens matching screenshots (company policy, class, age brackets)", () => {
+    const tab4Items = BASIC_LOOKUP_MENU_ITEMS.filter((m) => m.topTab === "insurance_company");
+    expect(tab4Items.map((m) => m.titleAr)).toEqual([
+      "شركه التامين",
+      "فئه التامين",
+      "اسم الفئة العمرية",
+    ]);
+
+    const lookups = createDefaultBasicDataLookups();
+    expect(lookups.insuranceCompanies[0].policyDocumentNumber).toBeTruthy();
+    expect(lookups.insuranceCompanies[0].startDate).toBeTruthy();
+    expect(lookups.insuranceClasses[0].insuranceCompanyName).toBe("بوبا العربية");
+    expect(Array.isArray(lookups.insuranceAgeBrackets)).toBe(true);
+  });
 });

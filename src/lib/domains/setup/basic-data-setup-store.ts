@@ -476,9 +476,10 @@ export type BasicLookupKey =
   | "evaluationCriteria"
   | "grades"
   | "trainingTypes"
-  // 4. شركه التامين
+  // 4. شركه التامين (3 exact screens matching screenshots)
   | "insuranceCompanies"
-  | "insuranceClasses";
+  | "insuranceClasses"
+  | "insuranceAgeBrackets";
 
 export type IdRuleCharType = "digits_only" | "alphanumeric_en" | "letters_only" | "any";
 
@@ -511,6 +512,19 @@ export interface BasicLookupItem {
   alertDaysBefore?: number;
   jobName?: string;
   scoreWeight?: number;
+  // Insurance Companies, Classes & Age Brackets (Tab 4)
+  policyDocumentNumber?: string;
+  startDate?: string;
+  endDate?: string;
+  insuranceCompanyName?: string;
+  insuranceClassName?: string;
+  ageFrom?: number;
+  ageTo?: number;
+  gender?: string;
+  kinshipRelation?: string;
+  insuranceAmount?: number;
+  isMarried?: boolean;
+  isEmployee?: boolean;
   extraCode?: string;
 }
 
@@ -529,6 +543,9 @@ export interface BasicLookupMenuMeta {
   hasDetailsAndActive?: boolean;
   hasDocumentBandFields?: boolean;
   hasEvaluationFields?: boolean;
+  hasInsuranceCompanyFields?: boolean;
+  hasInsuranceClassFields?: boolean;
+  hasInsuranceAgeBracketFields?: boolean;
 }
 
 export const BASIC_LOOKUP_TOP_TABS: readonly { id: BasicLookupTopTabId; titleAr: string }[] = [
@@ -602,9 +619,34 @@ export const BASIC_LOOKUP_MENU_ITEMS: readonly BasicLookupMenuMeta[] = [
   },
   { key: "grades", topTab: "contracts_docs_quals", titleAr: "التقدير" },
   { key: "trainingTypes", topTab: "contracts_docs_quals", titleAr: "نوع التدريب" },
-  // Tab 4: شركه التامين
-  { key: "insuranceCompanies", topTab: "insurance_company", titleAr: "شركات التأمين الطبي" },
-  { key: "insuranceClasses", topTab: "insurance_company", titleAr: "فئات التأمين" },
+  // Tab 4: شركه التامين (exact 3 items from screenshots)
+  {
+    key: "insuranceCompanies",
+    topTab: "insurance_company",
+    titleAr: "شركه التامين",
+    hasInsuranceCompanyFields: true,
+  },
+  {
+    key: "insuranceClasses",
+    topTab: "insurance_company",
+    titleAr: "فئه التامين",
+    hasInsuranceClassFields: true,
+  },
+  {
+    key: "insuranceAgeBrackets",
+    topTab: "insurance_company",
+    titleAr: "اسم الفئة العمرية",
+    hasInsuranceAgeBracketFields: true,
+  },
+] as const;
+
+export const INSURANCE_GENDER_OPTIONS = ["الكل", "ذكر", "أنثى"] as const;
+export const INSURANCE_KINSHIP_OPTIONS = [
+  "الكل",
+  "الموظف نفسه",
+  "زوج / زوجة",
+  "ابن / ابنة",
+  "والد / والدة",
 ] as const;
 
 export const DOCUMENT_BAND_TYPE_OPTIONS = [
@@ -1591,17 +1633,29 @@ export function createDefaultBasicDataLookups(): BasicDataLookupsState {
       { id: "tr_4", nameAr: "شهادة مهنية", nameEn: "Professional Certification" },
     ],
     insuranceCompanies: [
-      { id: "ins_1", nameAr: "بوبا العربية", nameEn: "Bupa Arabia" },
-      { id: "ins_2", nameAr: "التعاونية للتأمين", nameEn: "Tawuniya" },
-      { id: "ins_3", nameAr: "ميدغلف", nameEn: "MedGulf" },
+      {
+        id: "ins_1",
+        nameAr: "بوبا العربية",
+        nameEn: "Bupa Arabia",
+        policyDocumentNumber: "BUPA-2026-001",
+        startDate: "2026-01-01",
+        endDate: "2026-12-31",
+      },
+      {
+        id: "ins_2",
+        nameAr: "التعاونية للتأمين",
+        nameEn: "Tawuniya",
+        policyDocumentNumber: "TAW-2026-002",
+        startDate: "2026-01-01",
+        endDate: "2026-12-31",
+      },
     ],
     insuranceClasses: [
-      { id: "ic_1", nameAr: "VIP", nameEn: "VIP" },
-      { id: "ic_2", nameAr: "فئة A+", nameEn: "Class A+" },
-      { id: "ic_3", nameAr: "فئة A", nameEn: "Class A" },
-      { id: "ic_4", nameAr: "فئة B", nameEn: "Class B" },
-      { id: "ic_5", nameAr: "فئة C", nameEn: "Class C" },
+      { id: "ic_1", nameAr: "VIP", nameEn: "VIP", insuranceCompanyName: "بوبا العربية" },
+      { id: "ic_2", nameAr: "فئة A", nameEn: "Class A", insuranceCompanyName: "بوبا العربية" },
+      { id: "ic_3", nameAr: "فئة B", nameEn: "Class B", insuranceCompanyName: "التعاونية للتأمين" },
     ],
+    insuranceAgeBrackets: [],
   };
 }
 

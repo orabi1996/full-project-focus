@@ -34,6 +34,7 @@ import {
   Tag,
   Trash2,
   Trophy,
+  Users,
   UserSquare2,
   X,
   XCircle,
@@ -50,6 +51,8 @@ import {
   formatIdValidationRuleAr,
   ID_RULE_CHAR_TYPE_LABELS_AR,
   INQUIRY_PENALTY_OPTIONS,
+  INSURANCE_GENDER_OPTIONS,
+  INSURANCE_KINSHIP_OPTIONS,
   JOB_LEVEL_TYPE_OPTIONS,
   testIdNumberAgainstRule,
   type BasicDataLookupsState,
@@ -94,6 +97,7 @@ const LOOKUP_ICONS: Record<BasicLookupKey, React.ComponentType<{ className?: str
   trainingTypes: BookOpen,
   insuranceCompanies: HeartPulse,
   insuranceClasses: Layers,
+  insuranceAgeBrackets: Users,
 };
 
 const LOOKUP_PRINT_CSS = `
@@ -156,6 +160,20 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
   const [jobName, setJobName] = useState<string>("");
   const [scoreWeight, setScoreWeight] = useState<string>("");
 
+  // Insurance Companies, Classes & Age Brackets extras (Tab 4)
+  const [policyDocumentNumber, setPolicyDocumentNumber] = useState<string>("");
+  const [startDate, setStartDate] = useState<string>("");
+  const [endDate, setEndDate] = useState<string>("");
+  const [insuranceCompanyName, setInsuranceCompanyName] = useState<string>("");
+  const [insuranceClassName, setInsuranceClassName] = useState<string>("");
+  const [ageFrom, setAgeFrom] = useState<number>(0);
+  const [ageTo, setAgeTo] = useState<number>(0);
+  const [gender, setGender] = useState<string>("");
+  const [kinshipRelation, setKinshipRelation] = useState<string>("");
+  const [insuranceAmount, setInsuranceAmount] = useState<number>(0);
+  const [isMarried, setIsMarried] = useState<boolean>(false);
+  const [isEmployee, setIsEmployee] = useState<boolean>(false);
+
   // Table search, column filters & pagination
   const [globalSearch, setGlobalSearch] = useState("");
   const [filterAr, setFilterAr] = useState("");
@@ -199,6 +217,20 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
     ].filter(Boolean);
     return Array.from(new Set(names));
   }, [value.currentJobs, value.jobTitles]);
+
+  const availableInsuranceCompanies = useMemo(
+    () => (value.insuranceCompanies ?? []).map((c) => c.nameAr).filter(Boolean),
+    [value.insuranceCompanies],
+  );
+
+  const availableInsuranceClasses = useMemo(() => {
+    const all = value.insuranceClasses ?? [];
+    if (!insuranceCompanyName) return all.map((c) => c.nameAr).filter(Boolean);
+    const filtered = all.filter(
+      (c) => !c.insuranceCompanyName || c.insuranceCompanyName === insuranceCompanyName,
+    );
+    return (filtered.length > 0 ? filtered : all).map((c) => c.nameAr).filter(Boolean);
+  }, [value.insuranceClasses, insuranceCompanyName]);
 
   const liveIdRuleObj = useMemo(
     () => ({
@@ -247,6 +279,18 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
     setAlertDaysBefore(90);
     setJobName("");
     setScoreWeight("");
+    setPolicyDocumentNumber("");
+    setStartDate("");
+    setEndDate("");
+    setInsuranceCompanyName("");
+    setInsuranceClassName("");
+    setAgeFrom(0);
+    setAgeTo(0);
+    setGender("");
+    setKinshipRelation("");
+    setInsuranceAmount(0);
+    setIsMarried(false);
+    setIsEmployee(false);
   };
 
   const resetFilters = () => {
@@ -293,6 +337,13 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
         item.docBandType,
         item.jobName,
         item.scoreWeight !== undefined ? String(item.scoreWeight) : "",
+        item.policyDocumentNumber,
+        item.startDate,
+        item.endDate,
+        item.insuranceCompanyName,
+        item.insuranceClassName,
+        item.gender,
+        item.kinshipRelation,
         activeMeta.hasIdRuleFields ? formatIdValidationRuleAr(item) : "",
       ]
         .filter(Boolean)
@@ -370,6 +421,31 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
             scoreWeight: scoreWeight ? Number(scoreWeight) : 0,
           }
         : {}),
+      ...(activeMeta.hasInsuranceCompanyFields
+        ? {
+            policyDocumentNumber: policyDocumentNumber.trim(),
+            startDate,
+            endDate,
+          }
+        : {}),
+      ...(activeMeta.hasInsuranceClassFields
+        ? {
+            insuranceCompanyName,
+          }
+        : {}),
+      ...(activeMeta.hasInsuranceAgeBracketFields
+        ? {
+            ageFrom: Number(ageFrom) || 0,
+            ageTo: Number(ageTo) || 0,
+            insuranceCompanyName,
+            insuranceClassName,
+            gender: gender || "الكل",
+            kinshipRelation: kinshipRelation || "الكل",
+            insuranceAmount: Number(insuranceAmount) || 0,
+            isMarried,
+            isEmployee,
+          }
+        : {}),
     };
 
     const nextList = editingId
@@ -414,6 +490,18 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
     setAlertDaysBefore(row.alertDaysBefore ?? 90);
     setJobName(row.jobName ?? "");
     setScoreWeight(row.scoreWeight !== undefined ? String(row.scoreWeight) : "");
+    setPolicyDocumentNumber(row.policyDocumentNumber ?? "");
+    setStartDate(row.startDate ?? "");
+    setEndDate(row.endDate ?? "");
+    setInsuranceCompanyName(row.insuranceCompanyName ?? "");
+    setInsuranceClassName(row.insuranceClassName ?? "");
+    setAgeFrom(row.ageFrom ?? 0);
+    setAgeTo(row.ageTo ?? 0);
+    setGender(row.gender ?? "");
+    setKinshipRelation(row.kinshipRelation ?? "");
+    setInsuranceAmount(row.insuranceAmount ?? 0);
+    setIsMarried(Boolean(row.isMarried));
+    setIsEmployee(Boolean(row.isEmployee));
     setLeavePickerOpen(false);
   };
 
@@ -459,6 +547,23 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
       headers.push("رقم المستند", "عدد أيام التنبيه", "نوع البند");
     }
     if (activeMeta.hasEvaluationFields) headers.push("درجة", "الوظيفة");
+    if (activeMeta.hasInsuranceCompanyFields) {
+      headers.push("رقم المستند", "تاريخ البداية", "تاريخ النهاية");
+    }
+    if (activeMeta.hasInsuranceClassFields) headers.push("شركة التأمين");
+    if (activeMeta.hasInsuranceAgeBracketFields) {
+      headers.push(
+        "العمر من",
+        "العمر إلى",
+        "فئة التأمين",
+        "شركة التأمين",
+        "الجنس",
+        "صلة القرابة",
+        "مبلغ التأمين",
+        "موظف",
+        "متزوج",
+      );
+    }
 
     const rows = filteredItems.map((r) => {
       const cells: string[] = [r.nameAr, r.nameEn ?? ""];
@@ -495,6 +600,25 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
       }
       if (activeMeta.hasEvaluationFields) {
         cells.push(String(r.scoreWeight ?? 0), r.jobName ?? "");
+      }
+      if (activeMeta.hasInsuranceCompanyFields) {
+        cells.push(r.policyDocumentNumber ?? "", r.startDate ?? "", r.endDate ?? "");
+      }
+      if (activeMeta.hasInsuranceClassFields) {
+        cells.push(r.insuranceCompanyName ?? "");
+      }
+      if (activeMeta.hasInsuranceAgeBracketFields) {
+        cells.push(
+          String(r.ageFrom ?? 0),
+          String(r.ageTo ?? 0),
+          r.insuranceClassName ?? "",
+          r.insuranceCompanyName ?? "",
+          r.gender ?? "",
+          r.kinshipRelation ?? "",
+          String(r.insuranceAmount ?? 0),
+          r.isEmployee ? "نعم" : "لا",
+          r.isMarried ? "نعم" : "لا",
+        );
       }
       return cells;
     });
@@ -581,7 +705,10 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
     (activeMeta.hasAjeerFlag ? 1 : 0) +
     (activeMeta.hasDetailsAndActive ? 2 : 0) +
     (activeMeta.hasDocumentBandFields ? 3 : 0) +
-    (activeMeta.hasEvaluationFields ? 2 : 0);
+    (activeMeta.hasEvaluationFields ? 2 : 0) +
+    (activeMeta.hasInsuranceCompanyFields ? 3 : 0) +
+    (activeMeta.hasInsuranceClassFields ? 1 : 0) +
+    (activeMeta.hasInsuranceAgeBracketFields ? 9 : 0);
 
   return (
     <div data-testid="basic-data-lookups-panel" className="space-y-4" dir="rtl">
@@ -1118,6 +1245,302 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
                   )}
                 </div>
               </div>
+            ) : activeMeta.hasInsuranceCompanyFields ? (
+              /* ======== SPECIALIZED FORM: شركه التامين ======== */
+              <div className="space-y-3.5 text-xs">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">الاسم بالعربية</label>
+                    <input
+                      type="text"
+                      disabled={!canManage}
+                      value={nameAr}
+                      onChange={(e) => setNameAr(e.target.value)}
+                      placeholder="مثال: بوبا العربية / التعاونية"
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">الاسم بالإنجليزية</label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      disabled={!canManage}
+                      value={nameEn}
+                      onChange={(e) => setNameEn(e.target.value)}
+                      placeholder="Bupa Arabia"
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">رقم المستند</label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      disabled={!canManage}
+                      value={policyDocumentNumber}
+                      onChange={(e) => setPolicyDocumentNumber(e.target.value)}
+                      placeholder="رقم البوليصة / المستند"
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 font-mono text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-3.5 items-end">
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">تاريخ البداية</label>
+                    <input
+                      type="date"
+                      disabled={!canManage}
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value)}
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 font-mono text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">تاريخ النهاية</label>
+                    <input
+                      type="date"
+                      disabled={!canManage}
+                      value={endDate}
+                      onChange={(e) => setEndDate(e.target.value)}
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 font-mono text-xs"
+                    />
+                  </div>
+                  {canManage && (
+                    <Button
+                      type="button"
+                      data-testid="lookup-save-btn"
+                      onClick={handleSaveItem}
+                      className="classera-btn-primary rounded-full font-bold text-xs h-10 px-8 gap-1.5 cursor-pointer"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      {editingId ? "تحديث" : "حفظ"}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ) : activeMeta.hasInsuranceClassFields ? (
+              /* ======== SPECIALIZED FORM: فئه التامين ======== */
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_auto] gap-3.5 items-end text-xs">
+                <div className="space-y-1.5">
+                  <label className="block font-bold text-foreground/90">شركة التأمين</label>
+                  <select
+                    disabled={!canManage}
+                    value={insuranceCompanyName}
+                    onChange={(e) => setInsuranceCompanyName(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs"
+                  >
+                    <option value="">اختر ...</option>
+                    {availableInsuranceCompanies.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block font-bold text-foreground/90">الاسم بالعربية</label>
+                  <input
+                    type="text"
+                    disabled={!canManage}
+                    value={nameAr}
+                    onChange={(e) => setNameAr(e.target.value)}
+                    placeholder="مثال: VIP / فئة A"
+                    className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block font-bold text-foreground/90">الاسم بالإنجليزية</label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    disabled={!canManage}
+                    value={nameEn}
+                    onChange={(e) => setNameEn(e.target.value)}
+                    placeholder="VIP / Class A"
+                    className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs"
+                  />
+                </div>
+                {canManage && (
+                  <Button
+                    type="button"
+                    data-testid="lookup-save-btn"
+                    onClick={handleSaveItem}
+                    className="classera-btn-primary rounded-full font-bold text-xs h-10 px-6 gap-1.5 cursor-pointer"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {editingId ? "تحديث" : "حفظ"}
+                  </Button>
+                )}
+              </div>
+            ) : activeMeta.hasInsuranceAgeBracketFields ? (
+              /* ======== SPECIALIZED FORM: اسم الفئة العمرية ======== */
+              <div className="space-y-3.5 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">الاسم بالعربية</label>
+                    <input
+                      type="text"
+                      disabled={!canManage}
+                      value={nameAr}
+                      onChange={(e) => setNameAr(e.target.value)}
+                      placeholder="مثال: الفئة 18-35 سنة"
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">الاسم بالإنجليزية</label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      disabled={!canManage}
+                      value={nameEn}
+                      onChange={(e) => setNameEn(e.target.value)}
+                      placeholder="Age 18-35"
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">العمر من</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      disabled={!canManage}
+                      value={ageFrom}
+                      onChange={(e) => setAgeFrom(Number(e.target.value) || 0)}
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 font-mono text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">العمر إلى</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      disabled={!canManage}
+                      value={ageTo}
+                      onChange={(e) => setAgeTo(Number(e.target.value) || 0)}
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 font-mono text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">شركة التأمين</label>
+                    <select
+                      disabled={!canManage}
+                      value={insuranceCompanyName}
+                      onChange={(e) => {
+                        setInsuranceCompanyName(e.target.value);
+                        setInsuranceClassName("");
+                      }}
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs"
+                    >
+                      <option value="">اختر ...</option>
+                      {availableInsuranceCompanies.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">فئة التأمين</label>
+                    <select
+                      disabled={!canManage}
+                      value={insuranceClassName}
+                      onChange={(e) => setInsuranceClassName(e.target.value)}
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs"
+                    >
+                      <option value="">اختر ...</option>
+                      {availableInsuranceClasses.map((cl) => (
+                        <option key={cl} value={cl}>
+                          {cl}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">الجنس</label>
+                    <select
+                      disabled={!canManage}
+                      value={gender}
+                      onChange={(e) => setGender(e.target.value)}
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs"
+                    >
+                      <option value="">اختر ...</option>
+                      {INSURANCE_GENDER_OPTIONS.map((g) => (
+                        <option key={g} value={g}>
+                          {g}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">صلة القرابة</label>
+                    <select
+                      disabled={!canManage}
+                      value={kinshipRelation}
+                      onChange={(e) => setKinshipRelation(e.target.value)}
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 text-xs"
+                    >
+                      <option value="">اختر ...</option>
+                      {INSURANCE_KINSHIP_OPTIONS.map((k) => (
+                        <option key={k} value={k}>
+                          {k}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto] gap-3.5 items-end">
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-foreground/90">مبلغ التأمين</label>
+                    <input
+                      type="number"
+                      min={0}
+                      disabled={!canManage}
+                      value={insuranceAmount}
+                      onChange={(e) => setInsuranceAmount(Number(e.target.value) || 0)}
+                      className="w-full h-10 rounded-xl border border-border bg-background px-3 font-mono text-xs"
+                    />
+                  </div>
+                  <label className="flex items-center justify-center gap-2.5 h-10 rounded-xl border border-border bg-background px-4 font-bold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={!canManage}
+                      checked={isMarried}
+                      onChange={(e) => setIsMarried(e.target.checked)}
+                      className="h-4 w-4 accent-primary"
+                    />
+                    <span>متزوج</span>
+                  </label>
+                  <label className="flex items-center justify-center gap-2.5 h-10 rounded-xl border border-border bg-background px-4 font-bold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={!canManage}
+                      checked={isEmployee}
+                      onChange={(e) => setIsEmployee(e.target.checked)}
+                      className="h-4 w-4 accent-primary"
+                    />
+                    <span>موظف</span>
+                  </label>
+                  {canManage && (
+                    <Button
+                      type="button"
+                      data-testid="lookup-save-btn"
+                      onClick={handleSaveItem}
+                      className="classera-btn-primary rounded-full font-bold text-xs h-10 px-8 gap-1.5 cursor-pointer"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      {editingId ? "تحديث" : "حفظ"}
+                    </Button>
+                  )}
+                </div>
+              </div>
             ) : (
               /* ======== STANDARD & EXTENDED FORM (Work Data + Inquiry + Contract Types/Clauses) ======== */
               <div
@@ -1394,6 +1817,29 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
                         <th className="py-3 px-4 text-start">الوظيفة</th>
                       </>
                     )}
+                    {activeMeta.hasInsuranceCompanyFields && (
+                      <>
+                        <th className="py-3 px-4 text-start">رقم المستند</th>
+                        <th className="py-3 px-4 text-start">تاريخ البداية</th>
+                        <th className="py-3 px-4 text-start">تاريخ النهاية</th>
+                      </>
+                    )}
+                    {activeMeta.hasInsuranceClassFields && (
+                      <th className="py-3 px-4 text-start">شركة التأمين</th>
+                    )}
+                    {activeMeta.hasInsuranceAgeBracketFields && (
+                      <>
+                        <th className="py-3 px-4 text-start">العمر من</th>
+                        <th className="py-3 px-4 text-start">العمر إلى</th>
+                        <th className="py-3 px-4 text-start">فئة التأمين</th>
+                        <th className="py-3 px-4 text-start">شركة التأمين</th>
+                        <th className="py-3 px-4 text-start">الجنس</th>
+                        <th className="py-3 px-4 text-start">صلة القرابة</th>
+                        <th className="py-3 px-4 text-start">مبلغ التأمين</th>
+                        <th className="py-3 px-4 text-center">موظف</th>
+                        <th className="py-3 px-4 text-center">متزوج</th>
+                      </>
+                    )}
                     <th className="py-3 px-4 text-end w-28">الإجراءات</th>
                   </tr>
                   {/* Inline Per-Column Filter Row */}
@@ -1603,6 +2049,55 @@ export const BasicDataLookupsPanel: React.FC<BasicDataLookupsPanelProps> = ({
                               </td>
                               <td className="py-3 px-4 font-semibold text-foreground/90">
                                 {row.jobName || "—"}
+                              </td>
+                            </>
+                          )}
+                          {activeMeta.hasInsuranceCompanyFields && (
+                            <>
+                              <td dir="ltr" className="py-3 px-4 font-mono font-bold text-primary">
+                                {row.policyDocumentNumber || "—"}
+                              </td>
+                              <td dir="ltr" className="py-3 px-4 font-mono text-muted-foreground">
+                                {row.startDate || "—"}
+                              </td>
+                              <td dir="ltr" className="py-3 px-4 font-mono text-muted-foreground">
+                                {row.endDate || "—"}
+                              </td>
+                            </>
+                          )}
+                          {activeMeta.hasInsuranceClassFields && (
+                            <td className="py-3 px-4 font-semibold text-foreground/90">
+                              {row.insuranceCompanyName || "—"}
+                            </td>
+                          )}
+                          {activeMeta.hasInsuranceAgeBracketFields && (
+                            <>
+                              <td className="py-3 px-4 font-mono">{row.ageFrom ?? 0}</td>
+                              <td className="py-3 px-4 font-mono">{row.ageTo ?? 0}</td>
+                              <td className="py-3 px-4 font-semibold">
+                                {row.insuranceClassName || "—"}
+                              </td>
+                              <td className="py-3 px-4 font-semibold">
+                                {row.insuranceCompanyName || "—"}
+                              </td>
+                              <td className="py-3 px-4">{row.gender || "الكل"}</td>
+                              <td className="py-3 px-4">{row.kinshipRelation || "الكل"}</td>
+                              <td className="py-3 px-4 font-mono font-bold text-primary">
+                                {(row.insuranceAmount ?? 0).toLocaleString()}
+                              </td>
+                              <td className="py-3 px-4 text-center">
+                                {row.isEmployee ? (
+                                  <Check className="h-4 w-4 text-emerald-600 mx-auto" />
+                                ) : (
+                                  <span className="text-muted-foreground">—</span>
+                                )}
+                              </td>
+                              <td className="py-3 px-4 text-center">
+                                {row.isMarried ? (
+                                  <Check className="h-4 w-4 text-primary mx-auto" />
+                                ) : (
+                                  <span className="text-muted-foreground">—</span>
+                                )}
                               </td>
                             </>
                           )}

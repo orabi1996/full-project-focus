@@ -39,14 +39,15 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     window.localStorage.clear();
   });
 
-  it("defines the exact 3 groups and 8 Arabic screens without duplicates or orphans", () => {
+  it("defines the exact 3 groups and 9 Arabic screens without duplicates or orphans", () => {
     expect(BASIC_DATA_GROUPS.map((g) => g.titleAr)).toEqual([
-      "التهيئة العامة للبرنامج",
+      "تهيئة البيانات الأساسية",
       "تهيئة بيانات الشركات والأفرع",
       "إعدادات أخرى",
     ]);
 
     expect(BASIC_DATA_SCREENS.map((s) => s.titleAr)).toEqual([
+      "التهيئة العامة للبرنامج",
       "تهيئة البيانات الأساسية",
       "تهيئة ربط الحسابات",
       "تهيئة بيانات الشركة",
@@ -59,8 +60,9 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
 
     const groupedScreens = BASIC_DATA_GROUPS.flatMap((g) => g.screens);
     expect(groupedScreens).toHaveLength(VALID_BASIC_DATA_SCREENS.length);
-    expect(new Set(groupedScreens).size).toBe(8);
+    expect(new Set(groupedScreens).size).toBe(9);
 
+    expect(isValidBasicDataScreen("general_program_settings")).toBe(true);
     expect(isValidBasicDataScreen("sponsors_setup")).toBe(true);
     expect(isValidBasicDataScreen("branch_headcount_limits")).toBe(true);
     expect(isValidBasicDataScreen("invalid_key")).toBe(false);

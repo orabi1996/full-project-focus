@@ -16,6 +16,7 @@ export type BasicDataGroupId =
   | "other_settings";
 
 export type BasicDataScreenId =
+  | "general_program_settings"
   | "basic_data_general"
   | "account_linking"
   | "company_profile"
@@ -42,9 +43,9 @@ export interface BasicDataGroupMeta {
 export const BASIC_DATA_GROUPS: readonly BasicDataGroupMeta[] = [
   {
     id: "general_program",
-    titleAr: "التهيئة العامة للبرنامج",
-    subtitleAr: "الإعدادات المرجعية وربط الحسابات المحاسبية",
-    screens: ["basic_data_general", "account_linking"],
+    titleAr: "تهيئة البيانات الأساسية",
+    subtitleAr: "التهيئة العامة للبرنامج، البيانات الأساسية، وربط الحسابات",
+    screens: ["general_program_settings", "basic_data_general", "account_linking"],
   },
   {
     id: "companies_branches",
@@ -67,10 +68,16 @@ export const BASIC_DATA_GROUPS: readonly BasicDataGroupMeta[] = [
 
 export const BASIC_DATA_SCREENS: readonly BasicDataScreenMeta[] = [
   {
+    id: "general_program_settings",
+    groupId: "general_program",
+    titleAr: "التهيئة العامة للبرنامج",
+    subtitleAr: "البريد الإلكتروني، شاشة الموظف، المساءلات، الإشعارات، المسارات، البنك، والطلبات",
+  },
+  {
     id: "basic_data_general",
     groupId: "general_program",
     titleAr: "تهيئة البيانات الأساسية",
-    subtitleAr: "التقويم، الترقيم الوظيفي، فترة التجربة، وأيام الإقفال والعمل",
+    subtitleAr: "التقويم، الترقيم الوظيفي، فترة التجربة، والبيانات المرجعية للنظام",
   },
   {
     id: "account_linking",

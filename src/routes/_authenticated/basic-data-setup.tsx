@@ -28,7 +28,7 @@ function BasicDataSetupRoute() {
         return param;
       }
     }
-    return "basic_data_general";
+    return "general_program_settings";
   });
 
   const handleSelectScreen = (screen: BasicDataScreenId) => {

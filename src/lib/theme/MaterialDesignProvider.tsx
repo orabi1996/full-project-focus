@@ -15,7 +15,14 @@ export function useMaterialTheme() {
 export function MaterialDesignProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", "material-3");
-    document.documentElement.style.setProperty("--font-sans", "'Cairo', 'Plus Jakarta Sans', 'Roboto', system-ui, sans-serif");
+    document.documentElement.style.setProperty(
+      "--font-sans",
+      "'IBM Plex Sans Arabic', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif",
+    );
+    document.documentElement.style.setProperty(
+      "--font-display",
+      "'Alexandria', 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif",
+    );
   }, []);
 
   return (

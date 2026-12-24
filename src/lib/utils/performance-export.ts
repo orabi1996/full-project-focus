@@ -47,12 +47,15 @@ const PERFORMANCE_CARD_A4_CSS = `
   body {
     margin: 0;
     padding: 0;
-    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+    font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif;
     color: #0f172a;
     background: #ffffff;
     direction: rtl;
     font-size: 11.5px;
     line-height: 1.5;
+  }
+  h1, h2, h3 {
+    font-family: "Alexandria", "IBM Plex Sans Arabic", sans-serif;
   }
   .perf-sheet {
     max-width: 190mm;

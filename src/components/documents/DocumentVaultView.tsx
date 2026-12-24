@@ -203,15 +203,18 @@ function generateDocumentHtml(
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${doc.title} - ${doc.employeeName}</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@500;600;700;800;900&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap">
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap');
     body {
-      font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+      font-family: 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
       margin: 0;
       padding: 36px;
       background: #f8fafc;
       color: #0f172a;
       direction: rtl;
+    }
+    h1, h2, h3 {
+      font-family: 'Alexandria', 'IBM Plex Sans Arabic', sans-serif;
     }
     .sheet {
       max-width: 800px;
@@ -1677,7 +1680,8 @@ export const DocumentVaultView: React.FC = () => {
 
       const css = `
         @page { size: A4; margin: 16mm; }
-        body { font-family: system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif; margin: 0; padding: 24px; background: #fff; color: #0f172a; direction: rtl; }
+        body { font-family: 'IBM Plex Sans Arabic', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif; margin: 0; padding: 24px; background: #fff; color: #0f172a; direction: rtl; }
+        .policy-header h1, .policy-banner h2 { font-family: 'Alexandria', 'IBM Plex Sans Arabic', sans-serif; }
         .policy-sheet { max-width: 780px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 12px; padding: 32px; }
         .policy-header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f172a; padding-bottom: 14px; margin-bottom: 18px; }
         .policy-header h1 { margin: 0 0 4px 0; font-size: 18px; font-weight: 900; }

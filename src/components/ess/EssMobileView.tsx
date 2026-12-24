@@ -1024,7 +1024,8 @@ function EssLoadedView({
 
     const css = `
       @page { size: A4; margin: 15mm; }
-      body { font-family: system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif; margin: 0; padding: 20px; background: #fff; color: #0f172a; direction: rtl; }
+      body { font-family: 'IBM Plex Sans Arabic', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif; margin: 0; padding: 20px; background: #fff; color: #0f172a; direction: rtl; }
+      .ps-header h1, .ps-summary .net { font-family: 'Alexandria', 'IBM Plex Sans Arabic', sans-serif; }
       .payslip-sheet { max-width: 780px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 12px; padding: 28px; }
       .ps-header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f172a; padding-bottom: 14px; margin-bottom: 18px; }
       .ps-header h1 { margin: 0 0 4px 0; font-size: 18px; font-weight: 900; }

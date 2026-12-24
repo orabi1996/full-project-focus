@@ -661,9 +661,10 @@ function ChatMessageRenderer({
       <html dir="rtl" lang="ar">
         <head>
           <title>وثيقة رسمية - Focus HRMS (مدار إكس ERP)</title>
+          <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@500;600;700;800;900&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" />
           <style>
-            @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap');
-            body { font-family: 'Cairo', Tahoma, sans-serif; padding: 48px; line-height: 1.9; color: #0f172a; max-width: 850px; margin: 0 auto; }
+            body { font-family: 'IBM Plex Sans Arabic', Tahoma, sans-serif; padding: 48px; line-height: 1.9; color: #0f172a; max-width: 850px; margin: 0 auto; }
+            h1, h2, h3 { font-family: 'Alexandria', 'IBM Plex Sans Arabic', sans-serif; }
             .header-bar { border-bottom: 3px double #4338ca; padding-bottom: 20px; margin-bottom: 30px; display: flex; justify-content: space-between; align-items: center; }
             .content { white-space: pre-line; font-size: 13pt; text-align: justify; }
             .footer-bar { margin-top: 60px; border-top: 1px solid #cbd5e1; padding-top: 20px; display: flex; justify-content: space-between; font-size: 10pt; color: #64748b; }

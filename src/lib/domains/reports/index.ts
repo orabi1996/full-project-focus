@@ -244,7 +244,8 @@ export function exportReportDataToExcel(
     <meta http-equiv="content-type" content="application/vnd.ms-excel; charset=UTF-8">
     <!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>${reportTitle.slice(0, 30)}</x:Name><x:WorksheetOptions><x:DisplayRightToLeft/><x:ProtectContents>False</x:ProtectContents></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
     <style>
-      body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; direction: rtl; }
+      body { font-family: 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, Arial, sans-serif; direction: rtl; }
+      .meta-title { font-family: 'Alexandria', 'IBM Plex Sans Arabic', sans-serif; }
       table { border-collapse: collapse; width: 100%; }
       th { background-color: #0066FF; color: #FFFFFF; font-weight: bold; border: 1px solid #D1D5DB; padding: 10px; text-align: right; }
       td { border: 1px solid #E5E7EB; padding: 8px; text-align: right; }

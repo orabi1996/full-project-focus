@@ -13,6 +13,20 @@ export function buildPrintTitle(...parts: Array<string | null | undefined>): str
   return parts.map((p) => String(p ?? "").replace(/\s+/g, " ").trim()).filter(Boolean).join(" - ");
 }
 
+/** Shared Google Fonts stylesheet for Focus HRMS print windows (Alexandria + IBM Plex Sans Arabic). */
+export const PRINT_GOOGLE_FONTS_HREF =
+  "https://fonts.googleapis.com/css2?family=Alexandria:wght@500;600;700;800;900&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap";
+
+export const PRINT_FONT_SANS =
+  '"IBM Plex Sans Arabic", "Segoe UI", Tahoma, Arial, system-ui, sans-serif';
+export const PRINT_FONT_DISPLAY =
+  '"Alexandria", "IBM Plex Sans Arabic", "Segoe UI", Tahoma, Arial, system-ui, sans-serif';
+
+const PRINT_BASE_TYPOGRAPHY_CSS = `
+html, body { font-family: ${PRINT_FONT_SANS}; }
+h1, h2, h3 { font-family: ${PRINT_FONT_DISPLAY}; }
+`;
+
 /**
  * Populate a print window using DOM APIs only: the title is set via textContent
  * and the body node is cloned, so user-controlled values stay literal text.
@@ -24,13 +38,19 @@ export function renderPrintDocument(target: Document, opts: { title: string; css
   const titleEl = target.createElement("title");
   titleEl.textContent = opts.title;
   target.head.appendChild(titleEl);
+  if (target.defaultView) {
+    const fontLink = target.createElement("link");
+    fontLink.rel = "stylesheet";
+    fontLink.href = PRINT_GOOGLE_FONTS_HREF;
+    target.head.appendChild(fontLink);
+  }
   const style = target.createElement("style");
-  style.textContent = opts.css;
+  style.textContent = `${PRINT_BASE_TYPOGRAPHY_CSS}\n${opts.css}`;
   target.head.appendChild(style);
   target.body.appendChild(target.importNode(opts.body, true));
 }
 
 /** Serialize a standalone HTML file with an escaped title and trusted React-rendered body markup. */
 export function buildStandaloneHtml(title: string, css: string, bodyHtml: string): string {
-  return `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>${escapeHtmlText(title)}</title><style>${css.replace(/<\/style/gi, "<\\/style")}</style></head><body>${bodyHtml}</body></html>`;
+  return `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>${escapeHtmlText(title)}</title><link rel="stylesheet" href="${PRINT_GOOGLE_FONTS_HREF}"><style>${PRINT_BASE_TYPOGRAPHY_CSS}${css.replace(/<\/style/gi, "<\\/style")}</style></head><body>${bodyHtml}</body></html>`;
 }

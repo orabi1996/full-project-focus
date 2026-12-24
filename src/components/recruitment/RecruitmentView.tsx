@@ -119,9 +119,12 @@ html, body {
   background: #ffffff;
   color: #0f172a;
   direction: rtl;
-  font-family: "Cairo", "Tajawal", "Segoe UI", Tahoma, Arial, system-ui, sans-serif;
+  font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, Arial, system-ui, sans-serif;
   font-size: 12px;
   line-height: 1.75;
+}
+h1, h2, h3, .ol-company-ar, .ol-doc-title {
+  font-family: "Alexandria", "IBM Plex Sans Arabic", sans-serif;
 }
 .ol-sheet {
   width: 100%;

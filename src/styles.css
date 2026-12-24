@@ -9,7 +9,8 @@
  */
 
 @theme inline {
-  --font-sans: 'Alexandria', 'Cairo', 'Plus Jakarta Sans', 'Roboto', system-ui, -apple-system, sans-serif;
+  --font-sans: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-display: 'Alexandria', 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
   
   --radius-xs: 0.25rem;
@@ -153,6 +154,7 @@
     border-color: var(--color-border);
   }
 
+  html,
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
@@ -162,6 +164,17 @@
     font-feature-settings: "kern" 1, "liga" 1;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  [data-slot="dialog-title"],
+  [data-slot="alert-dialog-title"],
+  [data-slot="sheet-title"],
+  [data-slot="card-title"],
+  .font-display {
+    font-family: var(--font-display);
   }
 
   button,
@@ -489,11 +502,18 @@
 }
 
 .focus-dashboard {
-  font-family: "IBM Plex Sans Arabic", "Plus Jakarta Sans", var(--font-sans);
+  font-family: var(--font-sans);
 }
 
 .focus-dashboard-title {
-  font-family: "Alexandria", var(--font-sans);
+  font-family: var(--font-display);
+}
+
+.madarx-kpi-card .font-tabular-nums,
+.classera-kpi-card .font-tabular-nums,
+.madarx-kpi-card .tabular-nums,
+.classera-kpi-card .tabular-nums {
+  font-family: var(--font-display);
 }
 
 .focus-dashboard .classera-kpi-card {

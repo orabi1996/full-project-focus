@@ -7,10 +7,12 @@ import {
   BASIC_DATA_SCREENS,
   DEFAULT_GL_ACCOUNT_PRESETS,
   DEFAULT_SUSPENSION_REASON_PRESETS,
+  GENERAL_PROGRAM_TABS,
   VALID_BASIC_DATA_SCREENS,
   buildFiscalYear,
   computeBranchHeadcountRows,
   createDefaultBasicDataSetupState,
+  createDefaultGeneralProgramSettings,
   evaluateDocumentExpiryStatus,
   getBasicDataStorageKey,
   isValidBasicDataScreen,
@@ -185,5 +187,49 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     expect(sidebarSource).toContain("إعدادات النظام");
     expect(sidebarSource).toContain("تهيئة البيانات الأساسية");
     expect(sidebarSource).toContain("basic_data_setup");
+  });
+
+  it("includes all 9 General Program Settings sub-tabs with exact defaults and tenant persistence", () => {
+    expect(GENERAL_PROGRAM_TABS.map((t) => t.titleAr)).toEqual([
+      "تهيئة البريد الالكتروني",
+      "اعدادات أنشاء الأيميلات",
+      "اعدادات شاشة الموظف",
+      "اعدادات المسائلات للحضور والانصراف",
+      "اخرى",
+      "الاشعارات",
+      "اعدادات مسارات البرامج",
+      "تهيئة البنك",
+      "إعدادات الطلبات",
+    ]);
+
+    const defaults = createDefaultGeneralProgramSettings();
+    expect(defaults.emailConfig.port).toBe(587);
+    expect(defaults.attendanceInquiries.autoCloseAfterHours).toBe(72);
+    expect(defaults.otherRules.maxDeductionDays).toBe(30);
+    expect(defaults.otherRules.visaAnnualLeaveDays).toBe(60);
+    expect(defaults.notifications.mobileCheckIntervalSeconds).toBe(15);
+    expect(defaults.notifications.mobileMaxDelayMinutes).toBe(10);
+    expect(defaults.bankSetup.bankAccountLength).toBe(24);
+    expect(defaults.bankSetup.bankCountryType).toBe("saudi");
+    expect(defaults.requestsSettings.minMinutesBetweenTwoPunches).toBe(5);
+
+    const state = createDefaultBasicDataSetupState("شركة س", "1010123456");
+    state.generalProgram.bankSetup.bankCountryType = "egyptian";
+    state.generalProgram.employeeScreen.requireEnglishName = true;
+    state.generalProgram.programPaths.showBioTimeScreens = false;
+    saveBasicDataSetupState("tenant_gp", state);
+
+    const reloaded = loadBasicDataSetupState("tenant_gp");
+    expect(reloaded.generalProgram.bankSetup.bankCountryType).toBe("egyptian");
+    expect(reloaded.generalProgram.employeeScreen.requireEnglishName).toBe(true);
+    expect(reloaded.generalProgram.programPaths.showBioTimeScreens).toBe(false);
+
+    const panelSource = readFileSync(
+      resolve(process.cwd(), "src/components/setup/GeneralProgramSettingsPanel.tsx"),
+      "utf8",
+    );
+    expect(panelSource).toContain('data-testid="general-program-settings-panel"');
+    expect(panelSource).toContain('data-testid="general-program-save-btn"');
+    expect(centerSource).toContain("<GeneralProgramSettingsPanel");
   });
 });

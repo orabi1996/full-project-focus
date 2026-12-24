@@ -133,6 +133,170 @@ export function getBasicDataScreenMeta(id: BasicDataScreenId): BasicDataScreenMe
 // Data Models
 // ============================================================================
 
+export type GeneralProgramTabId =
+  | "email_config"
+  | "email_creation"
+  | "employee_screen"
+  | "attendance_inquiries"
+  | "other_rules"
+  | "notifications"
+  | "program_paths"
+  | "bank_setup"
+  | "requests_settings";
+
+export interface GeneralProgramTabMeta {
+  id: GeneralProgramTabId;
+  titleAr: string;
+}
+
+export const GENERAL_PROGRAM_TABS: readonly GeneralProgramTabMeta[] = [
+  { id: "email_config", titleAr: "تهيئة البريد الالكتروني" },
+  { id: "email_creation", titleAr: "اعدادات أنشاء الأيميلات" },
+  { id: "employee_screen", titleAr: "اعدادات شاشة الموظف" },
+  { id: "attendance_inquiries", titleAr: "اعدادات المسائلات للحضور والانصراف" },
+  { id: "other_rules", titleAr: "اخرى" },
+  { id: "notifications", titleAr: "الاشعارات" },
+  { id: "program_paths", titleAr: "اعدادات مسارات البرامج" },
+  { id: "bank_setup", titleAr: "تهيئة البنك" },
+  { id: "requests_settings", titleAr: "إعدادات الطلبات" },
+] as const;
+
+export interface AttendanceInquiryRuleConfig {
+  enabled: boolean;
+  templateLabel: string;
+  messageText: string;
+}
+
+export interface NotificationAudienceGroup {
+  deptConcerned: string;
+  deptRecipients: string;
+  branchConcerned: string;
+  branchRecipients: string;
+}
+
+export interface GeneralProgramSettings {
+  emailConfig: {
+    host: string;
+    port: number;
+    email: string;
+    password: string;
+  };
+  emailCreation: {
+    email: string;
+    mailServer: string;
+  };
+  employeeScreen: {
+    requireEnglishName: boolean;
+    requireMainDepartment: boolean;
+    requireSector: boolean;
+    requireTrack: boolean;
+    requireDirectManager: boolean;
+    requireJobTitle: boolean;
+    requireMobile: boolean;
+    requireHomeCountryAddress: boolean;
+    requireCurrentAddress: boolean;
+    requireBuildingNumber: boolean;
+    requirePostalCode: boolean;
+    requireAdditionalNumber: boolean;
+    requireDistrict: boolean;
+  };
+  attendanceInquiries: {
+    systemAdminUser: string;
+    autoCloseAfterHours: number;
+    morningLate: AttendanceInquiryRuleConfig;
+    morningEarlyLeave: AttendanceInquiryRuleConfig;
+    autoAbsence: AttendanceInquiryRuleConfig;
+    missingPunch: AttendanceInquiryRuleConfig;
+    eveningLate: AttendanceInquiryRuleConfig;
+    eveningEarlyLeave: AttendanceInquiryRuleConfig;
+    emailSignature: string;
+  };
+  otherRules: {
+    linkGeneralAccounts: boolean;
+    defaultBranches: boolean;
+    defaultMonthsAndYears: boolean;
+    addInsuredSalaryToReports: boolean;
+    addHousingAllowanceToBasic: boolean;
+    calcUnpaidLeaveByFiscalCalendar: boolean;
+    calcBiometricDeductionByMonthEnd: boolean;
+    linkVisaRequestsWithLeave: boolean;
+    calcEosbAnnual360Days: boolean;
+    showPayrollReportWithAltBasicSalary: boolean;
+    maxDeductionDays: number;
+    minDaysForSalary: number;
+    resourceEntitlementValue: number;
+    bankCommissionDeductionType: string;
+    citizenNationality: string;
+    resourceEntitlementType: string;
+    gosiDeductionType: string;
+    visaAnnualLeaveDays: number;
+    visaAnnualPenaltyDays: number;
+    visaSubAccount: string;
+    biometricLateCalcMethod: "daily" | "monthly" | "hourly";
+    biometricEarlyLeaveCalcMethod: "daily" | "monthly" | "hourly";
+    leaveCarryoverMode: "manual" | "auto";
+  };
+  notifications: {
+    enableNotificationsSystem: boolean;
+    mobileCheckIntervalSeconds: number;
+    mobileMaxDelayMinutes: number;
+    enableTaskDelayNotification: boolean;
+    taskDelayNotificationTime: string;
+    probationEnd: {
+      enabled: boolean;
+      notifyEmployee: boolean;
+      maxNotificationExpiryDays: number;
+      audience: NotificationAudienceGroup;
+    };
+    employeeDocuments: {
+      enabled: boolean;
+      notifyOwner: boolean;
+      documentTypes: string;
+      maxNotificationExpiryDays: number;
+      audience: NotificationAudienceGroup;
+    };
+    employeeContracts: {
+      enabled: boolean;
+      notifyOwner: boolean;
+      contractExpiryNoticePeriod: number;
+      alertDaysBefore: number;
+      maxNotificationExpiryDays: number;
+      audience: NotificationAudienceGroup;
+    };
+    companyBranchDocuments: {
+      enabled: boolean;
+      alertDaysBefore: number;
+      maxNotificationExpiryDays: number;
+      audience: NotificationAudienceGroup;
+    };
+  };
+  programPaths: {
+    accountsPath: string;
+    ssoPath: string;
+    supportServicesPath: string;
+    studentAccountsPath: string;
+    warehousesPath: string;
+    showBioTimeScreens: boolean;
+  };
+  bankSetup: {
+    atmAccountLength: number;
+    bankAccountLength: number;
+    kafalaAccountLength: number;
+    kafalaClientLength: number;
+    bankCountryType: "saudi" | "egyptian" | "qatari";
+  };
+  requestsSettings: {
+    requireIbanCertificateOnBankUpdate: boolean;
+    requireManagerApprovalOnBankUpdate: boolean;
+    requireNotesAndAttachmentsForPermissions: boolean;
+    newBiometricDeviceApprovers: string;
+    enableGoReturnPermissionFromBiometric: boolean;
+    minMinutesBetweenTwoPunches: number;
+    goReturnCalcMethod: "same_as_late_policy" | "exact_minutes" | "tiered_slices";
+  };
+  updatedAt: string;
+}
+
 export type CalendarSystemType = "gregorian" | "hijri" | "both";
 export type WeekendPatternType = "fri_sat" | "sat_sun" | "fri_only";
 
@@ -273,6 +437,7 @@ export interface BranchHeadcountLimitRecord {
 
 export interface BasicDataSetupState {
   general: GeneralProgramBasicData;
+  generalProgram: GeneralProgramSettings;
   glMappings: GlAccountMappingRecord[];
   branchDocuments: CompanyBranchDocumentRecord[];
   fiscalYears: FiscalYearRecord[];
@@ -562,6 +727,162 @@ export const DEFAULT_SUSPENSION_REASON_PRESETS: readonly SuspensionReasonRecord[
   },
 ];
 
+export function createDefaultGeneralProgramSettings(): GeneralProgramSettings {
+  const emptyAudience = (): NotificationAudienceGroup => ({
+    deptConcerned: "",
+    deptRecipients: "",
+    branchConcerned: "",
+    branchRecipients: "",
+  });
+
+  return {
+    emailConfig: {
+      host: "smtp.gmail.com",
+      port: 587,
+      email: "",
+      password: "",
+    },
+    emailCreation: {
+      email: "",
+      mailServer: "",
+    },
+    employeeScreen: {
+      requireEnglishName: false,
+      requireMainDepartment: false,
+      requireSector: false,
+      requireTrack: false,
+      requireDirectManager: false,
+      requireJobTitle: false,
+      requireMobile: false,
+      requireHomeCountryAddress: false,
+      requireCurrentAddress: false,
+      requireBuildingNumber: false,
+      requirePostalCode: false,
+      requireAdditionalNumber: false,
+      requireDistrict: false,
+    },
+    attendanceInquiries: {
+      systemAdminUser: "System Admin",
+      autoCloseAfterHours: 72,
+      morningLate: {
+        enabled: true,
+        templateLabel: "تأخير صباحي آلي من البصمة",
+        messageText: "تم رصد تأخير صباحي وفقاً لسجلات الحضور والانصراف، يرجى التوضيح.",
+      },
+      morningEarlyLeave: {
+        enabled: true,
+        templateLabel: "انصراف مبكر صباحي من البصمة",
+        messageText: "تم رصد انصراف مبكر صباحي وفقاً لسجلات الحضور والانصراف، يرجى التوضيح.",
+      },
+      autoAbsence: {
+        enabled: true,
+        templateLabel: "غياب آلي من البصمة",
+        messageText: "تم رصد غيابكم عن العمل وفقاً لسجلات الحضور والانصراف الآلية، يرجى تقديم المبرر.",
+      },
+      missingPunch: {
+        enabled: true,
+        templateLabel: "عدم تسجيل أحد البصمات",
+        messageText: "تم رصد عدم تسجيل إحدى بصمات الدوام، يرجى توضيح السبب.",
+      },
+      eveningLate: {
+        enabled: false,
+        templateLabel: "تأخير مسائي آلي من البصمة",
+        messageText: "",
+      },
+      eveningEarlyLeave: {
+        enabled: false,
+        templateLabel: "انصراف مبكر مسائي من البصمة",
+        messageText: "",
+      },
+      emailSignature: "",
+    },
+    otherRules: {
+      linkGeneralAccounts: true,
+      defaultBranches: false,
+      defaultMonthsAndYears: false,
+      addInsuredSalaryToReports: false,
+      addHousingAllowanceToBasic: false,
+      calcUnpaidLeaveByFiscalCalendar: false,
+      calcBiometricDeductionByMonthEnd: false,
+      linkVisaRequestsWithLeave: false,
+      calcEosbAnnual360Days: false,
+      showPayrollReportWithAltBasicSalary: false,
+      maxDeductionDays: 30,
+      minDaysForSalary: 0,
+      resourceEntitlementValue: 3,
+      bankCommissionDeductionType: "العمولات البنكية",
+      citizenNationality: "سعودي",
+      resourceEntitlementType: "راتب أساسي",
+      gosiDeductionType: "تأمينات اجتماعية",
+      visaAnnualLeaveDays: 60,
+      visaAnnualPenaltyDays: 30,
+      visaSubAccount: "",
+      biometricLateCalcMethod: "daily",
+      biometricEarlyLeaveCalcMethod: "daily",
+      leaveCarryoverMode: "manual",
+    },
+    notifications: {
+      enableNotificationsSystem: true,
+      mobileCheckIntervalSeconds: 15,
+      mobileMaxDelayMinutes: 10,
+      enableTaskDelayNotification: false,
+      taskDelayNotificationTime: "09:00",
+      probationEnd: {
+        enabled: false,
+        notifyEmployee: false,
+        maxNotificationExpiryDays: 0,
+        audience: emptyAudience(),
+      },
+      employeeDocuments: {
+        enabled: false,
+        notifyOwner: false,
+        documentTypes: "",
+        maxNotificationExpiryDays: 0,
+        audience: emptyAudience(),
+      },
+      employeeContracts: {
+        enabled: false,
+        notifyOwner: false,
+        contractExpiryNoticePeriod: 0,
+        alertDaysBefore: 0,
+        maxNotificationExpiryDays: 0,
+        audience: emptyAudience(),
+      },
+      companyBranchDocuments: {
+        enabled: false,
+        alertDaysBefore: 0,
+        maxNotificationExpiryDays: 0,
+        audience: emptyAudience(),
+      },
+    },
+    programPaths: {
+      accountsPath: "",
+      ssoPath: "",
+      supportServicesPath: "",
+      studentAccountsPath: "",
+      warehousesPath: "",
+      showBioTimeScreens: true,
+    },
+    bankSetup: {
+      atmAccountLength: 10,
+      bankAccountLength: 24,
+      kafalaAccountLength: 10,
+      kafalaClientLength: 10,
+      bankCountryType: "saudi",
+    },
+    requestsSettings: {
+      requireIbanCertificateOnBankUpdate: false,
+      requireManagerApprovalOnBankUpdate: false,
+      requireNotesAndAttachmentsForPermissions: false,
+      newBiometricDeviceApprovers: "",
+      enableGoReturnPermissionFromBiometric: true,
+      minMinutesBetweenTwoPunches: 5,
+      goReturnCalcMethod: "same_as_late_policy",
+    },
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 export function createDefaultBasicDataSetupState(
   companyNameAr?: string,
   crNumber?: string,
@@ -589,6 +910,7 @@ export function createDefaultBasicDataSetupState(
       requireReasonOnPayrollHold: true,
       updatedAt: now.toISOString(),
     },
+    generalProgram: createDefaultGeneralProgramSettings(),
     glMappings: DEFAULT_GL_ACCOUNT_PRESETS.map((item) => ({ ...item })),
     branchDocuments: [],
     fiscalYears: [buildFiscalYear(currentYear, currentMonth)],
@@ -778,8 +1100,90 @@ export function loadBasicDataSetupState(
     const raw = window.localStorage.getItem(getBasicDataStorageKey(companyId));
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<BasicDataSetupState>;
+    const gp = parsed.generalProgram;
     return {
       general: { ...defaults.general, ...(parsed.general ?? {}) },
+      generalProgram: {
+        ...defaults.generalProgram,
+        ...(gp ?? {}),
+        emailConfig: { ...defaults.generalProgram.emailConfig, ...(gp?.emailConfig ?? {}) },
+        emailCreation: { ...defaults.generalProgram.emailCreation, ...(gp?.emailCreation ?? {}) },
+        employeeScreen: {
+          ...defaults.generalProgram.employeeScreen,
+          ...(gp?.employeeScreen ?? {}),
+        },
+        attendanceInquiries: {
+          ...defaults.generalProgram.attendanceInquiries,
+          ...(gp?.attendanceInquiries ?? {}),
+          morningLate: {
+            ...defaults.generalProgram.attendanceInquiries.morningLate,
+            ...(gp?.attendanceInquiries?.morningLate ?? {}),
+          },
+          morningEarlyLeave: {
+            ...defaults.generalProgram.attendanceInquiries.morningEarlyLeave,
+            ...(gp?.attendanceInquiries?.morningEarlyLeave ?? {}),
+          },
+          autoAbsence: {
+            ...defaults.generalProgram.attendanceInquiries.autoAbsence,
+            ...(gp?.attendanceInquiries?.autoAbsence ?? {}),
+          },
+          missingPunch: {
+            ...defaults.generalProgram.attendanceInquiries.missingPunch,
+            ...(gp?.attendanceInquiries?.missingPunch ?? {}),
+          },
+          eveningLate: {
+            ...defaults.generalProgram.attendanceInquiries.eveningLate,
+            ...(gp?.attendanceInquiries?.eveningLate ?? {}),
+          },
+          eveningEarlyLeave: {
+            ...defaults.generalProgram.attendanceInquiries.eveningEarlyLeave,
+            ...(gp?.attendanceInquiries?.eveningEarlyLeave ?? {}),
+          },
+        },
+        otherRules: { ...defaults.generalProgram.otherRules, ...(gp?.otherRules ?? {}) },
+        notifications: {
+          ...defaults.generalProgram.notifications,
+          ...(gp?.notifications ?? {}),
+          probationEnd: {
+            ...defaults.generalProgram.notifications.probationEnd,
+            ...(gp?.notifications?.probationEnd ?? {}),
+            audience: {
+              ...defaults.generalProgram.notifications.probationEnd.audience,
+              ...(gp?.notifications?.probationEnd?.audience ?? {}),
+            },
+          },
+          employeeDocuments: {
+            ...defaults.generalProgram.notifications.employeeDocuments,
+            ...(gp?.notifications?.employeeDocuments ?? {}),
+            audience: {
+              ...defaults.generalProgram.notifications.employeeDocuments.audience,
+              ...(gp?.notifications?.employeeDocuments?.audience ?? {}),
+            },
+          },
+          employeeContracts: {
+            ...defaults.generalProgram.notifications.employeeContracts,
+            ...(gp?.notifications?.employeeContracts ?? {}),
+            audience: {
+              ...defaults.generalProgram.notifications.employeeContracts.audience,
+              ...(gp?.notifications?.employeeContracts?.audience ?? {}),
+            },
+          },
+          companyBranchDocuments: {
+            ...defaults.generalProgram.notifications.companyBranchDocuments,
+            ...(gp?.notifications?.companyBranchDocuments ?? {}),
+            audience: {
+              ...defaults.generalProgram.notifications.companyBranchDocuments.audience,
+              ...(gp?.notifications?.companyBranchDocuments?.audience ?? {}),
+            },
+          },
+        },
+        programPaths: { ...defaults.generalProgram.programPaths, ...(gp?.programPaths ?? {}) },
+        bankSetup: { ...defaults.generalProgram.bankSetup, ...(gp?.bankSetup ?? {}) },
+        requestsSettings: {
+          ...defaults.generalProgram.requestsSettings,
+          ...(gp?.requestsSettings ?? {}),
+        },
+      },
       glMappings: Array.isArray(parsed.glMappings) ? parsed.glMappings : defaults.glMappings,
       branchDocuments: Array.isArray(parsed.branchDocuments)
         ? parsed.branchDocuments

@@ -33,8 +33,10 @@ export const LOAN_STATUS_LABELS: Record<string, { label: string; color: string }
 };
 
 export const LOAN_TYPE_LABELS: Record<string, string> = {
+  salary_advance: "سلفة راتب سريعة",
   personal_advance: "سلفة شخصية على الراتب",
   housing_advance: "سلفة بدل سكن سنوي",
   emergency_loan: "سلفة طوارئ عاجلة",
+  education_loan: "سلفة تعليم وتطوير",
   general: "سلفة عامة",
 };

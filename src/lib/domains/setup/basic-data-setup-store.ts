@@ -1756,6 +1756,169 @@ export function computeLoanMaxPreviewAmount(
   };
 }
 
+export function mapLoanCategoryToBackendType(category: LoanCategory): string {
+  switch (category) {
+    case "salary_advance":
+      return "salary_advance";
+    case "housing_loan":
+      return "housing_advance";
+    case "emergency_loan":
+      return "emergency_loan";
+    case "education_loan":
+      return "education_loan";
+    case "personal_loan":
+    default:
+      return "personal_advance";
+  }
+}
+
+export function buildLoanInstallmentOptions(maxInstallments: number): number[] {
+  const max = Math.max(1, Math.min(60, Math.floor(Number(maxInstallments) || 1)));
+  if (max <= 6) {
+    return Array.from({ length: max }, (_, idx) => idx + 1);
+  }
+  const presets = [1, 2, 3, 4, 5, 6, 8, 9, 10, 12, 15, 18, 24, 30, 36, 48, 60];
+  const filtered = presets.filter((n) => n <= max);
+  if (!filtered.includes(max)) filtered.push(max);
+  return filtered;
+}
+
+export interface LoanEligibilityEvaluation {
+  isEligible: boolean;
+  blockers: string[];
+  warnings: string[];
+  maxAllowedAmount: number;
+  maxInstallments: number;
+  installmentOptions: number[];
+  monthlyInstallment: number;
+  salaryDeductionPercent: number;
+  serviceMonths: number;
+  activeLoansCount: number;
+  requiresGuarantor: boolean;
+  backendLoanType: string;
+}
+
+export function evaluateEmployeeLoanAgainstPolicy(params: {
+  policy: LoanPolicyRule;
+  employeeBasicSalary: number;
+  employeeGrossSalary: number;
+  hireDate?: string | null;
+  activeLoansCount: number;
+  requestedAmount: number;
+  requestedInstallments: number;
+  employeeId?: string;
+  guarantorEmployeeId?: string;
+  referenceDate?: Date;
+}): LoanEligibilityEvaluation {
+  const {
+    policy,
+    employeeBasicSalary,
+    employeeGrossSalary,
+    hireDate,
+    activeLoansCount,
+    requestedAmount,
+    requestedInstallments,
+    employeeId,
+    guarantorEmployeeId,
+    referenceDate = new Date(),
+  } = params;
+
+  const blockers: string[] = [];
+  const warnings: string[] = [];
+
+  const basic = Math.max(0, Number(employeeBasicSalary) || 0);
+  const gross = Math.max(basic, Number(employeeGrossSalary) || 0);
+  const { maxLoanAmount } = computeLoanMaxPreviewAmount(policy, basic, gross);
+  const maxInstallments = Math.max(1, Math.floor(Number(policy.maxInstallments) || 1));
+  const installmentOptions = buildLoanInstallmentOptions(maxInstallments);
+
+  const safeAmount = Math.max(0, Number(requestedAmount) || 0);
+  const safeInst = Math.max(1, Math.floor(Number(requestedInstallments) || 1));
+  const monthlyInstallment = safeAmount > 0 ? Math.round((safeAmount / safeInst) * 100) / 100 : 0;
+  const salaryBase = gross > 0 ? gross : basic;
+  const salaryDeductionPercent =
+    salaryBase > 0 && monthlyInstallment > 0
+      ? Math.round((monthlyInstallment / salaryBase) * 1000) / 10
+      : 0;
+
+  let serviceMonths = 0;
+  if (hireDate && hireDate.trim()) {
+    const parsed = new Date(`${hireDate.trim().slice(0, 10)}T00:00:00`);
+    if (!Number.isNaN(parsed.getTime())) {
+      const diffDays = Math.max(
+        0,
+        Math.floor((referenceDate.getTime() - parsed.getTime()) / (1000 * 60 * 60 * 24)),
+      );
+      serviceMonths = Math.floor(diffDays / 30);
+    }
+  }
+
+  if (!policy.isActive) {
+    blockers.push(`سياسة «${policy.nameAr}» موقوفة حالياً في تهيئة اللوائح.`);
+  }
+
+  if (policy.minServiceMonths > 0 && hireDate && serviceMonths < policy.minServiceMonths) {
+    blockers.push(
+      `مدة خدمة الموظف الحالية (${serviceMonths} شهر) أقل من الحد الأدنى المطلوب في السياسة (${policy.minServiceMonths} أشهر).`,
+    );
+  }
+
+  if (!policy.allowMultipleActive && activeLoansCount > 0) {
+    blockers.push(
+      `لدى الموظف ${activeLoansCount} سلفة نشطة/قيد الاعتماد حالياً، وهذه السياسة لا تسمح بتعدد السلف النشطة.`,
+    );
+  }
+
+  if (safeAmount > 0 && maxLoanAmount > 0 && safeAmount > maxLoanAmount) {
+    blockers.push(
+      `المبلغ المطلوب (${safeAmount.toLocaleString("en-US")} ر.س) يتجاوز السقف الأعلى المسموح به للموظف (${maxLoanAmount.toLocaleString("en-US")} ر.س).`,
+    );
+  }
+
+  if (safeInst > maxInstallments) {
+    blockers.push(
+      `عدد الأقساط المختار (${safeInst}) يتجاوز الحد الأقصى المسموح به في السياسة (${maxInstallments} شهراً).`,
+    );
+  }
+
+  if (
+    safeAmount > 0 &&
+    salaryBase > 0 &&
+    salaryDeductionPercent > policy.maxSalaryDeductionPercent
+  ) {
+    blockers.push(
+      `القسط الشهري (${monthlyInstallment.toLocaleString("en-US")} ر.س = ${salaryDeductionPercent}% من الراتب) يتجاوز سقف الاستقطاع المسموح (${policy.maxSalaryDeductionPercent}%).`,
+    );
+  }
+
+  if (policy.requireGuarantor) {
+    if (!guarantorEmployeeId || !guarantorEmployeeId.trim()) {
+      blockers.push("تتطلب هذه السياسة تحديد موظف كفيل / ضامن قبل إرسال الطلب.");
+    } else if (employeeId && guarantorEmployeeId === employeeId) {
+      blockers.push("لا يمكن أن يكون الموظف كفيلاً لنفسه؛ يرجى اختيار موظف آخر.");
+    }
+  }
+
+  if (policy.deductFromEosbOnExit) {
+    warnings.push("تُخصم الأقساط المتبقية تلقائياً من مستحقات نهاية الخدمة في حال الإخلاء.");
+  }
+
+  return {
+    isEligible: blockers.length === 0,
+    blockers,
+    warnings,
+    maxAllowedAmount: maxLoanAmount,
+    maxInstallments,
+    installmentOptions,
+    monthlyInstallment,
+    salaryDeductionPercent,
+    serviceMonths,
+    activeLoansCount,
+    requiresGuarantor: policy.requireGuarantor,
+    backendLoanType: mapLoanCategoryToBackendType(policy.loanCategory),
+  };
+}
+
 export interface BasicDataSetupState {
   general: GeneralProgramBasicData;
   generalProgram: GeneralProgramSettings;

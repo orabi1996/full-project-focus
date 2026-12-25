@@ -19,6 +19,7 @@ import {
   VALID_BASIC_DATA_SCREENS,
   VALID_REGULATIONS_SCREENS,
   buildFiscalYear,
+  buildLoanInstallmentOptions,
   computeAccountLinkingReadiness,
   computeBranchHeadcountRows,
   computeEarningPreviewAmount,
@@ -29,11 +30,13 @@ import {
   createDefaultGeneralProgramSettings,
   createStandardSocpaAccountLinkingConfig,
   evaluateDocumentExpiryStatus,
+  evaluateEmployeeLoanAgainstPolicy,
   formatIdValidationRuleAr,
   getBasicDataStorageKey,
   isValidBasicDataScreen,
   isValidRegulationScreen,
   loadBasicDataSetupState,
+  mapLoanCategoryToBackendType,
   saveBasicDataSetupState,
   testIdNumberAgainstRule,
 } from "../lib/domains/setup/basic-data-setup-store";
@@ -529,5 +532,59 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     expect(regulationsCenterSource).toContain("<WorkGroupsSetupPanel />");
     expect(regulationsCenterSource).toContain("<LoanPoliciesSetupPanel");
     expect(regulationsCenterSource).toContain("<WorkflowChainsSetupPanel />");
+  });
+
+  it("evaluates employee loan requests accurately against configured Loan Policies and wires PayrollView live", () => {
+    const personalPolicy = DEFAULT_LOAN_POLICY_PRESETS.find((p) => p.id === "ln_personal")!;
+    const refDate = new Date("2026-12-25T00:00:00");
+
+    // 1. Valid request within all limits with valid guarantor
+    const okEval = evaluateEmployeeLoanAgainstPolicy({
+      policy: personalPolicy,
+      employeeBasicSalary: 10000,
+      employeeGrossSalary: 13500,
+      hireDate: "2025-01-01",
+      activeLoansCount: 0,
+      requestedAmount: 24000,
+      requestedInstallments: 12,
+      employeeId: "emp_1",
+      guarantorEmployeeId: "emp_2",
+      referenceDate: refDate,
+    });
+    expect(okEval.isEligible).toBe(true);
+    expect(okEval.blockers).toHaveLength(0);
+    expect(okEval.maxAllowedAmount).toBe(30000);
+    expect(okEval.monthlyInstallment).toBe(2000);
+    expect(okEval.backendLoanType).toBe("personal_advance");
+    expect(buildLoanInstallmentOptions(12)).toContain(12);
+    expect(mapLoanCategoryToBackendType("housing_loan")).toBe("housing_advance");
+
+    // 2. Violates service months, duplicate active loan, amount cap, deduction cap, and self-guarantor
+    const blockedEval = evaluateEmployeeLoanAgainstPolicy({
+      policy: personalPolicy,
+      employeeBasicSalary: 10000,
+      employeeGrossSalary: 10000,
+      hireDate: "2026-10-01",
+      activeLoansCount: 1,
+      requestedAmount: 40000,
+      requestedInstallments: 4,
+      employeeId: "emp_1",
+      guarantorEmployeeId: "emp_1",
+      referenceDate: refDate,
+    });
+    expect(blockedEval.isEligible).toBe(false);
+    expect(blockedEval.blockers.length).toBeGreaterThanOrEqual(5);
+
+    // 3. Verify live wiring inside PayrollView (/loans)
+    const payrollViewSource = readFileSync(
+      resolve(process.cwd(), "src/components/payroll/PayrollView.tsx"),
+      "utf8",
+    );
+    expect(payrollViewSource).toContain("evaluateEmployeeLoanAgainstPolicy");
+    expect(payrollViewSource).toContain('data-testid="loan-policy-select"');
+    expect(payrollViewSource).toContain('data-testid="loan-policy-summary-card"');
+    expect(payrollViewSource).toContain('data-testid="loan-guarantor-select"');
+    expect(payrollViewSource).toContain('data-testid="loan-policy-blockers"');
+    expect(payrollViewSource).toContain('data-testid="loans-jump-to-policy-setup"');
   });
 });

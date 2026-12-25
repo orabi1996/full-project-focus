@@ -37,6 +37,12 @@ import { SettlementClearanceLetterModal } from "./SettlementClearanceLetterModal
 import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
 import { evaluatePayrollRunEligibilityAndAdjustments } from "../../lib/domains/payroll/payroll-hold-and-adjustments";
 import { evaluateAttendanceLeavePayrollSync } from "../../lib/domains/attendance/attendance-leave-payroll-bridge";
+import { canManageModule } from "../../lib/auth/permissions";
+import {
+  LOAN_CATEGORY_LABELS_AR,
+  evaluateEmployeeLoanAgainstPolicy,
+  useBasicDataSetup,
+} from "../../lib/domains/setup/basic-data-setup-store";
 import {
   Wallet,
   DollarSign,
@@ -230,15 +236,51 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     !countryPolicyState.error &&
     (companyCountry === "SA" || Boolean(activeCountryPolicy));
 
-  // Loan Modal State
+  // Loan Modal State (Synced live with Regulations Setup -> Loan Policies)
+  const canManageRegulations = canManageModule(currentRole, "regulations_setup");
+  const { state: basicDataSetupState, refresh: refreshBasicDataSetup } = useBasicDataSetup(
+    company?.id || "default",
+    company?.legalNameAr,
+    company?.crNumber,
+  );
+  const configuredLoanPolicies = useMemo(
+    () => basicDataSetupState.loanPolicies.filter((p) => p.isActive),
+    [basicDataSetupState.loanPolicies],
+  );
   const isSelfOnlyLoanRequester = currentRole === "employee";
   const [isLoanModalOpen, setIsLoanModalOpen] = useState(false);
   const [loanEmpId, setLoanEmpId] = useState(
     currentRole === "employee" ? currentUser?.id || "" : "",
   );
+  const [selectedLoanPolicyId, setSelectedLoanPolicyId] = useState<string>("");
+  const [loanGuarantorEmpId, setLoanGuarantorEmpId] = useState<string>("");
   const [loanAmount, setLoanAmount] = useState("");
-  const [installmentsCount, setInstallmentsCount] = useState(5);
+  const [installmentsCount, setInstallmentsCount] = useState(1);
   const [loanReason, setLoanReason] = useState("");
+
+  useEffect(() => {
+    if (isLoanModalOpen) {
+      refreshBasicDataSetup();
+    }
+  }, [isLoanModalOpen, refreshBasicDataSetup]);
+
+  const selectedLoanPolicy = useMemo(() => {
+    if (configuredLoanPolicies.length === 0) return null;
+    return (
+      configuredLoanPolicies.find((p) => p.id === selectedLoanPolicyId) ??
+      configuredLoanPolicies[0]
+    );
+  }, [configuredLoanPolicies, selectedLoanPolicyId]);
+
+  useEffect(() => {
+    if (!selectedLoanPolicy) return;
+    if (selectedLoanPolicyId !== selectedLoanPolicy.id) {
+      setSelectedLoanPolicyId(selectedLoanPolicy.id);
+    }
+    if (installmentsCount > selectedLoanPolicy.maxInstallments) {
+      setInstallmentsCount(selectedLoanPolicy.maxInstallments);
+    }
+  }, [selectedLoanPolicy, selectedLoanPolicyId, installmentsCount]);
 
   useEffect(() => {
     if (isSelfOnlyLoanRequester) {
@@ -247,6 +289,50 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
       setLoanEmpId(employees[0].id);
     }
   }, [isSelfOnlyLoanRequester, currentUser?.id, employees, isLoanModalOpen, loanEmpId]);
+
+  const targetLoanEmployee = useMemo(() => {
+    const targetId = isSelfOnlyLoanRequester ? currentUser?.id || "" : loanEmpId;
+    return employees.find((e) => e.id === targetId) ?? null;
+  }, [isSelfOnlyLoanRequester, currentUser?.id, loanEmpId, employees]);
+
+  const targetEmployeeActiveLoansCount = useMemo(() => {
+    if (!targetLoanEmployee) return 0;
+    return loans.filter(
+      (l) =>
+        l.employeeId === targetLoanEmployee.id &&
+        !["closed", "cancelled", "rejected"].includes(String(l.status || "").toLowerCase()),
+    ).length;
+  }, [loans, targetLoanEmployee]);
+
+  const loanPolicyEvaluation = useMemo(() => {
+    if (!selectedLoanPolicy) return null;
+    const basicSalary = Number(targetLoanEmployee?.basicSalary ?? 0);
+    const grossSalary = Number(
+      targetLoanEmployee?.totalSalary ??
+        basicSalary +
+          Number(targetLoanEmployee?.housingAllowance ?? 0) +
+          Number(targetLoanEmployee?.transportAllowance ?? 0) +
+          Number(targetLoanEmployee?.otherAllowances ?? 0),
+    );
+    return evaluateEmployeeLoanAgainstPolicy({
+      policy: selectedLoanPolicy,
+      employeeBasicSalary: basicSalary,
+      employeeGrossSalary: grossSalary,
+      hireDate: targetLoanEmployee?.hireDate,
+      activeLoansCount: targetEmployeeActiveLoansCount,
+      requestedAmount: Number(loanAmount) || 0,
+      requestedInstallments: installmentsCount,
+      employeeId: targetLoanEmployee?.id,
+      guarantorEmployeeId: loanGuarantorEmpId,
+    });
+  }, [
+    selectedLoanPolicy,
+    targetLoanEmployee,
+    targetEmployeeActiveLoansCount,
+    loanAmount,
+    installmentsCount,
+    loanGuarantorEmpId,
+  ]);
 
   // Separation & Offboarding Hooks & State
   const { data: separations = [] } = useEmployeeSeparations();
@@ -867,8 +953,13 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     );
   };
 
-  const loanReady = employees.some(e => e.id === loanEmpId) && validMoney(Number(loanAmount))
-    && Math.round(Number(loanAmount) * 100) >= installmentsCount && !!loanReason.trim();
+  const loanPolicyCompliant = !loanPolicyEvaluation || loanPolicyEvaluation.isEligible;
+  const loanReady =
+    employees.some((e) => e.id === loanEmpId) &&
+    validMoney(Number(loanAmount)) &&
+    Math.round(Number(loanAmount) * 100) >= installmentsCount &&
+    !!loanReason.trim() &&
+    loanPolicyCompliant;
   const separationReady = employees.some(e => e.id === sepEmpId) && !!sepType && !!sepLastWorkingDay && !!sepReason.trim();
   const handleCreateLoan = async () => {
     const targetEmployeeId = isSelfOnlyLoanRequester ? currentUser?.id || "" : loanEmpId;
@@ -876,22 +967,38 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
       toast.error("يرجى تحديد الموظف صاحب الطلب");
       return;
     }
+    if (loanPolicyEvaluation && !loanPolicyEvaluation.isEligible) {
+      toast.error(loanPolicyEvaluation.blockers[0] || "طلب السلفة مخالف لضوابط لائحة السلف المهيّأة");
+      return;
+    }
     if ((!isSelfOnlyLoanRequester && !loanReady) || isCreatingLoan) return;
     if (!loanReason) {
       toast.error("يرجى كتابة سبب طلب السلفة");
       return;
     }
+    const guarantorEmp = loanGuarantorEmpId
+      ? employees.find((e) => e.id === loanGuarantorEmpId)
+      : null;
+    const policyTag = selectedLoanPolicy
+      ? `[${selectedLoanPolicy.code} - ${selectedLoanPolicy.nameAr}]`
+      : "";
+    const guarantorTag = guarantorEmp
+      ? ` | الكفيل: ${guarantorEmp.firstNameAr} ${guarantorEmp.lastNameAr} (${guarantorEmp.employeeNo})`
+      : "";
+    const enrichedReason = [policyTag, loanReason.trim()].filter(Boolean).join(" ") + guarantorTag;
+
     setIsCreatingLoan(true);
     try {
       await submitLoan({
-        loanType: "personal_advance",
+        loanType: loanPolicyEvaluation?.backendLoanType || "personal_advance",
         amount: Number(loanAmount),
         installments: installmentsCount,
-        reason: loanReason.trim(),
+        reason: enrichedReason,
         employeeId: targetEmployeeId,
       });
       setIsLoanModalOpen(false);
       setLoanReason("");
+      setLoanGuarantorEmpId("");
     } catch {
       // toast shown by mutation
     } finally {
@@ -1046,9 +1153,38 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               احتساب مخالصة نهاية الخدمة
             </Button>
           )}
+          {section === "loans" && canManageRegulations && (
+            <Button
+              type="button"
+              onClick={() =>
+                navigate({
+                  to: "/regulations-setup" as never,
+                  search: { screen: "loans_setup" } as never,
+                })
+              }
+              variant="outline"
+              size="sm"
+              data-testid="loans-jump-to-policy-setup"
+              className="rounded-full font-bold text-xs gap-1.5 border-primary/30 text-primary hover:bg-primary/5 h-10 px-4 shadow-xs cursor-pointer"
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              تهيئة لائحة السلف
+            </Button>
+          )}
           {section === "loans" && canRequestLoan && (
             <Button
-              onClick={() => { setLoanEmpId(""); setLoanReason(""); setLoanAmount(""); setInstallmentsCount(5); setIsLoanModalOpen(true); }}
+              onClick={() => {
+                const defaultPolicy = configuredLoanPolicies[0] ?? null;
+                setLoanEmpId(isSelfOnlyLoanRequester ? currentUser?.id || "" : "");
+                setSelectedLoanPolicyId(defaultPolicy?.id || "");
+                setLoanGuarantorEmpId("");
+                setLoanReason("");
+                setLoanAmount("");
+                setInstallmentsCount(
+                  defaultPolicy ? Math.min(3, defaultPolicy.maxInstallments) : 3,
+                );
+                setIsLoanModalOpen(true);
+              }}
               variant="secondary"
               size="sm"
               className="rounded-full font-bold text-xs gap-1.5 bg-secondary text-secondary-foreground hover:bg-secondary/80 h-10 px-4 shadow-xs cursor-pointer"
@@ -2470,11 +2606,111 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             </div>
 
             <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block font-bold text-foreground">نوع / سياسة السلفة (من تهيئة اللوائح) *</label>
+                {canManageRegulations && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsLoanModalOpen(false);
+                      navigate({
+                        to: "/regulations-setup" as never,
+                        search: { screen: "loans_setup" } as never,
+                      });
+                    }}
+                    className="text-[11px] font-bold text-primary hover:underline cursor-pointer"
+                  >
+                    تعديل السياسات
+                  </button>
+                )}
+              </div>
+              <select
+                data-testid="loan-policy-select"
+                value={selectedLoanPolicy?.id || ""}
+                onChange={(e) => {
+                  const next = configuredLoanPolicies.find((p) => p.id === e.target.value);
+                  setSelectedLoanPolicyId(e.target.value);
+                  if (next) {
+                    setInstallmentsCount((prev) =>
+                      Math.min(Math.max(1, prev), next.maxInstallments),
+                    );
+                    if (!next.requireGuarantor) setLoanGuarantorEmpId("");
+                  }
+                }}
+                className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+              >
+                {configuredLoanPolicies.length === 0 ? (
+                  <option value="">لا توجد سياسات سلف مفعّلة في تهيئة اللوائح</option>
+                ) : (
+                  configuredLoanPolicies.map((pol) => (
+                    <option key={pol.id} value={pol.id}>
+                      {pol.code} — {pol.nameAr} ({LOAN_CATEGORY_LABELS_AR[pol.loanCategory]})
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+
+            {selectedLoanPolicy && loanPolicyEvaluation && (
+              <div
+                data-testid="loan-policy-summary-card"
+                className="rounded-2xl border border-primary/20 bg-primary/5 p-3 space-y-2"
+              >
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div>
+                    <div className="text-[10px] text-muted-foreground">السقف المتاح للموظف</div>
+                    <div className="text-xs font-black font-mono text-primary mt-0.5">
+                      {loanPolicyEvaluation.maxAllowedAmount.toLocaleString("en-US")} ر.س
+                    </div>
+                  </div>
+                  <div className="border-x border-primary/15">
+                    <div className="text-[10px] text-muted-foreground">أقصى أقساط</div>
+                    <div className="text-xs font-black font-mono text-foreground mt-0.5">
+                      {loanPolicyEvaluation.maxInstallments} شهر
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-muted-foreground">سقف الاستقطاع</div>
+                    <div className="text-xs font-black font-mono text-amber-700 mt-0.5">
+                      {selectedLoanPolicy.maxSalaryDeductionPercent}%
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground pt-1 border-t border-primary/10">
+                  <span>
+                    أقل مدة خدمة:{" "}
+                    <strong className="text-foreground">
+                      {selectedLoanPolicy.minServiceMonths === 0
+                        ? "فوري"
+                        : `${selectedLoanPolicy.minServiceMonths} أشهر`}
+                    </strong>
+                    {targetLoanEmployee?.hireDate
+                      ? ` (خدمة الموظف: ${loanPolicyEvaluation.serviceMonths} شهر)`
+                      : ""}
+                  </span>
+                  {loanPolicyEvaluation.monthlyInstallment > 0 && (
+                    <span className="font-mono font-bold text-foreground">
+                      القسط: {loanPolicyEvaluation.monthlyInstallment.toLocaleString("en-US")} ر.س (
+                      {loanPolicyEvaluation.salaryDeductionPercent}%)
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
               <label className="block font-bold text-foreground">المبلغ المطلوب (ر.س) *</label>
               <input
                 type="number"
                 value={loanAmount}
-                min="0.01" step="0.01" placeholder="0.00"
+                min="0.01"
+                max={loanPolicyEvaluation?.maxAllowedAmount || undefined}
+                step="0.01"
+                placeholder={
+                  loanPolicyEvaluation?.maxAllowedAmount
+                    ? `حتى ${loanPolicyEvaluation.maxAllowedAmount.toLocaleString("en-US")} ر.س`
+                    : "0.00"
+                }
                 onChange={(e) => setLoanAmount(e.target.value)}
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 font-bold"
               />
@@ -2485,17 +2721,70 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               )}
               <label className="block font-bold text-foreground">عدد أشهر السداد (الأقساط) *</label>
               <select
+                data-testid="loan-installments-select"
                 value={installmentsCount}
                 onChange={(e) => setInstallmentsCount(Number(e.target.value))}
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
               >
-                {[3, 5, 10].map(months => (
+                {(loanPolicyEvaluation?.installmentOptions ?? [1, 3, 6, 12]).map((months) => (
                   <option key={months} value={months}>
-                    {months} أشهر{validMoney(Number(loanAmount)) ? ` (تقريبًا ${(Number(loanAmount) / months).toFixed(2)} ر.س شهريًا)` : ""}
+                    {months === 1 ? "قسط واحد (نفس الشهر)" : `${months} أشهر`}
+                    {validMoney(Number(loanAmount))
+                      ? ` (تقريبًا ${(Number(loanAmount) / months).toFixed(2)} ر.س شهريًا)`
+                      : ""}
                   </option>
                 ))}
               </select>
             </div>
+
+            {selectedLoanPolicy?.requireGuarantor && (
+              <div className="space-y-1.5">
+                <label className="block font-bold text-foreground">الموظف الكفيل / الضامن *</label>
+                <select
+                  data-testid="loan-guarantor-select"
+                  value={loanGuarantorEmpId}
+                  onChange={(e) => setLoanGuarantorEmpId(e.target.value)}
+                  className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                >
+                  <option value="">اختر الموظف الكفيل...</option>
+                  {employees
+                    .filter((emp) => emp.id !== (targetLoanEmployee?.id || ""))
+                    .map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.firstNameAr} {emp.lastNameAr} ({emp.employeeNo}) — {emp.jobTitleAr}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
+
+            {loanPolicyEvaluation && loanPolicyEvaluation.blockers.length > 0 && (
+              <div
+                role="alert"
+                data-testid="loan-policy-blockers"
+                className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-3 space-y-1 text-rose-800"
+              >
+                <div className="font-black flex items-center gap-1.5">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  ضوابط لائحة السلف تمنع الإرسال حالياً:
+                </div>
+                <ul className="list-disc list-inside space-y-0.5 text-[11px] font-semibold">
+                  {loanPolicyEvaluation.blockers.map((msg, idx) => (
+                    <li key={idx}>{msg}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {loanPolicyEvaluation &&
+              loanPolicyEvaluation.blockers.length === 0 &&
+              loanPolicyEvaluation.warnings.length > 0 && (
+                <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-3 py-2 text-[11px] text-emerald-800 font-semibold flex items-center gap-1.5">
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+                  <span>{loanPolicyEvaluation.warnings[0]}</span>
+                </div>
+              )}
+
             <div className="space-y-1.5">
               <label className="block font-bold text-foreground">سبب ومبرر طلب السلفة *</label>
               <textarea

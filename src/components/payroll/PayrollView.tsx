@@ -40,6 +40,7 @@ import { evaluateAttendanceLeavePayrollSync } from "../../lib/domains/attendance
 import { canManageModule } from "../../lib/auth/permissions";
 import {
   LOAN_CATEGORY_LABELS_AR,
+  computeBranchLoanBudgetSummary,
   evaluateEmployeeLoanAgainstPolicy,
   useBasicDataSetup,
 } from "../../lib/domains/setup/basic-data-setup-store";
@@ -82,6 +83,9 @@ import {
   ChevronDown,
   ChevronUp,
   Landmark,
+  Trash2,
+  GitBranch,
+  ArrowLeft,
 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { Button } from "../ui/button";
@@ -100,6 +104,8 @@ import {
 import {
   useLoanInstallments,
   useLoanMutations,
+  LOAN_STATUS_LABELS,
+  LOAN_TYPE_LABELS,
 } from "../../lib/domains/loans";
 import {
   Dialog,
@@ -258,6 +264,64 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   const [installmentsCount, setInstallmentsCount] = useState(1);
   const [loanReason, setLoanReason] = useState("");
 
+  // Loans Register Organization & Deletion State
+  const [loansSubView, setLoansSubView] = useState<"register" | "treasury">("register");
+  const [loanSearch, setLoanSearch] = useState("");
+  const [loanStatusFilter, setLoanStatusFilter] = useState<string>("all");
+  const [selectedLoanIds, setSelectedLoanIds] = useState<string[]>([]);
+  const [pendingDeleteLoanIds, setPendingDeleteLoanIds] = useState<string[] | null>(null);
+  const dismissedDemoStorageKey = `focus_hrms_deleted_demo_loans:${company?.id || "default"}`;
+  const [dismissedDemoLoanIds, setDismissedDemoLoanIds] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = window.localStorage.getItem(dismissedDemoStorageKey);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem(dismissedDemoStorageKey);
+      setDismissedDemoLoanIds(raw ? (JSON.parse(raw) as string[]) : []);
+    } catch {
+      setDismissedDemoLoanIds([]);
+    }
+  }, [dismissedDemoStorageKey]);
+
+  const visibleLoans = useMemo(
+    () => loans.filter((l) => !dismissedDemoLoanIds.includes(l.id)),
+    [loans, dismissedDemoLoanIds],
+  );
+
+  const filteredLoans = useMemo(() => {
+    const q = loanSearch.trim().toLowerCase();
+    return visibleLoans.filter((l) => {
+      if (loanStatusFilter !== "all" && String(l.status || "") !== loanStatusFilter) return false;
+      if (!q) return true;
+      return [
+        l.employeeName,
+        l.reason,
+        l.loanType,
+        LOAN_TYPE_LABELS[l.loanType || ""] || "",
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [visibleLoans, loanSearch, loanStatusFilter]);
+
+  const activeLoanApprovalStages = useMemo(
+    () =>
+      [...(basicDataSetupState.loanApprovalStages ?? [])]
+        .filter((s) => s.isActive)
+        .sort((a, b) => a.order - b.order),
+    [basicDataSetupState.loanApprovalStages],
+  );
+
   useEffect(() => {
     if (isLoanModalOpen) {
       refreshBasicDataSetup();
@@ -297,12 +361,29 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
 
   const targetEmployeeActiveLoansCount = useMemo(() => {
     if (!targetLoanEmployee) return 0;
-    return loans.filter(
+    return visibleLoans.filter(
       (l) =>
         l.employeeId === targetLoanEmployee.id &&
         !["closed", "cancelled", "rejected"].includes(String(l.status || "").toLowerCase()),
     ).length;
-  }, [loans, targetLoanEmployee]);
+  }, [visibleLoans, targetLoanEmployee]);
+
+  const targetEmployeeBranchBudget = useMemo(() => {
+    const currentYear = new Date().getFullYear();
+    const summaries = computeBranchLoanBudgetSummary(
+      (basicDataSetupState.branchLoanBudgets ?? []).filter(
+        (b) => b.fiscalYear === currentYear && b.status === "open",
+      ),
+      visibleLoans,
+      employees,
+    );
+    const empBranchId = targetLoanEmployee?.workLocationId || "company_hq";
+    return (
+      summaries.find((r) => r.budget.branchId === empBranchId) ??
+      summaries.find((r) => r.budget.branchId === "all_branches") ??
+      null
+    );
+  }, [basicDataSetupState.branchLoanBudgets, visibleLoans, employees, targetLoanEmployee]);
 
   const loanPolicyEvaluation = useMemo(() => {
     if (!selectedLoanPolicy) return null;
@@ -314,7 +395,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
           Number(targetLoanEmployee?.transportAllowance ?? 0) +
           Number(targetLoanEmployee?.otherAllowances ?? 0),
     );
-    return evaluateEmployeeLoanAgainstPolicy({
+    const baseEval = evaluateEmployeeLoanAgainstPolicy({
       policy: selectedLoanPolicy,
       employeeBasicSalary: basicSalary,
       employeeGrossSalary: grossSalary,
@@ -325,10 +406,28 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
       employeeId: targetLoanEmployee?.id,
       guarantorEmployeeId: loanGuarantorEmpId,
     });
+    const reqAmt = Math.max(0, Number(loanAmount) || 0);
+    if (
+      targetEmployeeBranchBudget &&
+      targetEmployeeBranchBudget.budget.enforceHardStop &&
+      reqAmt > 0 &&
+      reqAmt > targetEmployeeBranchBudget.remainingAmount
+    ) {
+      return {
+        ...baseEval,
+        isEligible: false,
+        blockers: [
+          ...baseEval.blockers,
+          `المبلغ المطلوب (${reqAmt.toLocaleString("en-US")} ر.س) يتجاوز الرصيد المتبقي من اعتماد السلف للفرع «${targetEmployeeBranchBudget.budget.branchNameAr}» (${Math.max(0, targetEmployeeBranchBudget.remainingAmount).toLocaleString("en-US")} ر.س).`,
+        ],
+      };
+    }
+    return baseEval;
   }, [
     selectedLoanPolicy,
     targetLoanEmployee,
     targetEmployeeActiveLoansCount,
+    targetEmployeeBranchBudget,
     loanAmount,
     installmentsCount,
     loanGuarantorEmpId,
@@ -338,7 +437,37 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   const { data: separations = [] } = useEmployeeSeparations();
   const { initiateSeparation, updateClearanceItem, finalizeOffboarding, isFinalizingOffboarding } =
     useSeparationMutations();
-  const { submitLoan, settleEarly, isSettlingEarly } = useLoanMutations();
+  const { submitLoan, settleEarly, isSettlingEarly, deleteLoan, isDeletingLoan } = useLoanMutations();
+
+  const handleConfirmDeleteLoans = async () => {
+    if (!pendingDeleteLoanIds || pendingDeleteLoanIds.length === 0) return;
+    const idsToDelete = [...pendingDeleteLoanIds];
+    try {
+      if (isLive) {
+        await deleteLoan(idsToDelete);
+        await refetchPayroll();
+      } else {
+        const nextDismissed = Array.from(new Set([...dismissedDemoLoanIds, ...idsToDelete]));
+        setDismissedDemoLoanIds(nextDismissed);
+        if (typeof window !== "undefined") {
+          try {
+            window.localStorage.setItem(dismissedDemoStorageKey, JSON.stringify(nextDismissed));
+          } catch {
+            // ignore storage errors
+          }
+        }
+        toast.success(
+          idsToDelete.length === 1
+            ? "تم حذف السلفة التجريبية بنجاح"
+            : `تم حذف ${idsToDelete.length} سلف تجريبية بنجاح`,
+        );
+      }
+      setSelectedLoanIds((prev) => prev.filter((id) => !idsToDelete.includes(id)));
+      setPendingDeleteLoanIds(null);
+    } catch {
+      // toast handled by mutation
+    }
+  };
 
   const [selectedLoanForSchedule, setSelectedLoanForSchedule] = useState<string | null>(null);
   const { data: loanInstallments = [], isLoading: isLoadingInstallments } =
@@ -1217,7 +1346,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
           ) : (
             <>
               <TabsTrigger value="loans" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-3.5">
-                سجل السلف والأقساط ({loans.length})
+                سجل السلف والأقساط ({visibleLoans.length})
               </TabsTrigger>
               <TabsTrigger value="separations" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-3.5">
                 حالات إنهاء الخدمة وإخلاء الطرف ({separations.length})
@@ -1645,107 +1774,386 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
         </TabsContent>
 
 
-        {/* Tab 2: Loans & Advances with Visual Repayment Progress */}
+        {/* Tab 2: Organized Loans & Installments Register + Treasury Sub-view */}
         <TabsContent value="loans" className="space-y-4 pt-4">
-          <LoansTreasuryPanel />
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {loans.map((l) => {
-              const progressPercent = Math.min(
-                100,
-                Math.round((l.paidInstallments / l.totalInstallments) * 100),
-              );
-              return (
-                <div
-                  key={l.id}
-                  className="rounded-2xl border border-border/80 bg-card p-5 shadow-xs space-y-3 hover:border-primary/40 transition-all"
-                >
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <span className="font-black text-sm text-foreground block">{l.employeeName}</span>
-                      <span className="text-[10px] text-muted-foreground font-mono">
-                        {l.reason || "سلفة مالية مستقطعة من الراتب"}
-                      </span>
-                    </div>
-                    <Badge
-                      variant="outline"
-                      className={`text-[10px] rounded-full px-2.5 font-bold ${
-                        l.status === "active"
-                          ? "bg-amber-500/10 text-amber-700 border-amber-300"
-                          : "bg-emerald-500/10 text-emerald-700 border-emerald-300"
-                      }`}
-                    >
-                      {l.status === "active" ? "سارية والاستقطاع نشط" : "مسددة بالكامل"}
-                    </Badge>
-                  </div>
+          {/* Sub-view Switcher: Register vs Treasury Disbursement */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex items-center rounded-2xl border border-border/80 bg-muted/35 p-1 gap-1">
+              <button
+                type="button"
+                onClick={() => setLoansSubView("register")}
+                className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                  loansSubView === "register"
+                    ? "bg-primary text-primary-foreground shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                سجل السلف والأقساط ({visibleLoans.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setLoansSubView("treasury")}
+                className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                  loansSubView === "treasury"
+                    ? "bg-primary text-primary-foreground shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                صرف السلف من الخزينة والبنك
+              </button>
+            </div>
 
-                  {/* Progress Bar */}
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-[11px] font-bold">
-                      <span className="text-muted-foreground">نسبة سداد الأقساط:</span>
-                      <span className="text-primary font-mono">{progressPercent}%</span>
-                    </div>
-                    <div className="h-2 w-full rounded-full bg-muted/60 overflow-hidden">
-                      <div
-                        className="h-full bg-emerald-600 rounded-full transition-all duration-500"
-                        style={{ width: `${progressPercent}%` }}
-                      />
-                    </div>
-                  </div>
+            {activeLoanApprovalStages.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] bg-muted/25 border border-border/70 rounded-full px-3 py-1">
+                <GitBranch className="h-3.5 w-3.5 text-primary shrink-0" />
+                <span className="font-bold text-muted-foreground">مسار الاعتماد:</span>
+                {activeLoanApprovalStages.map((stg, idx) => (
+                  <React.Fragment key={stg.id}>
+                    <span className="font-bold text-foreground">
+                      {idx + 1}. {stg.nameAr}
+                    </span>
+                    {idx < activeLoanApprovalStages.length - 1 && (
+                      <ArrowLeft className="h-3 w-3 text-muted-foreground" />
+                    )}
+                  </React.Fragment>
+                ))}
+              </div>
+            )}
+          </div>
 
-                  <div className="grid grid-cols-2 gap-2 text-xs border-t border-border/60 pt-2.5 font-medium text-muted-foreground">
-                    <div>
-                      مبلغ السلفة الإجمالي:{" "}
-                      <span className="font-bold text-foreground font-mono">
-                        {money(l.principalAmount)}
-                      </span>
-                    </div>
-                    <div>
-                      القسط الشهري:{" "}
-                      <span className="font-bold text-foreground font-mono">
-                        {money(l.monthlyInstallment)}
-                      </span>
-                    </div>
-                    <div>
-                      الأقساط المسددة:{" "}
-                      <span className="font-bold font-mono text-emerald-600">
-                        {l.paidInstallments} من {l.totalInstallments} قسط
-                      </span>
-                    </div>
-                    <div>
-                      الرصيد المتبقي:{" "}
-                      <span className="font-bold text-destructive font-mono">
-                        {money(l.remainingBalance)}
-                      </span>
-                    </div>
+          {loansSubView === "treasury" ? (
+            <LoansTreasuryPanel />
+          ) : (
+            <div data-testid="loans-organized-register" className="space-y-4">
+              {/* Compact 4-Card KPI Strip */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="rounded-2xl border border-border/80 bg-card p-3.5">
+                  <div className="text-[11px] font-bold text-muted-foreground">إجمالي السلف المسجلة</div>
+                  <div className="text-lg font-black font-mono text-foreground mt-1">
+                    {visibleLoans.length}
                   </div>
-
-                  <div className="pt-2 border-t border-border/60 flex items-center justify-between gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="text-xs h-8 rounded-xl font-bold gap-1 cursor-pointer"
-                      onClick={() => setSelectedLoanForSchedule(l.id)}
-                    >
-                      <ListOrdered className="h-3.5 w-3.5 text-primary" />
-                      جدول الأقساط
-                    </Button>
-                    {l.status === "active" && canManageSettlements && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        className="text-xs h-8 rounded-xl font-bold gap-1 cursor-pointer bg-amber-500/10 text-amber-800 hover:bg-amber-500/20"
-                        onClick={() => handleSettleLoanEarly(l.id)}
-                        disabled={isSettlingEarly}
-                      >
-                        <Coins className="h-3.5 w-3.5 text-amber-600" />
-                        سداد مبكر
-                      </Button>
+                </div>
+                <div className="rounded-2xl border border-primary/20 bg-primary/5 p-3.5">
+                  <div className="text-[11px] font-bold text-primary">سلف سارية / قيد الاسترداد</div>
+                  <div className="text-lg font-black font-mono text-primary mt-1">
+                    {visibleLoans.filter((l) => l.status === "active").length}
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 p-3.5">
+                  <div className="text-[11px] font-bold text-amber-800">إجمالي الأقساط الشهرية</div>
+                  <div className="text-lg font-black font-mono text-amber-800 mt-1">
+                    {money(
+                      visibleLoans
+                        .filter((l) => l.status === "active")
+                        .reduce((acc, l) => acc + (Number(l.monthlyInstallment) || 0), 0),
                     )}
                   </div>
                 </div>
-              );
-            })}
-          </div>
+                <div className="rounded-2xl border border-rose-500/20 bg-rose-500/5 p-3.5">
+                  <div className="text-[11px] font-bold text-rose-700">إجمالي الرصيد المتبقي</div>
+                  <div className="text-lg font-black font-mono text-rose-700 mt-1">
+                    {money(
+                      visibleLoans
+                        .filter((l) => !["closed", "completed", "cancelled", "rejected"].includes(String(l.status || "").toLowerCase()))
+                        .reduce((acc, l) => acc + (Number(l.remainingBalance) || 0), 0),
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Search, Filter & Cleanup Toolbar */}
+              <div className="rounded-2xl border border-border/80 bg-card p-3 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <Search className="h-3.5 w-3.5 text-muted-foreground absolute start-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={loanSearch}
+                      onChange={(e) => setLoanSearch(e.target.value)}
+                      placeholder="بحث باسم الموظف أو نوع السلفة..."
+                      className="rounded-full border border-border bg-background ps-8 pe-3 py-1.5 text-xs w-60"
+                    />
+                  </div>
+                  <select
+                    value={loanStatusFilter}
+                    onChange={(e) => setLoanStatusFilter(e.target.value)}
+                    className="rounded-full border border-border bg-background px-3 py-1.5 text-xs font-bold"
+                  >
+                    <option value="all">جميع الحالات</option>
+                    <option value="active">سارية (قيد الاسترداد)</option>
+                    <option value="pending_approval">قيد الاعتماد</option>
+                    <option value="approved">معتمدة (بانتظار الصرف)</option>
+                    <option value="closed">مسددة بالكامل</option>
+                  </select>
+                </div>
+
+                {canManageSettlements && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {selectedLoanIds.length > 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="destructive"
+                        disabled={isDeletingLoan}
+                        onClick={() => setPendingDeleteLoanIds(selectedLoanIds)}
+                        data-testid="loans-bulk-delete-btn"
+                        className="rounded-full text-xs font-bold h-8 px-3.5 gap-1.5 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        حذف المحدد ({selectedLoanIds.length})
+                      </Button>
+                    )}
+                    {visibleLoans.length > 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={isDeletingLoan}
+                        onClick={() => {
+                          const testCandidates = visibleLoans.filter(
+                            (l) =>
+                              l.paidInstallments === 0 ||
+                              l.id.startsWith("loan-") ||
+                              ["draft", "submitted", "pending_approval", "rejected", "cancelled"].includes(
+                                String(l.status || ""),
+                              ),
+                          );
+                          const targets =
+                            testCandidates.length > 0
+                              ? testCandidates.map((l) => l.id)
+                              : visibleLoans.map((l) => l.id);
+                          setPendingDeleteLoanIds(targets);
+                        }}
+                        data-testid="loans-delete-demo-btn"
+                        className="rounded-full text-xs font-bold h-8 px-3.5 gap-1.5 text-destructive border-destructive/30 hover:bg-destructive/5 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        حذف السلف التجريبية
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Clean Structured RTL Loans Table */}
+              <div className="rounded-2xl border border-border/80 bg-card overflow-hidden shadow-2xs">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="classera-table-head">
+                        {canManageSettlements && (
+                          <th className="py-3 px-3 w-10 text-center">
+                            <input
+                              type="checkbox"
+                              aria-label="تحديد جميع السلف"
+                              checked={
+                                filteredLoans.length > 0 &&
+                                filteredLoans.every((l) => selectedLoanIds.includes(l.id))
+                              }
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setSelectedLoanIds(filteredLoans.map((l) => l.id));
+                                } else {
+                                  setSelectedLoanIds([]);
+                                }
+                              }}
+                              className="h-3.5 w-3.5 rounded accent-primary cursor-pointer"
+                            />
+                          </th>
+                        )}
+                        <th className="py-3 px-4 text-start">الموظف والسبب</th>
+                        <th className="py-3 px-3 text-start">النوع</th>
+                        <th className="py-3 px-3 text-start">مبلغ السلفة</th>
+                        <th className="py-3 px-3 text-start">القسط الشهري</th>
+                        <th className="py-3 px-3 text-start">تقدم السداد</th>
+                        <th className="py-3 px-3 text-start">المتبقي</th>
+                        <th className="py-3 px-3 text-start">الحالة</th>
+                        <th className="py-3 px-4 text-end">إجراءات</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/50">
+                      {filteredLoans.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={canManageSettlements ? 9 : 8}
+                            className="py-12 text-center text-muted-foreground"
+                          >
+                            <DollarSign className="h-7 w-7 mx-auto mb-2 opacity-30" />
+                            <div className="font-bold text-foreground">لا توجد سلف مسجلة حالياً</div>
+                            <div className="text-[11px] mt-0.5">
+                              يمكنك إضافة سلفة جديدة من زر «طلب سلفة مالية جديدة» وفق لوائح تهيئة السلف.
+                            </div>
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredLoans.map((l) => {
+                          const totalInst = Math.max(1, Number(l.totalInstallments) || 1);
+                          const paidInst = Math.max(0, Number(l.paidInstallments) || 0);
+                          const progressPercent = Math.min(100, Math.round((paidInst / totalInst) * 100));
+                          const statusMeta = LOAN_STATUS_LABELS[l.status] ?? {
+                            label: l.status === "active" ? "سارية" : l.status,
+                            color: "bg-muted text-muted-foreground",
+                          };
+                          const isChecked = selectedLoanIds.includes(l.id);
+                          return (
+                            <tr
+                              key={l.id}
+                              className={`classera-table-row ${isChecked ? "bg-primary/5" : ""}`}
+                            >
+                              {canManageSettlements && (
+                                <td className="py-3 px-3 text-center">
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={(e) => {
+                                      setSelectedLoanIds((prev) =>
+                                        e.target.checked
+                                          ? [...prev, l.id]
+                                          : prev.filter((id) => id !== l.id),
+                                      );
+                                    }}
+                                    className="h-3.5 w-3.5 rounded accent-primary cursor-pointer"
+                                  />
+                                </td>
+                              )}
+                              <td className="py-3 px-4">
+                                <div className="font-bold text-foreground">{l.employeeName}</div>
+                                <div className="text-[10px] text-muted-foreground truncate max-w-[220px]">
+                                  {l.reason || "سلفة مستقطعة من الراتب"}
+                                </div>
+                              </td>
+                              <td className="py-3 px-3">
+                                <Badge variant="outline" className="rounded-full text-[10px] font-bold">
+                                  {LOAN_TYPE_LABELS[l.loanType || ""] || l.loanType || "سلفة شخصية"}
+                                </Badge>
+                              </td>
+                              <td className="py-3 px-3 font-mono font-bold text-foreground">
+                                {money(l.principalAmount)}
+                              </td>
+                              <td className="py-3 px-3 font-mono font-semibold">
+                                {money(l.monthlyInstallment)}
+                              </td>
+                              <td className="py-3 px-3">
+                                <div className="min-w-[115px] space-y-1">
+                                  <div className="flex items-center justify-between text-[10px] font-mono">
+                                    <span className="font-bold text-emerald-700">
+                                      {paidInst} / {totalInst}
+                                    </span>
+                                    <span className="text-muted-foreground">{progressPercent}%</span>
+                                  </div>
+                                  <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                                    <div
+                                      className="h-full bg-emerald-600 rounded-full"
+                                      style={{ width: `${progressPercent}%` }}
+                                    />
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="py-3 px-3 font-mono font-black text-rose-700">
+                                {money(l.remainingBalance)}
+                              </td>
+                              <td className="py-3 px-3">
+                                <span
+                                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold ${statusMeta.color}`}
+                                >
+                                  {statusMeta.label}
+                                </span>
+                              </td>
+                              <td className="py-3 px-4">
+                                <div className="flex items-center justify-end gap-1">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => setSelectedLoanForSchedule(l.id)}
+                                    className="h-7 px-2 rounded-lg text-[11px] font-bold gap-1 cursor-pointer"
+                                    title="عرض جدول الأقساط"
+                                  >
+                                    <ListOrdered className="h-3.5 w-3.5 text-primary" />
+                                    الأقساط
+                                  </Button>
+                                  {l.status === "active" && canManageSettlements && (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      onClick={() => handleSettleLoanEarly(l.id)}
+                                      disabled={isSettlingEarly}
+                                      className="h-7 px-2 rounded-lg text-[11px] font-bold text-amber-800 hover:bg-amber-500/10 gap-1 cursor-pointer"
+                                      title="سداد مبكر وإغلاق السلفة"
+                                    >
+                                      <Coins className="h-3.5 w-3.5 text-amber-600" />
+                                      سداد مبكر
+                                    </Button>
+                                  )}
+                                  {canManageSettlements && (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      onClick={() => setPendingDeleteLoanIds([l.id])}
+                                      disabled={isDeletingLoan}
+                                      data-testid={`loan-delete-btn-${l.id}`}
+                                      className="h-7 w-7 p-0 rounded-lg text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                                      title="حذف السلفة"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </Button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Delete Loan(s) Confirmation Dialog */}
+          <Dialog
+            open={Boolean(pendingDeleteLoanIds && pendingDeleteLoanIds.length > 0)}
+            onOpenChange={(open) => {
+              if (!open) setPendingDeleteLoanIds(null);
+            }}
+          >
+            <DialogContent dir="rtl" className="max-w-md rounded-3xl p-6">
+              <DialogHeader>
+                <DialogTitle className="text-base font-black text-destructive flex items-center gap-2">
+                  <Trash2 className="h-5 w-5" />
+                  تأكيد حذف السلف
+                </DialogTitle>
+                <DialogDescription className="text-xs">
+                  {pendingDeleteLoanIds && pendingDeleteLoanIds.length > 1
+                    ? `سيتم حذف عدد (${pendingDeleteLoanIds.length}) سلف تجريبية/محددة مع جدول أقساطها نهائياً. هل تريد المتابعة؟`
+                    : "سيتم حذف هذه السلفة وجدول أقساطها نهائياً من السجل. هل تريد المتابعة؟"}
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter className="gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setPendingDeleteLoanIds(null)}
+                  disabled={isDeletingLoan}
+                  className="rounded-full text-xs font-bold px-4"
+                >
+                  إلغاء
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  onClick={() => void handleConfirmDeleteLoans()}
+                  disabled={isDeletingLoan}
+                  className="rounded-full text-xs font-bold px-5 cursor-pointer"
+                >
+                  {isDeletingLoan ? "جاري الحذف..." : "تأكيد الحذف"}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </TabsContent>
 
         {/* Tab: Employee Separation Cases & Clearance Checklist */}
@@ -2695,6 +3103,36 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                     </span>
                   )}
                 </div>
+                {targetEmployeeBranchBudget && (
+                  <div className="flex items-center justify-between gap-2 text-[10px] pt-1 border-t border-primary/10">
+                    <span className="text-muted-foreground">
+                      اعتماد السلف ({targetEmployeeBranchBudget.budget.branchNameAr} —{" "}
+                      {targetEmployeeBranchBudget.budget.fiscalYear}):
+                    </span>
+                    <span
+                      className={`font-mono font-black ${
+                        targetEmployeeBranchBudget.remainingAmount <= 0
+                          ? "text-rose-600"
+                          : "text-emerald-700"
+                      }`}
+                    >
+                      متبقي {targetEmployeeBranchBudget.remainingAmount.toLocaleString("en-US")} ر.س
+                    </span>
+                  </div>
+                )}
+                {activeLoanApprovalStages.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1 text-[10px] pt-1 border-t border-primary/10 text-muted-foreground">
+                    <span className="font-bold text-foreground">مراحل الاعتماد:</span>
+                    {activeLoanApprovalStages.map((stg, idx) => (
+                      <React.Fragment key={stg.id}>
+                        <span className="rounded bg-card px-1.5 py-0.5 border border-border/60 font-semibold text-foreground">
+                          {idx + 1}. {stg.nameAr}
+                        </span>
+                        {idx < activeLoanApprovalStages.length - 1 && <span>←</span>}
+                      </React.Fragment>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 

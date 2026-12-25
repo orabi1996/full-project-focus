@@ -1954,21 +1954,7 @@ export const mockPayrollDetails: EmployeePayrollDetail[] = [
   },
 ];
 
-export const mockLoans: LoanRecord[] = [
-  {
-    id: "loan-01",
-    employeeId: "emp-08",
-    employeeName: "مشعل الغامدي",
-    loanType: "personal_advance",
-    principalAmount: 6000,
-    monthlyInstallment: 1000,
-    totalInstallments: 6,
-    paidInstallments: 0,
-    remainingBalance: 6000,
-    startDate: "2026-09-01",
-    status: "active",
-  },
-];
+export const mockLoans: LoanRecord[] = [];
 
 export const mockSettlements: FinalSettlementRecord[] = [
   {

@@ -18,9 +18,9 @@ import {
   BankCommissionsSetupPanel,
   DeductionsRegulationPanel,
   EarningsRegulationPanel,
-  LoanPoliciesSetupPanel,
   WorkGroupsSetupPanel,
 } from "./OperationalPoliciesSetupPanels";
+import { LoanPoliciesSetupPanel } from "./LoanSetupSuitePanel";
 import {
   REGULATIONS_SETUP_SCREENS,
   getRegulationScreenMeta,

@@ -759,6 +759,47 @@ export function useLoanMutations() {
     },
   });
 
+  const deleteLoanMutation = useMutation({
+    mutationFn: async (loanIds: string | string[]) => {
+      const ids = (Array.isArray(loanIds) ? loanIds : [loanIds]).filter(Boolean);
+      if (ids.length === 0) return { deletedCount: 0 };
+
+      // Best-effort cleanup of child installments first (ignore missing table errors cleanly)
+      const { error: instErr } = await (supabase as any)
+        .from("loan_installments")
+        .delete()
+        .in("loan_id", ids);
+      if (instErr && !isMissingRpcOrTableError(instErr)) {
+        // Continue to delete parent loans if FK cascades or table uses different schema
+      }
+
+      const { error: loanErr } = await (supabase as any)
+        .from("loans")
+        .delete()
+        .in("id", ids);
+      if (loanErr && !isMissingRpcOrTableError(loanErr)) {
+        throw new Error(loanErr.message);
+      }
+
+      return { deletedCount: ids.length, deletedIds: ids };
+    },
+    onSuccess: (res) => {
+      const count = res?.deletedCount ?? 0;
+      if (count > 0) {
+        toast.success(
+          count === 1
+            ? "تم حذف السلفة وأقساطها بنجاح"
+            : `تم حذف ${count} سلف تجريبية/محددة بنجاح`,
+        );
+      }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.loans.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.payroll.loans() });
+    },
+    onError: (err: any) => {
+      toast.error(err.message || "تعذر حذف السلفة");
+    },
+  });
+
   return {
     validateEligibility,
     submitLoan: submitLoanMutation.mutateAsync,
@@ -767,5 +808,7 @@ export function useLoanMutations() {
     isDisbursing: disburseLoanMutation.isPending,
     settleEarly: settleEarlyMutation.mutateAsync,
     isSettlingEarly: settleEarlyMutation.isPending,
+    deleteLoan: deleteLoanMutation.mutateAsync,
+    isDeletingLoan: deleteLoanMutation.isPending,
   };
 }

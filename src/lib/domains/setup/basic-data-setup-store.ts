@@ -1299,9 +1299,64 @@ export type LoanCategory =
   | "personal_loan"
   | "housing_loan"
   | "emergency_loan"
-  | "education_loan";
+  | "education_loan"
+  | "custom";
 
 export type LoanMaxAmountType = "fixed" | "months_of_basic" | "months_of_gross";
+
+export interface LoanTypeDefinition {
+  id: string;
+  code: string;
+  nameAr: string;
+  nameEn: string;
+  baseCategory: LoanCategory;
+  linkedGlAccountCode: string;
+  isActive: boolean;
+  notes?: string;
+}
+
+export type LoanApprovalStageType =
+  | "financial_approval"
+  | "installment_scheduling"
+  | "disbursement_gl_posting"
+  | "hr_review"
+  | "manager_approval"
+  | "custom";
+
+export interface LoanStageAssignedUser {
+  userId: string;
+  nameAr: string;
+  employeeNo?: string;
+  roleLabelAr?: string;
+}
+
+export interface LoanApprovalStageRule {
+  id: string;
+  order: number;
+  nameAr: string;
+  stageType: LoanApprovalStageType;
+  assignedUsers: LoanStageAssignedUser[];
+  minAmountThreshold: number;
+  slaHours: number;
+  isMandatory: boolean;
+  autoPostToGl: boolean;
+  isActive: boolean;
+  notes?: string;
+}
+
+export type BranchLoanBudgetStatus = "open" | "frozen" | "closed";
+
+export interface BranchLoanBudgetRule {
+  id: string;
+  fiscalYear: number;
+  branchId: string;
+  branchNameAr: string;
+  allocatedBudget: number;
+  alertThresholdPercent: number;
+  enforceHardStop: boolean;
+  status: BranchLoanBudgetStatus;
+  notes?: string;
+}
 
 export interface LoanPolicyRule {
   id: string;
@@ -1309,6 +1364,7 @@ export interface LoanPolicyRule {
   nameAr: string;
   nameEn: string;
   loanCategory: LoanCategory;
+  loanTypeId?: string;
   maxAmountType: LoanMaxAmountType;
   maxAmountValue: number;
   maxInstallments: number;
@@ -1356,8 +1412,122 @@ export const LOAN_CATEGORY_LABELS_AR: Record<LoanCategory, string> = {
   personal_loan: "سلفة شخصية ميسّرة",
   housing_loan: "سلفة بدل سكن مقدم",
   emergency_loan: "سلفة طوارئ إنسانية / طبية",
-  education_loan: "سلفة تعليم وتطوير",
+  education_loan: "سلفة تعليم / رسوم طلاب",
+  custom: "نوع سلفة مخصص",
 };
+
+export const LOAN_APPROVAL_STAGE_TYPE_LABELS_AR: Record<LoanApprovalStageType, string> = {
+  financial_approval: "الاعتماد المالي",
+  installment_scheduling: "جدولة ومراجعة الأقساط",
+  disbursement_gl_posting: "الصرف والترحيل للحسابات",
+  hr_review: "مراجعة الموارد البشرية",
+  manager_approval: "موافقة المدير المباشر",
+  custom: "مرحلة مخصصة",
+};
+
+export const BRANCH_LOAN_BUDGET_STATUS_LABELS_AR: Record<BranchLoanBudgetStatus, string> = {
+  open: "مفتوح للصرف",
+  frozen: "مجمّد مؤقتاً",
+  closed: "مغلق نهائياً",
+};
+
+export const DEFAULT_LOAN_TYPE_PRESETS: readonly LoanTypeDefinition[] = [
+  {
+    id: "lt_personal",
+    code: "LT-001",
+    nameAr: "سلفة شخصية",
+    nameEn: "Personal Loan",
+    baseCategory: "personal_loan",
+    linkedGlAccountCode: "110501",
+    isActive: true,
+    notes: "سلفة شخصية قياسية تُستقطع بأقساط شهرية",
+  },
+  {
+    id: "lt_student_fees",
+    code: "LT-002",
+    nameAr: "سلفة حساب الطلاب / رسوم دراسية",
+    nameEn: "Student Tuition / Education Loan",
+    baseCategory: "education_loan",
+    linkedGlAccountCode: "110501",
+    isActive: true,
+    notes: "مخصصة لسداد الرسوم الدراسية وحساب الطلاب للأبناء أو الموظفين",
+  },
+  {
+    id: "lt_salary_advance",
+    code: "LT-003",
+    nameAr: "سلفة راتب سريعة",
+    nameEn: "Quick Salary Advance",
+    baseCategory: "salary_advance",
+    linkedGlAccountCode: "110501",
+    isActive: true,
+  },
+  {
+    id: "lt_housing",
+    code: "LT-004",
+    nameAr: "سلفة بدل سكن",
+    nameEn: "Housing Allowance Advance",
+    baseCategory: "housing_loan",
+    linkedGlAccountCode: "110501",
+    isActive: true,
+  },
+  {
+    id: "lt_emergency",
+    code: "LT-005",
+    nameAr: "سلفة طوارئ",
+    nameEn: "Emergency Loan",
+    baseCategory: "emergency_loan",
+    linkedGlAccountCode: "110501",
+    isActive: true,
+  },
+] as const;
+
+export const DEFAULT_LOAN_APPROVAL_STAGE_PRESETS: readonly LoanApprovalStageRule[] = [
+  {
+    id: "lstg_financial",
+    order: 1,
+    nameAr: "مرحلة الاعتماد المالي",
+    stageType: "financial_approval",
+    assignedUsers: [
+      { userId: "role_finance", nameAr: "المدير المالي", roleLabelAr: "اعتماد مالي" },
+    ],
+    minAmountThreshold: 0,
+    slaHours: 24,
+    isMandatory: true,
+    autoPostToGl: false,
+    isActive: true,
+    notes: "التحقق من ملاءة الموظف وتوفر اعتماد السلف للفرع",
+  },
+  {
+    id: "lstg_installments",
+    order: 2,
+    nameAr: "مرحلة الأقساط والجدولة",
+    stageType: "installment_scheduling",
+    assignedUsers: [
+      { userId: "role_payroll", nameAr: "مسؤول الرواتب والأقساط", roleLabelAr: "جدولة أقساط" },
+    ],
+    minAmountThreshold: 0,
+    slaHours: 24,
+    isMandatory: true,
+    autoPostToGl: false,
+    isActive: true,
+    notes: "مراجعة جدول الأقساط الشهرية وسقف الاستقطاع وفق المادة 93",
+  },
+  {
+    id: "lstg_disbursement",
+    order: 3,
+    nameAr: "مرحلة الصرف والترحيل للحسابات",
+    stageType: "disbursement_gl_posting",
+    assignedUsers: [
+      { userId: "role_treasury", nameAr: "مسؤول الخزينة والحسابات", roleLabelAr: "صرف وترحيل GL" },
+    ],
+    minAmountThreshold: 0,
+    slaHours: 24,
+    isMandatory: true,
+    autoPostToGl: true,
+    isActive: true,
+    notes: "صرف السلفة من الحساب البنكي وترحيل قيد ذمم السلف تلقائياً لدليل الحسابات",
+  },
+] as const;
 
 export const LOAN_MAX_AMOUNT_TYPE_LABELS_AR: Record<LoanMaxAmountType, string> = {
   fixed: "مبلغ مقطوع (ر.س)",
@@ -1919,6 +2089,71 @@ export function evaluateEmployeeLoanAgainstPolicy(params: {
   };
 }
 
+export interface BranchLoanBudgetSummaryRow {
+  budget: BranchLoanBudgetRule;
+  usedAmount: number;
+  remainingAmount: number;
+  utilizationPercent: number;
+  isOverBudget: boolean;
+  isNearLimit: boolean;
+}
+
+export function computeBranchLoanBudgetSummary(
+  budgets: BranchLoanBudgetRule[],
+  loans: Array<{
+    employeeId?: string;
+    principalAmount?: number;
+    status?: string;
+    createdAt?: string;
+    startDate?: string;
+  }>,
+  employees: Array<{ id: string; workLocationId?: string; workLocationName?: string }>,
+): BranchLoanBudgetSummaryRow[] {
+  const empMap = new Map<string, { workLocationId?: string; workLocationName?: string }>();
+  for (const e of employees) {
+    empMap.set(e.id, e);
+  }
+
+  return budgets.map((budget) => {
+    const usedAmount = loans.reduce((sum, l) => {
+      const status = String(l.status || "").toLowerCase();
+      if (["rejected", "cancelled"].includes(status)) return sum;
+      const dateStr = l.startDate || l.createdAt || "";
+      const loanYear = dateStr ? Number(dateStr.slice(0, 4)) : budget.fiscalYear;
+      if (Number.isFinite(loanYear) && loanYear !== budget.fiscalYear) return sum;
+
+      if (budget.branchId !== "all_branches") {
+        const emp = l.employeeId ? empMap.get(l.employeeId) : undefined;
+        const empBranchId = emp?.workLocationId || "company_hq";
+        const matchesId = empBranchId === budget.branchId;
+        const matchesName =
+          Boolean(emp?.workLocationName) &&
+          emp!.workLocationName!.trim() === budget.branchNameAr.trim();
+        if (!matchesId && !matchesName) return sum;
+      }
+
+      return sum + (Number(l.principalAmount) || 0);
+    }, 0);
+
+    const allocated = Math.max(0, Number(budget.allocatedBudget) || 0);
+    const remainingAmount = Math.round((allocated - usedAmount) * 100) / 100;
+    const utilizationPercent =
+      allocated > 0 ? Math.min(999, Math.round((usedAmount / allocated) * 100)) : 0;
+
+    return {
+      budget,
+      usedAmount: Math.round(usedAmount * 100) / 100,
+      remainingAmount,
+      utilizationPercent,
+      isOverBudget: allocated > 0 && usedAmount > allocated,
+      isNearLimit:
+        allocated > 0 &&
+        usedAmount <= allocated &&
+        utilizationPercent >= (budget.alertThresholdPercent || 80),
+    };
+  });
+}
+
 export interface BasicDataSetupState {
   general: GeneralProgramBasicData;
   generalProgram: GeneralProgramSettings;
@@ -1929,6 +2164,9 @@ export interface BasicDataSetupState {
   deductionsRegulations: DeductionRegulationItem[];
   bankCommissions: BankCommissionRule[];
   loanPolicies: LoanPolicyRule[];
+  loanTypes: LoanTypeDefinition[];
+  loanApprovalStages: LoanApprovalStageRule[];
+  branchLoanBudgets: BranchLoanBudgetRule[];
   branchDocuments: CompanyBranchDocumentRecord[];
   fiscalYears: FiscalYearRecord[];
   sponsors: SponsorRecord[];
@@ -2856,6 +3094,24 @@ export function createDefaultBasicDataSetupState(
     deductionsRegulations: DEFAULT_DEDUCTIONS_REGULATION_PRESETS.map((item) => ({ ...item })),
     bankCommissions: DEFAULT_BANK_COMMISSION_PRESETS.map((item) => ({ ...item })),
     loanPolicies: DEFAULT_LOAN_POLICY_PRESETS.map((item) => ({ ...item })),
+    loanTypes: DEFAULT_LOAN_TYPE_PRESETS.map((item) => ({ ...item })),
+    loanApprovalStages: DEFAULT_LOAN_APPROVAL_STAGE_PRESETS.map((item) => ({
+      ...item,
+      assignedUsers: item.assignedUsers.map((u) => ({ ...u })),
+    })),
+    branchLoanBudgets: [
+      {
+        id: `blb_${currentYear}_hq`,
+        fiscalYear: currentYear,
+        branchId: "company_hq",
+        branchNameAr: "المقر الرئيسي للشركة",
+        allocatedBudget: 250000,
+        alertThresholdPercent: 80,
+        enforceHardStop: false,
+        status: "open",
+        notes: "اعتماد السلف السنوي الافتراضي للمقر الرئيسي",
+      },
+    ],
     branchDocuments: [],
     fiscalYears: [buildFiscalYear(currentYear, currentMonth)],
     sponsors: companyNameAr
@@ -3145,6 +3401,17 @@ export function loadBasicDataSetupState(
       loanPolicies: Array.isArray(parsed.loanPolicies)
         ? parsed.loanPolicies
         : defaults.loanPolicies,
+      loanTypes:
+        Array.isArray(parsed.loanTypes) && parsed.loanTypes.length > 0
+          ? parsed.loanTypes
+          : defaults.loanTypes,
+      loanApprovalStages:
+        Array.isArray(parsed.loanApprovalStages) && parsed.loanApprovalStages.length > 0
+          ? parsed.loanApprovalStages
+          : defaults.loanApprovalStages,
+      branchLoanBudgets: Array.isArray(parsed.branchLoanBudgets)
+        ? parsed.branchLoanBudgets
+        : defaults.branchLoanBudgets,
       accountLinking: {
         ...defaults.accountLinking,
         ...(parsed.accountLinking ?? {}),

@@ -12,7 +12,9 @@ import {
   DEFAULT_DEDUCTIONS_REGULATION_PRESETS,
   DEFAULT_EARNINGS_REGULATION_PRESETS,
   DEFAULT_GL_ACCOUNT_PRESETS,
+  DEFAULT_LOAN_APPROVAL_STAGE_PRESETS,
   DEFAULT_LOAN_POLICY_PRESETS,
+  DEFAULT_LOAN_TYPE_PRESETS,
   DEFAULT_SUSPENSION_REASON_PRESETS,
   GENERAL_PROGRAM_TABS,
   REGULATIONS_SETUP_SCREENS,
@@ -22,6 +24,7 @@ import {
   buildLoanInstallmentOptions,
   computeAccountLinkingReadiness,
   computeBranchHeadcountRows,
+  computeBranchLoanBudgetSummary,
   computeEarningPreviewAmount,
   computeLoanMaxPreviewAmount,
   createDefaultAccountLinkingConfig,
@@ -586,5 +589,77 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     expect(payrollViewSource).toContain('data-testid="loan-guarantor-select"');
     expect(payrollViewSource).toContain('data-testid="loan-policy-blockers"');
     expect(payrollViewSource).toContain('data-testid="loans-jump-to-policy-setup"');
+    expect(payrollViewSource).toContain('data-testid="loans-organized-register"');
+    expect(payrollViewSource).toContain('data-testid="loans-delete-demo-btn"');
+    expect(payrollViewSource).toContain('data-testid="loans-bulk-delete-btn"');
+  });
+
+  it("supports custom loan types, 3-stage approval pipeline with assigned users, and annual branch loan budgets", () => {
+    expect(DEFAULT_LOAN_TYPE_PRESETS.some((t) => t.nameAr.includes("سلفة شخصية"))).toBe(true);
+    expect(DEFAULT_LOAN_TYPE_PRESETS.some((t) => t.nameAr.includes("الطلاب"))).toBe(true);
+
+    expect(DEFAULT_LOAN_APPROVAL_STAGE_PRESETS.map((s) => s.stageType)).toEqual([
+      "financial_approval",
+      "installment_scheduling",
+      "disbursement_gl_posting",
+    ]);
+    expect(DEFAULT_LOAN_APPROVAL_STAGE_PRESETS[2].autoPostToGl).toBe(true);
+
+    const budgetSummary = computeBranchLoanBudgetSummary(
+      [
+        {
+          id: "b1",
+          fiscalYear: 2026,
+          branchId: "loc_ruh",
+          branchNameAr: "فرع الرياض",
+          allocatedBudget: 100000,
+          alertThresholdPercent: 80,
+          enforceHardStop: true,
+          status: "open",
+        },
+      ],
+      [
+        { employeeId: "e1", principalAmount: 60000, status: "active", startDate: "2026-03-01" },
+        { employeeId: "e1", principalAmount: 25000, status: "approved", startDate: "2026-06-01" },
+        { employeeId: "e1", principalAmount: 15000, status: "rejected", startDate: "2026-07-01" },
+      ],
+      [{ id: "e1", workLocationId: "loc_ruh", workLocationName: "فرع الرياض" }],
+    );
+    expect(budgetSummary[0].usedAmount).toBe(85000);
+    expect(budgetSummary[0].remainingAmount).toBe(15000);
+    expect(budgetSummary[0].utilizationPercent).toBe(85);
+    expect(budgetSummary[0].isNearLimit).toBe(true);
+    expect(budgetSummary[0].isOverBudget).toBe(false);
+
+    // Tenant persistence for custom loan types, approval stages with assigned users, and branch budgets
+    const state = createDefaultBasicDataSetupState("شركة هـ");
+    state.loanTypes.push({
+      id: "lt_car_custom",
+      code: "LT-099",
+      nameAr: "سلفة تمويل سيارة",
+      nameEn: "Car Loan",
+      baseCategory: "custom",
+      linkedGlAccountCode: "110501",
+      isActive: true,
+    });
+    state.loanApprovalStages[0].assignedUsers.push({
+      userId: "emp_cfo",
+      nameAr: "أحمد العتيبي",
+      roleLabelAr: "المدير المالي",
+    });
+    saveBasicDataSetupState("tenant_loans_suite", state);
+
+    const reloaded = loadBasicDataSetupState("tenant_loans_suite");
+    expect(reloaded.loanTypes.some((t) => t.id === "lt_car_custom")).toBe(true);
+    expect(reloaded.loanApprovalStages[0].assignedUsers.some((u) => u.userId === "emp_cfo")).toBe(true);
+
+    const suiteSource = readFileSync(
+      resolve(process.cwd(), "src/components/setup/LoanSetupSuitePanel.tsx"),
+      "utf8",
+    );
+    expect(suiteSource).toContain('data-testid="loan-policies-compact-grid"');
+    expect(suiteSource).toContain('data-testid="loan-types-setup-section"');
+    expect(suiteSource).toContain('data-testid="loan-approval-stages-section"');
+    expect(suiteSource).toContain('data-testid="branch-loan-budgets-section"');
   });
 });

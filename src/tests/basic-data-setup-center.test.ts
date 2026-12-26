@@ -12,6 +12,7 @@ import {
   DEFAULT_DEDUCTIONS_REGULATION_PRESETS,
   DEFAULT_EARNINGS_REGULATION_PRESETS,
   DEFAULT_GL_ACCOUNT_PRESETS,
+  DEFAULT_GOSI_GRADUAL_STEPS,
   DEFAULT_LOAN_APPROVAL_STAGE_PRESETS,
   DEFAULT_LOAN_POLICY_PRESETS,
   DEFAULT_LOAN_TYPE_PRESETS,
@@ -31,15 +32,18 @@ import {
   createDefaultBasicDataLookups,
   createDefaultBasicDataSetupState,
   createDefaultGeneralProgramSettings,
+  createDefaultGosiGradualScheduleConfig,
   createStandardSocpaAccountLinkingConfig,
   evaluateDocumentExpiryStatus,
   evaluateEmployeeLoanAgainstPolicy,
   formatIdValidationRuleAr,
   getBasicDataStorageKey,
+  getGosiStepTotals,
   isValidBasicDataScreen,
   isValidRegulationScreen,
   loadBasicDataSetupState,
   mapLoanCategoryToBackendType,
+  resolveEmployeeGosiContribution,
   saveBasicDataSetupState,
   testIdNumberAgainstRule,
 } from "../lib/domains/setup/basic-data-setup-store";
@@ -671,5 +675,91 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     expect(suiteSource).toContain('data-testid="loan-types-setup-section"');
     expect(suiteSource).toContain('data-testid="loan-approval-stages-section"');
     expect(suiteSource).toContain('data-testid="branch-loan-budgets-section"');
+  });
+
+  it("resolves official Saudi GOSI gradual progression (9.75% -> 11.75% employee, 11.75% -> 13.75% employer) accurately across 2024-2028+", () => {
+    const gosi = createDefaultGosiGradualScheduleConfig();
+    expect(DEFAULT_GOSI_GRADUAL_STEPS).toHaveLength(5);
+    expect(gosi.newEntrantCutoffDate).toBe("2024-07-03");
+    expect(gosi.maxContributoryWage).toBe(45000);
+
+    // Verify all 5 official gradual rates for a new Saudi entrant (registered on 2024-08-01)
+    const expectedByDate: Array<[string, number, number]> = [
+      ["2024-08-15", 9.75, 11.75],
+      ["2025-07-01", 10.25, 12.25],
+      ["2026-07-01", 10.75, 12.75],
+      ["2027-07-01", 11.25, 13.25],
+      ["2028-07-01", 11.75, 13.75],
+    ];
+
+    for (const [payrollDate, expEmpPct, expErPct] of expectedByDate) {
+      const res = resolveEmployeeGosiContribution({
+        config: gosi,
+        isSaudi: true,
+        firstRegistrationDate: "2024-08-01",
+        payrollDate,
+        basicSalary: 8000,
+        housingAllowance: 2000,
+      });
+      expect(res.cohort).toBe("saudi_new_entrant");
+      expect(res.contributoryWage).toBe(10000);
+      expect(res.employeePct).toBe(expEmpPct);
+      expect(res.employerPct).toBe(expErPct);
+      expect(res.employeeAmount).toBe(expEmpPct * 100);
+      expect(res.employerAmount).toBe(expErPct * 100);
+    }
+
+    // Next scheduled transition check from 2025 -> 2026 (10.25% -> 10.75%)
+    const res2025 = resolveEmployeeGosiContribution({
+      config: gosi,
+      isSaudi: true,
+      firstRegistrationDate: "2024-09-01",
+      payrollDate: "2025-11-01",
+      basicSalary: 10000,
+    });
+    expect(res2025.nextScheduledStep?.effectiveFrom).toBe("2026-07-01");
+    expect(getGosiStepTotals(res2025.nextScheduledStep!).employeePct).toBe(10.75);
+
+    // Legacy Saudi contributor (registered before 2024-07-03) stays fixed at 9.75% / 11.75% even in 2028
+    const legacy = resolveEmployeeGosiContribution({
+      config: gosi,
+      isSaudi: true,
+      firstRegistrationDate: "2022-01-15",
+      payrollDate: "2028-09-01",
+      basicSalary: 50000,
+      housingAllowance: 10000,
+    });
+    expect(legacy.cohort).toBe("saudi_legacy");
+    expect(legacy.contributoryWage).toBe(45000); // Capped at 45,000 SAR
+    expect(legacy.employeePct).toBe(9.75);
+    expect(legacy.employerPct).toBe(11.75);
+
+    // Non-Saudi employee pays 0%, employer pays 2% occupational hazards
+    const expat = resolveEmployeeGosiContribution({
+      config: gosi,
+      isSaudi: false,
+      firstRegistrationDate: "2025-01-01",
+      payrollDate: "2026-09-01",
+      basicSalary: 6000,
+      housingAllowance: 1500,
+    });
+    expect(expat.cohort).toBe("non_saudi");
+    expect(expat.employeePct).toBe(0);
+    expect(expat.employerPct).toBe(2);
+    expect(expat.employerAmount).toBe(150);
+
+    // Verify UI wiring inside DeductionsRegulationPanel
+    const opsSource = readFileSync(
+      resolve(process.cwd(), "src/components/setup/OperationalPoliciesSetupPanels.tsx"),
+      "utf8",
+    );
+    const gosiPanelSource = readFileSync(
+      resolve(process.cwd(), "src/components/setup/GosiGradualSchedulePanel.tsx"),
+      "utf8",
+    );
+    expect(opsSource).toContain("<GosiGradualSchedulePanel");
+    expect(opsSource).toContain('data-testid="deductions-tab-gosi-schedule"');
+    expect(gosiPanelSource).toContain('data-testid="gosi-gradual-schedule-panel"');
+    expect(gosiPanelSource).toContain('data-testid="gosi-gradual-simulator"');
   });
 });

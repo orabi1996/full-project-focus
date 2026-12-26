@@ -29,6 +29,7 @@ import {
 } from "../ui/dialog";
 import { ShiftDefinitionsSetupPanel } from "./ShiftDefinitionsSetupPanel";
 import { AttendancePolicySetupPanel } from "./AttendancePolicySetupPanel";
+import { GosiGradualSchedulePanel } from "./GosiGradualSchedulePanel";
 import {
   BANK_FEE_BEARER_LABELS_AR,
   DEDUCTION_CALC_TYPE_LABELS_AR,
@@ -89,6 +90,7 @@ export const EarningsRegulationPanel: React.FC<PolicyPanelProps> = ({
   updateState,
   canManage,
 }) => {
+  const [deductionSubTab, setDeductionSubTab] = useState<"items" | "gosi_schedule">("items");
   const [search, setSearch] = useState("");
   const [filterMode, setFilterMode] = useState<"all" | "gosi" | "eosb" | "recurring">("all");
   const [sampleBasic, setSampleBasic] = useState(10000);
@@ -633,6 +635,7 @@ export const DeductionsRegulationPanel: React.FC<PolicyPanelProps> = ({
   updateState,
   canManage,
 }) => {
+  const [deductionSubTab, setDeductionSubTab] = useState<"items" | "gosi_schedule">("items");
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<DeductionCategory | "all">("all");
   const [modalOpen, setModalOpen] = useState(false);
@@ -756,31 +759,70 @@ export const DeductionsRegulationPanel: React.FC<PolicyPanelProps> = ({
             ضبط قواعد الاستقطاع وأولوية التنفيذ والامتثال لسقف الاستقطاع النظامي (50% وفق المادة 93 من نظام العمل السعودي) والربط المحاسبي.
           </p>
         </div>
-        {canManage && (
-          <div className="flex items-center gap-2 flex-wrap">
-            <Button
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            data-testid="deductions-subtabs"
+            className="inline-flex items-center rounded-2xl border border-border/80 bg-muted/35 p-1 gap-1"
+          >
+            <button
               type="button"
-              size="sm"
-              variant="outline"
-              onClick={handleLoadPresets}
-              className="rounded-full text-xs font-bold gap-1.5 h-9 px-3.5 cursor-pointer"
+              data-testid="deductions-tab-items"
+              onClick={() => setDeductionSubTab("items")}
+              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                deductionSubTab === "items"
+                  ? "bg-primary text-primary-foreground shadow-2xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
             >
-              <Sparkles className="h-3.5 w-3.5 text-primary" />
-              استعادة القوالب السعودية
-            </Button>
-            <Button
+              بنود الاستقطاعات ({state.deductionsRegulations.length})
+            </button>
+            <button
               type="button"
-              size="sm"
-              onClick={openAdd}
-              className="rounded-full text-xs font-bold gap-1.5 h-9 px-4 cursor-pointer"
+              data-testid="deductions-tab-gosi-schedule"
+              onClick={() => setDeductionSubTab("gosi_schedule")}
+              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                deductionSubTab === "gosi_schedule"
+                  ? "bg-primary text-primary-foreground shadow-2xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
             >
-              <Plus className="h-4 w-4" />
-              إضافة بند استقطاع
-            </Button>
+              سلسلة تدرّج التأمينات GOSI ({state.gosiSchedule.steps.length} مراحل)
+            </button>
           </div>
-        )}
+          {deductionSubTab === "items" && canManage && (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handleLoadPresets}
+                className="rounded-full text-xs font-bold gap-1.5 h-9 px-3.5 cursor-pointer"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-primary" />
+                استعادة القوالب السعودية
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={openAdd}
+                className="rounded-full text-xs font-bold gap-1.5 h-9 px-4 cursor-pointer"
+              >
+                <Plus className="h-4 w-4" />
+                إضافة بند استقطاع
+              </Button>
+            </>
+          )}
+        </div>
       </div>
 
+      {deductionSubTab === "gosi_schedule" ? (
+        <GosiGradualSchedulePanel
+          state={state}
+          updateState={updateState}
+          canManage={canManage}
+        />
+      ) : (
+      <>
       {/* Article 93 Compliance Banner */}
       <div className="rounded-2xl border border-amber-500/25 bg-amber-500/5 px-4 py-3 flex items-start gap-3 text-xs">
         <ShieldAlert className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
@@ -1090,6 +1132,8 @@ export const DeductionsRegulationPanel: React.FC<PolicyPanelProps> = ({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      </>
+      )}
     </div>
   );
 };
@@ -1117,6 +1161,7 @@ export const BankCommissionsSetupPanel: React.FC<PolicyPanelProps> = ({
   updateState,
   canManage,
 }) => {
+  const [deductionSubTab, setDeductionSubTab] = useState<"items" | "gosi_schedule">("items");
   const [search, setSearch] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);

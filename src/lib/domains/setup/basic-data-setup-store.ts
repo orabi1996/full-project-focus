@@ -1277,6 +1277,37 @@ export interface DeductionRegulationItem {
   notes?: string;
 }
 
+export interface GosiGradualStepRule {
+  id: string;
+  stepOrder: number;
+  labelAr: string;
+  effectiveFrom: string; // YYYY-MM-DD
+  effectiveTo: string | null; // YYYY-MM-DD or null for open-ended final cap
+  employeePensionPct: number;
+  employeeSanedPct: number;
+  employerPensionPct: number;
+  employerSanedPct: number;
+  employerHazardsPct: number;
+  isActive: boolean;
+  notes?: string;
+}
+
+export interface GosiGradualScheduleConfig {
+  enabled: boolean;
+  newEntrantCutoffDate: string; // 2024-07-03 (Royal Decree M/273)
+  legacySaudiEmployeePct: number; // 9.75%
+  legacySaudiEmployerPct: number; // 11.75%
+  nonSaudiEmployeePct: number; // 0%
+  nonSaudiEmployerPct: number; // 2.0%
+  minContributoryWageSaudi: number; // 1,500 SAR
+  minContributoryWageNonSaudi: number; // 400 SAR
+  maxContributoryWage: number; // 45,000 SAR
+  autoAdvanceEmployees: boolean;
+  linkedEmployeeGlAccountCode: string;
+  linkedEmployerGlAccountCode: string;
+  steps: GosiGradualStepRule[];
+}
+
 export type BankFeeBearer = "company" | "employee" | "split_50_50";
 
 export interface BankCommissionRule {
@@ -2154,6 +2185,266 @@ export function computeBranchLoanBudgetSummary(
   });
 }
 
+export const DEFAULT_GOSI_GRADUAL_STEPS: readonly GosiGradualStepRule[] = [
+  {
+    id: "gosi_step_1_2024",
+    stepOrder: 1,
+    labelAr: "المرحلة 1 — السنة الأولى (يوليو 2024)",
+    effectiveFrom: "2024-07-03",
+    effectiveTo: "2025-06-30",
+    employeePensionPct: 9.0,
+    employeeSanedPct: 0.75,
+    employerPensionPct: 9.0,
+    employerSanedPct: 0.75,
+    employerHazardsPct: 2.0,
+    isActive: true,
+    notes: "بداية سريان نظام التأمينات الجديد (المرسوم الملكي م/273)",
+  },
+  {
+    id: "gosi_step_2_2025",
+    stepOrder: 2,
+    labelAr: "المرحلة 2 — السنة الثانية (يوليو 2025)",
+    effectiveFrom: "2025-07-01",
+    effectiveTo: "2026-06-30",
+    employeePensionPct: 9.5,
+    employeeSanedPct: 0.75,
+    employerPensionPct: 9.5,
+    employerSanedPct: 0.75,
+    employerHazardsPct: 2.0,
+    isActive: true,
+    notes: "زيادة تدريجية +0.5% في فرع المعاشات لكل طرف",
+  },
+  {
+    id: "gosi_step_3_2026",
+    stepOrder: 3,
+    labelAr: "المرحلة 3 — السنة الثالثة (يوليو 2026)",
+    effectiveFrom: "2026-07-01",
+    effectiveTo: "2027-06-30",
+    employeePensionPct: 10.0,
+    employeeSanedPct: 0.75,
+    employerPensionPct: 10.0,
+    employerSanedPct: 0.75,
+    employerHazardsPct: 2.0,
+    isActive: true,
+    notes: "زيادة تدريجية +0.5% في فرع المعاشات لكل طرف",
+  },
+  {
+    id: "gosi_step_4_2027",
+    stepOrder: 4,
+    labelAr: "المرحلة 4 — السنة الرابعة (يوليو 2027)",
+    effectiveFrom: "2027-07-01",
+    effectiveTo: "2028-06-30",
+    employeePensionPct: 10.5,
+    employeeSanedPct: 0.75,
+    employerPensionPct: 10.5,
+    employerSanedPct: 0.75,
+    employerHazardsPct: 2.0,
+    isActive: true,
+    notes: "زيادة تدريجية +0.5% في فرع المعاشات لكل طرف",
+  },
+  {
+    id: "gosi_step_5_2028",
+    stepOrder: 5,
+    labelAr: "المرحلة 5 — السقف النهائي (يوليو 2028 وما بعدها)",
+    effectiveFrom: "2028-07-01",
+    effectiveTo: null,
+    employeePensionPct: 11.0,
+    employeeSanedPct: 0.75,
+    employerPensionPct: 11.0,
+    employerSanedPct: 0.75,
+    employerHazardsPct: 2.0,
+    isActive: true,
+    notes: "استقرار نسبة المعاشات عند 11% لكل طرف (إجمالي 25.5%)",
+  },
+] as const;
+
+export function createDefaultGosiGradualScheduleConfig(): GosiGradualScheduleConfig {
+  return {
+    enabled: true,
+    newEntrantCutoffDate: "2024-07-03",
+    legacySaudiEmployeePct: 9.75,
+    legacySaudiEmployerPct: 11.75,
+    nonSaudiEmployeePct: 0,
+    nonSaudiEmployerPct: 2.0,
+    minContributoryWageSaudi: 1500,
+    minContributoryWageNonSaudi: 400,
+    maxContributoryWage: 45000,
+    autoAdvanceEmployees: true,
+    linkedEmployeeGlAccountCode: "210201",
+    linkedEmployerGlAccountCode: "510401",
+    steps: DEFAULT_GOSI_GRADUAL_STEPS.map((s) => ({ ...s })),
+  };
+}
+
+export type GosiEmployeeCohort = "saudi_new_entrant" | "saudi_legacy" | "non_saudi";
+
+export interface GosiContributionResolution {
+  cohort: GosiEmployeeCohort;
+  cohortLabelAr: string;
+  contributoryWage: number;
+  matchedStep: GosiGradualStepRule | null;
+  nextScheduledStep: GosiGradualStepRule | null;
+  employeePct: number;
+  employerPct: number;
+  totalPct: number;
+  employeeAmount: number;
+  employerAmount: number;
+  totalAmount: number;
+}
+
+export function getGosiStepTotals(step: GosiGradualStepRule): {
+  employeePct: number;
+  employerPct: number;
+  totalPct: number;
+} {
+  const employeePct =
+    Math.round((Number(step.employeePensionPct || 0) + Number(step.employeeSanedPct || 0)) * 100) /
+    100;
+  const employerPct =
+    Math.round(
+      (Number(step.employerPensionPct || 0) +
+        Number(step.employerSanedPct || 0) +
+        Number(step.employerHazardsPct || 0)) *
+        100,
+    ) / 100;
+  return {
+    employeePct,
+    employerPct,
+    totalPct: Math.round((employeePct + employerPct) * 100) / 100,
+  };
+}
+
+export function resolveEmployeeGosiContribution(params: {
+  config: GosiGradualScheduleConfig;
+  isSaudi: boolean;
+  /** First GOSI registration date (or hire date if unknown); >= cutoffDate => new entrant */
+  firstRegistrationDate?: string | null;
+  /** Explicit override if HR already classified the employee as a new entrant or legacy */
+  forceCohort?: GosiEmployeeCohort;
+  /** Payroll calculation date YYYY-MM-DD (defaults to today) */
+  payrollDate?: string;
+  basicSalary: number;
+  housingAllowance?: number;
+}): GosiContributionResolution {
+  const {
+    config,
+    isSaudi,
+    firstRegistrationDate,
+    forceCohort,
+    payrollDate = new Date().toISOString().slice(0, 10),
+    basicSalary,
+    housingAllowance = 0,
+  } = params;
+
+  const rawWage = Math.max(0, Number(basicSalary || 0) + Number(housingAllowance || 0));
+  const minWage = isSaudi
+    ? Math.max(0, Number(config.minContributoryWageSaudi || 1500))
+    : Math.max(0, Number(config.minContributoryWageNonSaudi || 400));
+  const maxWage = Math.max(minWage, Number(config.maxContributoryWage || 45000));
+  const contributoryWage = rawWage === 0 ? 0 : Math.min(maxWage, Math.max(minWage, rawWage));
+
+  const cutoff = (config.newEntrantCutoffDate || "2024-07-03").slice(0, 10);
+  const regDate = firstRegistrationDate ? firstRegistrationDate.slice(0, 10) : "";
+
+  let cohort: GosiEmployeeCohort;
+  if (forceCohort) {
+    cohort = forceCohort;
+  } else if (!isSaudi) {
+    cohort = "non_saudi";
+  } else if (config.enabled && regDate && regDate >= cutoff) {
+    cohort = "saudi_new_entrant";
+  } else {
+    cohort = "saudi_legacy";
+  }
+
+  const cohortLabelAr =
+    cohort === "saudi_new_entrant"
+      ? "سعودي — ملتحق جديد (خاضع لسلسلة التدرّج)"
+      : cohort === "saudi_legacy"
+        ? "سعودي — مشترك قديم قبل 3 يوليو 2024 (نسبة ثابتة)"
+        : "غير سعودي — أخطار مهنية فقط";
+
+  const activeSteps = [...(config.steps ?? [])]
+    .filter((s) => s.isActive)
+    .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+
+  if (cohort === "non_saudi") {
+    const employeePct = Number(config.nonSaudiEmployeePct || 0);
+    const employerPct = Number(config.nonSaudiEmployerPct || 2);
+    const employeeAmount = Math.round(((contributoryWage * employeePct) / 100) * 100) / 100;
+    const employerAmount = Math.round(((contributoryWage * employerPct) / 100) * 100) / 100;
+    return {
+      cohort,
+      cohortLabelAr,
+      contributoryWage,
+      matchedStep: null,
+      nextScheduledStep: null,
+      employeePct,
+      employerPct,
+      totalPct: Math.round((employeePct + employerPct) * 100) / 100,
+      employeeAmount,
+      employerAmount,
+      totalAmount: Math.round((employeeAmount + employerAmount) * 100) / 100,
+    };
+  }
+
+  if (cohort === "saudi_legacy" || !config.enabled || activeSteps.length === 0) {
+    const employeePct = Number(config.legacySaudiEmployeePct || 9.75);
+    const employerPct = Number(config.legacySaudiEmployerPct || 11.75);
+    const employeeAmount = Math.round(((contributoryWage * employeePct) / 100) * 100) / 100;
+    const employerAmount = Math.round(((contributoryWage * employerPct) / 100) * 100) / 100;
+    return {
+      cohort: cohort === "saudi_new_entrant" ? "saudi_new_entrant" : "saudi_legacy",
+      cohortLabelAr,
+      contributoryWage,
+      matchedStep: null,
+      nextScheduledStep: null,
+      employeePct,
+      employerPct,
+      totalPct: Math.round((employeePct + employerPct) * 100) / 100,
+      employeeAmount,
+      employerAmount,
+      totalAmount: Math.round((employeeAmount + employerAmount) * 100) / 100,
+    };
+  }
+
+  const refDate = payrollDate.slice(0, 10);
+  let matchedStep: GosiGradualStepRule | null = null;
+  for (const step of activeSteps) {
+    if (refDate >= step.effectiveFrom && (!step.effectiveTo || refDate <= step.effectiveTo)) {
+      matchedStep = step;
+      break;
+    }
+  }
+  if (!matchedStep) {
+    matchedStep =
+      refDate < activeSteps[0].effectiveFrom
+        ? activeSteps[0]
+        : activeSteps[activeSteps.length - 1];
+  }
+
+  const nextScheduledStep =
+    activeSteps.find((s) => s.effectiveFrom > (matchedStep?.effectiveFrom || refDate)) ?? null;
+
+  const { employeePct, employerPct, totalPct } = getGosiStepTotals(matchedStep);
+  const employeeAmount = Math.round(((contributoryWage * employeePct) / 100) * 100) / 100;
+  const employerAmount = Math.round(((contributoryWage * employerPct) / 100) * 100) / 100;
+
+  return {
+    cohort,
+    cohortLabelAr,
+    contributoryWage,
+    matchedStep,
+    nextScheduledStep,
+    employeePct,
+    employerPct,
+    totalPct,
+    employeeAmount,
+    employerAmount,
+    totalAmount: Math.round((employeeAmount + employerAmount) * 100) / 100,
+  };
+}
+
 export interface BasicDataSetupState {
   general: GeneralProgramBasicData;
   generalProgram: GeneralProgramSettings;
@@ -2162,6 +2453,7 @@ export interface BasicDataSetupState {
   accountLinking: AccountLinkingConfig;
   earningsRegulations: EarningRegulationItem[];
   deductionsRegulations: DeductionRegulationItem[];
+  gosiSchedule: GosiGradualScheduleConfig;
   bankCommissions: BankCommissionRule[];
   loanPolicies: LoanPolicyRule[];
   loanTypes: LoanTypeDefinition[];
@@ -3092,6 +3384,7 @@ export function createDefaultBasicDataSetupState(
     accountLinking: createDefaultAccountLinkingConfig(),
     earningsRegulations: DEFAULT_EARNINGS_REGULATION_PRESETS.map((item) => ({ ...item })),
     deductionsRegulations: DEFAULT_DEDUCTIONS_REGULATION_PRESETS.map((item) => ({ ...item })),
+    gosiSchedule: createDefaultGosiGradualScheduleConfig(),
     bankCommissions: DEFAULT_BANK_COMMISSION_PRESETS.map((item) => ({ ...item })),
     loanPolicies: DEFAULT_LOAN_POLICY_PRESETS.map((item) => ({ ...item })),
     loanTypes: DEFAULT_LOAN_TYPE_PRESETS.map((item) => ({ ...item })),
@@ -3395,6 +3688,16 @@ export function loadBasicDataSetupState(
       deductionsRegulations: Array.isArray(parsed.deductionsRegulations)
         ? parsed.deductionsRegulations
         : defaults.deductionsRegulations,
+      gosiSchedule: parsed.gosiSchedule
+        ? {
+            ...defaults.gosiSchedule,
+            ...parsed.gosiSchedule,
+            steps:
+              Array.isArray(parsed.gosiSchedule.steps) && parsed.gosiSchedule.steps.length > 0
+                ? parsed.gosiSchedule.steps
+                : defaults.gosiSchedule.steps,
+          }
+        : defaults.gosiSchedule,
       bankCommissions: Array.isArray(parsed.bankCommissions)
         ? parsed.bankCommissions
         : defaults.bankCommissions,

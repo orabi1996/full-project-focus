@@ -494,25 +494,6 @@ export const SetupDashboard: React.FC = () => {
                     .filter((tabId) => tabId !== "shifts" && tabId !== "attendance_policy")
                     .map((tabId) => renderSubTabTrigger(tabId))}
                 </TabsList>
-                {activeHub.id === "time_hub" && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    data-testid="time-hub-jump-work-schedules"
-                    onClick={() =>
-                      navigate({
-                        to: "/regulations-setup" as never,
-                        search: { screen: "work_groups_setup" } as never,
-                      })
-                    }
-                    className="rounded-xl text-xs font-bold h-8 px-3 gap-1.5 border-primary/30 text-primary bg-primary/5 hover:bg-primary/10 shrink-0 cursor-pointer"
-                  >
-                    <Clock className="h-3.5 w-3.5" />
-                    لائحة جداول الدوام (في تهيئة اللوائح)
-                    <ArrowLeft className="h-3 w-3" />
-                  </Button>
-                )}
               </div>
 
               <div className="flex items-center justify-between md:justify-end gap-2 shrink-0">
@@ -766,20 +747,6 @@ export const SetupDashboard: React.FC = () => {
                                 </button>
                               );
                             })}
-                          {hub.id === "time_hub" && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                navigate({
-                                  to: "/regulations-setup" as never,
-                                  search: { screen: "work_groups_setup" } as never,
-                                })
-                              }
-                              className="rounded-lg bg-primary/10 hover:bg-primary/20 text-primary px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer"
-                            >
-                              لائحة جداول الدوام (تهيئة اللوائح) ↗
-                            </button>
-                          )}
                         </div>
                       </div>
 

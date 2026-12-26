@@ -535,7 +535,7 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     expect(regulationsCenterSource).toContain("<WorkGroupsSetupPanel />");
     expect(setupDashboardSource).not.toContain("<ShiftDefinitionsSetupPanel");
     expect(setupDashboardSource).not.toContain("<AttendancePolicySetupPanel");
-    expect(setupDashboardSource).toContain('data-testid="time-hub-jump-work-schedules"');
+    expect(setupDashboardSource).not.toContain('data-testid="time-hub-jump-work-schedules"');
     expect(regulationsCenterSource).toContain("<LoanPoliciesSetupPanel");
     expect(regulationsCenterSource).toContain("<WorkflowChainsSetupPanel />");
   });

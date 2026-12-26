@@ -314,11 +314,16 @@ export const OnboardingView: React.FC = () => {
         <div className="flex items-center gap-2.5 flex-wrap">
           {canManageOnboarding && (
             <button
-              onClick={() => navigate({ to: "/setup?tab=onboarding_setup" as any })}
+              onClick={() =>
+                navigate({
+                  to: "/regulations-setup" as any,
+                  search: { screen: "onboarding_probation_setup" } as any,
+                })
+              }
               className="px-3.5 py-2.5 text-xs font-bold rounded-xl border border-input bg-card hover:bg-muted text-foreground flex items-center gap-2 transition-colors"
             >
               <Settings className="h-4 w-4 text-primary" />
-              تهيئة قوالب المباشرة وسياسات التجربة
+              لائحة التهيئة وفترة التجربة
             </button>
           )}
 
@@ -918,16 +923,21 @@ export const OnboardingView: React.FC = () => {
             <div>
               <h3 className="text-sm font-bold text-foreground">نماذج التهيئة المعتمدة للمنشأة</h3>
               <p className="text-xs text-muted-foreground mt-0.5">
-                لإدارة قوالب التهيئة ومكتبة المهام المعيارية وسياسات فترة التجربة، انتقل إلى مركز التهيئة والحوكمة.
+                لإدارة قوالب التهيئة ومكتبة المهام المعيارية وسياسات فترة التجربة، انتقل إلى «لائحة التهيئة وفترة التجربة» داخل قسم تهيئة اللوائح.
               </p>
             </div>
             {canManageOnboarding && (
               <button
-                onClick={() => navigate({ to: "/setup?tab=onboarding_setup" as any })}
+                onClick={() =>
+                  navigate({
+                    to: "/regulations-setup" as any,
+                    search: { screen: "onboarding_probation_setup" } as any,
+                  })
+                }
                 className="px-3.5 py-2 text-xs font-bold rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 flex items-center gap-1.5 shrink-0"
               >
                 <Settings className="h-3.5 w-3.5" />
-                فتح شاشة تهيئة القوالب وسياسات التجربة
+                فتح لائحة التهيئة وفترة التجربة
               </button>
             )}
           </div>

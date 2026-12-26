@@ -89,8 +89,8 @@ export const OnboardingProbationSetupPanel: React.FC = () => {
               <UserPlus className="h-5 w-5 text-primary" />
               تهيئة قوالب المباشرة ومكتبة المهام وسياسات التجربة لشركة «{company?.legalNameAr || "الأندلس"}»
             </h2>
-            <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/20 text-[10px] font-bold">
-              شاشة التهيئة والحوكمة
+            <Badge className="bg-primary/10 text-primary border-primary/20 text-[10px] font-bold">
+              لائحة التهيئة وفترة التجربة
             </Badge>
           </div>
           <p className="text-xs text-muted-foreground mt-1">

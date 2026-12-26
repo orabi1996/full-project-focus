@@ -43,7 +43,6 @@ import { PayrollStatutorySetupPanel } from "./PayrollStatutorySetupPanel";
 import { WorkflowChainsSetupPanel } from "./WorkflowChainsSetupPanel";
 import { CompensationSetupPanel } from "./CompensationSetupPanel";
 import { ExpensesPolicySetupPanel } from "./ExpensesPolicySetupPanel";
-import { OnboardingProbationSetupPanel } from "./OnboardingProbationSetupPanel";
 import { AssetsDocumentsSetupPanel } from "./AssetsDocumentsSetupPanel";
 import { PerformanceTalentSetupPanel } from "./PerformanceTalentSetupPanel";
 import { LearningErSetupPanel } from "./LearningErSetupPanel";
@@ -219,7 +218,8 @@ export const SetupDashboard: React.FC = () => {
           sec.id !== "overview" &&
           sec.id !== "shifts" &&
           sec.id !== "attendance_policy" &&
-          sec.id !== "leaves",
+          sec.id !== "leaves" &&
+          sec.id !== "onboarding_setup",
       );
   }, [searchQuery]);
 
@@ -497,7 +497,13 @@ export const SetupDashboard: React.FC = () => {
                   className="inline-flex h-auto bg-muted/60 p-1 rounded-xl gap-1 border border-border/50"
                 >
                   {activeHub.tabs
-                    .filter((tabId) => tabId !== "shifts" && tabId !== "attendance_policy")
+                    .filter(
+                      (tabId) =>
+                        tabId !== "shifts" &&
+                        tabId !== "attendance_policy" &&
+                        tabId !== "leaves" &&
+                        tabId !== "onboarding_setup",
+                    )
                     .map((tabId) => renderSubTabTrigger(tabId))}
                 </TabsList>
               </div>
@@ -699,7 +705,6 @@ export const SetupDashboard: React.FC = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                 {functionalHubs.map((hub) => {
                   const HubIcon = HUB_ICONS[hub.id];
-                  const summary = getHubStatusSummary(hub.id, readiness.statusMap);
 
                   return (
                     <div
@@ -739,7 +744,13 @@ export const SetupDashboard: React.FC = () => {
                         {/* Compact Sub-Module Quick Links */}
                         <div className="flex flex-wrap gap-1.5">
                           {hub.tabs
-                            .filter((tabId) => tabId !== "shifts" && tabId !== "attendance_policy")
+                            .filter(
+                              (tabId) =>
+                                tabId !== "shifts" &&
+                                tabId !== "attendance_policy" &&
+                                tabId !== "leaves" &&
+                                tabId !== "onboarding_setup",
+                            )
                             .map((tabId) => {
                               const sec = getSettingsSection(tabId);
                               return (
@@ -758,7 +769,16 @@ export const SetupDashboard: React.FC = () => {
 
                       <div className="pt-3 border-t border-border/50 flex items-center justify-between">
                         <span className="text-[11px] text-muted-foreground font-semibold">
-                          {summary.totalTabs} أقسام داخلية
+                          {
+                            hub.tabs.filter(
+                              (tabId) =>
+                                tabId !== "shifts" &&
+                                tabId !== "attendance_policy" &&
+                                tabId !== "leaves" &&
+                                tabId !== "onboarding_setup",
+                            ).length
+                          }{" "}
+                          أقسام داخلية
                         </span>
                         <Button
                           type="button"
@@ -935,7 +955,36 @@ export const SetupDashboard: React.FC = () => {
           </TabsContent>
 
           <TabsContent value="onboarding_setup" className="mt-0">
-            <OnboardingProbationSetupPanel />
+            <div
+              data-testid="onboarding-moved-to-regulations-card"
+              className="rounded-3xl border border-primary/25 bg-card p-8 text-center space-y-4 shadow-2xs"
+            >
+              <div className="mx-auto h-12 w-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
+                <UserCheck className="h-6 w-6" />
+              </div>
+              <div className="space-y-1 max-w-lg mx-auto">
+                <h3 className="text-base font-black text-foreground">
+                  تم نقل إعدادات «التهيئة وفترة التجربة» إلى «تهيئة اللوائح»
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  تُدار قوالب المباشرة، مكتبة المهام القياسية، ولوائح فترة التجربة (90 / 180 يوماً) الآن حصرياً داخل «لائحة التهيئة وفترة التجربة» في قسم تهيئة اللوائح المستقل دون أي تكرار.
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() =>
+                  navigate({
+                    to: "/regulations-setup" as never,
+                    search: { screen: "onboarding_probation_setup" } as never,
+                  })
+                }
+                className="rounded-full text-xs font-bold h-10 px-6 gap-2 cursor-pointer"
+              >
+                فتح لائحة التهيئة وفترة التجربة في تهيئة اللوائح
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+            </div>
           </TabsContent>
 
           <TabsContent value="assets_docs_setup" className="mt-0">

@@ -34,6 +34,7 @@ export type RegulationScreenId =
   | "leaves_setup"
   | "work_groups_setup"
   | "loans_setup"
+  | "onboarding_probation_setup"
   | "approval_chains_setup";
 
 export interface RegulationScreenMeta {
@@ -51,7 +52,7 @@ export const REGULATIONS_SETUP_SCREENS: readonly RegulationScreenMeta[] = [
   {
     id: "deductions_regulation",
     titleAr: "لائحة الاستقطاعات",
-    subtitleAr: "تعريف قواعد الخصم والاستقطاعات وأولويتها وسقف المادة 93 والربط المحاسبي",
+    subtitleAr: "تعريف قواعد الخصم والاستقطاعات وسلسلة تدرّج التأمينات GOSI وسقف المادة 93 والربط المحاسبي",
   },
   {
     id: "bank_commissions_setup",
@@ -71,7 +72,12 @@ export const REGULATIONS_SETUP_SCREENS: readonly RegulationScreenMeta[] = [
   {
     id: "loans_setup",
     titleAr: "تهيئة السلف",
-    subtitleAr: "أنواع السلف وسقوفها وعدد الأقساط ونسبة الاستقطاع الشهري وشروط الأهلية",
+    subtitleAr: "أنواع السلف وسقوفها وعدد الأقساط وسلاسل الاعتماد ومخصصات الفروع السنوية",
+  },
+  {
+    id: "onboarding_probation_setup",
+    titleAr: "لائحة التهيئة وفترة التجربة",
+    subtitleAr: "قوالب مباشرة الموظفين الجدد، مكتبة المهام القياسية، ولوائح فترة التجربة (90 / 180 يوماً) والتثبيت",
   },
   {
     id: "approval_chains_setup",

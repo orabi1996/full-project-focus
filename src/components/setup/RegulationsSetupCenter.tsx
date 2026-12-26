@@ -8,11 +8,13 @@ import {
   Scale,
   TrendingDown,
   TrendingUp,
+  UserCheck,
 } from "lucide-react";
 import { useApp } from "../../lib/context/AppContext";
 import { canManageModule } from "../../lib/auth/permissions";
 import { Badge } from "../ui/badge";
 import { LeavePoliciesSetupPanel } from "./LeavePoliciesSetupPanel";
+import { OnboardingProbationSetupPanel } from "./OnboardingProbationSetupPanel";
 import { WorkflowChainsSetupPanel } from "./WorkflowChainsSetupPanel";
 import {
   BankCommissionsSetupPanel,
@@ -35,6 +37,7 @@ const REGULATION_ICONS: Record<RegulationScreenId, React.ComponentType<{ classNa
   leaves_setup: CalendarCheck,
   work_groups_setup: Clock,
   loans_setup: Banknote,
+  onboarding_probation_setup: UserCheck,
   approval_chains_setup: Layers,
 };
 
@@ -67,6 +70,7 @@ export const RegulationsSetupCenter: React.FC<RegulationsSetupCenterProps> = ({
       leaves_setup: `${leaveTypes.length}`,
       work_groups_setup: `${shifts.length}`,
       loans_setup: `${state.loanPolicies.length}`,
+      onboarding_probation_setup: "التجربة",
       approval_chains_setup: "سلاسل",
     }),
     [
@@ -100,7 +104,7 @@ export const RegulationsSetupCenter: React.FC<RegulationsSetupCenterProps> = ({
                 variant="outline"
                 className="rounded-full text-[11px] font-bold bg-primary/10 text-primary border-primary/20"
               >
-                7 لوائح تشغيلية
+                8 لوائح تشغيلية
               </Badge>
               {company?.legalNameAr && (
                 <Badge
@@ -234,6 +238,8 @@ export const RegulationsSetupCenter: React.FC<RegulationsSetupCenterProps> = ({
               canManage={canManage}
             />
           )}
+
+          {activeScreen === "onboarding_probation_setup" && <OnboardingProbationSetupPanel />}
 
           {activeScreen === "approval_chains_setup" && <WorkflowChainsSetupPanel />}
         </main>

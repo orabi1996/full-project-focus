@@ -214,7 +214,13 @@ export const SetupDashboard: React.FC = () => {
     if (!searchQuery.trim()) return [];
     return filterSettingsCatalog(searchQuery, "all")
       .flatMap((group) => group.sections)
-      .filter((sec) => sec.id !== "overview");
+      .filter(
+        (sec) =>
+          sec.id !== "overview" &&
+          sec.id !== "shifts" &&
+          sec.id !== "attendance_policy" &&
+          sec.id !== "leaves",
+      );
   }, [searchQuery]);
 
   const functionalHubs = useMemo(
@@ -222,6 +228,7 @@ export const SetupDashboard: React.FC = () => {
       SETUP_HUBS.filter(
         (hub) =>
           hub.id !== "launch_hub" &&
+          hub.id !== "time_hub" &&
           (hubTierFilter === "all" || hub.tier === hubTierFilter),
       ),
     [hubTierFilter],
@@ -429,7 +436,7 @@ export const SetupDashboard: React.FC = () => {
           className="rounded-2xl border border-border/80 bg-card p-1.5 shadow-2xs overflow-x-auto"
         >
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5 min-w-[540px] lg:min-w-0">
-            {SETUP_HUBS.map((hub) => {
+            {SETUP_HUBS.filter((hub) => hub.id !== "time_hub").map((hub) => {
               const Icon = HUB_ICONS[hub.id];
               const isActive = activeHub.id === hub.id;
               const summary = getHubStatusSummary(hub.id, readiness.statusMap);
@@ -585,9 +592,9 @@ export const SetupDashboard: React.FC = () => {
                 />
               </div>
 
-              {/* 4 Equal-Height Launch Cards Side-by-Side */}
+              {/* Equal-Height Launch Cards Side-by-Side (excluding Leaves & Shifts moved to Regulations Setup) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                {MANDATORY_LAUNCH_STEPS.map((tabId, index) => {
+                {MANDATORY_LAUNCH_STEPS.filter((t) => t !== "leaves" && t !== "shifts").map((tabId, index) => {
                   const sec = getSettingsSection(tabId);
                   const SecIcon = SECTION_ICONS[tabId];
                   const statusInfo = readiness.statusMap[tabId];

@@ -39,11 +39,43 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   mobileOpen = false,
   onMobileClose,
 }) => {
-  const { language, direction, t, requests, attendanceRecords, currentRole } = useApp();
+  const { language, direction, t, employees, requests, attendanceRecords, currentRole } = useApp();
   const activePath = currentPath || (currentTab ? MODULE_ROUTE_MAP[currentTab] : "/dashboard");
 
-  const pendingRequestsCount = requests.filter((r) => r.status === "pending_approval").length;
-  const lateAttendanceCount = attendanceRecords.filter((a) => a.status === "late").length;
+  const activeEmployeeIds = React.useMemo(
+    () => new Set(employees.map((e) => e.id)),
+    [employees],
+  );
+  const todayLocalIso = React.useMemo(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  }, []);
+
+  // Only count real actionable pending requests belonging to active existing employees
+  const pendingRequestsCount = React.useMemo(
+    () =>
+      requests.filter((r) => {
+        const ownerId = r.employeeId || r.requesterId;
+        return (
+          r.status === "pending_approval" &&
+          String(r.type) !== "attendance_fix" &&
+          Boolean(ownerId && activeEmployeeIds.has(ownerId))
+        );
+      }).length,
+    [requests, activeEmployeeIds],
+  );
+
+  // Only count today's late attendance records belonging to active existing employees
+  const lateAttendanceCount = React.useMemo(
+    () =>
+      attendanceRecords.filter(
+        (a) =>
+          a.status === "late" &&
+          a.workDate === todayLocalIso &&
+          activeEmployeeIds.has(a.employeeId),
+      ).length,
+    [attendanceRecords, todayLocalIso, activeEmployeeIds],
+  );
 
   const navGroups: { groupTitle: string; items: NavItemConfig[] }[] = [
     {

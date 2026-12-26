@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  ANDALUS_40_REAL_BRANCHES,
   ANDALUS_REALISTIC_SEED_BATCH_ID,
   ANDALUS_SCHOOL_TARGET_PROFILE,
+  buildAndalusCleanResetSql,
   generateRealisticAndalusEmployees,
   toExcelImportRow,
   toSupabaseEmployeeInsertRow,
+  toSupabaseWorkLocationRow,
 } from "../lib/business/andalus-realistic-seed";
 import { validateImportRows } from "../lib/business/employee-import-rules";
 
@@ -18,7 +21,31 @@ function verifyMod97Iban(iban: string): boolean {
   return rem === 1;
 }
 
-describe("Al-Andalus Schools (مدارس الأندلس) 500 Realistic Employees Generator", () => {
+describe("Al-Andalus Schools (مدارس الأندلس) 40 Real Branches & 500 Realistic Employees Generator", () => {
+  it("defines 40 unique real Saudi Al-Andalus branches with valid GPS coordinates and reset SQL", () => {
+    expect(ANDALUS_40_REAL_BRANCHES).toHaveLength(40);
+    const codes = new Set(ANDALUS_40_REAL_BRANCHES.map((b) => b.code));
+    const names = new Set(ANDALUS_40_REAL_BRANCHES.map((b) => b.nameAr));
+    expect(codes.size).toBe(40);
+    expect(names.size).toBe(40);
+
+    for (const branch of ANDALUS_40_REAL_BRANCHES) {
+      expect(branch.latitude).toBeGreaterThan(16);
+      expect(branch.latitude).toBeLessThan(33);
+      expect(branch.longitude).toBeGreaterThan(34);
+      expect(branch.longitude).toBeLessThan(56);
+      const row = toSupabaseWorkLocationRow(branch, "a0000000-0000-0000-0000-000000000001");
+      expect(row.status).toBe("active");
+      expect(row.code).toBe(branch.code);
+    }
+
+    const sql = buildAndalusCleanResetSql("a0000000-0000-0000-0000-000000000001");
+    expect(sql).toContain("مدارس الأندلس");
+    expect(sql).toContain("DELETE FROM public.employees;");
+    expect(sql).toContain("DELETE FROM public.requests;");
+    expect(sql).toContain("DELETE FROM public.attendance_records;");
+  });
+
   it("generates 500 unique realistic employees with valid Saudi IDs, Mod-97 IBANs, and 0 Excel validation errors", () => {
     expect(ANDALUS_SCHOOL_TARGET_PROFILE.legalNameAr).toBe("مدارس الأندلس");
 

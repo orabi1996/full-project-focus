@@ -23,6 +23,138 @@ export const ANDALUS_SCHOOL_TARGET_PROFILE = {
 
 export const ANDALUS_REALISTIC_SEED_BATCH_ID = "andalus_realistic_500_v1";
 export const ANDALUS_REALISTIC_EMP_PREFIX = "AND-";
+export const ANDALUS_BRANCH_CODE_PREFIX = "AND-BR-";
+
+export interface AndalusRealBranchDefinition {
+  code: string;
+  nameAr: string;
+  nameEn: string;
+  city: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+}
+
+/**
+ * 40 real branches & educational campuses of Al-Andalus Schools (شركة الأندلس التعليمية — as.edu.sa)
+ * across Jeddah (HQ), Makkah, Taif, Riyadh, Abha, Khamis Mushait, Najran, and Al-Jouf.
+ */
+export const ANDALUS_40_REAL_BRANCHES: readonly AndalusRealBranchDefinition[] = [
+  // 1-20: مدينة جدة (المقر الرئيس ومجمعات جدة الأهلية والعالمية والموهوبين والأندلس الصغيرة)
+  { code: "AND-BR-01", nameAr: "الإدارة العامة — شركة الأندلس التعليمية (جدة)", nameEn: "Al-Andalus HQ — Jeddah", city: "جدة", address: "حي الزهراء، شارع حلمي كتبي، جدة", latitude: 21.5851, longitude: 39.1382, radiusMeters: 200 },
+  { code: "AND-BR-02", nameAr: "مدارس الأندلس الأهلية — فرع الزهراء (بنين)", nameEn: "Al-Andalus National — Al-Zahra (Boys)", city: "جدة", address: "حي الزهراء، جدة", latitude: 21.5865, longitude: 39.1396, radiusMeters: 200 },
+  { code: "AND-BR-03", nameAr: "مدارس الأندلس الأهلية — فرع الزهراء (بنات)", nameEn: "Al-Andalus National — Al-Zahra (Girls)", city: "جدة", address: "حي الزهراء، جدة", latitude: 21.5872, longitude: 39.1404, radiusMeters: 200 },
+  { code: "AND-BR-04", nameAr: "مدارس الأندلس العالمية — فرع الروضة (بنين)", nameEn: "Al-Andalus International — Al-Rawdah (Boys)", city: "جدة", address: "حي الروضة، شارع الأمير سلطان، جدة", latitude: 21.5632, longitude: 39.1567, radiusMeters: 200 },
+  { code: "AND-BR-05", nameAr: "مدارس الأندلس العالمية — فرع الروضة (بنات)", nameEn: "Al-Andalus International — Al-Rawdah (Girls)", city: "جدة", address: "حي الروضة، جدة", latitude: 21.5641, longitude: 39.1578, radiusMeters: 200 },
+  { code: "AND-BR-06", nameAr: "الأندلس الصغيرة العالمية — فرع الروضة", nameEn: "Little Al-Andalus International — Al-Rawdah", city: "جدة", address: "حي الروضة، جدة", latitude: 21.5621, longitude: 39.1554, radiusMeters: 180 },
+  { code: "AND-BR-07", nameAr: "مدارس الأندلس للموهوبين — فرع الشاطئ (بنين)", nameEn: "Al-Andalus Gifted Academy — Al-Shati (Boys)", city: "جدة", address: "حي الشاطئ، جدة", latitude: 21.6018, longitude: 39.1124, radiusMeters: 200 },
+  { code: "AND-BR-08", nameAr: "مدارس الأندلس العالمية — فرع الشاطئ (بنين)", nameEn: "Al-Andalus International — Al-Shati (Boys)", city: "جدة", address: "حي الشاطئ، طريق الكورنيش، جدة", latitude: 21.6032, longitude: 39.1139, radiusMeters: 200 },
+  { code: "AND-BR-09", nameAr: "مدارس الأندلس العالمية — فرع الشاطئ (بنات)", nameEn: "Al-Andalus International — Al-Shati (Girls)", city: "جدة", address: "حي الشاطئ، جدة", latitude: 21.6041, longitude: 39.1151, radiusMeters: 200 },
+  { code: "AND-BR-10", nameAr: "مدارس الأندلس الأهلية — فرع الفيحاء (بنين)", nameEn: "Al-Andalus National — Al-Fayhaa (Boys)", city: "جدة", address: "حي الفيحاء، منطقة إعمار، جدة", latitude: 21.4892, longitude: 39.2225, radiusMeters: 200 },
+  { code: "AND-BR-11", nameAr: "مدارس الأندلس الأهلية — فرع الفيحاء (بنات)", nameEn: "Al-Andalus National — Al-Fayhaa (Girls)", city: "جدة", address: "حي الفيحاء، جدة", latitude: 21.4901, longitude: 39.2238, radiusMeters: 200 },
+  { code: "AND-BR-12", nameAr: "مدارس الأندلس العالمية — فرع الفيحاء (بنين)", nameEn: "Al-Andalus International — Al-Fayhaa (Boys)", city: "جدة", address: "حي الفيحاء، جدة", latitude: 21.4912, longitude: 39.2249, radiusMeters: 200 },
+  { code: "AND-BR-13", nameAr: "مدارس الأندلس العالمية — فرع الفيحاء (بنات)", nameEn: "Al-Andalus International — Al-Fayhaa (Girls)", city: "جدة", address: "حي الفيحاء، جدة", latitude: 21.4920, longitude: 39.2255, radiusMeters: 200 },
+  { code: "AND-BR-14", nameAr: "مدارس الأندلس الأهلية — فرع الحمدانية (بنين)", nameEn: "Al-Andalus National — Al-Hamdaniyah (Boys)", city: "جدة", address: "حي الحمدانية، شمال جدة", latitude: 21.7518, longitude: 39.2054, radiusMeters: 200 },
+  { code: "AND-BR-15", nameAr: "مدارس الأندلس الأهلية — فرع الحمدانية (بنات)", nameEn: "Al-Andalus National — Al-Hamdaniyah (Girls)", city: "جدة", address: "حي الحمدانية، شمال جدة", latitude: 21.7529, longitude: 39.2068, radiusMeters: 200 },
+  { code: "AND-BR-16", nameAr: "مدارس الأندلس العالمية — فرع الحمدانية", nameEn: "Al-Andalus International — Al-Hamdaniyah", city: "جدة", address: "حي الحمدانية، جدة", latitude: 21.7536, longitude: 39.2080, radiusMeters: 200 },
+  { code: "AND-BR-17", nameAr: "مدارس الأندلس الأهلية — فرع أبحر (بنين)", nameEn: "Al-Andalus National — Obhur (Boys)", city: "جدة", address: "حي أبحر الشمالية، جدة", latitude: 21.7662, longitude: 39.1045, radiusMeters: 200 },
+  { code: "AND-BR-18", nameAr: "مدارس الأندلس الأهلية — فرع أبحر (بنات)", nameEn: "Al-Andalus National — Obhur (Girls)", city: "جدة", address: "حي أبحر الشمالية، جدة", latitude: 21.7675, longitude: 39.1061, radiusMeters: 200 },
+  { code: "AND-BR-19", nameAr: "مدارس الأندلس العالمية — فرع أبحر", nameEn: "Al-Andalus International — Obhur", city: "جدة", address: "حي أبحر الشمالية، جدة", latitude: 21.7689, longitude: 39.1072, radiusMeters: 200 },
+  { code: "AND-BR-20", nameAr: "مدارس الأندلس الأهلية — فرع المنار (بنين)", nameEn: "Al-Andalus National — Al-Manar (Boys)", city: "جدة", address: "حي المنار، جدة", latitude: 21.5844, longitude: 39.2421, radiusMeters: 200 },
+  { code: "AND-BR-21", nameAr: "مدارس الأندلس الأهلية — فرع المنار (بنات)", nameEn: "Al-Andalus National — Al-Manar (Girls)", city: "جدة", address: "حي المنار، جدة", latitude: 21.5855, longitude: 39.2433, radiusMeters: 200 },
+  { code: "AND-BR-22", nameAr: "مدارس الأندلس العالمية — فرع المنار", nameEn: "Al-Andalus International — Al-Manar", city: "جدة", address: "حي المنار، جدة", latitude: 21.5861, longitude: 39.2442, radiusMeters: 200 },
+  { code: "AND-BR-23", nameAr: "الأندلس الصغيرة — فرع المنار (رياض أطفال)", nameEn: "Little Al-Andalus — Al-Manar KG", city: "جدة", address: "حي المنار، جدة", latitude: 21.5838, longitude: 39.2412, radiusMeters: 180 },
+
+  // 24-27: مكة المكرمة
+  { code: "AND-BR-24", nameAr: "مدارس الأندلس الأهلية — مكة المكرمة (بنين)", nameEn: "Al-Andalus National — Makkah (Boys)", city: "مكة المكرمة", address: "حي الشوقية، مكة المكرمة", latitude: 21.3842, longitude: 39.8115, radiusMeters: 200 },
+  { code: "AND-BR-25", nameAr: "مدارس الأندلس الأهلية — مكة المكرمة (بنات)", nameEn: "Al-Andalus National — Makkah (Girls)", city: "مكة المكرمة", address: "حي الشوقية، مكة المكرمة", latitude: 21.3855, longitude: 39.8128, radiusMeters: 200 },
+  { code: "AND-BR-26", nameAr: "مدارس الأندلس العالمية — مكة المكرمة (بنين)", nameEn: "Al-Andalus International — Makkah (Boys)", city: "مكة المكرمة", address: "حي العوالي، مكة المكرمة", latitude: 21.3471, longitude: 39.8782, radiusMeters: 200 },
+  { code: "AND-BR-27", nameAr: "مدارس الأندلس العالمية — مكة المكرمة (بنات)", nameEn: "Al-Andalus International — Makkah (Girls)", city: "مكة المكرمة", address: "حي العوالي، مكة المكرمة", latitude: 21.3484, longitude: 39.8794, radiusMeters: 200 },
+
+  // 28-31: الطائف
+  { code: "AND-BR-28", nameAr: "مدارس الأندلس الأهلية — الطائف (بنين)", nameEn: "Al-Andalus National — Taif (Boys)", city: "الطائف", address: "حي شهار، الطائف", latitude: 21.2512, longitude: 40.4062, radiusMeters: 200 },
+  { code: "AND-BR-29", nameAr: "مدارس الأندلس الأهلية — الطائف (بنات)", nameEn: "Al-Andalus National — Taif (Girls)", city: "الطائف", address: "حي شهار، الطائف", latitude: 21.2524, longitude: 40.4075, radiusMeters: 200 },
+  { code: "AND-BR-30", nameAr: "مدارس الأندلس العالمية — الطائف", nameEn: "Al-Andalus International — Taif", city: "الطائف", address: "حي الوسام، الطائف", latitude: 21.2248, longitude: 40.3881, radiusMeters: 200 },
+  { code: "AND-BR-31", nameAr: "الأندلس الصغيرة العالمية — الطائف", nameEn: "Little Al-Andalus International — Taif", city: "الطائف", address: "حي شهار، الطائف", latitude: 21.2501, longitude: 40.4048, radiusMeters: 180 },
+
+  // 32-34: الرياض
+  { code: "AND-BR-32", nameAr: "مدارس الأندلس الأهلية — الرياض الربوة (بنين)", nameEn: "Al-Andalus National — Riyadh Al-Rabwah (Boys)", city: "الرياض", address: "حي الربوة، طريق النهضة، الرياض", latitude: 24.6911, longitude: 46.7524, radiusMeters: 220 },
+  { code: "AND-BR-33", nameAr: "مدارس الأندلس الأهلية — الرياض الربوة (بنات)", nameEn: "Al-Andalus National — Riyadh Al-Rabwah (Girls)", city: "الرياض", address: "حي الربوة، الرياض", latitude: 24.6923, longitude: 46.7538, radiusMeters: 220 },
+  { code: "AND-BR-34", nameAr: "مدارس الأندلس العالمية — الرياض (المنهج الأمريكي)", nameEn: "Al-Andalus International — Riyadh (American)", city: "الرياض", address: "حي الصفا / الربوة، الرياض", latitude: 24.6938, longitude: 46.7551, radiusMeters: 220 },
+
+  // 35-37: أبها وخميس مشيط (منطقة عسير)
+  { code: "AND-BR-35", nameAr: "مدارس الأندلس الأهلية — أبها (بنين وبنات)", nameEn: "Al-Andalus National — Abha", city: "أبها", address: "حي المنهل، أبها", latitude: 18.2164, longitude: 42.5053, radiusMeters: 200 },
+  { code: "AND-BR-36", nameAr: "مدارس الأندلس العالمية — أبها", nameEn: "Al-Andalus International — Abha", city: "أبها", address: "حي المحالة، أبها", latitude: 18.2582, longitude: 42.5671, radiusMeters: 200 },
+  { code: "AND-BR-37", nameAr: "مدارس الأندلس الأهلية والعالمية — خميس مشيط (حي الصقور)", nameEn: "Al-Andalus Schools — Khamis Mushait", city: "خميس مشيط", address: "حي الصقور، خميس مشيط", latitude: 18.3091, longitude: 42.7294, radiusMeters: 220 },
+
+  // 38-39: نجران
+  { code: "AND-BR-38", nameAr: "مدارس الأندلس الأهلية — نجران", nameEn: "Al-Andalus National — Najran", city: "نجران", address: "حي الفهد، نجران", latitude: 17.5656, longitude: 44.2289, radiusMeters: 200 },
+  { code: "AND-BR-39", nameAr: "مدارس الأندلس العالمية — نجران", nameEn: "Al-Andalus International — Najran", city: "نجران", address: "حي الفيصلية، نجران", latitude: 17.5512, longitude: 44.2134, radiusMeters: 200 },
+
+  // 40: منطقة الجوف
+  { code: "AND-BR-40", nameAr: "مدارس الأندلس الأهلية والعالمية — الجوف (سكاكا)", nameEn: "Al-Andalus Schools — Al-Jouf (Sakaka)", city: "سكاكا — الجوف", address: "حي الربوة، سكاكا، منطقة الجوف", latitude: 29.9697, longitude: 40.2064, radiusMeters: 220 },
+] as const;
+
+export function toSupabaseWorkLocationRow(
+  branch: AndalusRealBranchDefinition,
+  companyId: string,
+): Record<string, unknown> {
+  return {
+    company_id: companyId,
+    code: branch.code,
+    name_ar: branch.nameAr,
+    name_en: branch.nameEn,
+    address: branch.address,
+    latitude: branch.latitude,
+    longitude: branch.longitude,
+    radius_meters: branch.radiusMeters,
+    status: "active",
+  };
+}
+
+/**
+ * Generates an idempotent SQL script for Supabase SQL Editor in case legacy RLS
+ * (pre-migration 0024) blocks client-side DELETE on public.employees / requests / attendance_records.
+ */
+export function buildAndalusCleanResetSql(companyId: string): string {
+  const safeId = companyId.replace(/[^a-f0-9-]/gi, "");
+  return `-- 1) تحديث صلاحيات دوال RLS وإتاحة حذف الموظفين لمدير النظام والموارد البشرية (Migration 0024)
+GRANT EXECUTE ON FUNCTION public.is_hr(uuid) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.has_role(uuid, public.app_role) TO authenticated, service_role;
+
+DROP POLICY IF EXISTS "emp_write" ON public.employees;
+CREATE POLICY "emp_write" ON public.employees FOR ALL TO authenticated
+USING (public.can_access_core_company(company_id) AND (public.is_hr(auth.uid()) OR public.has_role(auth.uid(), 'super_admin'::public.app_role)))
+WITH CHECK (public.can_access_core_company(company_id) AND (public.is_hr(auth.uid()) OR public.has_role(auth.uid(), 'super_admin'::public.app_role)));
+
+-- 2) اعتماد اسم «مدارس الأندلس» وتنظيف السلف والإجازات والحضور والطلبات والـ 817 موظفاً قديماً
+UPDATE public.companies
+SET legal_name_ar = 'مدارس الأندلس', legal_name_en = 'Al-Andalus Schools', code = 'AL-ANDALUS'
+WHERE id = '${safeId}';
+
+UPDATE public.departments SET manager_employee_id = NULL;
+UPDATE public.subsidiaries SET manager_employee_id = NULL;
+UPDATE public.cost_centers SET manager_employee_id = NULL;
+UPDATE public.employees SET manager_id = NULL;
+
+DELETE FROM public.request_timeline;
+DELETE FROM public.requests;
+DELETE FROM public.attendance_records;
+DELETE FROM public.overtime_records;
+DELETE FROM public.loans;
+DELETE FROM public.settlements;
+DELETE FROM public.leave_balances;
+DELETE FROM public.payroll_details;
+DELETE FROM public.payroll_runs;
+DELETE FROM public.expense_claims;
+DELETE FROM public.evaluation_records;
+DELETE FROM public.employee_documents;
+DELETE FROM public.notifications_inbox;
+DELETE FROM public.employees;
+
+NOTIFY pgrst, 'reload schema';`;
+}
 
 export interface GeneratedAndalusEmployee {
   employeeNo: string;

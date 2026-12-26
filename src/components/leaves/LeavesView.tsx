@@ -957,13 +957,18 @@ export const LeavesView: React.FC = () => {
           {canManage && (
             <>
               <Button
-                onClick={() => navigate({ to: "/setup?tab=leaves" as any })}
+                onClick={() =>
+                  navigate({
+                    to: "/regulations-setup" as never,
+                    search: { screen: "leaves_setup" } as never,
+                  })
+                }
                 size="sm"
                 variant="outline"
                 className="rounded-full font-bold text-xs gap-1.5 border-primary/40 bg-primary/5 text-primary hover:bg-primary/10 h-10 px-4 shadow-xs cursor-pointer"
               >
                 <Settings className="h-4 w-4" />
-                تهيئة سياسات ولوائح الإجازات
+                لائحة الإجازات (في تهيئة اللوائح)
               </Button>
               <Button
                 onClick={() => {
@@ -1600,20 +1605,25 @@ export const LeavesView: React.FC = () => {
             <div className="flex items-center gap-2.5">
               <Info className="h-5 w-5 text-primary shrink-0" />
               <div className="text-xs">
-                <span className="font-bold text-foreground">تهيئة وإدارة السياسات المركزية</span>
+                <span className="font-bold text-foreground">لائحة الإجازات الموحدة (تهيئة اللوائح)</span>
                 <p className="text-muted-foreground mt-0.5">
-                  تُدار سياسات الإجازات، الاستحقاقات السنوية، والترحيل المركزي من خلال شاشة تهيئة النظام الموحدة.
+                  تُدار كافة أنواع وسياسات الإجازات، الاستحقاقات السنوية، الترحيل المركزي، والضوابط النظامية من مكان واحد داخل «لائحة الإجازات» في تهيئة اللوائح.
                 </p>
               </div>
             </div>
             {canManage && (
               <Button
                 size="sm"
-                onClick={() => navigate({ to: "/setup?tab=leaves" as any })}
+                onClick={() =>
+                  navigate({
+                    to: "/regulations-setup" as never,
+                    search: { screen: "leaves_setup" } as never,
+                  })
+                }
                 className="rounded-full text-xs font-bold gap-1.5 shrink-0 bg-primary text-primary-foreground hover:bg-primary/90"
               >
                 <Settings className="h-3.5 w-3.5" />
-                الانتقال إلى تهيئة سياسات الإجازات
+                الانتقال إلى لائحة الإجازات
               </Button>
             )}
           </div>
@@ -1676,10 +1686,15 @@ export const LeavesView: React.FC = () => {
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => navigate({ to: "/setup" })}
+                    onClick={() =>
+                      navigate({
+                        to: "/regulations-setup" as never,
+                        search: { screen: "leaves_setup" } as never,
+                      })
+                    }
                     className="rounded-full text-xs font-bold gap-2 cursor-pointer border-amber-300 text-amber-700 bg-amber-500/10 hover:bg-amber-500/20"
                   >
-                    انتقل إلى شاشة تهيئة النظام
+                    الانتقال إلى لائحة الإجازات
                   </Button>
                 </div>
               </div>

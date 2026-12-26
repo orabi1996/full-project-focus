@@ -702,10 +702,10 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
           <div className="flex items-center gap-2">
             <h2 className="text-base md:text-lg font-black text-foreground flex items-center gap-2">
               <CalendarCheck className="h-5 w-5 text-primary" />
-              تهيئة سياسات ولوائح الإجازات — شركة «{company?.legalNameAr || "المنشأة"}»
+              لائحة الإجازات — شركة «{company?.legalNameAr || "المنشأة"}»
             </h2>
             <Badge variant="outline" className="text-[10px] font-bold border-primary/30 text-primary bg-primary/5 rounded-full px-2.5 py-0.5">
-              شاشة التهيئة والحوكمة
+              لائحة الإجازات الموحدة
             </Badge>
           </div>
           <p className="text-xs text-muted-foreground mt-1 max-w-3xl leading-relaxed">
@@ -1908,6 +1908,48 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Unified Statutory Reference — نظام العمل السعودي */}
+      <section
+        data-testid="leave-regulation-statutory-rules"
+        className="rounded-3xl border border-border/80 bg-card p-5 shadow-2xs space-y-3.5"
+      >
+        <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-2.5">
+          <h3 className="text-sm font-black text-foreground flex items-center gap-2">
+            <ShieldCheck className="h-4.5 w-4.5 text-emerald-600" />
+            الضوابط النظامية المرجعية في لائحة الإجازات (نظام العمل السعودي)
+          </h3>
+          <Badge variant="outline" className="rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-700 border-emerald-300">
+            مرجع موحّد
+          </Badge>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 text-xs">
+          <div className="rounded-2xl border border-border/60 bg-muted/20 p-3.5 space-y-1">
+            <span className="font-black text-foreground block">1. الإجازة السنوية (م 109)</span>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              21 يوماً مدفوعة الأجر وتزداد إلى 30 يوماً بعد إمضاء 5 سنوات خدمة متصلة لدى المنشأة.
+            </p>
+          </div>
+          <div className="rounded-2xl border border-border/60 bg-muted/20 p-3.5 space-y-1">
+            <span className="font-black text-foreground block">2. الإجازة المرضية (م 117)</span>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              أول 30 يوماً بأجر كامل، ثم 60 يوماً بثلاثة أرباع الأجر، ثم 30 يوماً بدون أجر خلال السنة.
+            </p>
+          </div>
+          <div className="rounded-2xl border border-border/60 bg-muted/20 p-3.5 space-y-1">
+            <span className="font-black text-foreground block">3. المناسبات الاجتماعية (م 113)</span>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              5 أيام بأجر كامل للزواج أو الوفاة (زوج/أصول/فروع)، و3 أيام لإجازة الأبوة عند المولود.
+            </p>
+          </div>
+          <div className="rounded-2xl border border-border/60 bg-muted/20 p-3.5 space-y-1">
+            <span className="font-black text-foreground block">4. الحج والوضع (م 114 و 151)</span>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              حج 10–15 يوماً مرة واحدة بعد سنتين خدمة، وإجازة وضع 12 أسبوعاً (84 يوماً) بأجر كامل.
+            </p>
+          </div>
+        </div>
+      </section>
     </div>
   );
 };

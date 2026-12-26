@@ -60,8 +60,8 @@ export const REGULATIONS_SETUP_SCREENS: readonly RegulationScreenMeta[] = [
   },
   {
     id: "leaves_setup",
-    titleAr: "تهيئة الإجازات",
-    subtitleAr: "أنواع الإجازات السنوية والمرضية والوضع والأمومة وقواعد الاستحقاق والترحيل",
+    titleAr: "لائحة الإجازات",
+    subtitleAr: "المرجع الموحّد لأنواع الإجازات والاستحقاق والترحيل السنوي والضوابط النظامية لنظام العمل",
   },
   {
     id: "work_groups_setup",

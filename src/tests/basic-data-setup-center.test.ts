@@ -91,7 +91,7 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
       "لائحة الاستحقاقات",
       "لائحة الاستقطاعات",
       "تهيئة العمولات البنكية",
-      "تهيئة الإجازات",
+      "لائحة الإجازات",
       "لائحة جداول الدوام",
       "تهيئة السلف",
       "تهيئة سلاسل الموافقات",
@@ -535,7 +535,14 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     expect(regulationsCenterSource).toContain("<WorkGroupsSetupPanel />");
     expect(setupDashboardSource).not.toContain("<ShiftDefinitionsSetupPanel");
     expect(setupDashboardSource).not.toContain("<AttendancePolicySetupPanel");
+    expect(setupDashboardSource).not.toContain("<LeavePoliciesSetupPanel");
+    expect(setupDashboardSource).toContain('data-testid="leaves-moved-to-regulations-card"');
     expect(setupDashboardSource).not.toContain('data-testid="time-hub-jump-work-schedules"');
+    const leavePanelSource = readFileSync(
+      resolve(process.cwd(), "src/components/setup/LeavePoliciesSetupPanel.tsx"),
+      "utf8",
+    );
+    expect(leavePanelSource).toContain('data-testid="leave-regulation-statutory-rules"');
     expect(regulationsCenterSource).toContain("<LoanPoliciesSetupPanel");
     expect(regulationsCenterSource).toContain("<WorkflowChainsSetupPanel />");
   });

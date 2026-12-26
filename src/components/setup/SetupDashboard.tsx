@@ -38,7 +38,6 @@ import { Badge } from "../ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { CompanyProfilePanel } from "../organization/CompanyProfilePanel";
 import { OrganizationView } from "../organization/OrganizationView";
-import { LeavePoliciesSetupPanel } from "./LeavePoliciesSetupPanel";
 import { UserCompanyAccessPanel } from "./UserCompanyAccessPanel";
 import { PayrollStatutorySetupPanel } from "./PayrollStatutorySetupPanel";
 import { WorkflowChainsSetupPanel } from "./WorkflowChainsSetupPanel";
@@ -879,23 +878,37 @@ export const SetupDashboard: React.FC = () => {
             </div>
           </TabsContent>
 
-          <TabsContent value="leaves" className="mt-0 space-y-3">
-            <div className="rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-              <div className="text-foreground">
-                <span className="font-black text-primary">موحّدة داخل «تهيئة اللوائح»: </span>
-                <span>تجد تهيئة الإجازات مباشرة ضمن شاشة «تهيئة اللوائح» المستقلة في القائمة الجانبية.</span>
+          <TabsContent value="leaves" className="mt-0">
+            <div
+              data-testid="leaves-moved-to-regulations-card"
+              className="rounded-3xl border border-primary/25 bg-card p-8 text-center space-y-4 shadow-2xs"
+            >
+              <div className="mx-auto h-12 w-12 rounded-2xl bg-emerald-500/10 text-emerald-700 flex items-center justify-center">
+                <CalendarCheck className="h-6 w-6" />
+              </div>
+              <div className="space-y-1 max-w-lg mx-auto">
+                <h3 className="text-base font-black text-foreground">
+                  تم دمج وتوحيد كافة إعدادات الإجازات في «لائحة الإجازات»
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  تُدار أنواع الإجازات، الاستحقاقات، الترحيل السنوي، والضوابط النظامية الآن حصرياً من مكان واحد داخل «لائحة الإجازات» في قسم تهيئة اللوائح دون أي تكرار.
+                </p>
               </div>
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
-                onClick={() => navigate({ to: "/regulations-setup" as never, search: { screen: "leaves_setup" } as never })}
-                className="rounded-full text-[11px] font-bold h-8 px-3.5 shrink-0 cursor-pointer"
+                onClick={() =>
+                  navigate({
+                    to: "/regulations-setup" as never,
+                    search: { screen: "leaves_setup" } as never,
+                  })
+                }
+                className="rounded-full text-xs font-bold h-10 px-6 gap-2 cursor-pointer"
               >
-                فتح في تهيئة اللوائح
+                فتح لائحة الإجازات في تهيئة اللوائح
+                <ArrowLeft className="h-4 w-4" />
               </Button>
             </div>
-            <LeavePoliciesSetupPanel />
           </TabsContent>
 
           <TabsContent value="payroll_statutory" className="mt-0">

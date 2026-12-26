@@ -31,6 +31,7 @@ const BulkModuleExcelPanel = lazy(() =>
 );
 import { Button } from "../ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "../ui/card";
+import { AndalusSchoolSetupCard } from "./AndalusSchoolSetupCard";
 import {
   importEmployeesFromExcel,
   type EmployeeImportMode,
@@ -238,6 +239,8 @@ export function EmployeeExcelImport() {
           العودة إلى دليل الموظفين
         </Link>
       </div>
+
+      <AndalusSchoolSetupCard />
 
       {/* 8-Module Compact Excel Hub Tab Switcher */}
       <div

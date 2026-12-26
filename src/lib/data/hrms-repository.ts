@@ -91,11 +91,12 @@ function mapEmployee(
   const lastNameEn =
     row.last_name_en && row.last_name_en !== "—" ? row.last_name_en : "";
 
+  const metaObj = (row.metadata as Record<string, unknown> | null) ?? {};
   const basicSalary = Number(row.basic_salary) || 0;
   const totalSalary = Number(row.total_salary) || basicSalary;
-  const housingAllowance = Number(row.housing_allowance) || 0;
-  const transportAllowance = Number(row.transport_allowance) || 0;
-  const otherAllowances = Number(row.other_allowances) || 0;
+  const housingAllowance = Number(row.housing_allowance ?? metaObj.housingAllowance) || 0;
+  const transportAllowance = Number(row.transport_allowance ?? metaObj.transportAllowance) || 0;
+  const otherAllowances = Number(row.other_allowances ?? metaObj.otherAllowances) || 0;
 
   const department = row.department_id ? departments.get(row.department_id) : undefined;
   const subsidiary = row.subsidiary_id ? subsidiaries.get(row.subsidiary_id) : undefined;
@@ -332,7 +333,7 @@ export async function fetchCoreSnapshot(): Promise<CoreSnapshot> {
     timelineResult,
   ] = await Promise.all([
     enterpriseSupabase.from("departments").select("*").order("name"),
-    enterpriseSupabase.from("employees").select("*").order("created_at", { ascending: false }),
+    enterpriseSupabase.from("employees").select("*").order("created_at", { ascending: false }).limit(2000),
     enterpriseSupabase.from("subsidiaries").select("id, name_ar"),
     enterpriseSupabase.from("work_locations").select("id, name_ar"),
     supabase.from("attendance_records").select("*").order("work_date", { ascending: false }),

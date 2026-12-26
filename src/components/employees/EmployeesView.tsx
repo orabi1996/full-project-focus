@@ -44,6 +44,7 @@ import { isSaudiNationality } from "../../lib/domains/employees/completion";
 import { transliterateArabicName } from "../../lib/utils/arabic-transliteration";
 import { IconSymbol } from "../ui/IconSymbol";
 import { OfficialDocumentModal, type DocType } from "../documents/OfficialDocumentModal";
+import { AndalusSchoolSetupCard } from "../data-update/AndalusSchoolSetupCard";
 import {
   Users,
   UserPlus,
@@ -1571,6 +1572,9 @@ export const EmployeesView: React.FC = () => {
 
   return (
     <div className="space-y-6 min-w-0">
+      {/* One-click Al-Andalus Schools rename & exact 500 clean employees reset banner (auto-hides once complete) */}
+      <AndalusSchoolSetupCard autoHideWhenComplete />
+
       {/* Executive Page Header */}
       <div className="classera-page-header">
         <div>

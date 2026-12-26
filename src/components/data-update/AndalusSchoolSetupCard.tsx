@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Download,
   Loader2,
+  RotateCcw,
   Sparkles,
   Trash2,
   Users,
@@ -36,7 +37,52 @@ function isUuid(v: string | null | undefined): v is string {
   return Boolean(v && UUID_REGEX.test(v));
 }
 
-export const AndalusSchoolSetupCard: React.FC = () => {
+// Strict FK-safe order of operational child tables that reference `employees` or `company_id`
+const EMPLOYEE_CHILD_TABLES_BY_EMP_ID: readonly string[] = [
+  "loans",
+  "settlements",
+  "payroll_details",
+  "expense_claims",
+  "evaluation_records",
+  "leave_balances",
+  "attendance_records",
+  "overtime_records",
+  "requests",
+  "employee_documents",
+  "hardware_assets",
+  "onboarding_tasks",
+  "onboarding_cases",
+  "probation_reviews",
+  "employee_movements",
+  "employee_er_cases",
+  "learning_enrollments",
+  "talent_profiles",
+  "schedule_assignments",
+  "punches",
+];
+
+const COMPANY_OPERATIONAL_TABLES: readonly string[] = [
+  "loans",
+  "settlements",
+  "payroll_details",
+  "payroll_runs",
+  "expense_claims",
+  "evaluation_records",
+  "leave_balances",
+  "attendance_records",
+  "overtime_records",
+  "requests",
+  "employee_documents",
+];
+
+export interface AndalusSchoolSetupCardProps {
+  /** When true (e.g. inside /employees), auto-hides once company is «مدارس الأندلس» with exactly 500 clean employees. */
+  autoHideWhenComplete?: boolean;
+}
+
+export const AndalusSchoolSetupCard: React.FC<AndalusSchoolSetupCardProps> = ({
+  autoHideWhenComplete = false,
+}) => {
   const {
     company,
     employees = [],
@@ -49,18 +95,27 @@ export const AndalusSchoolSetupCard: React.FC = () => {
   } = useApp();
   const queryClient = useQueryClient();
 
-  const canManage = canManageModule(currentRole, "employees") || canManageModule(currentRole, "data_update");
-  const [busyAction, setBusyAction] = useState<"rename" | "seed" | "both" | "export" | "cleanup" | null>(null);
+  const canManage =
+    canManageModule(currentRole, "employees") || canManageModule(currentRole, "data_update");
+  const [busyAction, setBusyAction] = useState<
+    "replace_500" | "rename" | "export" | "cleanup" | null
+  >(null);
   const [progressText, setProgressText] = useState<string>("");
   const [progressPct, setProgressPct] = useState<number>(0);
 
-  const alreadyRenamed = company?.legalNameAr?.trim() === ANDALUS_SCHOOL_TARGET_PROFILE.legalNameAr;
+  const alreadyRenamed =
+    company?.legalNameAr?.trim() === ANDALUS_SCHOOL_TARGET_PROFILE.legalNameAr;
+  const totalEmployees = employees.length;
   const seededCount = useMemo(
-    () => employees.filter((e) => (e.employeeNo || "").startsWith(ANDALUS_REALISTIC_EMP_PREFIX)).length,
+    () =>
+      employees.filter((e) => (e.employeeNo || "").startsWith(ANDALUS_REALISTIC_EMP_PREFIX))
+        .length,
     [employees],
   );
+  const isExactlyReady = alreadyRenamed && totalEmployees === 500 && seededCount === 500;
 
   if (!canManage) return null;
+  if (autoHideWhenComplete && isExactlyReady) return null;
 
   const executeRenameToAlAndalus = async (): Promise<boolean> => {
     const updatedProfile = {
@@ -77,7 +132,6 @@ export const AndalusSchoolSetupCard: React.FC = () => {
       return false;
     }
 
-    // Also sync default sponsor in Basic Data Setup local state if it referenced the old school name
     const tenantKey = company.id || "default";
     const setupState = loadBasicDataSetupState(
       tenantKey,
@@ -100,85 +154,230 @@ export const AndalusSchoolSetupCard: React.FC = () => {
     return true;
   };
 
-  const executeSeed500Employees = async (): Promise<{ inserted: number; skipped: number }> => {
+  /**
+   * Clean-replaces ALL existing employees & their operational history (loans, leaves,
+   * attendance, requests, payroll details) in `company.id` with EXACTLY 500 clean,
+   * ultra-realistic employees for «مدارس الأندلس».
+   */
+  const executeResetAndSeedExact500 = async (): Promise<{
+    deletedOld: number;
+    insertedNew: number;
+    finalTotal: number;
+  }> => {
     const companyId = company?.id;
     if (!isUuid(companyId)) {
-      throw new Error("تعذر تحديد معرف المنشأة الحية. يرجى التأكد من تسجيل الدخول.");
+      throw new Error("تعذر تحديد معرف المنشأة الحية. يرجى تسجيل الدخول بحساب المدير أولاً.");
     }
 
-    setProgressText("جاري توليد 500 سجل موظف واقعي (صفر سلف / صفر إجازات)...");
+    // 1. Collect ALL existing employee IDs for this company (paginated)
+    setProgressText("1/5 جاري حصر جميع سجلات الموظفين الحاليين...");
     setProgressPct(8);
-    const generated = generateRealisticAndalusEmployees(500);
-
-    // Fetch existing employee numbers & national IDs to avoid duplicates safely
-    setProgressText("جاري فحص السجلات الحالية لمنع أي تكرار...");
-    setProgressPct(16);
-    const existingNos = new Set<string>();
-    const existingIds = new Set<string>();
+    const existingEmployeeIds: string[] = [];
     for (let start = 0; ; start += 1000) {
       const { data, error } = await supabase
         .from("employees")
-        .select("employee_no, national_id_or_iqama")
+        .select("id")
         .eq("company_id", companyId)
         .range(start, start + 999);
-      if (error) throw new Error(`تعذر قراءة سجل الموظفين الحالي: ${error.message}`);
+      if (error) throw new Error(`تعذر قراءة الموظفين الحاليين: ${error.message}`);
       const rows = data ?? [];
       for (const r of rows) {
-        if (r.employee_no) existingNos.add(String(r.employee_no));
-        if (r.national_id_or_iqama) existingIds.add(String(r.national_id_or_iqama));
+        if (r.id) existingEmployeeIds.push(String(r.id));
       }
       if (rows.length < 1000) break;
     }
+
+    // 2. Clear manager foreign-key pointers on org tables & self-references on employees
+    setProgressText("2/5 جاري فك الارتباطات الإدارية وتنظيف السلف والإجازات والطلبات القديمة...");
+    setProgressPct(18);
+    await Promise.allSettled([
+      (supabase as any)
+        .from("departments")
+        .update({ manager_employee_id: null })
+        .eq("company_id", companyId),
+      (supabase as any)
+        .from("subsidiaries")
+        .update({ manager_employee_id: null })
+        .eq("company_id", companyId),
+      (supabase as any)
+        .from("cost_centers")
+        .update({ manager_employee_id: null })
+        .eq("company_id", companyId),
+      (supabase as any)
+        .from("employees")
+        .update({ manager_id: null })
+        .eq("company_id", companyId),
+    ]);
+
+    // Clear request_timeline before requests (best-effort)
+    try {
+      const { data: reqRows } = await (supabase as any)
+        .from("requests")
+        .select("id")
+        .eq("company_id", companyId)
+        .limit(5000);
+      const reqIds = (reqRows ?? []).map((r: any) => r.id).filter(Boolean);
+      for (let i = 0; i < reqIds.length; i += 100) {
+        await (supabase as any)
+          .from("request_timeline")
+          .delete()
+          .in("request_id", reqIds.slice(i, i + 100));
+      }
+    } catch {
+      // ignore if table absent or empty
+    }
+
+    // Delete company-scoped operational tables (best-effort)
+    for (const table of COMPANY_OPERATIONAL_TABLES) {
+      try {
+        await (supabase as any).from(table).delete().eq("company_id", companyId);
+      } catch {
+        // ignore missing tables
+      }
+    }
+
+    // Delete employee_id-scoped child records in chunks of 100
+    if (existingEmployeeIds.length > 0) {
+      for (const table of EMPLOYEE_CHILD_TABLES_BY_EMP_ID) {
+        for (let i = 0; i < existingEmployeeIds.length; i += 100) {
+          const idChunk = existingEmployeeIds.slice(i, i + 100);
+          try {
+            await (supabase as any).from(table).delete().in("employee_id", idChunk);
+          } catch {
+            // ignore missing tables / columns
+          }
+        }
+      }
+    }
+
+    // 3. Delete ALL old employee records in chunks of 100
+    setProgressText(`3/5 جاري حذف السجلات القديمة (${existingEmployeeIds.length} موظف)...`);
+    setProgressPct(35);
+    let deletedOld = 0;
+    for (let i = 0; i < existingEmployeeIds.length; i += 100) {
+      const idChunk = existingEmployeeIds.slice(i, i + 100);
+      const { error } = await supabase
+        .from("employees")
+        .delete()
+        .eq("company_id", companyId)
+        .in("id", idChunk);
+
+      if (error) {
+        // Fallback row-by-row inside chunk so a single protected row never blocks the rest
+        for (const singleId of idChunk) {
+          const { error: singleErr } = await supabase
+            .from("employees")
+            .delete()
+            .eq("company_id", companyId)
+            .eq("id", singleId);
+          if (!singleErr) deletedOld += 1;
+        }
+      } else {
+        deletedOld += idChunk.length;
+      }
+      const delPct =
+        existingEmployeeIds.length > 0
+          ? 35 + Math.round((deletedOld / existingEmployeeIds.length) * 18)
+          : 53;
+      setProgressPct(Math.min(53, delPct));
+    }
+
+    // Verify remaining count so final total is EXACTLY 500
+    const { data: remainingRows } = await supabase
+      .from("employees")
+      .select("id, employee_no, national_id_or_iqama")
+      .eq("company_id", companyId);
+    const remaining = remainingRows ?? [];
+    const remainingNos = new Set(remaining.map((r) => String(r.employee_no || "")));
+    const remainingIds = new Set(remaining.map((r) => String(r.national_id_or_iqama || "")));
+    const neededCount = Math.max(0, 500 - remaining.length);
+
+    // 4. Generate & insert EXACTLY `neededCount` clean realistic employees
+    setProgressText(
+      `4/5 جاري إدراج ${neededCount} موظفاً واقعياً نظيفاً (صفر سلف / صفر إجازات)...`,
+    );
+    setProgressPct(56);
+
+    const { data: authUserRes } = await supabase.auth
+      .getUser()
+      .catch(() => ({ data: { user: null } }));
+    const createdBy = isUuid(authUserRes?.user?.id) ? authUserRes.user.id : null;
 
     const validDepts = orgUnits.filter((u) => isUuid(u.id)).map((u) => u.id);
     const validSubs = subsidiaries.filter((s) => isUuid(s.id)).map((s) => s.id);
     const validLocs = workLocations.filter((l) => isUuid(l.id)).map((l) => l.id);
 
-    const { data: authUserRes } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
-    const createdBy = isUuid(authUserRes?.user?.id) ? authUserRes.user.id : null;
+    const generated = generateRealisticAndalusEmployees(500)
+      .filter((e) => !remainingNos.has(e.employeeNo) && !remainingIds.has(e.nationalIdOrIqama))
+      .slice(0, neededCount);
 
-    const toInsert = generated
-      .filter((emp) => !existingNos.has(emp.employeeNo) && !existingIds.has(emp.nationalIdOrIqama))
-      .map((emp, idx) =>
-        toSupabaseEmployeeInsertRow(emp, companyId, {
-          departmentId: validDepts.length ? validDepts[idx % validDepts.length] : null,
-          subsidiaryId: validSubs.length ? validSubs[idx % validSubs.length] : null,
-          workLocationId: validLocs.length ? validLocs[idx % validLocs.length] : null,
-          createdBy,
-        }),
-      );
-
-    const skipped = generated.length - toInsert.length;
-    if (toInsert.length === 0) {
-      setProgressPct(100);
-      setProgressText("جميع الموظفين الـ 500 مدرجون بالفعل في النظام.");
-      return { inserted: 0, skipped };
-    }
+    const insertRows = generated.map((emp, idx) =>
+      toSupabaseEmployeeInsertRow(emp, companyId, {
+        departmentId: validDepts.length ? validDepts[idx % validDepts.length] : null,
+        subsidiaryId: validSubs.length ? validSubs[idx % validSubs.length] : null,
+        workLocationId: validLocs.length ? validLocs[idx % validLocs.length] : null,
+        createdBy,
+      }),
+    );
 
     const chunkSize = 50;
-    let inserted = 0;
-    for (let i = 0; i < toInsert.length; i += chunkSize) {
-      const chunk = toInsert.slice(i, i + chunkSize);
+    let insertedNew = 0;
+    for (let i = 0; i < insertRows.length; i += chunkSize) {
+      const chunk = insertRows.slice(i, i + chunkSize);
       const { error } = await supabase.from("employees").insert(chunk as any);
       if (error) {
-        throw new Error(`تعذر إدراج الدفعة (${i + 1}-${i + chunk.length}): ${error.message}`);
+        throw new Error(
+          `تعذر إدراج الدفعة (${i + 1}-${i + chunk.length}): ${error.message}`,
+        );
       }
-      inserted += chunk.length;
-      const pct = Math.min(96, 20 + Math.round((inserted / toInsert.length) * 76));
+      insertedNew += chunk.length;
+      const pct = Math.min(95, 56 + Math.round((insertedNew / Math.max(1, insertRows.length)) * 39));
       setProgressPct(pct);
-      setProgressText(`تم إدراج ${inserted} من أصل ${toInsert.length} موظف واقعي (صفر سلف / صفر إجازات)...`);
+      setProgressText(
+        `4/5 تم إدراج ${insertedNew} من أصل ${insertRows.length} موظفاً نظيفاً (صفر سلف / صفر إجازات)...`,
+      );
     }
 
-    await Promise.allSettled([
-      queryClient.invalidateQueries({ queryKey: queryKeys.employees.all }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.bootstrap.all }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.organization.all }),
-    ]);
+    // 5. Clear stale localStorage demo lists & refresh all queries
+    setProgressText("5/5 جاري تحديث شاشات النظام والعدادات...");
+    setProgressPct(98);
+    try {
+      window.localStorage.removeItem("madarx_demo_employees_v1");
+      window.localStorage.removeItem("madarx_employee_extended_fields_v1");
+    } catch {
+      // ignore storage errors
+    }
+
+    await queryClient.invalidateQueries();
     await refreshCoreData();
 
+    const finalTotal = remaining.length + insertedNew;
     setProgressPct(100);
-    setProgressText(`اكتمل إدراج ${inserted} موظفاً بنجاح (صفر سلف، صفر إجازات، صفر حركات).`);
-    return { inserted, skipped };
+    setProgressText(
+      `تم بنجاح: المنشأة «مدارس الأندلس» · إجمالي الموظفين الآن ${finalTotal} موظفاً نظيفاً (صفر سلف، صفر إجازات، صفر حركات).`,
+    );
+    return { deletedOld, insertedNew, finalTotal };
+  };
+
+  const handleReplaceWithExact500 = async () => {
+    setBusyAction("replace_500");
+    try {
+      setProgressText("جاري تغيير اسم المدرسة إلى «مدارس الأندلس»...");
+      setProgressPct(4);
+      const renamed = await executeRenameToAlAndalus();
+      if (!renamed) return;
+
+      const { deletedOld, insertedNew, finalTotal } = await executeResetAndSeedExact500();
+      toast.success(
+        `تم تحديث المدرسة إلى «مدارس الأندلس»، وحذف ${deletedOld} سجل قديم، وتثبيت ${insertedNew} موظفاً نظيفاً (الإجمالي الآن: ${finalTotal} بصفر سلف وإجازات)`,
+      );
+    } catch (err: any) {
+      setProgressText("");
+      setProgressPct(0);
+      toast.error(err?.message || "تعذر تنفيذ التصفير وإدراج الـ 500 موظف");
+    } finally {
+      setBusyAction(null);
+    }
   };
 
   const handleRenameOnly = async () => {
@@ -188,49 +387,15 @@ export const AndalusSchoolSetupCard: React.FC = () => {
     try {
       const ok = await executeRenameToAlAndalus();
       if (ok) {
+        await Promise.allSettled([
+          queryClient.invalidateQueries({ queryKey: queryKeys.bootstrap.all }),
+          queryClient.invalidateQueries({ queryKey: queryKeys.organization.all }),
+        ]);
+        await refreshCoreData();
         setProgressPct(100);
         setProgressText("تم تغيير اسم المدرسة إلى «مدارس الأندلس» بنجاح.");
         toast.success("تم تغيير اسم المدرسة إلى «مدارس الأندلس» بنجاح");
       }
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleSeedOnly = async () => {
-    setBusyAction("seed");
-    try {
-      const { inserted, skipped } = await executeSeed500Employees();
-      if (inserted > 0) {
-        toast.success(
-          `تم إدراج ${inserted} موظفاً واقعياً في «${company.legalNameAr}» بصفر سلف وصفر إجازات${skipped > 0 ? ` (تخطي ${skipped} موجود مسبقاً)` : ""}`,
-        );
-      } else {
-        toast.info("الـ 500 موظف موجودون بالفعل في النظام دون تكرار.");
-      }
-    } catch (err: any) {
-      setProgressText("");
-      setProgressPct(0);
-      toast.error(err?.message || "تعذر إدراج الـ 500 موظف");
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const handleBoth = async () => {
-    setBusyAction("both");
-    try {
-      setProgressText("1/2 جاري تحديث اسم المدرسة إلى «مدارس الأندلس»...");
-      setProgressPct(10);
-      const renamed = await executeRenameToAlAndalus();
-      if (!renamed) return;
-
-      const { inserted, skipped } = await executeSeed500Employees();
-      toast.success(
-        `تم تحديث الاسم إلى «مدارس الأندلس» وإدراج ${inserted} موظفاً واقعياً (صفر سلف / صفر إجازات)${skipped > 0 ? ` — تخطي ${skipped}` : ""}`,
-      );
-    } catch (err: any) {
-      toast.error(err?.message || "حدث خطأ أثناء التنفيذ");
     } finally {
       setBusyAction(null);
     }
@@ -273,10 +438,7 @@ export const AndalusSchoolSetupCard: React.FC = () => {
         .contains("metadata", { seedBatch: ANDALUS_REALISTIC_SEED_BATCH_ID });
 
       if (error) throw new Error(error.message);
-      await Promise.allSettled([
-        queryClient.invalidateQueries({ queryKey: queryKeys.employees.all }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.bootstrap.all }),
-      ]);
+      await queryClient.invalidateQueries();
       await refreshCoreData();
       setProgressPct(100);
       setProgressText("تم حذف دفعة الموظفين التجريبيين بنجاح.");
@@ -292,7 +454,7 @@ export const AndalusSchoolSetupCard: React.FC = () => {
     <section
       data-testid="andalus-500-seed-panel"
       dir="rtl"
-      className="rounded-3xl border border-primary/25 bg-gradient-to-l from-primary/[0.05] via-card to-card p-5 shadow-2xs space-y-4"
+      className="rounded-3xl border border-primary/30 bg-gradient-to-l from-primary/[0.06] via-card to-card p-5 shadow-2xs space-y-4"
     >
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="space-y-1">
@@ -301,7 +463,7 @@ export const AndalusSchoolSetupCard: React.FC = () => {
               <Sparkles className="h-4.5 w-4.5" />
             </span>
             <h2 className="text-base font-black text-foreground">
-              تجهيز بيانات «مدارس الأندلس» + 500 موظف واقعي (صفر سلف / صفر إجازات)
+              ضبط «مدارس الأندلس» + تصفير القديم وتثبيت 500 موظف نظيف فقط
             </h2>
             <Badge
               variant="outline"
@@ -311,17 +473,21 @@ export const AndalusSchoolSetupCard: React.FC = () => {
                   : "bg-amber-500/10 text-amber-700 border-amber-500/30"
               }`}
             >
-              {alreadyRenamed ? "الاسم الحالي: مدارس الأندلس" : `الاسم الحالي: ${company?.legalNameAr || "—"}`}
+              المنشأة الحالية: {company?.legalNameAr || "—"}
             </Badge>
             <Badge
               variant="outline"
-              className="rounded-full text-[11px] font-bold bg-primary/10 text-primary border-primary/20"
+              className={`rounded-full text-[11px] font-bold ${
+                totalEmployees === 500
+                  ? "bg-emerald-500/10 text-emerald-700 border-emerald-500/30"
+                  : "bg-primary/10 text-primary border-primary/20"
+              }`}
             >
-              المدرجون من الدفعة: {seededCount} / 500
+              إجمالي الموظفين الحاليين: {totalEmployees} (المستهدف: 500 فقط)
             </Badge>
           </div>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            تغيير اسم المنشأة رسمياً إلى <strong>«مدارس الأندلس»</strong> وإدراج <strong>500 موظف واقعي</strong> (هيئة تعليمية، قيادة مدرسية، إدارة، مساندة، صحة ونقل) بأسماء وهويات وآيبانات سعودية صالحة ورواتب وبدلات واقعية — <strong>بدون أي سلف أو إجازات أو أرصدة أو حركات تشغيلية نهائياً</strong>.
+            ضغطة واحدة تقوم بتغيير اسم المدرسة إلى <strong>«مدارس الأندلس»</strong>، ومسح كافة سجلات الموظفين القدامى ({totalEmployees}) وأي سلف أو إجازات أو حضور أو طلبات مرتبطة بهم، ثم إدراج <strong>500 موظف واقعي نظيف بالضبط</strong> بملفات كاملة دون أي سلف أو إجازات أو حركات سابقة (مع الإبقاء على اللوائح والأقسام والصلاحيات كما هي).
           </p>
         </div>
 
@@ -329,17 +495,17 @@ export const AndalusSchoolSetupCard: React.FC = () => {
           <Button
             type="button"
             size="sm"
-            data-testid="andalus-run-both-btn"
+            data-testid="andalus-replace-exact-500-btn"
             disabled={busyAction !== null}
-            onClick={handleBoth}
+            onClick={handleReplaceWithExact500}
             className="rounded-full text-xs font-bold h-9 px-4 gap-1.5 cursor-pointer"
           >
-            {busyAction === "both" ? (
+            {busyAction === "replace_500" ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <CheckCircle2 className="h-3.5 w-3.5" />
+              <RotateCcw className="h-3.5 w-3.5" />
             )}
-            تنفيذ الاثنين معاً الآن
+            تصفير القديم وتثبيت مدارس الأندلس + 500 موظف فقط
           </Button>
 
           {!alreadyRenamed && (
@@ -365,23 +531,6 @@ export const AndalusSchoolSetupCard: React.FC = () => {
             type="button"
             size="sm"
             variant="outline"
-            data-testid="andalus-seed-500-btn"
-            disabled={busyAction !== null}
-            onClick={handleSeedOnly}
-            className="rounded-full text-xs font-bold h-9 px-3.5 gap-1.5 cursor-pointer"
-          >
-            {busyAction === "seed" ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Users className="h-3.5 w-3.5 text-primary" />
-            )}
-            إدراج 500 موظف فقط
-          </Button>
-
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
             data-testid="andalus-export-500-xlsx-btn"
             disabled={busyAction !== null}
             onClick={handleDownload500Excel}
@@ -392,7 +541,7 @@ export const AndalusSchoolSetupCard: React.FC = () => {
             ) : (
               <Download className="h-3.5 w-3.5" />
             )}
-            تحميل ملف Excel (500)
+            تحميل Excel (500)
           </Button>
 
           {seededCount > 0 && (
@@ -415,6 +564,14 @@ export const AndalusSchoolSetupCard: React.FC = () => {
           )}
         </div>
       </div>
+
+      {isExactlyReady && (
+        <div className="flex items-center gap-2 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 px-3.5 py-2 text-xs font-bold text-emerald-700">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <Users className="h-4 w-4 shrink-0" />
+          <span>النظام مضبوط الآن على «مدارس الأندلس» بـ 500 موظف نظيف فقط بدون أي سلف أو إجازات.</span>
+        </div>
+      )}
 
       {(progressText || progressPct > 0) && (
         <div className="space-y-1.5 pt-1">

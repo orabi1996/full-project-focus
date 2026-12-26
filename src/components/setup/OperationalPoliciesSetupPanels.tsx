@@ -2044,15 +2044,15 @@ export const WorkGroupsSetupPanel: React.FC = () => {
   const [subTab, setSubTab] = useState<"shifts" | "attendance_policy">("shifts");
 
   return (
-    <div data-testid="work-groups-setup-panel" className="space-y-4">
+    <div data-testid="work-schedules-regulation-panel" className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-border/70">
         <div>
           <h3 className="text-base font-black text-foreground flex items-center gap-2">
             <Clock className="h-5 w-5 text-primary" />
-            تهيئة مجموعات الدوام وساعات العمل
+            لائحة جداول الدوام
           </h3>
           <p className="text-xs text-muted-foreground mt-0.5">
-            إدارة الورديات الثابتة والمرنة وساعات العمل الرسمية مع سياسات الحضور والتأخير والإضافي والنطاق الجغرافي في مكان واحد.
+            المرجع الموحّد للورديات وجداول الدوام وساعات العمل مع سياسات الحضور والتأخير والإضافي والبصمة الجغرافية (GPS).
           </p>
         </div>
 
@@ -2067,7 +2067,7 @@ export const WorkGroupsSetupPanel: React.FC = () => {
             }`}
           >
             <Clock className="h-3.5 w-3.5" />
-            الورديات ومجموعات الدوام
+            الورديات وجداول الدوام
           </button>
           <button
             type="button"

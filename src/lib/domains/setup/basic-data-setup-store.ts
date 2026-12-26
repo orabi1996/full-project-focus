@@ -65,8 +65,8 @@ export const REGULATIONS_SETUP_SCREENS: readonly RegulationScreenMeta[] = [
   },
   {
     id: "work_groups_setup",
-    titleAr: "تهيئة مجموعات الدوام",
-    subtitleAr: "الورديات الثابتة والمرنة وساعات العمل وسياسات الحضور والتأخير والإضافي وGPS",
+    titleAr: "لائحة جداول الدوام",
+    subtitleAr: "دمج الورديات وساعات العمل الثابتة والمرنة وسياسات الحضور والبصمة والإضافي في لائحة واحدة موحّدة",
   },
   {
     id: "loans_setup",

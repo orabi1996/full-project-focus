@@ -92,7 +92,7 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
       "لائحة الاستقطاعات",
       "تهيئة العمولات البنكية",
       "تهيئة الإجازات",
-      "تهيئة مجموعات الدوام",
+      "لائحة جداول الدوام",
       "تهيئة السلف",
       "تهيئة سلاسل الموافقات",
     ]);
@@ -533,6 +533,9 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     expect(regulationsCenterSource).toContain("<BankCommissionsSetupPanel");
     expect(regulationsCenterSource).toContain("<LeavePoliciesSetupPanel />");
     expect(regulationsCenterSource).toContain("<WorkGroupsSetupPanel />");
+    expect(setupDashboardSource).not.toContain("<ShiftDefinitionsSetupPanel");
+    expect(setupDashboardSource).not.toContain("<AttendancePolicySetupPanel");
+    expect(setupDashboardSource).toContain('data-testid="time-hub-jump-work-schedules"');
     expect(regulationsCenterSource).toContain("<LoanPoliciesSetupPanel");
     expect(regulationsCenterSource).toContain("<WorkflowChainsSetupPanel />");
   });

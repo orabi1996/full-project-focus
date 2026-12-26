@@ -539,14 +539,14 @@ export const SETUP_HUBS: readonly SetupHubMeta[] = [
   },
   {
     id: "time_hub",
-    titleAr: "الدوام والحضور والإجازات",
+    titleAr: "الإجازات وجداول الدوام",
     shortTitleAr: "الدوام والإجازات",
-    subtitleAr: "الورديات، البصمة، الإجازات",
-    descriptionAr: "تجهيز الورديات الرسمية، سياسات الحضور والانصراف والعمل الإضافي، ولائحة الإجازات السنوية والخاصة.",
+    subtitleAr: "سياسات الإجازات (وجداول الدوام في تهيئة اللوائح)",
+    descriptionAr: "لائحة الإجازات السنوية والخاصة، مع نقل الورديات وسياسات الحضور ودمجها في «لائحة جداول الدوام» داخل تهيئة اللوائح.",
     tier: "mandatory",
     tierLabelAr: "إلزامي للانطلاق",
     accentClass: "text-emerald-700 bg-emerald-500/10 border-emerald-500/25",
-    defaultTab: "shifts",
+    defaultTab: "leaves",
     tabs: ["shifts", "attendance_policy", "leaves"],
   },
   {

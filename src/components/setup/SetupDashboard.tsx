@@ -38,10 +38,8 @@ import { Badge } from "../ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { CompanyProfilePanel } from "../organization/CompanyProfilePanel";
 import { OrganizationView } from "../organization/OrganizationView";
-import { ShiftDefinitionsSetupPanel } from "./ShiftDefinitionsSetupPanel";
 import { LeavePoliciesSetupPanel } from "./LeavePoliciesSetupPanel";
 import { UserCompanyAccessPanel } from "./UserCompanyAccessPanel";
-import { AttendancePolicySetupPanel } from "./AttendancePolicySetupPanel";
 import { PayrollStatutorySetupPanel } from "./PayrollStatutorySetupPanel";
 import { WorkflowChainsSetupPanel } from "./WorkflowChainsSetupPanel";
 import { CompensationSetupPanel } from "./CompensationSetupPanel";
@@ -492,8 +490,29 @@ export const SetupDashboard: React.FC = () => {
                   data-testid="hub-subtabs-bar"
                   className="inline-flex h-auto bg-muted/60 p-1 rounded-xl gap-1 border border-border/50"
                 >
-                  {activeHub.tabs.map((tabId) => renderSubTabTrigger(tabId))}
+                  {activeHub.tabs
+                    .filter((tabId) => tabId !== "shifts" && tabId !== "attendance_policy")
+                    .map((tabId) => renderSubTabTrigger(tabId))}
                 </TabsList>
+                {activeHub.id === "time_hub" && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid="time-hub-jump-work-schedules"
+                    onClick={() =>
+                      navigate({
+                        to: "/regulations-setup" as never,
+                        search: { screen: "work_groups_setup" } as never,
+                      })
+                    }
+                    className="rounded-xl text-xs font-bold h-8 px-3 gap-1.5 border-primary/30 text-primary bg-primary/5 hover:bg-primary/10 shrink-0 cursor-pointer"
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                    لائحة جداول الدوام (في تهيئة اللوائح)
+                    <ArrowLeft className="h-3 w-3" />
+                  </Button>
+                )}
               </div>
 
               <div className="flex items-center justify-between md:justify-end gap-2 shrink-0">
@@ -732,19 +751,35 @@ export const SetupDashboard: React.FC = () => {
 
                         {/* Compact Sub-Module Quick Links */}
                         <div className="flex flex-wrap gap-1.5">
-                          {hub.tabs.map((tabId) => {
-                            const sec = getSettingsSection(tabId);
-                            return (
-                              <button
-                                key={tabId}
-                                type="button"
-                                onClick={() => handleTabChange(tabId)}
-                                className="rounded-lg bg-muted/50 hover:bg-primary/10 hover:text-primary px-2.5 py-1 text-[11px] font-semibold text-foreground/80 transition-colors cursor-pointer"
-                              >
-                                {sec.shortTitleAr}
-                              </button>
-                            );
-                          })}
+                          {hub.tabs
+                            .filter((tabId) => tabId !== "shifts" && tabId !== "attendance_policy")
+                            .map((tabId) => {
+                              const sec = getSettingsSection(tabId);
+                              return (
+                                <button
+                                  key={tabId}
+                                  type="button"
+                                  onClick={() => handleTabChange(tabId)}
+                                  className="rounded-lg bg-muted/50 hover:bg-primary/10 hover:text-primary px-2.5 py-1 text-[11px] font-semibold text-foreground/80 transition-colors cursor-pointer"
+                                >
+                                  {sec.shortTitleAr}
+                                </button>
+                              );
+                            })}
+                          {hub.id === "time_hub" && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                navigate({
+                                  to: "/regulations-setup" as never,
+                                  search: { screen: "work_groups_setup" } as never,
+                                })
+                              }
+                              className="rounded-lg bg-primary/10 hover:bg-primary/20 text-primary px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer"
+                            >
+                              لائحة جداول الدوام (تهيئة اللوائح) ↗
+                            </button>
+                          )}
                         </div>
                       </div>
 
@@ -811,42 +846,70 @@ export const SetupDashboard: React.FC = () => {
             <OrganizationView />
           </TabsContent>
 
-          <TabsContent value="shifts" className="mt-0 space-y-3">
-            <div className="rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-              <div className="text-foreground">
-                <span className="font-black text-primary">موحّدة داخل «تهيئة اللوائح»: </span>
-                <span>تجد الورديات وسياسات الحضور معاً تحت «تهيئة مجموعات الدوام» في شاشة تهيئة اللوائح المستقلة.</span>
+          <TabsContent value="shifts" className="mt-0">
+            <div
+              data-testid="shifts-moved-to-regulations-card"
+              className="rounded-3xl border border-primary/25 bg-card p-8 text-center space-y-4 shadow-2xs"
+            >
+              <div className="mx-auto h-12 w-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
+                <Clock className="h-6 w-6" />
+              </div>
+              <div className="space-y-1 max-w-lg mx-auto">
+                <h3 className="text-base font-black text-foreground">
+                  تم نقل ودمج الورديات وسياسات الحضور في «لائحة جداول الدوام»
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  أصبحت الورديات وجداول الدوام وساعات العمل وسياسات الحضور والبصمة موحّدة بالكامل في شاشة واحدة داخل قسم «تهيئة اللوائح» المستقل.
+                </p>
               </div>
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
-                onClick={() => navigate({ to: "/regulations-setup" as never, search: { screen: "work_groups_setup" } as never })}
-                className="rounded-full text-[11px] font-bold h-8 px-3.5 shrink-0 cursor-pointer"
+                onClick={() =>
+                  navigate({
+                    to: "/regulations-setup" as never,
+                    search: { screen: "work_groups_setup" } as never,
+                  })
+                }
+                className="rounded-full text-xs font-bold h-10 px-6 gap-2 cursor-pointer"
               >
-                فتح في تهيئة اللوائح
+                فتح لائحة جداول الدوام في تهيئة اللوائح
+                <ArrowLeft className="h-4 w-4" />
               </Button>
             </div>
-            <ShiftDefinitionsSetupPanel />
           </TabsContent>
 
-          <TabsContent value="attendance_policy" className="mt-0 space-y-3">
-            <div className="rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-              <div className="text-foreground">
-                <span className="font-black text-primary">موحّدة داخل «تهيئة اللوائح»: </span>
-                <span>تجد سياسات الحضور والبصمة بجانب الورديات تحت «تهيئة مجموعات الدوام» في تهيئة اللوائح.</span>
+          <TabsContent value="attendance_policy" className="mt-0">
+            <div
+              data-testid="attendance-policy-moved-to-regulations-card"
+              className="rounded-3xl border border-primary/25 bg-card p-8 text-center space-y-4 shadow-2xs"
+            >
+              <div className="mx-auto h-12 w-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
+                <SlidersHorizontal className="h-6 w-6" />
+              </div>
+              <div className="space-y-1 max-w-lg mx-auto">
+                <h3 className="text-base font-black text-foreground">
+                  تم نقل ودمج سياسات الحضور والورديات في «لائحة جداول الدوام»
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  تجد سياسات الحضور والبصمة والعمل الإضافي بجانب الورديات مباشرة داخل «لائحة جداول الدوام» في قسم «تهيئة اللوائح».
+                </p>
               </div>
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
-                onClick={() => navigate({ to: "/regulations-setup" as never, search: { screen: "work_groups_setup" } as never })}
-                className="rounded-full text-[11px] font-bold h-8 px-3.5 shrink-0 cursor-pointer"
+                onClick={() =>
+                  navigate({
+                    to: "/regulations-setup" as never,
+                    search: { screen: "work_groups_setup" } as never,
+                  })
+                }
+                className="rounded-full text-xs font-bold h-10 px-6 gap-2 cursor-pointer"
               >
-                فتح في تهيئة اللوائح
+                فتح لائحة جداول الدوام في تهيئة اللوائح
+                <ArrowLeft className="h-4 w-4" />
               </Button>
             </div>
-            <AttendancePolicySetupPanel />
           </TabsContent>
 
           <TabsContent value="leaves" className="mt-0 space-y-3">

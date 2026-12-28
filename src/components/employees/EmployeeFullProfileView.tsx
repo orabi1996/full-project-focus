@@ -26,6 +26,15 @@ import {
 } from "../../lib/storage/storage-service";
 import { useEmployee, useEmployeeAvatar, useChangeEmployeeStatus } from "../../lib/domains/employees";
 import { transliterateArabicName } from "../../lib/utils/arabic-transliteration";
+import {
+  HR_CARTOON_AVATARS,
+  type HrCartoonAvatarCategory,
+} from "../../lib/utils/hr-cartoon-avatars";
+import {
+  HAS_ROLE_DB_REPAIR_SQL,
+  getSupabaseSqlEditorUrl,
+  subscribeHasRoleRepairRequired,
+} from "../../lib/data/db-has-role-repair";
 import type { Employee, ContractType, Gender, MaritalStatus } from "../../types";
 import {
   fetchMovementsList,
@@ -106,19 +115,6 @@ interface EmployeeFullProfileViewProps {
   onBack: () => void;
 }
 
-const PRESET_AVATARS = [
-  "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80",
-  "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=300&auto=format&fit=crop&q=80",
-  "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=300&auto=format&fit=crop&q=80",
-  "https://images.unsplash.com/photo-1580489944761-15a19d654956?w=300&auto=format&fit=crop&q=80",
-  "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=300&auto=format&fit=crop&q=80",
-  "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=300&auto=format&fit=crop&q=80",
-  "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=300&auto=format&fit=crop&q=80",
-  "https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=300&auto=format&fit=crop&q=80",
-  "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=300&auto=format&fit=crop&q=80",
-  "https://images.unsplash.com/photo-1573497019940-1c28c88b4f3e?w=300&auto=format&fit=crop&q=80",
-];
-
 export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = ({
   employeeId,
   onBack,
@@ -160,10 +156,40 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
 
   // Avatar Changer Modal state
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false);
+  const [avatarCategoryFilter, setAvatarCategoryFilter] = useState<"all" | HrCartoonAvatarCategory>("all");
   const [customAvatarUrl, setCustomAvatarUrl] = useState("");
+  const [hasRoleRepairError, setHasRoleRepairError] = useState<string | null>(null);
+  const [copiedRepairSql, setCopiedRepairSql] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const idDocUploadRef = useRef<HTMLInputElement>(null);
   const [uploadingIdDoc, setUploadingIdDoc] = useState(false);
+
+  const supabaseSqlEditorUrl = useMemo(() => getSupabaseSqlEditorUrl(), []);
+
+  useEffect(() => {
+    return subscribeHasRoleRepairRequired((errMsg) => {
+      setHasRoleRepairError(errMsg);
+    });
+  }, []);
+
+  const filteredCartoonAvatars = useMemo(
+    () =>
+      avatarCategoryFilter === "all"
+        ? HR_CARTOON_AVATARS
+        : HR_CARTOON_AVATARS.filter((item) => item.category === avatarCategoryFilter),
+    [avatarCategoryFilter],
+  );
+
+  const handleCopyHasRoleRepairSql = async () => {
+    try {
+      await navigator.clipboard.writeText(HAS_ROLE_DB_REPAIR_SQL);
+      setCopiedRepairSql(true);
+      toast.success("تم نسخ كود الإصلاح SQL — الصقه في Supabase SQL Editor واضغط Run مرة واحدة.");
+      window.setTimeout(() => setCopiedRepairSql(false), 3000);
+    } catch {
+      toast.error("تعذر النسخ التلقائي — يمكنك تحديد الكود أدناه ونسخه يدوياً.");
+    }
+  };
 
   const latestIdentityDoc = useMemo(() => {
     if (!employee) return null;
@@ -602,18 +628,24 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
 
   const handleSelectPresetAvatar = async (url: string) => {
     if (isSaving || !employee) return;
-    const saved = await updateEmployee(employee.id, { avatarUrl: url });
+    const saved = await updateEmployee(employee.id, {
+      avatarUrl: url,
+      avatarStoragePath: null,
+    });
     if (!saved) return;
-    setFormData((prev) => ({ ...prev, avatarUrl: url }));
+    setFormData((prev) => ({ ...prev, avatarUrl: url, avatarStoragePath: null }));
     setIsAvatarModalOpen(false);
-    toast.success("تم تعيين الصورة الرمزية للموظف بنجاح!");
+    toast.success("تم تعيين الشخصية الكرتونية للموظف بنجاح!");
   };
 
   const handleSaveCustomAvatarUrl = async () => {
     if (!customAvatarUrl.trim() || isSaving || !employee) return;
-    const saved = await updateEmployee(employee.id, { avatarUrl: customAvatarUrl });
+    const saved = await updateEmployee(employee.id, {
+      avatarUrl: customAvatarUrl,
+      avatarStoragePath: null,
+    });
     if (!saved) return;
-    setFormData((prev) => ({ ...prev, avatarUrl: customAvatarUrl }));
+    setFormData((prev) => ({ ...prev, avatarUrl: customAvatarUrl, avatarStoragePath: null }));
     setIsAvatarModalOpen(false);
     setCustomAvatarUrl("");
     toast.success("تم تحديث رابط الصورة بنجاح!");
@@ -808,6 +840,76 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
         </div>
       </div>
 
+      {/* Admin 1-Click SQL Repair Banner when live DB throws `permission denied for function has_role` */}
+      {hasRoleRepairError && (
+        <div
+          dir="rtl"
+          role="alert"
+          data-testid="has-role-db-repair-banner"
+          className="rounded-3xl border border-rose-300/80 bg-rose-50/95 dark:border-rose-800/70 dark:bg-rose-950/35 p-4 sm:p-5 shadow-xs space-y-3"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-rose-500/15 text-rose-600 dark:text-rose-400">
+                <ShieldAlert className="h-5 w-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-black text-rose-900 dark:text-rose-200">
+                  إصلاح مطلوب مرة واحدة في قاعدة البيانات الحية (`has_role`)
+                </h3>
+                <p className="text-xs text-rose-800/90 dark:text-rose-300 leading-relaxed">
+                  سبب رسالة <code className="font-mono font-bold px-1 py-0.5 rounded bg-rose-200/60 dark:bg-rose-900/60">permission denied for function has_role</code> هو أن مُحفّز التحديث <code className="font-mono">guard_employee_self_update</code> في قاعدة Supabase الحية ما زال بالنسخة القديمة. انسخ الكود التالي وشغّله مرة واحدة داخل <strong>Supabase SQL Editor</strong> وسيعمل الحفظ وتعديل البروفايل والصورة فوراً.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setHasRoleRepairError(null)}
+              className="rounded-full p-1 text-rose-600 hover:bg-rose-200/50 cursor-pointer"
+              aria-label="إغلاق التنبيه"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              data-testid="copy-has-role-sql-btn"
+              onClick={handleCopyHasRoleRepairSql}
+              className="rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold gap-1.5 h-9 px-3.5 cursor-pointer"
+            >
+              {copiedRepairSql ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copiedRepairSql ? "تم نسخ كود الإصلاح ✓" : "نسخ كود الإصلاح SQL"}
+            </Button>
+            {supabaseSqlEditorUrl && (
+              <a
+                href={supabaseSqlEditorUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-card px-3.5 h-9 text-xs font-bold text-rose-800 hover:bg-rose-100/60 dark:border-rose-800 dark:text-rose-200 transition-colors"
+              >
+                <Globe className="h-3.5 w-3.5" />
+                فتح Supabase SQL Editor
+              </a>
+            )}
+          </div>
+
+          <details className="rounded-2xl border border-rose-200/80 dark:border-rose-800/50 bg-card/80 px-3 py-2 text-xs">
+            <summary className="cursor-pointer font-bold text-rose-900 dark:text-rose-200">
+              عرض كود الإصلاح الكامل (`0024_fix_has_role_permissions_and_employees_rls.sql`)
+            </summary>
+            <pre
+              dir="ltr"
+              className="mt-2 max-h-56 overflow-auto rounded-xl bg-slate-950 p-3 text-[11px] font-mono text-slate-100 leading-relaxed"
+            >
+              {HAS_ROLE_DB_REPAIR_SQL}
+            </pre>
+          </details>
+        </div>
+      )}
+
       {/* Hero Profile Card with Executive Cover Banner & Avatar Changer */}
       <div
         data-testid="employee-profile-hero-card"
@@ -968,13 +1070,24 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                 </Badge>
               </div>
 
-              <p className="text-xs text-muted-foreground font-medium">
-                {formData.jobTitleAr || employee.jobTitleAr} •{" "}
-                {formData.departmentName || employee.departmentName} •{" "}
-                <span className="font-mono font-bold text-foreground">{employee.employeeNo}</span> •{" "}
-                <span className="text-primary font-bold">
-                  {formData.costCenter || employee.costCenter || "غير محدد"}
-                </span>
+              <p className="text-xs text-muted-foreground font-medium flex flex-wrap items-center gap-1.5">
+                {[formData.jobTitleAr || employee.jobTitleAr, formData.departmentName || employee.departmentName]
+                  .filter((part) => Boolean(part && part.trim()))
+                  .map((part, idx) => (
+                    <React.Fragment key={idx}>
+                      <span>{part}</span>
+                      <span>•</span>
+                    </React.Fragment>
+                  ))}
+                <span className="font-mono font-bold text-foreground">{employee.employeeNo}</span>
+                {(formData.costCenter || employee.costCenter) && (
+                  <>
+                    <span>•</span>
+                    <span className="text-primary font-bold">
+                      {formData.costCenter || employee.costCenter}
+                    </span>
+                  </>
+                )}
               </p>
 
               {/* 1-Click Copy Quick-Contact Bar */}
@@ -2666,16 +2779,46 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
 
       {/* Avatar Changer Modal */}
       <Dialog open={canEdit && isAvatarModalOpen} onOpenChange={setIsAvatarModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6">
-          <DialogHeader>
+        <DialogContent dir="rtl" className="max-w-lg rounded-3xl p-6 max-h-[90vh] overflow-y-auto">
+          <DialogHeader className="text-right sm:text-right">
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <Camera className="h-5 w-5 text-primary" />
               تغيير الصورة الرمزية وصورة الملف الشخصي
             </DialogTitle>
             <DialogDescription className="text-xs font-medium">
-              اختر صورة من جهازك، أو اختر صورة رمزية احترافية جاهزة
+              ارفع صورة من جهازك أو اختر شخصية كرتونية بسيطة ومناسبة لبيئة الموارد البشرية
             </DialogDescription>
           </DialogHeader>
+
+          {hasRoleRepairError && (
+            <div className="rounded-2xl border border-rose-300/80 bg-rose-50/90 dark:border-rose-800/60 dark:bg-rose-950/35 p-3 text-xs space-y-2">
+              <p className="font-bold text-rose-800 dark:text-rose-200">
+                تعذر حفظ الصورة بسبب صلاحية `has_role` في قاعدة البيانات — انسخ كود الإصلاح وشغّله مرة واحدة في Supabase SQL Editor:
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleCopyHasRoleRepairSql}
+                  className="rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold h-8 px-3 gap-1 cursor-pointer"
+                >
+                  {copiedRepairSql ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                  {copiedRepairSql ? "تم النسخ ✓" : "نسخ كود SQL"}
+                </Button>
+                {supabaseSqlEditorUrl && (
+                  <a
+                    href={supabaseSqlEditorUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-xl border border-rose-300 bg-card px-2.5 h-8 text-[11px] font-bold text-rose-800 hover:bg-rose-100/60"
+                  >
+                    <Globe className="h-3 w-3" />
+                    فتح SQL Editor
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="space-y-4 py-2">
             {/* Upload from PC */}
@@ -2693,37 +2836,85 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
               <Button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="w-full rounded-2xl h-11 text-xs font-bold gap-2 bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs"
+                className="w-full rounded-2xl h-11 text-xs font-bold gap-2 bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs cursor-pointer"
               >
                 <Upload className="h-4 w-4" />
                 اختيار ورفع ملف صورة (PNG/JPG)
               </Button>
             </div>
 
-            {/* Presets Gallery (Demo Mode only) */}
-            {isStorageInDemoMode() && (
-              <div className="space-y-2 pt-2 border-t border-border/60">
-                <span className="text-xs font-bold text-foreground block">
-                  2. أو اختر صورة رمزية احترافية جاهزة (وضع العرض التجريبي فقط):
+            {/* Built-In Cartoon HR Character Avatars (Works in BOTH Live & Demo modes, zero external URLs) */}
+            <div
+              data-testid="cartoon-avatar-gallery"
+              className="space-y-3 pt-3 border-t border-border/60"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-foreground">
+                  2. أو اختر شخصية كرتونية جاهزة للموظفين:
                 </span>
-                <div className="grid grid-cols-5 gap-2.5">
-                  {PRESET_AVATARS.map((url, idx) => (
+                <div className="inline-flex rounded-full border border-border/70 bg-muted/40 p-0.5 text-[11px] font-bold">
+                  {(
+                    [
+                      { id: "all", label: "الكل (12)" },
+                      { id: "male", label: "رجال (6)" },
+                      { id: "female", label: "سيدات (6)" },
+                    ] as const
+                  ).map((tab) => (
                     <button
-                      key={idx}
+                      key={tab.id}
                       type="button"
-                      onClick={() => handleSelectPresetAvatar(url)}
-                      className="relative rounded-full overflow-hidden border-2 border-border hover:border-primary hover:scale-105 transition-all aspect-square"
+                      onClick={() => setAvatarCategoryFilter(tab.id)}
+                      className={`rounded-full px-2.5 py-0.5 transition-all cursor-pointer ${
+                        avatarCategoryFilter === tab.id
+                          ? "bg-primary text-primary-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
                     >
-                      <img
-                        src={url}
-                        alt={`Avatar ${idx + 1}`}
-                        className="h-full w-full object-cover"
-                      />
+                      {tab.label}
                     </button>
                   ))}
                 </div>
               </div>
-            )}
+
+              <div className="grid grid-cols-4 gap-2.5">
+                {filteredCartoonAvatars.map((avatar) => {
+                  const isSelected =
+                    (formData.avatarUrl || employee.avatarUrl) === avatar.dataUrl &&
+                    !(formData.avatarStoragePath || employee.avatarStoragePath);
+                  return (
+                    <button
+                      key={avatar.id}
+                      type="button"
+                      disabled={isSaving}
+                      data-testid={`cartoon-avatar-${avatar.id}`}
+                      onClick={() => handleSelectPresetAvatar(avatar.dataUrl)}
+                      title={`${avatar.labelAr} — ${avatar.roleTagAr}`}
+                      className={`group flex flex-col items-center gap-1.5 rounded-2xl border p-2 transition-all cursor-pointer ${
+                        isSelected
+                          ? "border-primary bg-primary/8 ring-2 ring-primary/25"
+                          : "border-border/70 bg-muted/20 hover:border-primary/50 hover:bg-muted/40"
+                      }`}
+                    >
+                      <div className="relative h-14 w-14 rounded-full overflow-hidden border-2 border-card shadow-xs group-hover:scale-105 transition-transform">
+                        <img
+                          src={avatar.dataUrl}
+                          alt={avatar.labelAr}
+                          className="h-full w-full object-cover"
+                        />
+                        {isSelected && (
+                          <span className="absolute bottom-0 right-0 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-primary text-primary-foreground ring-2 ring-card">
+                            <Check className="h-2.5 w-2.5" />
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[10px] font-bold text-foreground truncate w-full text-center">
+                        {avatar.labelAr}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             {/* Direct Image URL (Demo Mode only) */}
             {isStorageInDemoMode() && (
@@ -2742,7 +2933,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                   <Button
                     size="sm"
                     onClick={handleSaveCustomAvatarUrl}
-                    className="rounded-2xl h-9 text-xs font-bold px-3"
+                    className="rounded-2xl h-9 text-xs font-bold px-3 cursor-pointer"
                   >
                     تعيين
                   </Button>

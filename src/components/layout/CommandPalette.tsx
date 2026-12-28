@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useApp } from "../../lib/context/AppContext";
+import { getDefaultHrCartoonAvatar } from "../../lib/utils/hr-cartoon-avatars";
 import { canAccessModule } from "../../lib/auth/permissions";
 import { MODULE_ROUTE_MAP } from "../../lib/router/legacy-hash";
 import {
@@ -353,7 +354,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     <img
                       src={
                         emp.avatarUrl ||
-                        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150"
+                        getDefaultHrCartoonAvatar(emp.gender, emp.id)
                       }
                       alt={emp.firstNameAr}
                       className="h-6 w-6 rounded-full border object-cover"

@@ -14,6 +14,39 @@ CREATE SCHEMA IF NOT EXISTS private_sec;
 REVOKE ALL ON SCHEMA private_sec FROM PUBLIC;
 GRANT USAGE ON SCHEMA private_sec TO authenticated, service_role;
 
+CREATE OR REPLACE FUNCTION private_sec.current_user_has_role(_role public.app_role)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.user_roles
+    WHERE user_id = auth.uid() AND role = _role
+  );
+$$;
+
+REVOKE ALL ON FUNCTION private_sec.current_user_has_role(public.app_role) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private_sec.current_user_has_role(public.app_role) TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION private_sec.current_user_is_hr()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.user_roles
+    WHERE user_id = auth.uid()
+      AND role IN ('org_admin', 'hr_manager', 'super_admin')
+  );
+$$;
+
+REVOKE ALL ON FUNCTION private_sec.current_user_is_hr() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private_sec.current_user_is_hr() TO authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.is_hr(_user_id uuid)
 RETURNS boolean
 LANGUAGE sql

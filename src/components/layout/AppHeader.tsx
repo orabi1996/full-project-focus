@@ -23,6 +23,7 @@ import {
   KeyRound,
 } from "lucide-react";
 import { useAuth } from "../../lib/auth/AuthContext";
+import { getDefaultHrCartoonAvatar } from "../../lib/utils/hr-cartoon-avatars";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { AppLogo } from "../common/AppLogo";
@@ -375,7 +376,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                 <img
                   src={
                     currentUser.avatarUrl ||
-                    "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150"
+                    getDefaultHrCartoonAvatar(currentUser.gender, currentUser.id)
                   }
                   alt={currentUser.firstNameAr}
                   className="h-9 w-9 rounded-full border-2 border-primary/40 object-cover shadow-xs"
@@ -413,7 +414,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                   <img
                     src={
                       currentUser.avatarUrl ||
-                      "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150"
+                      getDefaultHrCartoonAvatar(currentUser.gender, currentUser.id)
                     }
                     alt={currentUser.firstNameAr}
                     className="h-12 w-12 rounded-2xl border-2 border-primary/40 object-cover shadow-sm"

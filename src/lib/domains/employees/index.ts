@@ -30,6 +30,10 @@ import { isStorageInDemoMode } from "../../storage/storage-service";
 import { useBootstrapData } from "../bootstrap/use-bootstrap";
 import { toast } from "sonner";
 import { executeReliableMutation, type MutationDataMode } from "../../data/reliable-mutation";
+import {
+  emitHasRoleRepairRequired,
+  isHasRolePermissionError,
+} from "../../data/db-has-role-repair";
 import { calculateProfileCompletion } from "./completion";
 
 export const isEmployedStatus = (e: { status?: string | null }) =>
@@ -209,6 +213,14 @@ export function useUpdateEmployee() {
           toast.success("تم حفظ التغييرات وتحديث بيانات الموظف في النظام");
         },
         onRejected: (err) => {
+          if (isHasRolePermissionError(err)) {
+            emitHasRoleRepairRequired(err.message);
+            toast.error(
+              "تعذر الحفظ بسبب صلاحية دالة has_role في قاعدة البيانات — استخدم زر «نسخ كود الإصلاح SQL» الظاهر في الصفحة لتشغيله مرة واحدة في Supabase SQL Editor.",
+              { duration: 8000 },
+            );
+            return;
+          }
           toast.error(err.message || "تعذر تحديث بيانات الموظف");
         },
       });

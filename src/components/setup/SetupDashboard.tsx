@@ -40,10 +40,7 @@ import { CompanyProfilePanel } from "../organization/CompanyProfilePanel";
 import { OrganizationView } from "../organization/OrganizationView";
 import { UserCompanyAccessPanel } from "./UserCompanyAccessPanel";
 import { PayrollStatutorySetupPanel } from "./PayrollStatutorySetupPanel";
-import { WorkflowChainsSetupPanel } from "./WorkflowChainsSetupPanel";
 import { CompensationSetupPanel } from "./CompensationSetupPanel";
-import { ExpensesPolicySetupPanel } from "./ExpensesPolicySetupPanel";
-import { AssetsDocumentsSetupPanel } from "./AssetsDocumentsSetupPanel";
 import { PerformanceTalentSetupPanel } from "./PerformanceTalentSetupPanel";
 import { LearningErSetupPanel } from "./LearningErSetupPanel";
 import { RecruitmentSetupPanel } from "./RecruitmentSetupPanel";
@@ -219,7 +216,10 @@ export const SetupDashboard: React.FC = () => {
           sec.id !== "shifts" &&
           sec.id !== "attendance_policy" &&
           sec.id !== "leaves" &&
-          sec.id !== "onboarding_setup",
+          sec.id !== "onboarding_setup" &&
+          sec.id !== "expenses_setup" &&
+          sec.id !== "assets_docs_setup" &&
+          sec.id !== "workflows",
       );
   }, [searchQuery]);
 
@@ -502,7 +502,10 @@ export const SetupDashboard: React.FC = () => {
                         tabId !== "shifts" &&
                         tabId !== "attendance_policy" &&
                         tabId !== "leaves" &&
-                        tabId !== "onboarding_setup",
+                        tabId !== "onboarding_setup" &&
+                        tabId !== "expenses_setup" &&
+                        tabId !== "assets_docs_setup" &&
+                        tabId !== "workflows",
                     )
                     .map((tabId) => renderSubTabTrigger(tabId))}
                 </TabsList>
@@ -749,7 +752,10 @@ export const SetupDashboard: React.FC = () => {
                                 tabId !== "shifts" &&
                                 tabId !== "attendance_policy" &&
                                 tabId !== "leaves" &&
-                                tabId !== "onboarding_setup",
+                                tabId !== "onboarding_setup" &&
+                                tabId !== "expenses_setup" &&
+                                tabId !== "assets_docs_setup" &&
+                                tabId !== "workflows",
                             )
                             .map((tabId) => {
                               const sec = getSettingsSection(tabId);
@@ -775,7 +781,10 @@ export const SetupDashboard: React.FC = () => {
                                 tabId !== "shifts" &&
                                 tabId !== "attendance_policy" &&
                                 tabId !== "leaves" &&
-                                tabId !== "onboarding_setup",
+                                tabId !== "onboarding_setup" &&
+                                tabId !== "expenses_setup" &&
+                                tabId !== "assets_docs_setup" &&
+                                tabId !== "workflows",
                             ).length
                           }{" "}
                           أقسام داخلية
@@ -947,7 +956,36 @@ export const SetupDashboard: React.FC = () => {
           </TabsContent>
 
           <TabsContent value="expenses_setup" className="mt-0">
-            <ExpensesPolicySetupPanel />
+            <div
+              data-testid="expenses-moved-to-regulations-card"
+              className="rounded-3xl border border-primary/25 bg-card p-8 text-center space-y-4 shadow-2xs"
+            >
+              <div className="mx-auto h-12 w-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
+                <Receipt className="h-6 w-6" />
+              </div>
+              <div className="space-y-1 max-w-lg mx-auto">
+                <h3 className="text-base font-black text-foreground">
+                  تم نقل «لائحة المصروفات والانتداب» إلى «تهيئة اللوائح»
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  تُدار فئات النفقات والسقوف الائتمانية وضريبة القيمة المضافة والربط المحاسبي الآن حصرياً داخل «لائحة المصروفات والانتداب» في قسم تهيئة اللوائح دون أي تكرار.
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() =>
+                  navigate({
+                    to: "/regulations-setup" as never,
+                    search: { screen: "expenses_setup" } as never,
+                  })
+                }
+                className="rounded-full text-xs font-bold h-10 px-6 gap-2 cursor-pointer"
+              >
+                فتح لائحة المصروفات والانتداب في تهيئة اللوائح
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+            </div>
           </TabsContent>
 
           <TabsContent value="recruitment_setup" className="mt-0">
@@ -988,7 +1026,36 @@ export const SetupDashboard: React.FC = () => {
           </TabsContent>
 
           <TabsContent value="assets_docs_setup" className="mt-0">
-            <AssetsDocumentsSetupPanel />
+            <div
+              data-testid="assets-docs-moved-to-regulations-card"
+              className="rounded-3xl border border-primary/25 bg-card p-8 text-center space-y-4 shadow-2xs"
+            >
+              <div className="mx-auto h-12 w-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
+                <BookOpen className="h-6 w-6" />
+              </div>
+              <div className="space-y-1 max-w-lg mx-auto">
+                <h3 className="text-base font-black text-foreground">
+                  تم نقل «لائحة العهد والوثائق» إلى «تهيئة اللوائح»
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  تُدار تصنيفات العهد والأصول المؤسسية والوثائق الرسمية وإخلاء الطرف الآن حصرياً داخل «لائحة العهد والوثائق» في قسم تهيئة اللوائح دون أي تكرار.
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() =>
+                  navigate({
+                    to: "/regulations-setup" as never,
+                    search: { screen: "assets_docs_setup" } as never,
+                  })
+                }
+                className="rounded-full text-xs font-bold h-10 px-6 gap-2 cursor-pointer"
+              >
+                فتح لائحة العهد والوثائق في تهيئة اللوائح
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+            </div>
           </TabsContent>
 
           <TabsContent value="performance_talent_setup" className="mt-0">
@@ -1007,23 +1074,37 @@ export const SetupDashboard: React.FC = () => {
             <UserCompanyAccessPanel />
           </TabsContent>
 
-          <TabsContent value="workflows" className="mt-0 space-y-3">
-            <div className="rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-              <div className="text-foreground">
-                <span className="font-black text-primary">موحّدة داخل «تهيئة اللوائح»: </span>
-                <span>تجد سلاسل الموافقات والتفويض مباشرة ضمن شاشة «تهيئة اللوائح» المستقلة في القائمة الجانبية.</span>
+          <TabsContent value="workflows" className="mt-0">
+            <div
+              data-testid="workflows-moved-to-regulations-card"
+              className="rounded-3xl border border-primary/25 bg-card p-8 text-center space-y-4 shadow-2xs"
+            >
+              <div className="mx-auto h-12 w-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
+                <Layers className="h-6 w-6" />
+              </div>
+              <div className="space-y-1 max-w-lg mx-auto">
+                <h3 className="text-base font-black text-foreground">
+                  تم توحيد «سلاسل الموافقات والتفويض» حصرياً في «تهيئة اللوائح»
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  تُدار مسارات الاعتماد للإجازات والسلف والنفقات والرواتب وقواعد التفويض الآن من مكان واحد داخل «تهيئة سلاسل الموافقات» في قسم تهيئة اللوائح دون تكرار.
+                </p>
               </div>
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
-                onClick={() => navigate({ to: "/regulations-setup" as never, search: { screen: "approval_chains_setup" } as never })}
-                className="rounded-full text-[11px] font-bold h-8 px-3.5 shrink-0 cursor-pointer"
+                onClick={() =>
+                  navigate({
+                    to: "/regulations-setup" as never,
+                    search: { screen: "approval_chains_setup" } as never,
+                  })
+                }
+                className="rounded-full text-xs font-bold h-10 px-6 gap-2 cursor-pointer"
               >
-                فتح في تهيئة اللوائح
+                فتح تهيئة سلاسل الموافقات في تهيئة اللوائح
+                <ArrowLeft className="h-4 w-4" />
               </Button>
             </div>
-            <WorkflowChainsSetupPanel />
           </TabsContent>
 
           <TabsContent value="ai_governance" className="mt-0">

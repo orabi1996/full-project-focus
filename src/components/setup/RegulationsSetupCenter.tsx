@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from "react";
 import {
   Banknote,
+  BookOpen,
   CalendarCheck,
   Clock,
   Landmark,
   Layers,
+  Receipt,
   Scale,
   TrendingDown,
   TrendingUp,
@@ -13,6 +15,8 @@ import {
 import { useApp } from "../../lib/context/AppContext";
 import { canManageModule } from "../../lib/auth/permissions";
 import { Badge } from "../ui/badge";
+import { AssetsDocumentsSetupPanel } from "./AssetsDocumentsSetupPanel";
+import { ExpensesPolicySetupPanel } from "./ExpensesPolicySetupPanel";
 import { LeavePoliciesSetupPanel } from "./LeavePoliciesSetupPanel";
 import { OnboardingProbationSetupPanel } from "./OnboardingProbationSetupPanel";
 import { WorkflowChainsSetupPanel } from "./WorkflowChainsSetupPanel";
@@ -37,6 +41,8 @@ const REGULATION_ICONS: Record<RegulationScreenId, React.ComponentType<{ classNa
   leaves_setup: CalendarCheck,
   work_groups_setup: Clock,
   loans_setup: Banknote,
+  expenses_setup: Receipt,
+  assets_docs_setup: BookOpen,
   onboarding_probation_setup: UserCheck,
   approval_chains_setup: Layers,
 };
@@ -70,6 +76,8 @@ export const RegulationsSetupCenter: React.FC<RegulationsSetupCenterProps> = ({
       leaves_setup: `${leaveTypes.length}`,
       work_groups_setup: `${shifts.length}`,
       loans_setup: `${state.loanPolicies.length}`,
+      expenses_setup: "النفقات",
+      assets_docs_setup: "العهد",
       onboarding_probation_setup: "التجربة",
       approval_chains_setup: "سلاسل",
     }),
@@ -104,7 +112,7 @@ export const RegulationsSetupCenter: React.FC<RegulationsSetupCenterProps> = ({
                 variant="outline"
                 className="rounded-full text-[11px] font-bold bg-primary/10 text-primary border-primary/20"
               >
-                8 لوائح تشغيلية
+                10 لوائح تشغيلية
               </Badge>
               {company?.legalNameAr && (
                 <Badge
@@ -238,6 +246,10 @@ export const RegulationsSetupCenter: React.FC<RegulationsSetupCenterProps> = ({
               canManage={canManage}
             />
           )}
+
+          {activeScreen === "expenses_setup" && <ExpensesPolicySetupPanel />}
+
+          {activeScreen === "assets_docs_setup" && <AssetsDocumentsSetupPanel />}
 
           {activeScreen === "onboarding_probation_setup" && <OnboardingProbationSetupPanel />}
 

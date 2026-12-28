@@ -67,7 +67,7 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     window.localStorage.clear();
   });
 
-  it("defines the exact 3 Basic Data groups (10 screens) cleanly separated from standalone Regulations Setup (8 screens)", () => {
+  it("defines the exact 3 Basic Data groups (10 screens) cleanly separated from standalone Regulations Setup (10 screens)", () => {
     expect(BASIC_DATA_GROUPS.map((g) => g.titleAr)).toEqual([
       "تهيئة البيانات الأساسية",
       "تهيئة بيانات الشركات والأفرع",
@@ -98,10 +98,12 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
       "لائحة الإجازات",
       "لائحة جداول الدوام",
       "تهيئة السلف",
+      "لائحة المصروفات والانتداب",
+      "لائحة العهد والوثائق",
       "لائحة التهيئة وفترة التجربة",
       "تهيئة سلاسل الموافقات",
     ]);
-    expect(VALID_REGULATIONS_SCREENS).toHaveLength(8);
+    expect(VALID_REGULATIONS_SCREENS).toHaveLength(10);
 
     expect(isValidBasicDataScreen("general_program_settings")).toBe(true);
     expect(isValidBasicDataScreen("org_structure")).toBe(true);
@@ -116,6 +118,8 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     expect(isValidRegulationScreen("leaves_setup")).toBe(true);
     expect(isValidRegulationScreen("work_groups_setup")).toBe(true);
     expect(isValidRegulationScreen("loans_setup")).toBe(true);
+    expect(isValidRegulationScreen("expenses_setup")).toBe(true);
+    expect(isValidRegulationScreen("assets_docs_setup")).toBe(true);
     expect(isValidRegulationScreen("onboarding_probation_setup")).toBe(true);
     expect(isValidRegulationScreen("approval_chains_setup")).toBe(true);
     expect(isValidRegulationScreen("company_profile")).toBe(false);
@@ -543,8 +547,14 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     expect(setupDashboardSource).not.toContain("<AttendancePolicySetupPanel");
     expect(setupDashboardSource).not.toContain("<LeavePoliciesSetupPanel");
     expect(setupDashboardSource).not.toContain("<OnboardingProbationSetupPanel");
+    expect(setupDashboardSource).not.toContain("<ExpensesPolicySetupPanel");
+    expect(setupDashboardSource).not.toContain("<AssetsDocumentsSetupPanel");
+    expect(setupDashboardSource).not.toContain("<WorkflowChainsSetupPanel");
     expect(setupDashboardSource).toContain('data-testid="leaves-moved-to-regulations-card"');
     expect(setupDashboardSource).toContain('data-testid="onboarding-moved-to-regulations-card"');
+    expect(setupDashboardSource).toContain('data-testid="expenses-moved-to-regulations-card"');
+    expect(setupDashboardSource).toContain('data-testid="assets-docs-moved-to-regulations-card"');
+    expect(setupDashboardSource).toContain('data-testid="workflows-moved-to-regulations-card"');
     expect(setupDashboardSource).not.toContain('data-testid="time-hub-jump-work-schedules"');
     const leavePanelSource = readFileSync(
       resolve(process.cwd(), "src/components/setup/LeavePoliciesSetupPanel.tsx"),
@@ -558,6 +568,8 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     expect(onboardingViewSource).toContain("onboarding_probation_setup");
     expect(onboardingViewSource).not.toContain("/setup?tab=onboarding_setup");
     expect(regulationsCenterSource).toContain("<LoanPoliciesSetupPanel");
+    expect(regulationsCenterSource).toContain("<ExpensesPolicySetupPanel />");
+    expect(regulationsCenterSource).toContain("<AssetsDocumentsSetupPanel />");
     expect(regulationsCenterSource).toContain("<OnboardingProbationSetupPanel />");
     expect(regulationsCenterSource).toContain("<WorkflowChainsSetupPanel />");
   });

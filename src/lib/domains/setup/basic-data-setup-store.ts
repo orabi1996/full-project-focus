@@ -34,6 +34,8 @@ export type RegulationScreenId =
   | "leaves_setup"
   | "work_groups_setup"
   | "loans_setup"
+  | "expenses_setup"
+  | "assets_docs_setup"
   | "onboarding_probation_setup"
   | "approval_chains_setup";
 
@@ -73,6 +75,16 @@ export const REGULATIONS_SETUP_SCREENS: readonly RegulationScreenMeta[] = [
     id: "loans_setup",
     titleAr: "تهيئة السلف",
     subtitleAr: "أنواع السلف وسقوفها وعدد الأقساط وسلاسل الاعتماد ومخصصات الفروع السنوية",
+  },
+  {
+    id: "expenses_setup",
+    titleAr: "لائحة المصروفات والانتداب",
+    subtitleAr: "فئات النفقات والسقوف الائتمانية وحدود التحذير والمنع وقواعد ضريبة القيمة المضافة والربط المحاسبي",
+  },
+  {
+    id: "assets_docs_setup",
+    titleAr: "لائحة العهد والوثائق",
+    subtitleAr: "تصنيفات العهد والأصول المؤسسية ولوائح التسليم وإخلاء الطرف وتنبيهات انتهاء الوثائق",
   },
   {
     id: "onboarding_probation_setup",

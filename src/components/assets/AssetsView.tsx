@@ -189,7 +189,7 @@ export const AssetsView: React.FC = () => {
             مكتبة اللوائح والسياسات (/documents)
           </Button>
           <Button
-            onClick={() => navigate({ to: "/setup?tab=assets_docs_setup" as any })}
+            onClick={() => navigate({ to: "/regulations-setup" as any, search: { screen: "assets_docs_setup" } as any })}
             variant="outline"
             size="sm"
             className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs"
@@ -367,7 +367,7 @@ export const AssetsView: React.FC = () => {
               </Button>
               <Button
                 size="sm"
-                onClick={() => navigate({ to: "/setup?tab=assets_docs_setup" as any })}
+                onClick={() => navigate({ to: "/regulations-setup" as any, search: { screen: "assets_docs_setup" } as any })}
                 className="rounded-full text-xs font-bold gap-1.5 shrink-0"
               >
                 <Settings className="h-3.5 w-3.5" />

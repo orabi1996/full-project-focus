@@ -534,7 +534,7 @@ export const WorkflowView: React.FC = () => {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => navigate({ to: "/setup?tab=workflows" as any })}
+              onClick={() => navigate({ to: "/regulations-setup" as any, search: { screen: "approval_chains_setup" } as any })}
               data-testid="workflow-setup-link-btn"
               className="rounded-full font-bold text-xs gap-1.5 border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10 h-10 px-4 cursor-pointer"
             >
@@ -1195,7 +1195,7 @@ export const WorkflowView: React.FC = () => {
             <Button
               size="sm"
               variant="outline"
-              onClick={() => navigate({ to: "/setup?tab=workflows" as any })}
+              onClick={() => navigate({ to: "/regulations-setup" as any, search: { screen: "approval_chains_setup" } as any })}
               className="h-8 text-[11px] font-bold rounded-xl gap-1.5 border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 shrink-0"
             >
               <Settings className="h-3.5 w-3.5" />
@@ -1358,7 +1358,7 @@ export const WorkflowView: React.FC = () => {
             <Button
               size="sm"
               variant="outline"
-              onClick={() => navigate({ to: "/setup?tab=workflows" as any })}
+              onClick={() => navigate({ to: "/regulations-setup" as any, search: { screen: "approval_chains_setup" } as any })}
               className="h-8 text-[11px] font-bold rounded-xl gap-1.5 border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 shrink-0"
             >
               <Settings className="h-3.5 w-3.5" />

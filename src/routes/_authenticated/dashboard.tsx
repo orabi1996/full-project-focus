@@ -29,10 +29,16 @@ function DashboardRoute() {
       >
         <DashboardView
           onNavigate={(target) => {
-            const path = target.startsWith("/")
+            const raw = target.startsWith("/")
               ? target
               : `/${target === "workflow" ? "workflows" : target === "ats" ? "recruitment" : target}`;
-            void navigate({ to: path as never });
+            const [pathname, queryString] = raw.split("?");
+            if (queryString) {
+              const search = Object.fromEntries(new URLSearchParams(queryString).entries());
+              void navigate({ to: pathname as never, search: search as never });
+            } else {
+              void navigate({ to: pathname as never });
+            }
           }}
         />
       </Suspense>

@@ -1,9 +1,11 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
   AlertTriangle,
   ArrowUpLeft,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   CreditCard,
   Database,
   FileClock,
@@ -11,8 +13,6 @@ import {
   PauseCircle,
   Radar,
   ShieldCheck,
-  Users,
-  Wallet,
 } from "lucide-react";
 import type { Employee } from "../../types";
 import { Badge } from "../ui/badge";
@@ -432,6 +432,8 @@ export const HrProactiveAlertsRadar: React.FC<HrProactiveAlertsRadarProps> = ({
   const navigate = useNavigate();
 
   const radar = useMemo(() => computeHrProactiveAlerts(employees), [employees]);
+  const [manualExpanded, setManualExpanded] = useState<boolean | null>(null);
+  const isExpanded = manualExpanded !== null ? manualExpanded : radar.hasAlerts;
 
   const handleNavigate = (to: HrAlertTargetRoute) => {
     void navigate({ to });
@@ -440,11 +442,12 @@ export const HrProactiveAlertsRadar: React.FC<HrProactiveAlertsRadarProps> = ({
   return (
     <section
       dir="rtl"
+      data-testid="hr-proactive-alerts-radar"
       aria-labelledby="hr-proactive-alerts-radar-heading"
       className="rounded-2xl border border-border/80 bg-card p-3.5 shadow-2xs"
     >
       {/* Compact Executive Header */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div className={`${isExpanded ? "mb-3" : ""} flex flex-wrap items-center justify-between gap-2`}>
         <div className="flex items-center gap-2">
           <div
             className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
@@ -498,27 +501,22 @@ export const HrProactiveAlertsRadar: React.FC<HrProactiveAlertsRadarProps> = ({
           </div>
         </div>
 
-        {/* 1-Click Executive Quick Navigation */}
+        {/* 1-Click Executive Quick Navigation + Collapse Toggle */}
         <div className="flex flex-wrap items-center gap-1.5">
           <Button
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => handleNavigate("/employees")}
+            onClick={() =>
+              void navigate({
+                to: "/documents" as never,
+                search: { tab: "radar" } as never,
+              })
+            }
             className="h-7 gap-1 rounded-lg px-2.5 text-[11px] font-semibold cursor-pointer"
           >
-            <Users className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
-            الموظفون
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => handleNavigate("/payroll")}
-            className="h-7 gap-1 rounded-lg px-2.5 text-[11px] font-semibold cursor-pointer"
-          >
-            <Wallet className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" aria-hidden="true" />
-            المسير
+            <Radar className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+            رادار الانتهاء
           </Button>
           <Button
             type="button"
@@ -530,10 +528,32 @@ export const HrProactiveAlertsRadar: React.FC<HrProactiveAlertsRadarProps> = ({
             <Database className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
             تحديث البيانات
           </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-testid="hr-proactive-alerts-toggle"
+            aria-expanded={isExpanded}
+            onClick={() => setManualExpanded(!isExpanded)}
+            className="h-7 gap-1 rounded-lg px-2.5 text-[11px] font-bold text-muted-foreground hover:text-foreground cursor-pointer"
+          >
+            {isExpanded ? (
+              <>
+                طيّ التفاصيل
+                <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+              </>
+            ) : (
+              <>
+                عرض المؤشرات (4)
+                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+              </>
+            )}
+          </Button>
         </div>
       </div>
 
-      {/* 4-Card Radar Grid */}
+      {/* 4-Card Radar Grid (auto-collapsed to sleek bar when all clear) */}
+      {isExpanded && (
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         {radar.categories.map((category) => {
           const visual = CATEGORY_VISUALS[category.id];
@@ -649,6 +669,7 @@ export const HrProactiveAlertsRadar: React.FC<HrProactiveAlertsRadarProps> = ({
           );
         })}
       </div>
+      )}
     </section>
   );
 };

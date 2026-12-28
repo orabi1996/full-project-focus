@@ -15,8 +15,8 @@ import type { CountryCode } from "../../lib/domains/country-packs";
 import { getCompanyToday } from "../../lib/domains/dashboard";
 import {
   useBasicDataSetup,
-  type CompanyBranchDocumentRecord,
 } from "../../lib/domains/setup/basic-data-setup-store";
+import { computeComplianceExpiryRadar } from "../../lib/domains/compliance/expiry-radar-engine";
 import {
   COUNTRY_LABOR_LAW_BLUEPRINTS,
   auditSystemAgainstLaborLaw,
@@ -81,36 +81,6 @@ function resolveOverallNitaqatBand(saudizationPct: number): NitaqatBand {
   return "red";
 }
 
-function countExpiringBranchDocumentsWithinDays(
-  branchDocuments: readonly CompanyBranchDocumentRecord[] | undefined,
-  referenceDateIso: string,
-  maxDays: number,
-): { total: number; expired: number } {
-  if (!Array.isArray(branchDocuments) || branchDocuments.length === 0) {
-    return { total: 0, expired: 0 };
-  }
-
-  const refTime = new Date(`${referenceDateIso.slice(0, 10)}T00:00:00Z`).getTime();
-  if (Number.isNaN(refTime)) {
-    return { total: 0, expired: 0 };
-  }
-
-  let total = 0;
-  let expired = 0;
-  for (const doc of branchDocuments) {
-    if (!doc?.expiryDate || !/^\d{4}-\d{2}-\d{2}/.test(doc.expiryDate)) continue;
-    const targetTime = new Date(`${doc.expiryDate.slice(0, 10)}T00:00:00Z`).getTime();
-    if (Number.isNaN(targetTime)) continue;
-    const diffDays = Math.floor((targetTime - refTime) / 86_400_000);
-    if (diffDays <= maxDays) {
-      total += 1;
-      if (diffDays < 0) expired += 1;
-    }
-  }
-
-  return { total, expired };
-}
-
 function formatWholeCurrency(amount: number, currency: string): string {
   return `${Math.round(amount).toLocaleString("en-US")} ${currency}`;
 }
@@ -125,6 +95,7 @@ export const ExecutiveComplianceOverviewCard: React.FC = () => {
     loans,
     leaveTypes,
     shifts,
+    companyDocs,
   } = useApp();
 
   const { state: basicDataSetupState } = useBasicDataSetup(
@@ -180,14 +151,17 @@ export const ExecutiveComplianceOverviewCard: React.FC = () => {
     [employees, basicDataSetupState.gosiSchedule, todayIso],
   );
 
-  const branchDocs90Days = useMemo(
+  const expiryRadar = useMemo(
     () =>
-      countExpiringBranchDocumentsWithinDays(
-        basicDataSetupState.branchDocuments,
-        todayIso,
-        90,
-      ),
-    [basicDataSetupState.branchDocuments, todayIso],
+      computeComplianceExpiryRadar({
+        employees,
+        workLocations,
+        basicDataSetupState,
+        companyDocs,
+        companyNameAr: company?.legalNameAr,
+        referenceDateIso: todayIso,
+      }),
+    [employees, workLocations, basicDataSetupState, companyDocs, company?.legalNameAr, todayIso],
   );
 
   const canViewExecutiveOverview =
@@ -206,8 +180,13 @@ export const ExecutiveComplianceOverviewCard: React.FC = () => {
   );
   const nitaqatMeta = NITAQAT_BAND_META[overallNitaqatBand];
 
-  const employeeDocs90Days = branchAnalytics.totalExpiringDocs90Days;
-  const totalDocsRadar90Days = employeeDocs90Days + branchDocs90Days.total;
+  const employeeDocs90Days =
+    expiryRadar.byCategory.iqama_id +
+    expiryRadar.byCategory.passport +
+    expiryRadar.byCategory.contract +
+    expiryRadar.byCategory.probation;
+  const branchAndCompanyDocs90Days = expiryRadar.byCategory.branch_license;
+  const totalDocsRadar90Days = expiryRadar.totalAlerts;
 
   const complianceTone =
     laborLawAudit.scorePercent >= 90
@@ -244,14 +223,14 @@ export const ExecutiveComplianceOverviewCard: React.FC = () => {
             "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
           label: "سليم ✓",
         }
-      : branchDocs90Days.expired > 0 || totalDocsRadar90Days >= 5
+      : expiryRadar.expiredCount > 0 || totalDocsRadar90Days >= 5
         ? {
             border: "border-rose-300/80 dark:border-rose-800/70 bg-card hover:border-rose-400",
             icon: "bg-rose-500/12 text-rose-600 dark:text-rose-400",
             value: "text-rose-700 dark:text-rose-400",
             badge:
               "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300",
-            label: branchDocs90Days.expired > 0 ? "متابعة عاجلة" : "أولوية عالية",
+            label: expiryRadar.expiredCount > 0 ? `منتهية (${expiryRadar.expiredCount})` : "أولوية عالية",
           }
         : {
             border: "border-amber-300/70 dark:border-amber-800/60 bg-card hover:border-amber-400",
@@ -576,7 +555,7 @@ export const ExecutiveComplianceOverviewCard: React.FC = () => {
                 </span>
               </div>
               <p className="mt-2 truncate text-[10px] text-muted-foreground tabular-nums">
-                موظفون: {employeeDocs90Days} · فروع وتراخيص: {branchDocs90Days.total}
+                موظفون: {employeeDocs90Days} · فروع ومنشأة: {branchAndCompanyDocs90Days}
               </p>
             </div>
           </div>

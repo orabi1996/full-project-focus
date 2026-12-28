@@ -24,6 +24,12 @@ import {
   FileSpreadsheet,
   Loader2,
   SlidersHorizontal,
+  LogIn,
+  LogOut,
+  MapPin,
+  Scale,
+  Database,
+  Landmark,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -50,7 +56,17 @@ import {
   getDefaultDashboardFilters,
   getCompanyToday,
 } from "../../lib/domains/dashboard";
+import {
+  buildWorkforceDistributionSeries,
+  mergeDashboardDocumentAlerts,
+  resolveEstimatedNitaqatTier,
+  resolveSmartQuickPunch,
+  type WorkforceDistributionMode,
+} from "../../lib/domains/dashboard/dashboard-view-helpers";
 import { calculateWeightedNitaqatRate } from "../../lib/domains/country-packs";
+import { useBasicDataSetup } from "../../lib/domains/setup/basic-data-setup-store";
+import { computeMultiBranchExecutiveAnalytics } from "../../lib/domains/organization/branch-analytics-engine";
+import { computeComplianceExpiryRadar } from "../../lib/domains/compliance/expiry-radar-engine";
 import type {
   DashboardFilters,
   DashboardPeriodPreset,
@@ -130,8 +146,13 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
     t,
     language,
     company,
+    currentUser,
     employees,
     orgUnits,
+    workLocations,
+    loans,
+    companyDocs,
+    attendanceRecords,
     auditLogs,
     punchInOut,
     openEmployeeProfile,
@@ -179,6 +200,13 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
   }
 
   const companyTimezone = company?.timezone || "Asia/Riyadh";
+  const todayIso = useMemo(() => getCompanyToday(companyTimezone), [companyTimezone]);
+
+  const { state: basicDataSetupState } = useBasicDataSetup(
+    company?.id || "default",
+    company?.legalNameAr,
+    company?.crNumber,
+  );
 
   // ── Period Filter State ────────────────────────────────────────────────────
   const [filters, setFilters] = useState<DashboardFilters>(() =>
@@ -276,22 +304,78 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
     }));
   }, [trendData]);
 
-  // Department distribution: real headcount only, no fabricated budget amounts
-  const departmentDistributionData = orgUnits.map((unit) => ({
-    name:
-      language === "ar"
-        ? unit.nameAr.replace("قطاع ", "").replace("إدارة ", "").replace("الإدارة العامة لـ", "")
-        : unit.nameEn,
-    count: unit.employeeCount,
-  }));
+  // ── Unified Live Branch Analytics, 90/60/30 Compliance Radar & Smart Punch ─
+  const branchAnalytics = useMemo(
+    () =>
+      computeMultiBranchExecutiveAnalytics({
+        workLocations,
+        employees,
+        loans,
+        basicDataSetupState,
+        referenceDateIso: todayIso,
+      }),
+    [workLocations, employees, loans, basicDataSetupState, todayIso],
+  );
 
-  // Document alert total for KPI badge (only when authorized)
-  const docAlertTotal = documents?.available
-    ? documents.expired + documents.within7d + documents.within30d
-    : 0;
-  const docCriticalTotal = documents?.available
-    ? documents.expired + documents.within7d
-    : 0;
+  const expiryRadar = useMemo(
+    () =>
+      computeComplianceExpiryRadar({
+        employees,
+        workLocations,
+        basicDataSetupState,
+        companyDocs,
+        companyNameAr: company?.legalNameAr,
+        referenceDateIso: todayIso,
+      }),
+    [employees, workLocations, basicDataSetupState, companyDocs, company?.legalNameAr, todayIso],
+  );
+
+  const unifiedDocs = useMemo(
+    () =>
+      mergeDashboardDocumentAlerts({
+        serverDocuments: documents,
+        expiryRadar,
+      }),
+    [documents, expiryRadar],
+  );
+
+  const smartPunch = useMemo(
+    () =>
+      resolveSmartQuickPunch({
+        attendanceRecords,
+        employeeId: currentUser?.id,
+        employeeNo: currentUser?.employeeNo,
+        todayIso,
+      }),
+    [attendanceRecords, currentUser?.id, currentUser?.employeeNo, todayIso],
+  );
+
+  const [manualDistributionMode, setManualDistributionMode] =
+    useState<WorkforceDistributionMode | null>(null);
+  const distributionMode: WorkforceDistributionMode =
+    manualDistributionMode ?? (workLocations.length > 0 ? "branches" : "departments");
+
+  const distributionChartData = useMemo(
+    () =>
+      buildWorkforceDistributionSeries({
+        mode: distributionMode,
+        branchAnalytics,
+        orgUnits,
+        language,
+        maxBranches: 10,
+      }),
+    [distributionMode, branchAnalytics, orgUnits, language],
+  );
+
+  const estimatedNitaqatTier = useMemo(
+    () =>
+      resolveEstimatedNitaqatTier(
+        weightedNitaqat.totalEmployees > 0
+          ? weightedNitaqat.weightedRate
+          : Number(saudizationRate),
+      ),
+    [weightedNitaqat.totalEmployees, weightedNitaqat.weightedRate, saudizationRate],
+  );
 
   // Integration health: directly sourced from integrationHealth query
   const integrationPlatforms = integrationHealth?.platforms ?? [];
@@ -344,22 +428,34 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
   return (
     <div className="focus-dashboard min-w-0 w-full space-y-6">
       <header className="overflow-hidden rounded-3xl border border-border bg-card shadow-sm">
-        <div className="flex flex-col justify-between gap-6 bg-linear-to-br from-primary/10 via-transparent to-transparent p-5 sm:p-8 xl:flex-row xl:items-end">
-          <div className="min-w-0 space-y-3">
-            <p className="text-sm font-semibold text-primary">
-              {language === "ar" ? company.legalNameAr : company.legalNameEn || company.legalNameAr}
-            </p>
-            <h1 className="focus-dashboard-title text-3xl font-bold leading-tight text-foreground sm:text-5xl">
-              {language === "ar" ? "لوحة المؤشرات" : "HR dashboard"}
-            </h1>
-            <p className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Calendar className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-              {todayFormatted}
-            </p>
+        <div className="flex flex-col justify-between gap-4 bg-linear-to-br from-primary/10 via-transparent to-transparent p-4 sm:p-5 xl:flex-row xl:items-center">
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs sm:text-sm font-bold text-primary">
+                {language === "ar" ? company.legalNameAr : company.legalNameEn || company.legalNameAr}
+              </p>
+              {workLocations.length > 0 && (
+                <Badge
+                  variant="outline"
+                  className="h-5 rounded-full border-primary/25 bg-primary/8 px-2 text-[10px] font-bold text-primary tabular-nums"
+                >
+                  {workLocations.length} فرعاً · {branchAnalytics.totalEmployees} موظف
+                </Badge>
+              )}
+            </div>
+            <div className="flex flex-wrap items-baseline gap-3">
+              <h1 className="focus-dashboard-title text-2xl font-bold leading-tight text-foreground sm:text-3xl">
+                {language === "ar" ? "لوحة المؤشرات" : "HR dashboard"}
+              </h1>
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Calendar className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+                {todayFormatted}
+              </p>
+            </div>
           </div>
 
           {/* Period Selector + Quick Launchers */}
-          <div className="flex flex-col items-start xl:items-end gap-3">
+          <div className="flex flex-col items-start xl:items-end gap-2.5">
             {/* Period Filter */}
             <div className="flex flex-wrap items-center gap-1.5">
               {PERIOD_PRESETS.map((p) => (
@@ -368,7 +464,7 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
                   type="button"
                   onClick={() => handlePreset(p.value)}
                   aria-pressed={filters.preset === p.value}
-                  className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-all ${
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
                     filters.preset === p.value
                       ? "bg-primary text-primary-foreground border-primary shadow-sm"
                       : "bg-muted/60 text-muted-foreground border-border/70 hover:bg-muted"
@@ -388,21 +484,35 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
-                onClick={() => handleQuickPunch("in")}
-                className="rounded-2xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs gap-2 shadow-sm px-4 h-11 cursor-pointer transition-all hover:scale-[1.02]"
+                data-testid="dashboard-smart-punch-btn"
+                onClick={() => handleQuickPunch(smartPunch.nextPunchType)}
+                disabled={isSaving}
+                className={`rounded-2xl font-bold text-xs gap-2 shadow-sm px-3.5 h-9.5 cursor-pointer transition-all hover:scale-[1.01] ${
+                  smartPunch.status === "ready_to_check_out"
+                    ? "bg-amber-600 hover:bg-amber-700 text-white"
+                    : smartPunch.status === "day_completed"
+                      ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                      : "bg-primary hover:bg-primary/90 text-primary-foreground"
+                }`}
               >
-                <Clock className="h-4 w-4" />
-                {language === "ar" ? "تسجيل حضور وانصراف" : "Record attendance"}
+                {smartPunch.status === "ready_to_check_out" ? (
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : smartPunch.status === "day_completed" ? (
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                {language === "ar" ? smartPunch.labelAr : smartPunch.labelEn}
               </Button>
 
               <Button
                 onClick={() => onNavigate("workflow")}
                 variant="outline"
-                className="rounded-2xl font-bold text-xs gap-2 px-4 h-11 border-border/80 hover:bg-muted/70 cursor-pointer shadow-2xs relative"
+                className="rounded-2xl font-bold text-xs gap-1.5 px-3.5 h-9.5 border-border/80 hover:bg-muted/70 cursor-pointer shadow-2xs relative"
               >
-                <AlertCircle className="h-4 w-4 text-amber-500" />
+                <AlertCircle className="h-3.5 w-3.5 text-amber-500" />
                 {language === "ar" ? "الطلبات المعلقة" : "Pending requests"}
                 {pendingCount > 0 && (
                   <span className="rounded-full bg-amber-500 text-white font-mono text-[10px] font-black px-1.5 py-0.2">
@@ -414,18 +524,18 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
               <Button
                 onClick={() => onNavigate("payroll")}
                 variant="outline"
-                className="rounded-2xl font-bold text-xs gap-2 px-4 h-11 border-border/80 hover:bg-muted/70 cursor-pointer shadow-2xs text-purple-700 dark:text-purple-400 hover:text-purple-800"
+                className="rounded-2xl font-bold text-xs gap-1.5 px-3.5 h-9.5 border-border/80 hover:bg-muted/70 cursor-pointer shadow-2xs text-purple-700 dark:text-purple-400 hover:text-purple-800"
               >
-                <Wallet className="h-4 w-4" />
+                <Wallet className="h-3.5 w-3.5" />
                 {language === "ar" ? "مسير الرواتب" : "Payroll"}
               </Button>
 
               <Button
                 onClick={() => onNavigate("employees")}
                 variant="ghost"
-                className="rounded-2xl font-bold text-xs gap-2 px-3.5 h-11 hover:bg-muted/70 text-muted-foreground hover:text-foreground cursor-pointer"
+                className="rounded-2xl font-bold text-xs gap-1.5 px-3 h-9.5 hover:bg-muted/70 text-muted-foreground hover:text-foreground cursor-pointer"
               >
-                <Users className="h-4 w-4" />
+                <Users className="h-3.5 w-3.5" />
                 {language === "ar" ? "دليل الموظفين" : "Employee directory"}
               </Button>
             </div>
@@ -639,12 +749,17 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
             {analyticsLoading ? (
               <MetricSkeleton />
             ) : payroll?.available && payroll.netTotal != null ? (
-              <span className="text-xl md:text-2xl font-black text-foreground">
+              <span className="text-xl md:text-2xl font-black text-foreground tabular-nums">
                 {(payroll.netTotal / 1000).toFixed(1)}K{" "}
                 <span className="text-xs font-normal text-muted-foreground">{t.currency}</span>
               </span>
             ) : payroll?.available === false ? (
               <Unavailable reason={payroll?.reasonUnavailable} />
+            ) : branchAnalytics.totalMonthlyGross > 0 ? (
+              <span className="text-xl md:text-2xl font-black text-foreground tabular-nums">
+                {(branchAnalytics.totalMonthlyGross / 1000).toFixed(1)}K{" "}
+                <span className="text-xs font-normal text-muted-foreground">{t.currency}</span>
+              </span>
             ) : (
               <span className="text-lg font-black text-muted-foreground">—</span>
             )}
@@ -652,15 +767,17 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
           <p className="mt-1 text-[10px] text-purple-600 font-bold truncate">
             {payroll?.available && payrollPeriodLabel
               ? `${payrollPeriodLabel} • ${payroll.status === "paid" ? "مدفوع" : payroll.status === "confirmed_locked" ? "معتمد ومقفل" : "قيد المراجعة"}`
-              : "صافي مسير الرواتب"}
+              : payroll?.available !== false && branchAnalytics.totalMonthlyGross > 0
+                ? "الكتلة الشهرية الحية • بدون مسير مغلق"
+                : "صافي مسير الرواتب"}
           </p>
         </div>
 
-        {/* Metric 6: Compliance & Document Alerts */}
+        {/* Metric 6: Compliance & Document Alerts (Unified 90/60/30 Radar) */}
         <div
           hidden={hiddenMetrics.includes("documents")}
-          onClick={() => onNavigate("documents")}
-          className="classera-kpi-card group p-4 md:p-5 shadow-xs transition-all duration-200 cursor-pointer hover:border-amber-500/50"
+          onClick={() => onNavigate("/documents?tab=radar")}
+          className="classera-kpi-card group p-4 md:p-5 shadow-xs transition-all duration-200 cursor-pointer hover:border-rose-500/50"
         >
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-muted-foreground">رادار الامتثال والوثائق</span>
@@ -671,24 +788,32 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
           <div className="mt-2.5 flex items-baseline gap-2">
             {analyticsLoading ? (
               <MetricSkeleton />
-            ) : documents?.available ? (
+            ) : unifiedDocs.available ? (
               <>
-                <span className={`text-2xl md:text-3xl font-black ${docAlertTotal > 0 ? "text-rose-600" : "text-muted-foreground"}`}>
-                  {docAlertTotal}
+                <span
+                  className={`text-2xl md:text-3xl font-black tabular-nums ${
+                    unifiedDocs.total90d > 0 ? "text-rose-600" : "text-emerald-600"
+                  }`}
+                >
+                  {unifiedDocs.total90d}
                 </span>
-                {docCriticalTotal > 0 && (
+                {unifiedDocs.urgentTotal > 0 ? (
                   <Badge className="bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 rounded-full text-[9px] px-1.5 font-black">
-                    {docCriticalTotal} حرجة
+                    {unifiedDocs.urgentTotal} عاجل
+                  </Badge>
+                ) : (
+                  <Badge className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 rounded-full text-[9px] px-1.5 font-bold">
+                    سليم ✓
                   </Badge>
                 )}
               </>
             ) : (
-              <Unavailable reason={documents?.reasonUnavailable} />
+              <Unavailable reason={unifiedDocs.reasonUnavailable} />
             )}
           </div>
-          <p className="mt-1 text-[10px] text-muted-foreground font-medium truncate">
-            {documents?.available
-              ? `منتهية: ${documents.expired} • تنتهي قريباً: ${documents.within30d}`
+          <p className="mt-1 text-[10px] text-muted-foreground font-medium truncate tabular-nums">
+            {unifiedDocs.available
+              ? `منتهية: ${unifiedDocs.expired} • ≤30 يوم: ${unifiedDocs.critical30} • 60-90: ${unifiedDocs.warning60 + unifiedDocs.upcoming90}`
               : "وثائق تستحق المتابعة"}
           </p>
         </div>
@@ -802,55 +927,171 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
             )}
           </div>
 
-          {/* Card B: Department Headcount Distribution (NO fake budget) */}
+          {/* Card B: Multi-Branch (40 Branches) / Cities / Departments Distribution */}
           <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-3.5">
               <div className="flex items-center gap-3">
                 <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-indigo-500/10 text-indigo-600">
-                  <Building2 className="h-5 w-5" />
+                  {distributionMode === "cities" ? (
+                    <MapPin className="h-5 w-5" />
+                  ) : (
+                    <Building2 className="h-5 w-5" />
+                  )}
                 </div>
                 <div>
                   <h2 className="text-sm md:text-base font-black text-foreground">
-                    توزيع الكوادر الوظيفية عبر الإدارات
+                    {distributionMode === "branches"
+                      ? `توزيع الكوادر عبر الفروع (${workLocations.length} فرعاً)`
+                      : distributionMode === "cities"
+                        ? `توزيع الكوادر عبر المدن (${branchAnalytics.cities.length} مدن)`
+                        : "توزيع الكوادر الوظيفية عبر الإدارات"}
                   </h2>
                   <p className="text-[11px] text-muted-foreground font-medium">
-                    متابعة توزيع الملاكات الوظيفية لكل قطاع
+                    {distributionMode === "branches"
+                      ? `أعلى 10 فروع كثافة من إجمالي ${branchAnalytics.activeBranchesWithStaff} فرع نشط`
+                      : distributionMode === "cities"
+                        ? "تجميع الموظفين والفروع حسب التوزيع الجغرافي للمملكة"
+                        : "متابعة توزيع الملاكات الوظيفية لكل إدارة وقطاع"}
                   </p>
                 </div>
               </div>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => onNavigate("organization")}
-                className="text-xs text-primary font-bold hover:bg-secondary h-8 rounded-full px-3.5 self-start sm:self-auto cursor-pointer"
-              >
-                الهيكل التنظيمي الكامل
-              </Button>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div
+                  data-testid="dashboard-distribution-toggle"
+                  className="inline-flex rounded-full border border-border/70 bg-muted/40 p-0.5 text-[11px] font-bold"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setManualDistributionMode("branches")}
+                    aria-pressed={distributionMode === "branches"}
+                    className={`rounded-full px-2.5 py-1 transition-all cursor-pointer ${
+                      distributionMode === "branches"
+                        ? "bg-primary text-primary-foreground shadow-2xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    الفروع
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setManualDistributionMode("cities")}
+                    aria-pressed={distributionMode === "cities"}
+                    className={`rounded-full px-2.5 py-1 transition-all cursor-pointer ${
+                      distributionMode === "cities"
+                        ? "bg-primary text-primary-foreground shadow-2xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    المدن
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setManualDistributionMode("departments")}
+                    aria-pressed={distributionMode === "departments"}
+                    className={`rounded-full px-2.5 py-1 transition-all cursor-pointer ${
+                      distributionMode === "departments"
+                        ? "bg-primary text-primary-foreground shadow-2xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    الإدارات
+                  </button>
+                </div>
+
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    onNavigate(
+                      distributionMode === "departments"
+                        ? "organization"
+                        : "/reports?tab=branches",
+                    )
+                  }
+                  className="text-xs text-primary font-bold hover:bg-secondary h-8 rounded-full px-3 cursor-pointer"
+                >
+                  {distributionMode === "departments"
+                    ? "الهيكل التنظيمي"
+                    : "تحليل الفروع الكامل"}
+                </Button>
+              </div>
             </div>
 
-            <div className="h-60 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={departmentDistributionData}
-                  margin={{ top: 10, right: 10, left: -10, bottom: 20 }}
+            {distributionChartData.length === 0 ? (
+              <div className="h-60 w-full flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border/70 bg-muted/20 text-muted-foreground">
+                <Building2 className="h-8 w-8 opacity-30" />
+                <p className="text-xs font-bold">
+                  {distributionMode === "departments"
+                    ? "لا توجد إدارات مرتبطة بموظفين حالياً"
+                    : "لا توجد فروع نشطة مرتبطة بموظفين حالياً"}
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    onNavigate(
+                      distributionMode === "departments" ? "organization" : "data-update",
+                    )
+                  }
+                  className="rounded-full text-xs h-7 px-3 cursor-pointer"
                 >
-                  <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
-                  <XAxis dataKey="name" tick={{ fontSize: 11 }} interval={0} angle={-15} textAnchor="end" />
-                  <YAxis tick={{ fontSize: 11 }} />
-                  <Tooltip
-                    formatter={(value: unknown) => [`${value} موظف`, "عدد الكوادر"]}
-                    contentStyle={{
-                      backgroundColor: "rgba(255, 255, 255, 0.95)",
-                      borderRadius: "12px",
-                      border: "1px solid #e2e8f0",
-                      fontSize: "12px",
-                      boxShadow: "0 4px 12px rgba(0,0,0,0.05)",
-                    }}
-                  />
-                  <Bar dataKey="count" name="عدد الكوادر" fill="#004BCE" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+                  {distributionMode === "departments"
+                    ? "إدارة الهيكل التنظيمي"
+                    : "تهيئة الفروع والبيانات"}
+                </Button>
+              </div>
+            ) : (
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={distributionChartData}
+                    margin={{ top: 10, right: 10, left: -10, bottom: 26 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
+                    <XAxis
+                      dataKey="name"
+                      tick={{ fontSize: 10.5 }}
+                      interval={0}
+                      angle={-18}
+                      textAnchor="end"
+                    />
+                    <YAxis tick={{ fontSize: 11 }} />
+                    <Tooltip
+                      labelFormatter={(_label, payload) =>
+                        (payload?.[0]?.payload as { fullName?: string } | undefined)?.fullName ||
+                        String(_label ?? "")
+                      }
+                      formatter={(value: unknown, _name, item) => {
+                        const row = item?.payload as
+                          | { saudiCount?: number; branchCount?: number }
+                          | undefined;
+                        if (typeof row?.branchCount === "number") {
+                          return [`${value} موظف (${row.branchCount} فرع)`, "التوزيع الجغرافي"];
+                        }
+                        if (typeof row?.saudiCount === "number") {
+                          return [`${value} موظف (${row.saudiCount} سعودي)`, "كوادر الفرع"];
+                        }
+                        return [`${value} موظف`, "عدد الكوادر"];
+                      }}
+                      contentStyle={{
+                        backgroundColor: "rgba(255, 255, 255, 0.96)",
+                        borderRadius: "12px",
+                        border: "1px solid #e2e8f0",
+                        fontSize: "12px",
+                        boxShadow: "0 4px 12px rgba(0,0,0,0.06)",
+                      }}
+                    />
+                    <Bar
+                      dataKey="count"
+                      name="عدد الكوادر"
+                      fill={distributionMode === "cities" ? "#10b981" : "#004BCE"}
+                      radius={[6, 6, 0, 0]}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
           </div>
 
           {/* Card C: Actionable Decision Center (Directly Aligned with Server Authorization) */}
@@ -1187,15 +1428,33 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
                     </div>
                   </div>
                 )}
-                <div className="rounded-xl bg-muted/50 border border-border/50 p-2.5 text-[11px] text-muted-foreground flex items-center justify-between mt-2">
-                  <span>تصنيف نطاقات:</span>
-                  <span className="font-bold font-mono text-foreground">غير محدد (يتطلب ربط وزارة الموارد)</span>
+                <div className="rounded-xl bg-muted/50 border border-border/50 p-2.5 text-[11px] space-y-1.5 mt-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground font-semibold">النطاق التقديري (نطاقات 2026):</span>
+                    <Badge
+                      data-testid="dashboard-nitaqat-tier-badge"
+                      variant="outline"
+                      className={`h-5 rounded-full px-2 text-[10px] font-bold ${estimatedNitaqatTier.badgeClass}`}
+                    >
+                      {language === "ar" ? estimatedNitaqatTier.labelAr : estimatedNitaqatTier.labelEn}
+                    </Badge>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+                    <span className="truncate">تقدير داخلي وفق الأوزان الموزونة لحين الربط بـ قوى</span>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate("/reports?tab=branches")}
+                      className="shrink-0 font-bold text-primary hover:underline cursor-pointer"
+                    >
+                      نطاقات الفروع ←
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
           </div>
 
-          {/* Card F: Critical Document Expiry Watch (Protected RBAC) */}
+          {/* Card F: Critical Document Expiry Watch (Unified 90/60/30 Radar, Protected RBAC) */}
           <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
             <div className="flex items-center justify-between border-b border-border/60 pb-3">
               <div className="flex items-center gap-2.5">
@@ -1205,17 +1464,18 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
                 <div>
                   <h2 className="text-sm font-black text-foreground">منبه الوثائق والامتثال</h2>
                   <span className="text-[10px] text-muted-foreground font-medium">
-                    رصد الصلاحيات قبل الغرامات
+                    رصد موحّد (90 / 60 / 30 يوماً) للهويات والعقود والتراخيص
                   </span>
                 </div>
               </div>
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => onNavigate("documents")}
+                data-testid="dashboard-docs-card-radar-btn"
+                onClick={() => onNavigate("/documents?tab=radar")}
                 className="text-xs text-primary font-bold h-7 rounded-full px-2.5 cursor-pointer"
               >
-                المستودع
+                رادار الانتهاء
               </Button>
             </div>
 
@@ -1225,68 +1485,73 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
                   <div key={i} className="h-16 rounded-2xl bg-muted animate-pulse" />
                 ))}
               </div>
-            ) : !documents?.available ? (
+            ) : !unifiedDocs.available ? (
               <div className="py-6 text-center text-muted-foreground">
-                <Unavailable reason={documents?.reasonUnavailable} />
+                <Unavailable reason={unifiedDocs.reasonUnavailable} />
               </div>
-            ) : docAlertTotal === 0 ? (
+            ) : unifiedDocs.total90d === 0 ? (
               <div className="flex flex-col items-center justify-center py-6 gap-2 text-muted-foreground">
                 <CheckCircle2 className="h-8 w-8 text-emerald-500 opacity-60" />
-                <p className="text-sm font-medium text-emerald-700 dark:text-emerald-400">جميع الوثائق سارية</p>
+                <p className="text-sm font-medium text-emerald-700 dark:text-emerald-400">
+                  جميع الوثائق والتراخيص سارية خلال 90 يوماً
+                </p>
               </div>
             ) : (
               <div className="space-y-2.5">
-                {documents.expired > 0 && (
+                {unifiedDocs.expired > 0 && (
                   <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-3 text-xs space-y-1.5">
                     <div className="flex justify-between items-center">
-                      <span className="font-bold text-destructive">وثائق منتهية الصلاحية</span>
-                      <Badge className="bg-destructive text-destructive-foreground text-[9px] rounded-full px-2">
-                        {documents.expired}
+                      <span className="font-bold text-destructive">وثائق وتراخيص منتهية</span>
+                      <Badge className="bg-destructive text-destructive-foreground text-[9px] rounded-full px-2 tabular-nums">
+                        {unifiedDocs.expired}
                       </Badge>
                     </div>
                     <Button
                       size="sm"
                       variant="destructive"
-                      onClick={() => onNavigate("documents")}
+                      onClick={() => onNavigate("/documents?tab=radar")}
                       className="w-full text-xs h-7 rounded-xl font-bold mt-1 cursor-pointer"
                     >
-                      مراجعة فورية
+                      فتح الرادار للمراجعة الفورية
                     </Button>
                   </div>
                 )}
-                {documents.within7d > 0 && (
+                {unifiedDocs.critical30 > 0 && (
                   <div className="rounded-2xl border border-amber-400/40 bg-amber-500/5 p-3 text-xs space-y-1.5">
                     <div className="flex justify-between items-center">
-                      <span className="font-bold text-amber-800 dark:text-amber-300">تنتهي خلال 7 أيام</span>
-                      <Badge className="bg-amber-600 text-white text-[9px] rounded-full px-2">
-                        {documents.within7d}
+                      <span className="font-bold text-amber-800 dark:text-amber-300">حرجة خلال 30 يوماً</span>
+                      <Badge className="bg-amber-600 text-white text-[9px] rounded-full px-2 tabular-nums">
+                        {unifiedDocs.critical30}
                       </Badge>
                     </div>
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => onNavigate("documents")}
+                      onClick={() => onNavigate("/documents?tab=radar")}
                       className="w-full text-xs h-7 rounded-xl font-bold mt-1 cursor-pointer"
                     >
-                      بدء التجديد
+                      بدء إجراءات التجديد
                     </Button>
                   </div>
                 )}
-                {documents.within30d > 0 && (
+                {(unifiedDocs.warning60 > 0 || unifiedDocs.upcoming90 > 0) && (
                   <div className="rounded-2xl border border-border/60 bg-muted/30 p-3 text-xs space-y-1.5">
                     <div className="flex justify-between items-center">
-                      <span className="font-bold text-foreground">تنتهي خلال 30 يوم</span>
-                      <Badge className="bg-muted text-muted-foreground text-[9px] rounded-full px-2 border">
-                        {documents.within30d}
+                      <span className="font-bold text-foreground">استباقية خلال 60–90 يوماً</span>
+                      <Badge className="bg-muted text-muted-foreground text-[9px] rounded-full px-2 border tabular-nums">
+                        {unifiedDocs.warning60 + unifiedDocs.upcoming90}
                       </Badge>
                     </div>
+                    <p className="text-[10px] text-muted-foreground tabular-nums">
+                      خلال 60 يوماً: {unifiedDocs.warning60} • خلال 90 يوماً: {unifiedDocs.upcoming90}
+                    </p>
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => onNavigate("documents")}
+                      onClick={() => onNavigate("/documents?tab=radar")}
                       className="w-full text-xs h-7 rounded-xl font-bold mt-1 cursor-pointer"
                     >
-                      عرض التفاصيل
+                      عرض تفاصيل الرادار
                     </Button>
                   </div>
                 )}
@@ -1432,17 +1697,20 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
         </div>
       </div>
 
-      {/* 4. Bottom Executive Quick Launchpad Dock */}
-      <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
+      {/* 4. Bottom Executive Quick Launchpad Dock (Curated Non-Duplicated Shortcuts) */}
+      <div
+        data-testid="dashboard-quick-launchpad"
+        className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4"
+      >
         <div className="flex items-center justify-between border-b border-border/60 pb-3">
           <div className="flex items-center gap-2.5">
             <Layers className="h-5 w-5 text-primary" />
             <div>
               <h2 className="text-sm md:text-base font-black text-foreground">
-                منصة الوصول السريع للأنظمة التشغيلية
+                منصة الوصول السريع للوحدات المتقدمة
               </h2>
               <p className="text-[11px] text-muted-foreground font-medium">
-                اختصارات سريعة ومباشرة لأهم الوحدات التنفيذية بالنظام
+                اختصارات مباشرة للوائح القانونية وتحليلات الفروع ورادار الوثائق والتحديث الجماعي
               </p>
             </div>
           </div>
@@ -1450,69 +1718,69 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           <div
-            onClick={() => onNavigate("employees")}
+            onClick={() => onNavigate("/regulations-setup?screen=labor_law_auto_setup")}
             className="group rounded-2xl border border-border/70 bg-muted/30 hover:bg-card hover:border-primary/50 p-4 transition-all duration-200 cursor-pointer text-center space-y-2 hover:shadow-xs"
           >
-            <div className="mx-auto h-10 w-10 rounded-2xl bg-blue-500/10 text-primary flex items-center justify-center group-hover:scale-110 transition-transform">
-              <Users className="h-5 w-5" />
+            <div className="mx-auto h-10 w-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center group-hover:scale-110 transition-transform">
+              <Scale className="h-5 w-5" />
             </div>
-            <h3 className="text-xs font-bold text-foreground">شؤون الموظفين</h3>
-            <p className="text-[10px] text-muted-foreground">الملفات والعقود</p>
+            <h3 className="text-xs font-bold text-foreground">تهيئة اللوائح والقانون</h3>
+            <p className="text-[10px] text-muted-foreground">11 لائحة + التهيئة الآلية</p>
           </div>
 
           <div
-            onClick={() => onNavigate("attendance")}
-            className="group rounded-2xl border border-border/70 bg-muted/30 hover:bg-card hover:border-emerald-500/50 p-4 transition-all duration-200 cursor-pointer text-center space-y-2 hover:shadow-xs"
-          >
-            <div className="mx-auto h-10 w-10 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <Clock className="h-5 w-5" />
-            </div>
-            <h3 className="text-xs font-bold text-foreground">الحضور والدوام</h3>
-            <p className="text-[10px] text-muted-foreground">البصمة والمناوبات</p>
-          </div>
-
-          <div
-            onClick={() => onNavigate("payroll")}
-            className="group rounded-2xl border border-border/70 bg-muted/30 hover:bg-card hover:border-purple-500/50 p-4 transition-all duration-200 cursor-pointer text-center space-y-2 hover:shadow-xs"
-          >
-            <div className="mx-auto h-10 w-10 rounded-2xl bg-purple-500/10 text-purple-600 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <Wallet className="h-5 w-5" />
-            </div>
-            <h3 className="text-xs font-bold text-foreground">مسيرات الرواتب</h3>
-            <p className="text-[10px] text-muted-foreground">WPS وحماية الأجور</p>
-          </div>
-
-          <div
-            onClick={() => onNavigate("workflow")}
-            className="group rounded-2xl border border-border/70 bg-muted/30 hover:bg-card hover:border-amber-500/50 p-4 transition-all duration-200 cursor-pointer text-center space-y-2 hover:shadow-xs"
-          >
-            <div className="mx-auto h-10 w-10 rounded-2xl bg-amber-500/10 text-amber-600 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <AlertCircle className="h-5 w-5" />
-            </div>
-            <h3 className="text-xs font-bold text-foreground">مسارات الاعتماد</h3>
-            <p className="text-[10px] text-muted-foreground">التفويض والقرارات</p>
-          </div>
-
-          <div
-            onClick={() => onNavigate("documents")}
-            className="group rounded-2xl border border-border/70 bg-muted/30 hover:bg-card hover:border-blue-500/50 p-4 transition-all duration-200 cursor-pointer text-center space-y-2 hover:shadow-xs"
-          >
-            <div className="mx-auto h-10 w-10 rounded-2xl bg-blue-500/10 text-blue-600 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <FolderOpen className="h-5 w-5" />
-            </div>
-            <h3 className="text-xs font-bold text-foreground">مستودع الوثائق</h3>
-            <p className="text-[10px] text-muted-foreground">الأرشفة والشهادات</p>
-          </div>
-
-          <div
-            onClick={() => onNavigate("reports")}
+            onClick={() => onNavigate("/reports?tab=branches")}
             className="group rounded-2xl border border-border/70 bg-muted/30 hover:bg-card hover:border-emerald-500/50 p-4 transition-all duration-200 cursor-pointer text-center space-y-2 hover:shadow-xs"
           >
             <div className="mx-auto h-10 w-10 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center group-hover:scale-110 transition-transform">
               <FileSpreadsheet className="h-5 w-5" />
             </div>
-            <h3 className="text-xs font-bold text-foreground">التقارير التنفيذية</h3>
-            <p className="text-[10px] text-muted-foreground">تحليلات الأداء والـ KPI</p>
+            <h3 className="text-xs font-bold text-foreground">تحليلات الفروع</h3>
+            <p className="text-[10px] text-muted-foreground">التوطين والرواتب لـ {workLocations.length || 40} فرعاً</p>
+          </div>
+
+          <div
+            onClick={() => onNavigate("/documents?tab=radar")}
+            className="group rounded-2xl border border-border/70 bg-muted/30 hover:bg-card hover:border-rose-500/50 p-4 transition-all duration-200 cursor-pointer text-center space-y-2 hover:shadow-xs"
+          >
+            <div className="mx-auto h-10 w-10 rounded-2xl bg-rose-500/10 text-rose-600 flex items-center justify-center group-hover:scale-110 transition-transform">
+              <FolderOpen className="h-5 w-5" />
+            </div>
+            <h3 className="text-xs font-bold text-foreground">رادار الوثائق</h3>
+            <p className="text-[10px] text-muted-foreground">تنبيهات 90 / 60 / 30 يوماً</p>
+          </div>
+
+          <div
+            onClick={() => onNavigate("/data-update")}
+            className="group rounded-2xl border border-border/70 bg-muted/30 hover:bg-card hover:border-amber-500/50 p-4 transition-all duration-200 cursor-pointer text-center space-y-2 hover:shadow-xs"
+          >
+            <div className="mx-auto h-10 w-10 rounded-2xl bg-amber-500/10 text-amber-600 flex items-center justify-center group-hover:scale-110 transition-transform">
+              <Database className="h-5 w-5" />
+            </div>
+            <h3 className="text-xs font-bold text-foreground">تحديث البيانات</h3>
+            <p className="text-[10px] text-muted-foreground">استيراد Excel وتهيئة الموظفين</p>
+          </div>
+
+          <div
+            onClick={() => onNavigate("/loans")}
+            className="group rounded-2xl border border-border/70 bg-muted/30 hover:bg-card hover:border-purple-500/50 p-4 transition-all duration-200 cursor-pointer text-center space-y-2 hover:shadow-xs"
+          >
+            <div className="mx-auto h-10 w-10 rounded-2xl bg-purple-500/10 text-purple-600 flex items-center justify-center group-hover:scale-110 transition-transform">
+              <Landmark className="h-5 w-5" />
+            </div>
+            <h3 className="text-xs font-bold text-foreground">السلف والمخالصات</h3>
+            <p className="text-[10px] text-muted-foreground">الأقساط وميزانيات الفروع</p>
+          </div>
+
+          <div
+            onClick={() => onNavigate("organization")}
+            className="group rounded-2xl border border-border/70 bg-muted/30 hover:bg-card hover:border-indigo-500/50 p-4 transition-all duration-200 cursor-pointer text-center space-y-2 hover:shadow-xs"
+          >
+            <div className="mx-auto h-10 w-10 rounded-2xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center group-hover:scale-110 transition-transform">
+              <Building2 className="h-5 w-5" />
+            </div>
+            <h3 className="text-xs font-bold text-foreground">الهيكل والفروع</h3>
+            <p className="text-[10px] text-muted-foreground">الإدارات والمواقع الجغرافية</p>
           </div>
         </div>
       </div>

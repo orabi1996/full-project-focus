@@ -28,6 +28,7 @@ export type BasicDataScreenId =
   | "branch_headcount_limits";
 
 export type RegulationScreenId =
+  | "labor_law_auto_setup"
   | "earnings_regulation"
   | "deductions_regulation"
   | "bank_commissions_setup"
@@ -46,6 +47,11 @@ export interface RegulationScreenMeta {
 }
 
 export const REGULATIONS_SETUP_SCREENS: readonly RegulationScreenMeta[] = [
+  {
+    id: "labor_law_auto_setup",
+    titleAr: "التهيئة التلقائية بقانون العمل",
+    subtitleAr: "تهيئة النظام بالكامل بضغطة واحدة وفق نظام العمل السعودي (مكتب العمل) أو أي دولة معتمدة دون ازدواجية",
+  },
   {
     id: "earnings_regulation",
     titleAr: "لائحة الاستحقاقات",

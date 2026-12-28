@@ -11,12 +11,14 @@ import {
   TrendingDown,
   TrendingUp,
   UserCheck,
+  Wand2,
 } from "lucide-react";
 import { useApp } from "../../lib/context/AppContext";
 import { canManageModule } from "../../lib/auth/permissions";
 import { Badge } from "../ui/badge";
 import { AssetsDocumentsSetupPanel } from "./AssetsDocumentsSetupPanel";
 import { ExpensesPolicySetupPanel } from "./ExpensesPolicySetupPanel";
+import { LaborLawAutoSetupPanel } from "./LaborLawAutoSetupPanel";
 import { LeavePoliciesSetupPanel } from "./LeavePoliciesSetupPanel";
 import { OnboardingProbationSetupPanel } from "./OnboardingProbationSetupPanel";
 import { WorkflowChainsSetupPanel } from "./WorkflowChainsSetupPanel";
@@ -35,6 +37,7 @@ import {
 } from "../../lib/domains/setup/basic-data-setup-store";
 
 const REGULATION_ICONS: Record<RegulationScreenId, React.ComponentType<{ className?: string }>> = {
+  labor_law_auto_setup: Wand2,
   earnings_regulation: TrendingUp,
   deductions_regulation: TrendingDown,
   bank_commissions_setup: Landmark,
@@ -70,6 +73,7 @@ export const RegulationsSetupCenter: React.FC<RegulationsSetupCenterProps> = ({
 
   const badges: Record<RegulationScreenId, string> = useMemo(
     () => ({
+      labor_law_auto_setup: "تلقائي",
       earnings_regulation: `${state.earningsRegulations.length}`,
       deductions_regulation: `${state.deductionsRegulations.length}`,
       bank_commissions_setup: `${state.bankCommissions.length}`,
@@ -112,7 +116,7 @@ export const RegulationsSetupCenter: React.FC<RegulationsSetupCenterProps> = ({
                 variant="outline"
                 className="rounded-full text-[11px] font-bold bg-primary/10 text-primary border-primary/20"
               >
-                10 لوائح تشغيلية
+                11 لائحة تشغيلية
               </Badge>
               {company?.legalNameAr && (
                 <Badge
@@ -211,6 +215,17 @@ export const RegulationsSetupCenter: React.FC<RegulationsSetupCenterProps> = ({
         </nav>
 
         <main className="rounded-3xl border border-border/80 bg-card p-5 sm:p-6 shadow-2xs min-w-0">
+          {activeScreen === "labor_law_auto_setup" && (
+            <LaborLawAutoSetupPanel
+              state={state}
+              updateState={updateState}
+              canManage={canManage}
+              onJumpToRegulation={(screenId) =>
+                onSelectScreen(screenId as RegulationScreenId)
+              }
+            />
+          )}
+
           {activeScreen === "earnings_regulation" && (
             <EarningsRegulationPanel
               state={state}

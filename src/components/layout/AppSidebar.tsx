@@ -325,7 +325,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           iconName: "gavel",
           iconSource: "material",
           accentColor: "#0EA5E9",
-          badge: language === "ar" ? "10 لوائح" : "10 Rules",
+          badge: language === "ar" ? "11 لائحة" : "11 Rules",
           badgeVariant: "secondary",
         },
       ],

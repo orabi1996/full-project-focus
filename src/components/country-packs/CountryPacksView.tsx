@@ -267,15 +267,31 @@ export function CountryPacksView() {
             </Badge>
           )}
           {canManage && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5 border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
-              onClick={() => navigate({ to: "/setup?tab=payroll_statutory" as any })}
-            >
+            <>
+              <Button
+                size="sm"
+                data-testid="country-packs-labor-law-auto-setup-btn"
+                className="gap-1.5 rounded-full font-bold text-xs cursor-pointer"
+                onClick={() =>
+                  navigate({
+                    to: "/regulations-setup" as any,
+                    search: { screen: "labor_law_auto_setup" } as any,
+                  })
+                }
+              >
+                <Scale className="h-4 w-4" />
+                التهيئة التلقائية بقانون العمل
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5 border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
+                onClick={() => navigate({ to: "/setup?tab=payroll_statutory" as any })}
+              >
               <Settings className="h-4 w-4" />
               مركز تهيئة الرواتب والأنظمة
             </Button>
+            </>
           )}
           <Button
             variant="outline"

@@ -67,7 +67,7 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     window.localStorage.clear();
   });
 
-  it("defines the exact 3 Basic Data groups (10 screens) cleanly separated from standalone Regulations Setup (10 screens)", () => {
+  it("defines the exact 3 Basic Data groups (10 screens) cleanly separated from standalone Regulations Setup (11 screens)", () => {
     expect(BASIC_DATA_GROUPS.map((g) => g.titleAr)).toEqual([
       "تهيئة البيانات الأساسية",
       "تهيئة بيانات الشركات والأفرع",
@@ -92,6 +92,7 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     expect(new Set(groupedScreens).size).toBe(10);
 
     expect(REGULATIONS_SETUP_SCREENS.map((s) => s.titleAr)).toEqual([
+      "التهيئة التلقائية بقانون العمل",
       "لائحة الاستحقاقات",
       "لائحة الاستقطاعات",
       "تهيئة العمولات البنكية",
@@ -103,7 +104,7 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
       "لائحة التهيئة وفترة التجربة",
       "تهيئة سلاسل الموافقات",
     ]);
-    expect(VALID_REGULATIONS_SCREENS).toHaveLength(10);
+    expect(VALID_REGULATIONS_SCREENS).toHaveLength(11);
 
     expect(isValidBasicDataScreen("general_program_settings")).toBe(true);
     expect(isValidBasicDataScreen("org_structure")).toBe(true);
@@ -112,6 +113,7 @@ describe("System Settings — Basic Data Setup (تهيئة البيانات ال
     expect(isValidBasicDataScreen("earnings_regulation")).toBe(false);
     expect(isValidBasicDataScreen("invalid_key")).toBe(false);
 
+    expect(isValidRegulationScreen("labor_law_auto_setup")).toBe(true);
     expect(isValidRegulationScreen("earnings_regulation")).toBe(true);
     expect(isValidRegulationScreen("deductions_regulation")).toBe(true);
     expect(isValidRegulationScreen("bank_commissions_setup")).toBe(true);

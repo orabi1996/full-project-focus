@@ -96,6 +96,7 @@ import {
   exportReportDataToArabicPdf,
 } from "../../lib/domains/reports";
 import { PayrollReportsPanel } from "./PayrollReportsPanel";
+import { BranchAnalyticsExecutivePanel } from "./BranchAnalyticsExecutivePanel";
 
 export const ReportsView: React.FC = () => {
   const navigate = useNavigate();
@@ -106,11 +107,14 @@ export const ReportsView: React.FC = () => {
   const reportMutations = useReportMutations();
 
   // Active Main Tab
-  const [activeTab, setActiveTab] = useState<"overview" | "catalog" | "viewer" | "payroll" | "builder" | "metrics">(() =>
-    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "payroll"
-      ? "payroll"
-      : "overview",
-  );
+  const [activeTab, setActiveTab] = useState<
+    "overview" | "branches" | "catalog" | "viewer" | "payroll" | "builder" | "metrics"
+  >(() => {
+    if (typeof window === "undefined") return "overview";
+    const tabParam = new URLSearchParams(window.location.search).get("tab");
+    if (tabParam === "payroll" || tabParam === "branches") return tabParam;
+    return "overview";
+  });
 
   // Executive Date Preset State
   const [datePreset, setDatePreset] = useState<
@@ -484,6 +488,14 @@ export const ReportsView: React.FC = () => {
             <TabsTrigger value="overview" className="rounded-xl text-xs font-bold px-4 gap-1.5">
               <TrendingUp className="h-4 w-4 text-[#0066FF]" />
               لوحة القيادة التنفيذية
+            </TabsTrigger>
+            <TabsTrigger
+              value="branches"
+              data-testid="reports-tab-branches"
+              className="rounded-xl text-xs font-bold px-4 gap-1.5"
+            >
+              <Building2 className="h-4 w-4 text-[#0EA5E9]" />
+              تحليل الفروع ({bootstrap.workLocations.length})
             </TabsTrigger>
             <TabsTrigger value="catalog" className="rounded-xl text-xs font-bold px-4 gap-1.5">
               <BookOpen className="h-4 w-4 text-[#0284C7]" />
@@ -1421,6 +1433,10 @@ export const ReportsView: React.FC = () => {
               </table>
             </div>
           </div>
+        </TabsContent>
+
+        <TabsContent value="branches" className="space-y-6">
+          <BranchAnalyticsExecutivePanel />
         </TabsContent>
       </Tabs>
 

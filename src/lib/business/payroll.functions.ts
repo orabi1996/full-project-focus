@@ -392,7 +392,12 @@ export async function computePayrollRun(supabase: any, data: RunPayrollInput, pr
       if (!nationality) throw new Error("جنسية الموظف مطلوبة لتحديد استقطاع التأمينات");
       const isSaudi = isNationalOf(nationality, "SA");
       if (!policy && requiresGccRegime(nationality, country)) throw new Error("يلزم اعتماد سياسة مد الحماية التأمينية للموظف الخليجي قبل الاحتساب");
-      const scheme = data.schemeOverrides?.[employee.id] || employee.metadata?.gosi_scheme || "legacy";
+      const explicitScheme = data.schemeOverrides?.[employee.id] || employee.metadata?.gosi_scheme;
+      const hireDateIso =
+        typeof employee.hire_date === "string" ? employee.hire_date.slice(0, 10) : "";
+      const inferredScheme =
+        country === "SA" && isSaudi && hireDateIso >= "2024-07-03" ? "new_1445" : "legacy";
+      const scheme = explicitScheme || inferredScheme;
       if (!policy && !["legacy", "new_1445"].includes(scheme)) throw new Error("نظام التأمينات المسجل للموظف غير صالح");
       const loanInstallment = round2(allocations.filter(item => item.employee_id === employee.id)
         .reduce((sum, item) => sum + item.amount, 0));

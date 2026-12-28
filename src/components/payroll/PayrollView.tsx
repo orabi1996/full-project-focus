@@ -31,6 +31,8 @@ import { BankTransferPanel } from "./BankTransferPanel";
 import { PayrollLifecycleStepper } from "./PayrollLifecycleStepper";
 import { PayrollRunWizardChrome } from "./PayrollRunWizardChrome";
 import { SaudiBankWpsExportModal } from "./SaudiBankWpsExportModal";
+import { PayrollRegulationsLiveCard } from "./PayrollRegulationsLiveCard";
+import { BranchLoanBudgetsStrip } from "./BranchLoanBudgetsStrip";
 import { PayrollHoldSummaryBanner } from "./PayrollHoldSummaryBanner";
 import { PayrollAttendanceLeaveBridgeBanner } from "./PayrollAttendanceLeaveBridgeBanner";
 import { SettlementClearanceLetterModal } from "./SettlementClearanceLetterModal";
@@ -1360,6 +1362,16 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
 
         {/* Tab 1: Payroll Runs */}
         <TabsContent value="runs" className="space-y-4 pt-4">
+          <PayrollRegulationsLiveCard
+            employees={employees}
+            basicDataSetupState={basicDataSetupState}
+            payrollDateIso={
+              selectedRun
+                ? `${selectedRun.periodYear}-${String(selectedRun.periodMonth).padStart(2, "0")}-28`
+                : new Date().toISOString().slice(0, 10)
+            }
+            currency={company?.currency || "SAR"}
+          />
           {selectedRun ? (
             <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-5">
@@ -1860,6 +1872,14 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                   </div>
                 </div>
               </div>
+
+              <BranchLoanBudgetsStrip
+                branchLoanBudgets={basicDataSetupState.branchLoanBudgets ?? []}
+                loanApprovalStages={basicDataSetupState.loanApprovalStages ?? []}
+                loans={visibleLoans}
+                employees={employees}
+                currency={company?.currency || "SAR"}
+              />
 
               {/* Search, Filter & Cleanup Toolbar */}
               <div className="rounded-2xl border border-border/80 bg-card p-3 flex flex-wrap items-center justify-between gap-2.5">

@@ -169,3 +169,14 @@ END;
 $function$;
 
 GRANT EXECUTE ON FUNCTION public.resolve_my_employee_id() TO authenticated, service_role;
+
+-- Allow line managers to read their own direct reports within their company
+ALTER POLICY "employees_self_or_hr_read" ON public.employees
+  USING (
+    (user_id = auth.uid())
+    OR private_sec.current_user_is_hr()
+    OR (
+      manager_id = private_sec.current_employee_id()
+      AND public.can_access_core_company(company_id)
+    )
+  );

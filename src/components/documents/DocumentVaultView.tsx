@@ -1,5 +1,5 @@
 import { validDocumentOwner, normalizeHrSearch } from "../../lib/utils/hr-screen-guards";
-import React, { useState, useMemo, useRef } from "react";
+import React, { useState, useMemo, useRef, useCallback, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { queryKeys } from "../../lib/query/query-keys";
@@ -10,6 +10,7 @@ import { useApp } from "../../lib/context/AppContext";
 import { canManageModule } from "../../lib/auth/permissions";
 import { IconSymbol } from "../ui/IconSymbol";
 import { OfficialDocumentModal, type DocType } from "./OfficialDocumentModal";
+import { ComplianceExpiryRadarPanel } from "./ComplianceExpiryRadarPanel";
 import { exportToCSV } from "../../lib/utils/export-helpers";
 import {
   FileText,
@@ -164,8 +165,27 @@ export interface CompanyPolicy {
   acknowledgedCount?: number;
 }
 
-type MainTab = "vault" | "letters" | "audit_pipeline" | "compliance_radar" | "company_policies";
+type MainTab =
+  | "vault"
+  | "letters"
+  | "audit_pipeline"
+  | "compliance_radar"
+  | "radar"
+  | "company_policies";
 type ViewMode = "grid" | "table";
+
+const VALID_DOCUMENT_MAIN_TABS: readonly MainTab[] = [
+  "vault",
+  "letters",
+  "audit_pipeline",
+  "compliance_radar",
+  "radar",
+  "company_policies",
+] as const;
+
+function isValidDocumentMainTab(value: string | null): value is MainTab {
+  return value !== null && (VALID_DOCUMENT_MAIN_TABS as readonly string[]).includes(value);
+}
 
 function escapeHtmlText(value: unknown): string {
   return String(value ?? "")
@@ -476,8 +496,36 @@ export const DocumentVaultView: React.FC = () => {
     },
   });
 
-  // Navigation State
-  const [mainTab, setMainTab] = useState<MainTab>("vault");
+  // Navigation State (supports ?tab=radar and other valid tabs in URL)
+  const [mainTab, setMainTabState] = useState<MainTab>(() => {
+    if (typeof window === "undefined") return "vault";
+    const tabParam = new URLSearchParams(window.location.search).get("tab");
+    return isValidDocumentMainTab(tabParam) ? tabParam : "vault";
+  });
+
+  const setMainTab = useCallback((nextTab: MainTab) => {
+    setMainTabState(nextTab);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (nextTab === "vault") {
+        url.searchParams.delete("tab");
+      } else {
+        url.searchParams.set("tab", nextTab);
+      }
+      window.history.replaceState({}, "", url.toString());
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onPopState = () => {
+      const tabParam = new URLSearchParams(window.location.search).get("tab");
+      setMainTabState(isValidDocumentMainTab(tabParam) ? tabParam : "vault");
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
 
   // Filtering & Search
@@ -2139,6 +2187,21 @@ export const DocumentVaultView: React.FC = () => {
 
           <button
             type="button"
+            value="radar"
+            data-testid="documents-tab-radar"
+            onClick={() => setMainTab("radar")}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl transition-all whitespace-nowrap text-xs font-bold cursor-pointer ${
+              mainTab === "radar"
+                ? "bg-primary text-primary-foreground shadow-xs"
+                : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+            }`}
+          >
+            <ShieldAlert className="h-4 w-4" />
+            رادار الانتهاء (90/60/30)
+          </button>
+
+          <button
+            type="button"
             onClick={() => setMainTab("compliance_radar")}
             className={`flex items-center gap-2 px-4 py-2.5 rounded-xl transition-all whitespace-nowrap text-xs font-bold cursor-pointer ${
               mainTab === "compliance_radar"
@@ -3156,6 +3219,11 @@ export const DocumentVaultView: React.FC = () => {
             )}
           </div>
         </div>
+      )}
+
+      {/* TAB: EXPIRY RADAR (90/60/30 DAYS) */}
+      {mainTab === "radar" && (
+        <ComplianceExpiryRadarPanel />
       )}
 
       {/* TAB 4: COMPLIANCE RADAR & STATUTORY COST ESTIMATOR */}

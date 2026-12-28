@@ -29,6 +29,7 @@ import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { toast } from "sonner";
 import { HrProactiveAlertsRadar } from "./HrProactiveAlertsRadar";
+import { ExecutiveComplianceOverviewCard } from "./ExecutiveComplianceOverviewCard";
 import {
   AreaChart,
   Area,
@@ -431,6 +432,9 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
           </div>
         </div>
       </header>
+
+      {/* Executive Compliance, Branches, Payroll, GOSI & 90-Day Document Radar Overview */}
+      <ExecutiveComplianceOverviewCard />
 
       {/* Executive Proactive HR Compliance & Payroll-Hold Alerts Radar */}
       <HrProactiveAlertsRadar employees={employees} />

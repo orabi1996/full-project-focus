@@ -33,6 +33,9 @@ import {
   Filter,
   ArrowRight,
   RefreshCw,
+  Wallet,
+  AlertTriangle,
+  GitBranch,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -73,6 +76,14 @@ import {
   useReviewProfileChangeRequest,
 } from "../../lib/domains/ess";
 import { PdplPrivacyPanel } from "../compliance/PdplPrivacyPanel";
+import {
+  useBasicDataSetup,
+  evaluateEmployeeLoanAgainstPolicy,
+  computeBranchLoanBudgetSummary,
+  LOAN_CATEGORY_LABELS_AR,
+  BRANCH_LOAN_BUDGET_STATUS_LABELS_AR,
+} from "../../lib/domains/setup/basic-data-setup-store";
+import { useLoanMutations } from "../../lib/domains/loans";
 
 export type EssActiveTab = "overview" | "requests" | "services" | "profile" | "team";
 export type MssSubTab = "team_overview" | "team_approvals" | "team_attendance";
@@ -202,7 +213,7 @@ export const EssMobileView: React.FC<{ onNavigate: (tabId: string) => void }> = 
           : "Your account has no employee profile in this company. Contact HR.";
 
     return (
-      <section className="w-full rounded-2xl border bg-card p-4 text-center sm:text-start">
+      <section dir="rtl" className="w-full rounded-2xl border bg-card p-4 text-center sm:text-start">
         <h1 className="text-xl font-bold">{ar ? "الخدمة الذاتية" : "Employee self-service"}</h1>
         <p role={profileError ? "alert" : "status"} className="mt-3 text-sm text-muted-foreground">
           {message}
@@ -243,6 +254,7 @@ function EssLoadedView({
 }) {
   const {
     currentUser,
+    employees,
     workLocations,
     leaveBalances,
     leaveTypes,
@@ -252,6 +264,8 @@ function EssLoadedView({
     requests,
     payrollDetails,
     payrollRuns,
+    loans,
+    createLoan,
     dataMode,
     submitRequest,
     approveRequest,
@@ -321,6 +335,25 @@ function EssLoadedView({
   const submitPcrMutation = useSubmitProfileChangeRequest();
   const updateDirectProfileMutation = useUpdateMyDirectProfileFields();
   const reviewPcrMutation = useReviewProfileChangeRequest();
+  const { submitLoan, isSubmitting: isSubmittingLiveLoan } = useLoanMutations();
+
+  // Live Setup Sync (Loan Policies, Approval Stages & Branch Loan Budgets)
+  const { state: basicDataSetupState, refresh: refreshBasicDataSetup } = useBasicDataSetup(
+    company?.id || empProfile.company_id || "default",
+    company?.legalNameAr,
+    company?.crNumber,
+  );
+  const configuredLoanPolicies = useMemo(
+    () => (basicDataSetupState.loanPolicies ?? []).filter((p) => p.isActive),
+    [basicDataSetupState.loanPolicies],
+  );
+  const activeLoanApprovalStages = useMemo(
+    () =>
+      [...(basicDataSetupState.loanApprovalStages ?? [])]
+        .filter((s) => s.isActive)
+        .sort((a, b) => a.order - b.order),
+    [basicDataSetupState.loanApprovalStages],
+  );
 
   // Dialog States
   const [isCertificateModalOpen, setIsCertificateModalOpen] = useState(false);
@@ -328,9 +361,18 @@ function EssLoadedView({
   const [selectedPayslipRunId, setSelectedPayslipRunId] = useState<string>("");
   const [isQuickLeaveModalOpen, setIsQuickLeaveModalOpen] = useState(false);
   const [isPunchCorrectionModalOpen, setIsPunchCorrectionModalOpen] = useState(false);
+  const [isLoanModalOpen, setIsLoanModalOpen] = useState(false);
   const [isProfileChangeModalOpen, setIsProfileChangeModalOpen] = useState(false);
   const [isDirectEditModalOpen, setIsDirectEditModalOpen] = useState(false);
   const [isPdplModalOpen, setIsPdplModalOpen] = useState(false);
+
+  // ESS Loan Request Form State (Synced live with Loan Setup & Branch Loan Budgets)
+  const [selectedLoanPolicyId, setSelectedLoanPolicyId] = useState<string>("");
+  const [loanAmount, setLoanAmount] = useState<string>("");
+  const [loanInstallments, setLoanInstallments] = useState<number>(1);
+  const [loanGuarantorId, setLoanGuarantorId] = useState<string>("");
+  const [loanReason, setLoanReason] = useState<string>("");
+  const [isSubmittingEssLoan, setIsSubmittingEssLoan] = useState(false);
   const [reviewingPcr, setReviewingPcr] = useState<ProfileChangeRequest | null>(null);
   const [reviewNote, setReviewNote] = useState("");
   const [reviewingWorkflowReq, setReviewingWorkflowReq] = useState<ServiceRequest | null>(null);
@@ -604,18 +646,28 @@ function EssLoadedView({
     pendingTeamCorrections.length,
   ]);
 
+  // Self Employee Master Match (never falling back to an arbitrary list index)
+  const selfEmployeeRecord = useMemo(
+    () =>
+      employees.find((emp) => emp.id === empProfile.id) ??
+      (currentUser?.id === empProfile.id ? currentUser : null),
+    [employees, empProfile.id, currentUser],
+  );
+
   // Real GPS Geofence Resolution & Haversine Distance Verification
   const assignedWorkLocation = useMemo(() => {
     if (!workLocations || workLocations.length === 0) return null;
-    if (currentUser.workLocationId) {
-      const byId = workLocations.find((loc) => loc.id === currentUser.workLocationId);
+    const targetLocationId = selfEmployeeRecord?.workLocationId || currentUser.workLocationId;
+    const targetLocationName = selfEmployeeRecord?.workLocationName || currentUser.workLocationName;
+    if (targetLocationId) {
+      const byId = workLocations.find((loc) => loc.id === targetLocationId);
       if (byId) return byId;
     }
-    if (currentUser.workLocationName) {
+    if (targetLocationName) {
       const byName = workLocations.find(
         (loc) =>
-          loc.nameAr === currentUser.workLocationName ||
-          loc.nameEn === currentUser.workLocationName,
+          loc.nameAr === targetLocationName ||
+          loc.nameEn === targetLocationName,
       );
       if (byName) return byName;
     }
@@ -636,7 +688,13 @@ function EssLoadedView({
       workLocations.find((loc) => loc.status === "active") ||
       null
     );
-  }, [workLocations, currentUser.workLocationId, currentUser.workLocationName]);
+  }, [
+    workLocations,
+    selfEmployeeRecord?.workLocationId,
+    selfEmployeeRecord?.workLocationName,
+    currentUser.workLocationId,
+    currentUser.workLocationName,
+  ]);
 
   const mobilePunchDisabled = attendancePolicy?.allowMobilePunch === false;
   const geofenceEnforced = attendancePolicy?.geofenceEnforced ?? true;
@@ -647,11 +705,202 @@ function EssLoadedView({
   const gpsAccuracyAction = attendancePolicy?.gpsAccuracyAction ?? "flag";
 
   const allowedRadiusMeters =
-    attendancePolicy?.geofenceRadiusMeters && attendancePolicy.geofenceRadiusMeters > 0
-      ? attendancePolicy.geofenceRadiusMeters
-      : assignedWorkLocation?.radiusMeters && assignedWorkLocation.radiusMeters > 0
-        ? assignedWorkLocation.radiusMeters
+    assignedWorkLocation?.radiusMeters && assignedWorkLocation.radiusMeters > 0
+      ? assignedWorkLocation.radiusMeters
+      : attendancePolicy?.geofenceRadiusMeters && attendancePolicy.geofenceRadiusMeters > 0
+        ? attendancePolicy.geofenceRadiusMeters
         : DEFAULT_ALLOWED_RADIUS_METERS;
+
+  const assignedBranchDisplayName =
+    assignedWorkLocation?.nameAr ||
+    selfEmployeeRecord?.workLocationName ||
+    currentUser.workLocationName ||
+    company?.legalNameAr ||
+    "المقر الرئيسي";
+  const assignedBranchRadiusMeters =
+    assignedWorkLocation?.radiusMeters && assignedWorkLocation.radiusMeters > 0
+      ? assignedWorkLocation.radiusMeters
+      : allowedRadiusMeters;
+
+  // Live ESS Loan Policy Selection, Eligibility Evaluation & Branch Budget Resolution
+  useEffect(() => {
+    if (isLoanModalOpen) {
+      refreshBasicDataSetup();
+    }
+  }, [isLoanModalOpen, refreshBasicDataSetup]);
+
+  const selectedLoanPolicy = useMemo(() => {
+    if (configuredLoanPolicies.length === 0) return null;
+    return (
+      configuredLoanPolicies.find((p) => p.id === selectedLoanPolicyId) ??
+      configuredLoanPolicies[0]
+    );
+  }, [configuredLoanPolicies, selectedLoanPolicyId]);
+
+  useEffect(() => {
+    if (!selectedLoanPolicy) return;
+    if (selectedLoanPolicyId !== selectedLoanPolicy.id) {
+      setSelectedLoanPolicyId(selectedLoanPolicy.id);
+    }
+    if (loanInstallments > selectedLoanPolicy.maxInstallments) {
+      setLoanInstallments(selectedLoanPolicy.maxInstallments);
+    }
+  }, [selectedLoanPolicy, selectedLoanPolicyId, loanInstallments]);
+
+  const myActiveLoansCount = useMemo(() => {
+    const empId = empProfile.id || currentUser?.id;
+    if (!empId) return 0;
+    return (loans ?? []).filter(
+      (loan) =>
+        loan.employeeId === empId &&
+        !["closed", "cancelled", "rejected"].includes(String(loan.status || "").toLowerCase()),
+    ).length;
+  }, [loans, empProfile.id, currentUser?.id]);
+
+  const myBranchLoanBudget = useMemo(() => {
+    const currentYear = new Date().getFullYear();
+    const relevantBudgets = (basicDataSetupState.branchLoanBudgets ?? []).filter(
+      (b) => b.fiscalYear === currentYear || b.status === "open",
+    );
+    const summaries = computeBranchLoanBudgetSummary(
+      relevantBudgets,
+      loans ?? [],
+      employees ?? [],
+    );
+    const branchId =
+      selfEmployeeRecord?.workLocationId ||
+      currentUser?.workLocationId ||
+      assignedWorkLocation?.id ||
+      "company_hq";
+    const branchName = (
+      assignedWorkLocation?.nameAr ||
+      selfEmployeeRecord?.workLocationName ||
+      currentUser?.workLocationName ||
+      ""
+    ).trim();
+
+    return (
+      summaries.find((r) => r.budget.branchId === branchId && r.budget.fiscalYear === currentYear) ??
+      summaries.find((r) => r.budget.branchId === branchId) ??
+      (branchName
+        ? summaries.find((r) => r.budget.branchNameAr.trim() === branchName)
+        : undefined) ??
+      summaries.find(
+        (r) => r.budget.branchId === "all_branches" && r.budget.fiscalYear === currentYear,
+      ) ??
+      summaries.find((r) => r.budget.branchId === "all_branches") ??
+      summaries.find((r) => r.budget.branchId === "company_hq") ??
+      null
+    );
+  }, [
+    basicDataSetupState.branchLoanBudgets,
+    loans,
+    employees,
+    selfEmployeeRecord?.workLocationId,
+    selfEmployeeRecord?.workLocationName,
+    currentUser?.workLocationId,
+    currentUser?.workLocationName,
+    assignedWorkLocation?.id,
+    assignedWorkLocation?.nameAr,
+  ]);
+
+  const essLoanEvaluation = useMemo(() => {
+    if (!selectedLoanPolicy) return null;
+    const basicSalary = Number(
+      empProfile.basic_salary ?? selfEmployeeRecord?.basicSalary ?? currentUser?.basicSalary ?? 0,
+    );
+    const grossSalary = Number(
+      empProfile.total_salary ??
+        selfEmployeeRecord?.totalSalary ??
+        currentUser?.totalSalary ??
+        basicSalary +
+          Number(empProfile.housing_allowance ?? 0) +
+          Number(empProfile.transport_allowance ?? 0),
+    );
+    const reqAmt = Math.max(0, Number(loanAmount) || 0);
+    const baseEval = evaluateEmployeeLoanAgainstPolicy({
+      policy: selectedLoanPolicy,
+      employeeBasicSalary: basicSalary,
+      employeeGrossSalary: grossSalary,
+      hireDate: empProfile.hire_date || selfEmployeeRecord?.hireDate || currentUser?.hireDate,
+      activeLoansCount: myActiveLoansCount,
+      requestedAmount: reqAmt,
+      requestedInstallments: loanInstallments,
+      employeeId: empProfile.id || currentUser?.id,
+      guarantorEmployeeId: loanGuarantorId,
+    });
+
+    const extraBlockers: string[] = [];
+    const extraWarnings: string[] = [];
+
+    if (myBranchLoanBudget) {
+      if (myBranchLoanBudget.budget.status === "frozen") {
+        extraBlockers.push(
+          `ميزانية السلف للفرع «${myBranchLoanBudget.budget.branchNameAr}» مجمّدة مؤقتاً في تهيئة السلف.`,
+        );
+      } else if (myBranchLoanBudget.budget.status === "closed") {
+        extraBlockers.push(
+          `ميزانية السلف للفرع «${myBranchLoanBudget.budget.branchNameAr}» مغلقة نهائياً للسنة المالية ${myBranchLoanBudget.budget.fiscalYear}.`,
+        );
+      } else if (
+        myBranchLoanBudget.budget.enforceHardStop &&
+        reqAmt > 0 &&
+        reqAmt > myBranchLoanBudget.remainingAmount
+      ) {
+        extraBlockers.push(
+          `المبلغ المطلوب (${reqAmt.toLocaleString("en-US")} ر.س) يتجاوز الرصيد المتبقي من ميزانية السلف للفرع «${myBranchLoanBudget.budget.branchNameAr}» (${Math.max(0, myBranchLoanBudget.remainingAmount).toLocaleString("en-US")} ر.س).`,
+        );
+      } else if (myBranchLoanBudget.isOverBudget || myBranchLoanBudget.isNearLimit) {
+        extraWarnings.push(
+          `تنبيه ميزانية الفرع: استهلاك مخصص السلف لفرع «${myBranchLoanBudget.budget.branchNameAr}» بلغ ${myBranchLoanBudget.utilizationPercent}%.`,
+        );
+      }
+    }
+
+    const mergedBlockers = [...baseEval.blockers, ...extraBlockers];
+    const mergedWarnings = [...baseEval.warnings, ...extraWarnings];
+
+    return {
+      ...baseEval,
+      isEligible: mergedBlockers.length === 0,
+      blockers: mergedBlockers,
+      warnings: mergedWarnings,
+    };
+  }, [
+    selectedLoanPolicy,
+    empProfile.basic_salary,
+    empProfile.total_salary,
+    empProfile.housing_allowance,
+    empProfile.transport_allowance,
+    empProfile.hire_date,
+    empProfile.id,
+    selfEmployeeRecord?.basicSalary,
+    selfEmployeeRecord?.totalSalary,
+    selfEmployeeRecord?.hireDate,
+    currentUser?.basicSalary,
+    currentUser?.totalSalary,
+    currentUser?.hireDate,
+    currentUser?.id,
+    myActiveLoansCount,
+    loanAmount,
+    loanInstallments,
+    loanGuarantorId,
+    myBranchLoanBudget,
+  ]);
+
+  const parsedEssLoanAmount = Number(loanAmount);
+  const isEssLoanAmountValid =
+    Number.isFinite(parsedEssLoanAmount) &&
+    parsedEssLoanAmount > 0 &&
+    Math.abs(parsedEssLoanAmount * 100 - Math.round(parsedEssLoanAmount * 100)) < 1e-6 &&
+    Math.round(parsedEssLoanAmount * 100) >= loanInstallments;
+  const essLoanBlockers = essLoanEvaluation?.blockers ?? [];
+  const canSubmitEssLoan =
+    Boolean(selectedLoanPolicy) &&
+    Boolean(essLoanEvaluation?.isEligible) &&
+    essLoanBlockers.length === 0 &&
+    isEssLoanAmountValid &&
+    loanReason.trim().length > 0;
 
   const hasWorkLocationCoords =
     typeof assignedWorkLocation?.latitude === "number" &&
@@ -882,12 +1131,14 @@ function EssLoadedView({
     header.className = "ps-header";
     const orgCol = document.createElement("div");
     const orgH1 = document.createElement("h1");
-    orgH1.textContent = company.legalNameAr || "مدار إكس لحلول رأس المال البشري";
+    const dynamicCompanyName =
+      company?.legalNameAr || company?.legalNameEn || "المنشأة";
+    orgH1.textContent = dynamicCompanyName;
     const orgSub = document.createElement("p");
     orgSub.textContent =
       [
-        company.crNumber ? `السجل التجاري: ${company.crNumber}` : "",
-        company.taxNumber ? `الرقم الضريبي: ${company.taxNumber}` : "",
+        company?.crNumber ? `السجل التجاري: ${company.crNumber}` : "",
+        company?.taxNumber ? `الرقم الضريبي: ${company.taxNumber}` : "",
       ]
         .filter(Boolean)
         .join(" • ") || "المملكة العربية السعودية — إدارة الرواتب والموارد البشرية";
@@ -1049,7 +1300,7 @@ function EssLoadedView({
     `;
 
     renderPrintDocument(printWin.document, {
-      title: buildPrintTitle("قسيمة الراتب", empProfile.employee_no, periodLabel),
+      title: buildPrintTitle("قسيمة الراتب", dynamicCompanyName, empProfile.employee_no, periodLabel),
       css,
       body: sheet,
     });
@@ -1171,6 +1422,71 @@ function EssLoadedView({
     }
   };
 
+  const handleSubmitEssLoan = async () => {
+    if (isSubmittingEssLoan || isSubmittingLiveLoan || isSaving) return;
+    if (!selectedLoanPolicy) {
+      toast.error("لا توجد سياسة سلف نشطة مهيّأة للمنشأة حالياً");
+      return;
+    }
+    if (essLoanEvaluation && (!essLoanEvaluation.isEligible || essLoanEvaluation.blockers.length > 0)) {
+      toast.error(
+        essLoanEvaluation.blockers[0] ||
+          "لا يمكن إرسال طلب السلفة لوجود مانع نظامي في ضوابط تهيئة السلف",
+      );
+      return;
+    }
+    if (!isEssLoanAmountValid) {
+      toast.error("أدخل مبلغ سلفة صحيحاً وموجباً بمنزلتين عشريتين كحد أقصى");
+      return;
+    }
+    if (!loanReason.trim()) {
+      toast.error("يرجى كتابة سبب ومبرر طلب السلفة");
+      return;
+    }
+
+    const guarantorEmp = loanGuarantorId
+      ? employees.find((emp) => emp.id === loanGuarantorId)
+      : null;
+    const policyTag = `[${selectedLoanPolicy.code} - ${selectedLoanPolicy.nameAr}]`;
+    const guarantorTag = guarantorEmp
+      ? ` | الكفيل: ${guarantorEmp.firstNameAr} ${guarantorEmp.lastNameAr} (${guarantorEmp.employeeNo})`
+      : "";
+    const enrichedReason = `${policyTag} ${loanReason.trim()}${guarantorTag}`;
+
+    setIsSubmittingEssLoan(true);
+    try {
+      if (dataMode === "live") {
+        await submitLoan({
+          loanType: essLoanEvaluation?.backendLoanType || "personal_advance",
+          amount: parsedEssLoanAmount,
+          installments: loanInstallments,
+          reason: enrichedReason,
+          employeeId: empProfile.id || currentUser?.id,
+        });
+      } else {
+        const monthlyInstallment =
+          essLoanEvaluation?.monthlyInstallment ||
+          Math.round((parsedEssLoanAmount / loanInstallments) * 100) / 100;
+        const ok = await createLoan({
+          principalAmount: parsedEssLoanAmount,
+          monthlyInstallment,
+          totalInstallments: loanInstallments,
+          reason: enrichedReason,
+        });
+        if (!ok) return;
+      }
+      setIsLoanModalOpen(false);
+      setLoanAmount("");
+      setLoanReason("");
+      setLoanGuarantorId("");
+      void refetchMyLiveRequests();
+    } catch {
+      // Mutation toast handles error feedback
+    } finally {
+      setIsSubmittingEssLoan(false);
+    }
+  };
+
   const handleSubmitProfileChange = async () => {
     if (!pcrRequestedValue.trim()) {
       toast.error("يرجى إدخال القيمة الجديدة المطلوبة");
@@ -1257,7 +1573,7 @@ function EssLoadedView({
   };
 
   return (
-    <div className="w-full min-w-0 space-y-5 animate-in fade-in duration-200">
+    <div dir="rtl" className="w-full min-w-0 space-y-5 animate-in fade-in duration-200">
       {/* ========================================================================= */}
       {/* 1. TOP HEADER & PERSONA BANNER */}
       {/* ========================================================================= */}
@@ -1311,7 +1627,7 @@ function EssLoadedView({
 
           {/* Mode Switcher (ESS vs MSS) if Manager */}
           {isManagerUser && (
-            <div className="flex items-center p-1 rounded-2xl bg-muted/40 border border-border/80 self-start sm:self-center">
+            <div className="flex items-center p-1 rounded-2xl bg-muted/40 border border-border/80 self-start sm:self-center max-w-full overflow-x-auto">
               <Button
                 variant={viewMode === "ess" ? "default" : "ghost"}
                 size="sm"
@@ -1350,7 +1666,7 @@ function EssLoadedView({
         </div>
 
         {/* Desktop Tab Bar */}
-        <div className="hidden sm:flex items-center gap-2 border-t border-border/60 pt-3 mt-4">
+        <div className="hidden sm:flex items-center gap-2 border-t border-border/60 pt-3 mt-4 overflow-x-auto">
           {viewMode === "ess" ? (
             <>
               <Button
@@ -1509,7 +1825,7 @@ function EssLoadedView({
                 )}
               </div>
               <span className="text-[10px] text-muted-foreground truncate">
-                المقر: {currentUser.workLocationName || company.city || company.headquartersAddress || company.legalNameAr || "المقر الرئيسي"}
+                المقر: {assignedWorkLocation?.nameAr || currentUser.workLocationName || company.city || company.headquartersAddress || company.legalNameAr || "المقر الرئيسي"}
               </span>
             </div>
 
@@ -1629,6 +1945,34 @@ function EssLoadedView({
                   )}
                 </div>
 
+                {/* Live Assigned Branch & Allowed GPS Radius Card/Badge */}
+                <div
+                  data-testid="ess-assigned-branch-gps-badge"
+                  className="flex flex-wrap items-center gap-2 rounded-2xl border border-primary/20 bg-primary/[0.04] px-3 py-2 text-[11px]"
+                >
+                  <span className="inline-flex items-center gap-1.5 font-bold text-foreground">
+                    <Building2 className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <span>الفرع المعيّن:</span>
+                    <span className="text-primary font-black">{assignedBranchDisplayName}</span>
+                  </span>
+                  {assignedWorkLocation?.city && (
+                    <Badge variant="outline" className="text-[10px] border-border/80 bg-background/80">
+                      {assignedWorkLocation.city}
+                    </Badge>
+                  )}
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] font-mono font-bold border-primary/30 text-primary bg-background/80"
+                  >
+                    نطاق GPS المسموح: {assignedBranchRadiusMeters} متر
+                  </Badge>
+                  {assignedWorkLocation?.code && (
+                    <span className="text-[10px] font-mono text-muted-foreground">
+                      ({assignedWorkLocation.code})
+                    </span>
+                  )}
+                </div>
+
                 {/* Computed Haversine Distance vs Geofence Radius */}
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                   {gpsReading && gpsReading.distanceMeters !== null ? (
@@ -1734,7 +2078,7 @@ function EssLoadedView({
             <h2 className="text-xs sm:text-sm font-black text-foreground uppercase tracking-wider">
               الخدمات السريعة الأكثر طلباً
             </h2>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
               <button
                 type="button"
                 onClick={() => setIsQuickLeaveModalOpen(true)}
@@ -1757,6 +2101,19 @@ function EssLoadedView({
                 </div>
                 <p className="text-xs sm:text-sm font-black text-foreground">تصحيح بصمة</p>
                 <p className="text-[11px] text-muted-foreground mt-0.5">نسيان أو عطل جهاز</p>
+              </button>
+
+              <button
+                type="button"
+                data-testid="ess-quick-loan-btn"
+                onClick={() => setIsLoanModalOpen(true)}
+                className="rounded-3xl border border-border/80 bg-card p-4 text-start hover:border-primary/50 transition-all hover:bg-muted/40 cursor-pointer shadow-xs group"
+              >
+                <div className="h-10 w-10 rounded-2xl bg-teal-50 dark:bg-teal-950/40 flex items-center justify-center text-teal-600 mb-2.5 group-hover:scale-105 transition-transform">
+                  <Wallet className="h-5 w-5" />
+                </div>
+                <p className="text-xs sm:text-sm font-black text-foreground">طلب سلفة</p>
+                <p className="text-[11px] text-muted-foreground mt-0.5">مرتبط بسياسة المنشأة</p>
               </button>
 
               <button
@@ -2005,6 +2362,32 @@ function EssLoadedView({
               </Button>
             </div>
 
+            {/* Service: Loan Request (Synced Live with Loan Policies & Branch Loan Budget) */}
+            <div className="rounded-3xl border border-teal-200/80 dark:border-teal-800/60 bg-card p-4 shadow-xs space-y-3">
+              <div className="flex items-center gap-3">
+                <div className="h-10 w-10 rounded-2xl bg-teal-50 dark:bg-teal-950/50 flex items-center justify-center text-teal-600">
+                  <Wallet className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-foreground">طلب سلفة مالية</h3>
+                  <p className="text-xs text-muted-foreground">مرتبط حياً بتهيئة السلف وميزانية الفرع</p>
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {selectedLoanPolicy && essLoanEvaluation
+                  ? `السقف المتاح وفق «${selectedLoanPolicy.nameAr}»: ${essLoanEvaluation.maxAllowedAmount.toLocaleString("en-US")} ر.س (حتى ${essLoanEvaluation.maxInstallments} شهر).`
+                  : "تقديم طلب سلفة مالية مع فحص تلقائي لسقف الاستقطاع وحماية المادة 93."}
+              </p>
+              <Button
+                size="sm"
+                data-testid="ess-service-loan-btn"
+                onClick={() => setIsLoanModalOpen(true)}
+                className="w-full rounded-2xl text-xs font-bold h-9 bg-teal-600 hover:bg-teal-700 text-white"
+              >
+                تقديم طلب سلفة
+              </Button>
+            </div>
+
             {/* Service: Payslip */}
             <div className="rounded-3xl border border-border/80 bg-card p-4 shadow-xs space-y-3">
               <div className="flex items-center gap-3">
@@ -2130,7 +2513,7 @@ function EssLoadedView({
       {/* ------------------------------------------------------------------------- */}
       {viewMode === "ess" && activeTab === "profile" && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-black text-foreground">الملف الوظيفي والشخصي</h2>
               <p className="text-xs text-muted-foreground">
@@ -2249,17 +2632,17 @@ function EssLoadedView({
                     </Button>
                   </div>
                 </div>
-                <div className="py-2 flex justify-between">
-                  <span className="text-muted-foreground">رقم الجوال:</span>
-                  <span className="font-mono text-foreground">{empProfile.phone}</span>
+                <div className="py-2 flex justify-between gap-2">
+                  <span className="text-muted-foreground shrink-0">رقم الجوال:</span>
+                  <span className="font-mono text-foreground truncate">{empProfile.phone}</span>
                 </div>
-                <div className="py-2 flex justify-between">
-                  <span className="text-muted-foreground">البريد الإلكتروني:</span>
-                  <span className="font-mono text-foreground">{empProfile.email}</span>
+                <div className="py-2 flex justify-between gap-2">
+                  <span className="text-muted-foreground shrink-0">البريد الإلكتروني:</span>
+                  <span className="font-mono text-foreground break-all text-end">{empProfile.email}</span>
                 </div>
-                <div className="py-2 flex justify-between">
-                  <span className="text-muted-foreground">جهة اتصال الطوارئ:</span>
-                  <span className="text-foreground">
+                <div className="py-2 flex justify-between gap-2">
+                  <span className="text-muted-foreground shrink-0">جهة اتصال الطوارئ:</span>
+                  <span className="text-foreground text-end">
                     {empProfile.emergency_contact
                       ? `${empProfile.emergency_contact.name} (${empProfile.emergency_contact.relation}) - ${empProfile.emergency_contact.phone}`
                       : "غير محدد"}
@@ -2270,7 +2653,7 @@ function EssLoadedView({
 
             {/* Card 3: Banking & Payroll Details */}
             <div className="rounded-3xl border border-border/80 bg-card p-4 sm:p-5 shadow-xs space-y-3 md:col-span-2">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-xs font-black text-foreground uppercase flex items-center gap-1.5">
                   <DollarSign className="h-4 w-4 text-emerald-600" />
                   البيانات المالية والحساب البنكي المعتمد
@@ -2960,7 +3343,7 @@ function EssLoadedView({
 
       {/* MODAL 1: Quick Leave Request */}
       <Dialog open={isQuickLeaveModalOpen} onOpenChange={setIsQuickLeaveModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
+        <DialogContent dir="rtl" className="max-w-md rounded-3xl p-4 sm:p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
           <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
           <DialogHeader className="pt-1">
             <DialogTitle className="text-base font-black flex items-center gap-2">
@@ -2988,7 +3371,7 @@ function EssLoadedView({
               </select>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="space-y-1.5">
                 <label className="font-bold">تاريخ البدء *</label>
                 <input
@@ -3058,7 +3441,7 @@ function EssLoadedView({
 
       {/* MODAL 2: Punch Correction */}
       <Dialog open={isPunchCorrectionModalOpen} onOpenChange={setIsPunchCorrectionModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
+        <DialogContent dir="rtl" className="max-w-md rounded-3xl p-4 sm:p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
           <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
           <DialogHeader className="pt-1">
             <DialogTitle className="text-base font-black flex items-center gap-2">
@@ -3071,7 +3454,7 @@ function EssLoadedView({
           </DialogHeader>
 
           <div className="space-y-3.5 text-xs py-2">
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="space-y-1.5">
                 <label className="font-bold">تاريخ البصمة *</label>
                 <input
@@ -3131,7 +3514,7 @@ function EssLoadedView({
 
       {/* MODAL 3: Salary Certificate Modal */}
       <Dialog open={isCertificateModalOpen} onOpenChange={setIsCertificateModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
+        <DialogContent dir="rtl" className="max-w-md rounded-3xl p-4 sm:p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
           <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
           <DialogHeader className="pt-1">
             <DialogTitle className="text-base font-black flex items-center gap-2">
@@ -3185,7 +3568,7 @@ function EssLoadedView({
 
       {/* MODAL 4: Mobile Payslip Modal with Month Selector, Empty State & Isolated A4 Print/PDF */}
       <Dialog open={isPayslipModalOpen} onOpenChange={setIsPayslipModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
+        <DialogContent dir="rtl" className="max-w-md rounded-3xl p-4 sm:p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
           <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
           <DialogHeader className="pt-1">
             <DialogTitle className="text-base font-black flex items-center gap-2">
@@ -3194,8 +3577,8 @@ function EssLoadedView({
             </DialogTitle>
             <DialogDescription className="text-xs font-medium text-muted-foreground">
               {selectedPayslipEntry
-                ? `${company.legalNameAr} • ${ARABIC_MONTH_NAMES[(selectedPayslipEntry.run.periodMonth || 1) - 1] || selectedPayslipEntry.run.periodMonth} ${selectedPayslipEntry.run.periodYear}`
-                : company.legalNameAr || "كشف الراتب الشهري المعتمد"}
+                ? `${company?.legalNameAr || company?.legalNameEn || "المنشأة"} • ${ARABIC_MONTH_NAMES[(selectedPayslipEntry.run.periodMonth || 1) - 1] || selectedPayslipEntry.run.periodMonth} ${selectedPayslipEntry.run.periodYear}`
+                : company?.legalNameAr || company?.legalNameEn || "كشف الراتب الشهري المعتمد"}
             </DialogDescription>
           </DialogHeader>
 
@@ -3233,49 +3616,99 @@ function EssLoadedView({
                 </select>
               </div>
 
-              <div className="rounded-2xl border border-border/60 bg-muted/20 p-4 space-y-2">
-                <div className="flex justify-between">
-                  <span>الراتب الأساسي:</span>
-                  <span className="font-bold">{selectedPayslipEntry.detail.basicSalary.toLocaleString()} ر.س</span>
-                </div>
-                <div className="flex justify-between text-emerald-600 font-bold">
-                  <span>بدل السكن + النقل:</span>
-                  <span>
-                    +{(selectedPayslipEntry.detail.housingAllowance + selectedPayslipEntry.detail.transportAllowance).toLocaleString()} ر.س
-                  </span>
-                </div>
-                {selectedPayslipEntry.detail.otherAllowances > 0 && (
-                  <div className="flex justify-between text-emerald-600 font-bold">
-                    <span>بدلات أخرى:</span>
-                    <span>+{selectedPayslipEntry.detail.otherAllowances.toLocaleString()} ر.س</span>
-                  </div>
-                )}
-                {selectedPayslipEntry.detail.overtimeAmount > 0 && (
-                  <div className="flex justify-between text-primary font-bold">
-                    <span>بدل ساعات إضافية (المادة 107):</span>
-                    <span>+{selectedPayslipEntry.detail.overtimeAmount.toLocaleString()} ر.س</span>
-                  </div>
-                )}
-                <div className="flex justify-between text-destructive font-bold">
-                  <span>التأمينات الاجتماعية (GOSI):</span>
-                  <span>-{selectedPayslipEntry.detail.gosiEmployeeDeduction.toLocaleString()} ر.س</span>
-                </div>
-                {selectedPayslipEntry.detail.loanInstallmentDeduction > 0 && (
-                  <div className="flex justify-between text-destructive font-bold">
-                    <span>استقطاع السلفة الشهرية:</span>
-                    <span>-{selectedPayslipEntry.detail.loanInstallmentDeduction.toLocaleString()} ر.س</span>
-                  </div>
-                )}
-                {selectedPayslipEntry.detail.absenceLateDeduction > 0 && (
-                  <div className="flex justify-between text-destructive font-bold">
-                    <span>خصم الغياب والتأخير:</span>
-                    <span>-{selectedPayslipEntry.detail.absenceLateDeduction.toLocaleString()} ر.س</span>
-                  </div>
-                )}
-                <div className="border-t border-border/60 pt-2 flex justify-between font-black text-sm text-primary font-sans">
-                  <span>صافي الراتب:</span>
-                  <span className="font-mono">{selectedPayslipEntry.detail.netSalary.toLocaleString()} ر.س</span>
-                </div>
+              <div dir="rtl" className="overflow-x-auto rounded-2xl border border-border/60 bg-muted/20">
+                <table className="w-full text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-border/60 bg-muted/40 font-sans text-[11px] text-muted-foreground">
+                      <th className="py-2 px-3 text-start font-bold">البند</th>
+                      <th className="py-2 px-3 text-end font-bold">المبلغ (ر.س)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/50">
+                    <tr>
+                      <td className="py-2 px-3 font-sans">الراتب الأساسي</td>
+                      <td className="py-2 px-3 text-end font-bold whitespace-nowrap">
+                        {selectedPayslipEntry.detail.basicSalary.toLocaleString()} ر.س
+                      </td>
+                    </tr>
+                    <tr className="text-emerald-600 font-bold">
+                      <td className="py-2 px-3 font-sans">بدل السكن + النقل</td>
+                      <td className="py-2 px-3 text-end whitespace-nowrap">
+                        +{(selectedPayslipEntry.detail.housingAllowance + selectedPayslipEntry.detail.transportAllowance).toLocaleString()} ر.س
+                      </td>
+                    </tr>
+                    {selectedPayslipEntry.detail.otherAllowances > 0 && (
+                      <tr className="text-emerald-600 font-bold">
+                        <td className="py-2 px-3 font-sans">بدلات أخرى</td>
+                        <td className="py-2 px-3 text-end whitespace-nowrap">
+                          +{selectedPayslipEntry.detail.otherAllowances.toLocaleString()} ر.س
+                        </td>
+                      </tr>
+                    )}
+                    {selectedPayslipEntry.detail.overtimeAmount > 0 && (
+                      <tr className="text-primary font-bold">
+                        <td className="py-2 px-3 font-sans">بدل ساعات إضافية (المادة 107)</td>
+                        <td className="py-2 px-3 text-end whitespace-nowrap">
+                          +{selectedPayslipEntry.detail.overtimeAmount.toLocaleString()} ر.س
+                        </td>
+                      </tr>
+                    )}
+                    {selectedPayslipEntry.detail.bonusAmount > 0 && (
+                      <tr className="text-emerald-600 font-bold">
+                        <td className="py-2 px-3 font-sans">مكافآت وحوافز</td>
+                        <td className="py-2 px-3 text-end whitespace-nowrap">
+                          +{selectedPayslipEntry.detail.bonusAmount.toLocaleString()} ر.س
+                        </td>
+                      </tr>
+                    )}
+                    <tr className="text-destructive font-bold">
+                      <td className="py-2 px-3 font-sans">التأمينات الاجتماعية (GOSI)</td>
+                      <td className="py-2 px-3 text-end whitespace-nowrap">
+                        -{selectedPayslipEntry.detail.gosiEmployeeDeduction.toLocaleString()} ر.س
+                      </td>
+                    </tr>
+                    {selectedPayslipEntry.detail.loanInstallmentDeduction > 0 && (
+                      <tr className="text-destructive font-bold">
+                        <td className="py-2 px-3 font-sans">استقطاع السلفة الشهرية</td>
+                        <td className="py-2 px-3 text-end whitespace-nowrap">
+                          -{selectedPayslipEntry.detail.loanInstallmentDeduction.toLocaleString()} ر.س
+                        </td>
+                      </tr>
+                    )}
+                    {selectedPayslipEntry.detail.absenceLateDeduction > 0 && (
+                      <tr className="text-destructive font-bold">
+                        <td className="py-2 px-3 font-sans">خصم الغياب والتأخير</td>
+                        <td className="py-2 px-3 text-end whitespace-nowrap">
+                          -{selectedPayslipEntry.detail.absenceLateDeduction.toLocaleString()} ر.س
+                        </td>
+                      </tr>
+                    )}
+                    {selectedPayslipEntry.detail.unpaidLeaveDeduction > 0 && (
+                      <tr className="text-destructive font-bold">
+                        <td className="py-2 px-3 font-sans">خصم الإجازة بدون أجر</td>
+                        <td className="py-2 px-3 text-end whitespace-nowrap">
+                          -{selectedPayslipEntry.detail.unpaidLeaveDeduction.toLocaleString()} ر.س
+                        </td>
+                      </tr>
+                    )}
+                    {selectedPayslipEntry.detail.otherDeductions > 0 && (
+                      <tr className="text-destructive font-bold">
+                        <td className="py-2 px-3 font-sans">استقطاعات أخرى</td>
+                        <td className="py-2 px-3 text-end whitespace-nowrap">
+                          -{selectedPayslipEntry.detail.otherDeductions.toLocaleString()} ر.س
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t-2 border-border/80 bg-card font-black text-sm text-primary">
+                      <td className="py-2.5 px-3 font-sans">صافي الراتب</td>
+                      <td className="py-2.5 px-3 text-end font-mono whitespace-nowrap">
+                        {selectedPayslipEntry.detail.netSalary.toLocaleString()} ر.س
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
               </div>
 
               {/* Security Seal */}
@@ -3321,7 +3754,7 @@ function EssLoadedView({
 
       {/* MODAL 5: Official Profile Change Request */}
       <Dialog open={isProfileChangeModalOpen} onOpenChange={setIsProfileChangeModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
+        <DialogContent dir="rtl" className="max-w-md rounded-3xl p-4 sm:p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
           <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
           <DialogHeader className="pt-1">
             <DialogTitle className="text-base font-black flex items-center gap-2">
@@ -3423,7 +3856,7 @@ function EssLoadedView({
 
       {/* MODAL 6: Direct Contact Edit Modal */}
       <Dialog open={isDirectEditModalOpen} onOpenChange={setIsDirectEditModalOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
+        <DialogContent dir="rtl" className="max-w-md rounded-3xl p-4 sm:p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
           <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
           <DialogHeader className="pt-1">
             <DialogTitle className="text-base font-black flex items-center gap-2">
@@ -3459,7 +3892,7 @@ function EssLoadedView({
 
             <div className="border-t border-border/60 pt-3 space-y-2">
               <h4 className="font-bold text-foreground">جهة الاتصال في حالات الطوارئ</h4>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div className="space-y-1">
                   <label className="text-[11px] text-muted-foreground">الاسم</label>
                   <input
@@ -3510,7 +3943,7 @@ function EssLoadedView({
       {/* MODAL 7: Manager Review Note Modal (on Reject or Decision Note) */}
       {reviewingPcr && (
         <Dialog open={Boolean(reviewingPcr)} onOpenChange={() => setReviewingPcr(null)}>
-          <DialogContent className="max-w-md rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
+          <DialogContent dir="rtl" className="max-w-md rounded-3xl p-4 sm:p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
             <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
             <DialogHeader className="pt-1">
               <DialogTitle className="text-base font-black flex items-center gap-2">
@@ -3563,7 +3996,7 @@ function EssLoadedView({
           open={Boolean(reviewingWorkflowReq)}
           onOpenChange={(open) => !open && setReviewingWorkflowReq(null)}
         >
-          <DialogContent className="max-w-md rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
+          <DialogContent dir="rtl" className="max-w-md rounded-3xl p-4 sm:p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
             <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
             <DialogHeader className="pt-1">
               <DialogTitle className="text-base font-black flex items-center gap-2">
@@ -3625,7 +4058,7 @@ function EssLoadedView({
 
       {/* MODAL 8: SDAIA PDPL Privacy Notice, Consent Tracker & DSAR Portal */}
       <Dialog open={isPdplModalOpen} onOpenChange={setIsPdplModalOpen}>
-        <DialogContent className="max-w-3xl rounded-3xl p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
+        <DialogContent dir="rtl" className="max-w-3xl rounded-3xl p-4 sm:p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
           <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-indigo-600 via-primary to-emerald-500" />
           <DialogHeader className="pt-1">
             <DialogTitle className="text-base font-black flex items-center gap-2">
@@ -3636,7 +4069,7 @@ function EssLoadedView({
               إشعار الخصوصية، إدارة الموافقات الاختيارية، وبوابة طلبات أصحاب البيانات (DSAR — 30 يوماً)
             </DialogDescription>
           </DialogHeader>
-          <div className="py-2">
+          <div className="py-2 overflow-x-auto">
             <PdplPrivacyPanel
               subjectId={empProfile.id || currentUser?.id || "emp-self"}
               subjectName={
@@ -3647,6 +4080,370 @@ function EssLoadedView({
               companyName={company?.legalNameAr}
             />
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* MODAL 9: ESS Live Loan Request Modal (Synced with Loan Setup Policies & Branch Loan Budgets) */}
+      <Dialog open={isLoanModalOpen} onOpenChange={setIsLoanModalOpen}>
+        <DialogContent dir="rtl" className="max-w-lg rounded-3xl p-4 sm:p-6 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
+          <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-teal-500 via-primary to-emerald-400" />
+          <DialogHeader className="pt-1">
+            <DialogTitle className="text-base font-black flex items-center gap-2">
+              <Wallet className="h-5 w-5 text-teal-600" />
+              تقديم طلب سلفة مالية (الخدمة الذاتية)
+            </DialogTitle>
+            <DialogDescription className="text-xs font-medium text-muted-foreground">
+              مرتبط حياً بلوائح تهيئة السلف وحماية المادة 93 وميزانية السلف السنوية لفرعك
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3.5 text-xs py-2">
+            {/* Active Loan Policy Selector */}
+            <div className="space-y-1.5">
+              <label className="font-bold text-foreground block">
+                نوع / سياسة السلفة (من تهيئة السلف النشطة) *
+              </label>
+              <select
+                data-testid="ess-loan-policy-select"
+                value={selectedLoanPolicy?.id || ""}
+                onChange={(e) => {
+                  const nextPolicy = configuredLoanPolicies.find((p) => p.id === e.target.value);
+                  setSelectedLoanPolicyId(e.target.value);
+                  if (nextPolicy) {
+                    setLoanInstallments((prev) =>
+                      Math.min(Math.max(1, prev), nextPolicy.maxInstallments),
+                    );
+                    if (!nextPolicy.requireGuarantor) setLoanGuarantorId("");
+                  }
+                }}
+                className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+              >
+                {configuredLoanPolicies.length === 0 ? (
+                  <option value="">لا توجد سياسات سلف نشطة مهيّأة حالياً</option>
+                ) : (
+                  configuredLoanPolicies.map((pol) => (
+                    <option key={pol.id} value={pol.id}>
+                      {pol.code} — {pol.nameAr} ({LOAN_CATEGORY_LABELS_AR[pol.loanCategory]})
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+
+            {/* Smart Loan Policy & Branch Budget Preview Card */}
+            {selectedLoanPolicy && essLoanEvaluation && (
+              <div
+                data-testid="ess-loan-policy-preview"
+                className="rounded-2xl border border-primary/25 bg-primary/[0.04] p-3.5 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-black text-xs text-foreground">
+                        {selectedLoanPolicy.nameAr}
+                      </span>
+                      <Badge variant="outline" className="text-[10px] font-mono border-primary/30 text-primary">
+                        {selectedLoanPolicy.code}
+                      </Badge>
+                    </div>
+                    <p className="text-[10px] text-muted-foreground mt-0.5">
+                      {LOAN_CATEGORY_LABELS_AR[selectedLoanPolicy.loanCategory]}
+                    </p>
+                  </div>
+                  <Badge
+                    variant="outline"
+                    className={`text-[10px] rounded-full font-bold shrink-0 ${
+                      essLoanEvaluation.blockers.length > 0
+                        ? "bg-rose-500/10 text-rose-700 border-rose-500/30"
+                        : "bg-emerald-500/10 text-emerald-700 border-emerald-500/30"
+                    }`}
+                  >
+                    {essLoanEvaluation.blockers.length > 0 ? "يوجد مانع نظامي" : "مؤهل وفق السياسة"}
+                  </Badge>
+                </div>
+
+                {/* Key Policy Limits + Art. 93 Protection */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
+                  <div className="rounded-xl border border-primary/15 bg-card/80 p-2">
+                    <span className="text-[10px] text-muted-foreground block">الحد الأقصى المسموح لك</span>
+                    <span className="text-xs font-black font-mono text-primary mt-0.5 block">
+                      {essLoanEvaluation.maxAllowedAmount.toLocaleString("en-US")} ر.س
+                    </span>
+                  </div>
+                  <div className="rounded-xl border border-primary/15 bg-card/80 p-2">
+                    <span className="text-[10px] text-muted-foreground block">الحد الأقصى للأقساط</span>
+                    <span className="text-xs font-black font-mono text-foreground mt-0.5 block">
+                      {essLoanEvaluation.maxInstallments} شهر
+                    </span>
+                  </div>
+                  <div className="rounded-xl border border-primary/15 bg-card/80 p-2">
+                    <span className="text-[10px] text-muted-foreground block">
+                      الاستقطاع الشهري (حماية المادة 93)
+                    </span>
+                    <span
+                      className={`text-xs font-black font-mono mt-0.5 block ${
+                        essLoanEvaluation.salaryDeductionPercent > selectedLoanPolicy.maxSalaryDeductionPercent
+                          ? "text-rose-600"
+                          : "text-amber-700"
+                      }`}
+                    >
+                      {essLoanEvaluation.monthlyInstallment > 0
+                        ? `${essLoanEvaluation.salaryDeductionPercent}% / حد ${selectedLoanPolicy.maxSalaryDeductionPercent}%`
+                        : `حد أقصى ${selectedLoanPolicy.maxSalaryDeductionPercent}%`}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Live Calculated Monthly Installment & Service Eligibility Line */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground pt-1.5 border-t border-primary/10">
+                  <span>
+                    الخدمة المطلوبة:{" "}
+                    <strong className="text-foreground">
+                      {selectedLoanPolicy.minServiceMonths === 0
+                        ? "فوري"
+                        : `${selectedLoanPolicy.minServiceMonths} أشهر`}
+                    </strong>
+                    {empProfile.hire_date ? ` (خدمتك: ${essLoanEvaluation.serviceMonths} شهر)` : ""}
+                  </span>
+                  {essLoanEvaluation.monthlyInstallment > 0 && (
+                    <span className="font-mono font-bold text-foreground">
+                      القسط المتوقع: {essLoanEvaluation.monthlyInstallment.toLocaleString("en-US")} ر.س / شهر (
+                      {essLoanEvaluation.salaryDeductionPercent}%)
+                    </span>
+                  )}
+                </div>
+
+                {/* Live Branch Loan Budget Status */}
+                <div className="rounded-xl border border-border/70 bg-card/90 p-2.5 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px]">
+                    <span className="font-bold text-foreground inline-flex items-center gap-1">
+                      <Building2 className="h-3.5 w-3.5 text-primary shrink-0" />
+                      ميزانية السلف لفرعك (
+                      {myBranchLoanBudget?.budget.branchNameAr || assignedBranchDisplayName}
+                      {myBranchLoanBudget ? ` — ${myBranchLoanBudget.budget.fiscalYear}` : ""})
+                    </span>
+                    {myBranchLoanBudget ? (
+                      <Badge
+                        variant="outline"
+                        className={`text-[9px] rounded-full font-bold ${
+                          myBranchLoanBudget.budget.status !== "open" || myBranchLoanBudget.isOverBudget
+                            ? "bg-rose-500/10 text-rose-700 border-rose-500/30"
+                            : myBranchLoanBudget.isNearLimit
+                              ? "bg-amber-500/10 text-amber-700 border-amber-500/30"
+                              : "bg-emerald-500/10 text-emerald-700 border-emerald-500/30"
+                        }`}
+                      >
+                        {BRANCH_LOAN_BUDGET_STATUS_LABELS_AR[myBranchLoanBudget.budget.status]} •{" "}
+                        {Math.min(100, Math.round(myBranchLoanBudget.utilizationPercent))}% مستهلك
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline" className="text-[9px] rounded-full">
+                        غير مقيّدة بسقف سنوي
+                      </Badge>
+                    )}
+                  </div>
+
+                  {myBranchLoanBudget ? (
+                    <>
+                      <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all ${
+                            myBranchLoanBudget.budget.status !== "open" || myBranchLoanBudget.isOverBudget
+                              ? "bg-rose-500"
+                              : myBranchLoanBudget.isNearLimit
+                                ? "bg-amber-500"
+                                : "bg-emerald-500"
+                          }`}
+                          style={{
+                            width: `${Math.min(100, Math.max(0, Math.round(myBranchLoanBudget.utilizationPercent)))}%`,
+                          }}
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground">
+                        <span>
+                          المخصص:{" "}
+                          <strong className="font-mono text-foreground">
+                            {Math.round(myBranchLoanBudget.budget.allocatedBudget).toLocaleString("en-US")} ر.س
+                          </strong>
+                        </span>
+                        <span>
+                          المتبقي:{" "}
+                          <strong
+                            className={`font-mono ${
+                              myBranchLoanBudget.remainingAmount <= 0 ? "text-rose-600" : "text-emerald-700"
+                            }`}
+                          >
+                            {Math.round(myBranchLoanBudget.remainingAmount).toLocaleString("en-US")} ر.س
+                          </strong>
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-[10px] text-muted-foreground">
+                      لا يوجد مخصص سلف محدد لهذا الفرع حالياً؛ يُراجع الطلب ضمن المسار المالي للمنشأة.
+                    </p>
+                  )}
+                </div>
+
+                {/* Active Loan Approval Pipeline */}
+                {activeLoanApprovalStages.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1 text-[10px] pt-1 border-t border-primary/10 text-muted-foreground">
+                    <span className="font-bold text-foreground inline-flex items-center gap-1">
+                      <GitBranch className="h-3 w-3 text-primary" />
+                      مسار الاعتماد:
+                    </span>
+                    {activeLoanApprovalStages.map((stg, idx) => (
+                      <React.Fragment key={stg.id}>
+                        <span className="rounded bg-card px-1.5 py-0.5 border border-border/60 font-semibold text-foreground">
+                          {idx + 1}. {stg.nameAr}
+                        </span>
+                        {idx < activeLoanApprovalStages.length - 1 && <span>←</span>}
+                      </React.Fragment>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Amount & Installments */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground block">المبلغ المطلوب (ر.س) *</label>
+                <input
+                  type="number"
+                  data-testid="ess-loan-amount-input"
+                  value={loanAmount}
+                  min="0.01"
+                  max={essLoanEvaluation?.maxAllowedAmount || undefined}
+                  step="0.01"
+                  placeholder={
+                    essLoanEvaluation?.maxAllowedAmount
+                      ? `حتى ${essLoanEvaluation.maxAllowedAmount.toLocaleString("en-US")} ر.س`
+                      : "0.00"
+                  }
+                  onChange={(e) => setLoanAmount(e.target.value)}
+                  className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground block">عدد أشهر السداد (الأقساط) *</label>
+                <select
+                  data-testid="ess-loan-installments-select"
+                  value={loanInstallments}
+                  onChange={(e) => setLoanInstallments(Number(e.target.value))}
+                  className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                >
+                  {(essLoanEvaluation?.installmentOptions ?? [1, 3, 6, 12]).map((months) => (
+                    <option key={months} value={months}>
+                      {months === 1 ? "قسط واحد (نفس الشهر)" : `${months} أشهر`}
+                      {isEssLoanAmountValid
+                        ? ` (~${(parsedEssLoanAmount / months).toFixed(2)} ر.س/شهر)`
+                        : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {loanAmount && !isEssLoanAmountValid && (
+              <p role="alert" className="text-[11px] font-semibold text-destructive">
+                أدخل مبلغاً موجباً بمنزلتين عشريتين كحد أقصى، وبما لا يقل عن هللة لكل قسط.
+              </p>
+            )}
+
+            {/* Guarantor Field (if policy requires guarantor) */}
+            {selectedLoanPolicy?.requireGuarantor && (
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground block">الموظف الكفيل / الضامن *</label>
+                <select
+                  data-testid="ess-loan-guarantor-select"
+                  value={loanGuarantorId}
+                  onChange={(e) => setLoanGuarantorId(e.target.value)}
+                  className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                >
+                  <option value="">اختر الموظف الكفيل...</option>
+                  {employees
+                    .filter((emp) => emp.id !== (empProfile.id || currentUser?.id || ""))
+                    .map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.firstNameAr} {emp.lastNameAr} ({emp.employeeNo}) — {emp.jobTitleAr}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
+
+            {/* Policy / Statutory / Budget Blockers Alert */}
+            {essLoanEvaluation && essLoanEvaluation.blockers.length > 0 && (
+              <div
+                role="alert"
+                data-testid="ess-loan-policy-blockers"
+                className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-3 space-y-1.5 text-rose-800 dark:text-rose-200"
+              >
+                <div className="font-black flex items-center gap-1.5 text-xs">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+                  يوجد مانع نظامي يمنع إرسال طلب السلفة حالياً:
+                </div>
+                <ul className="list-disc list-inside space-y-0.5 text-[11px] font-semibold">
+                  {essLoanEvaluation.blockers.map((msg, idx) => (
+                    <li key={idx}>{msg}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Non-blocking Warnings */}
+            {essLoanEvaluation &&
+              essLoanEvaluation.blockers.length === 0 &&
+              essLoanEvaluation.warnings.length > 0 && (
+                <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-3 py-2 text-[11px] text-emerald-800 dark:text-emerald-200 font-semibold space-y-1">
+                  {essLoanEvaluation.warnings.map((warn, idx) => (
+                    <div key={idx} className="flex items-start gap-1.5">
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600 mt-0.5" />
+                      <span>{warn}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+            {/* Reason */}
+            <div className="space-y-1.5">
+              <label className="font-bold text-foreground block">سبب ومبرر طلب السلفة *</label>
+              <textarea
+                rows={2}
+                data-testid="ess-loan-reason-input"
+                value={loanReason}
+                onChange={(e) => setLoanReason(e.target.value)}
+                placeholder="اكتب سبب ومبرر طلب السلفة..."
+                className="w-full rounded-2xl border border-border/80 bg-muted/40 p-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="mt-2 gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isSubmittingEssLoan || isSubmittingLiveLoan}
+              onClick={() => setIsLoanModalOpen(false)}
+              className="rounded-full text-xs font-bold px-5 h-10"
+            >
+              إلغاء
+            </Button>
+            <Button
+              size="sm"
+              data-testid="ess-loan-submit-btn"
+              onClick={() => void handleSubmitEssLoan()}
+              disabled={!canSubmitEssLoan || isSubmittingEssLoan || isSubmittingLiveLoan || isSaving}
+              className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-6 h-10 shadow-xs cursor-pointer"
+            >
+              {isSubmittingEssLoan || isSubmittingLiveLoan
+                ? "جاري الإرسال..."
+                : "إرسال طلب السلفة"}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

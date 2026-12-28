@@ -105,6 +105,7 @@ export function toSupabaseWorkLocationRow(
     code: branch.code,
     name_ar: branch.nameAr,
     name_en: branch.nameEn,
+    city: branch.city,
     address: branch.address,
     latitude: branch.latitude,
     longitude: branch.longitude,
@@ -678,6 +679,7 @@ export function toSupabaseEmployeeInsertRow(
     subsidiaryId?: string | null;
     workLocationId?: string | null;
     createdBy?: string | null;
+    avatarUrl?: string | null;
   },
 ): Record<string, unknown> {
   return {
@@ -689,7 +691,6 @@ export function toSupabaseEmployeeInsertRow(
     first_name_en: emp.firstNameEn,
     last_name_en: emp.lastNameEn,
     email: emp.email,
-    work_email: emp.email,
     personal_email: emp.personalEmail,
     phone: emp.phone,
     national_id_or_iqama: emp.nationalIdOrIqama,
@@ -698,18 +699,22 @@ export function toSupabaseEmployeeInsertRow(
     marital_status: emp.maritalStatus,
     birth_date: emp.birthDate,
     hire_date: emp.hireDate,
-    contract_type: emp.contractType,
+    contract_type: emp.contractType === "indefinite" ? "full_time" : "contract",
     job_title: emp.jobTitleAr,
-    position_title: emp.jobTitleEn,
+    job_title_en: emp.jobTitleEn,
+    job_grade: emp.jobGrade,
+    work_type: "on_site",
     department_id: options?.departmentId ?? null,
     subsidiary_id: options?.subsidiaryId ?? null,
     work_location_id: options?.workLocationId ?? null,
-    location_id: options?.workLocationId ?? null,
-    created_by: options?.createdBy ?? null,
     basic_salary: emp.basicSalary,
+    housing_allowance: emp.housingAllowance,
+    transport_allowance: emp.transportAllowance,
+    other_allowances: emp.otherAllowances,
     total_salary: emp.totalSalary,
     bank_name: emp.bankName,
     iban: emp.iban,
+    avatar_url: options?.avatarUrl ?? null,
     status: "active",
     completion_score: 96,
     metadata: {
@@ -726,6 +731,8 @@ export function toSupabaseEmployeeInsertRow(
       paymentMethod: "تحويل بنكي",
       sponsorName: ANDALUS_SCHOOL_TARGET_PROFILE.legalNameAr,
       seedBatch: ANDALUS_REALISTIC_SEED_BATCH_ID,
+      contractTerm: emp.contractType,
+      ...(options?.createdBy ? { seededBy: options.createdBy } : {}),
     },
   };
 }

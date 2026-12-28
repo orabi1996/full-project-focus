@@ -855,7 +855,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
               </div>
               <div className="space-y-1">
                 <h3 className="text-sm font-black text-rose-900 dark:text-rose-200">
-                  إصلاح مطلوب مرة واحدة في قاعدة البيانات الحية (`has_role`)
+                  إصلاح مطلوب مرة واحدة في قاعدة البيانات الحية (<code className="font-mono">has_role</code>)
                 </h3>
                 <p className="text-xs text-rose-800/90 dark:text-rose-300 leading-relaxed">
                   سبب رسالة <code className="font-mono font-bold px-1 py-0.5 rounded bg-rose-200/60 dark:bg-rose-900/60">permission denied for function has_role</code> هو أن مُحفّز التحديث <code className="font-mono">guard_employee_self_update</code> في قاعدة Supabase الحية ما زال بالنسخة القديمة. انسخ الكود التالي وشغّله مرة واحدة داخل <strong>Supabase SQL Editor</strong> وسيعمل الحفظ وتعديل البروفايل والصورة فوراً.
@@ -898,7 +898,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
 
           <details className="rounded-2xl border border-rose-200/80 dark:border-rose-800/50 bg-card/80 px-3 py-2 text-xs">
             <summary className="cursor-pointer font-bold text-rose-900 dark:text-rose-200">
-              عرض كود الإصلاح الكامل (`0024_fix_has_role_permissions_and_employees_rls.sql`)
+              عرض كود الإصلاح الكامل (<code className="font-mono">0024_fix_has_role_permissions_and_employees_rls.sql</code>)
             </summary>
             <pre
               dir="ltr"
@@ -2793,7 +2793,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
           {hasRoleRepairError && (
             <div className="rounded-2xl border border-rose-300/80 bg-rose-50/90 dark:border-rose-800/60 dark:bg-rose-950/35 p-3 text-xs space-y-2">
               <p className="font-bold text-rose-800 dark:text-rose-200">
-                تعذر حفظ الصورة بسبب صلاحية `has_role` في قاعدة البيانات — انسخ كود الإصلاح وشغّله مرة واحدة في Supabase SQL Editor:
+                تعذر حفظ الصورة بسبب صلاحية <code className="font-mono">has_role</code> في قاعدة البيانات — انسخ كود الإصلاح وشغّله مرة واحدة في Supabase SQL Editor:
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <Button

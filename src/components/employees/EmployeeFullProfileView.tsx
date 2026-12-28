@@ -635,7 +635,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
     if (!saved) return;
     setFormData((prev) => ({ ...prev, avatarUrl: url, avatarStoragePath: null }));
     setIsAvatarModalOpen(false);
-    toast.success("تم تعيين الشخصية الكرتونية للموظف بنجاح!");
+    toast.success("تم تعيين شخصية الموشن جرافيك للموظف بنجاح!");
   };
 
   const handleSaveCustomAvatarUrl = async () => {
@@ -2779,14 +2779,14 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
 
       {/* Avatar Changer Modal */}
       <Dialog open={canEdit && isAvatarModalOpen} onOpenChange={setIsAvatarModalOpen}>
-        <DialogContent dir="rtl" className="max-w-lg rounded-3xl p-6 max-h-[90vh] overflow-y-auto">
+        <DialogContent dir="rtl" className="max-w-xl rounded-3xl p-6 max-h-[90vh] overflow-y-auto">
           <DialogHeader className="text-right sm:text-right">
             <DialogTitle className="text-base font-black flex items-center gap-2">
               <Camera className="h-5 w-5 text-primary" />
               تغيير الصورة الرمزية وصورة الملف الشخصي
             </DialogTitle>
             <DialogDescription className="text-xs font-medium">
-              ارفع صورة من جهازك أو اختر شخصية كرتونية بسيطة ومناسبة لبيئة الموارد البشرية
+              ارفع صورة من جهازك أو اختر شخصية موشن جرافيك ثابتة ومناسبة لبيئة الموارد البشرية
             </DialogDescription>
           </DialogHeader>
 
@@ -2843,21 +2843,21 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
               </Button>
             </div>
 
-            {/* Built-In Cartoon HR Character Avatars (Works in BOTH Live & Demo modes, zero external URLs) */}
+            {/* Built-In Static Motion-Graphics HR Character Avatars (Works in BOTH Live & Demo modes, zero external URLs) */}
             <div
               data-testid="cartoon-avatar-gallery"
               className="space-y-3 pt-3 border-t border-border/60"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-foreground">
-                  2. أو اختر شخصية كرتونية جاهزة للموظفين:
+                  2. أو اختر شخصية موشن جرافيك ثابتة للموظفين:
                 </span>
                 <div className="inline-flex rounded-full border border-border/70 bg-muted/40 p-0.5 text-[11px] font-bold">
                   {(
                     [
-                      { id: "all", label: "الكل (12)" },
-                      { id: "male", label: "رجال (6)" },
-                      { id: "female", label: "سيدات (6)" },
+                      { id: "all", label: "الكل (10)" },
+                      { id: "male", label: "رجال (5)" },
+                      { id: "female", label: "سيدات (5)" },
                     ] as const
                   ).map((tab) => (
                     <button
@@ -2876,7 +2876,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                 </div>
               </div>
 
-              <div className="grid grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                 {filteredCartoonAvatars.map((avatar) => {
                   const isSelected =
                     (formData.avatarUrl || employee.avatarUrl) === avatar.dataUrl &&
@@ -2895,7 +2895,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                           : "border-border/70 bg-muted/20 hover:border-primary/50 hover:bg-muted/40"
                       }`}
                     >
-                      <div className="relative h-14 w-14 rounded-full overflow-hidden border-2 border-card shadow-xs group-hover:scale-105 transition-transform">
+                      <div className="relative h-16 w-16 rounded-full overflow-hidden border-2 border-card shadow-xs group-hover:scale-105 transition-transform">
                         <img
                           src={avatar.dataUrl}
                           alt={avatar.labelAr}

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -11,36 +11,39 @@ import {
   isHasRolePermissionError,
 } from "../lib/data/db-has-role-repair";
 
-describe("HR Cartoon Character Avatars & `has_role` Live DB Repair Contracts", () => {
-  it("provides 12 self-contained SVG cartoon HR character avatars (6 male, 6 female) with zero external URLs", () => {
-    expect(HR_CARTOON_AVATARS).toHaveLength(12);
+describe("HR Static Motion-Graphics Character Avatars & `has_role` Live DB Repair Contracts", () => {
+  it("provides 10 local static motion-graphics HR avatars (5 male, 5 female) backed by real files in public/avatars with zero external URLs", () => {
+    expect(HR_CARTOON_AVATARS).toHaveLength(10);
     const males = HR_CARTOON_AVATARS.filter((a) => a.category === "male");
     const females = HR_CARTOON_AVATARS.filter((a) => a.category === "female");
-    expect(males).toHaveLength(6);
-    expect(females).toHaveLength(6);
+    expect(males).toHaveLength(5);
+    expect(females).toHaveLength(5);
 
     const ids = new Set(HR_CARTOON_AVATARS.map((a) => a.id));
-    expect(ids.size).toBe(12);
+    expect(ids.size).toBe(10);
 
     for (const avatar of HR_CARTOON_AVATARS) {
-      expect(avatar.dataUrl.startsWith("data:image/svg+xml;charset=utf-8,")).toBe(true);
+      expect(avatar.dataUrl.startsWith("/avatars/hr-")).toBe(true);
+      expect(avatar.dataUrl.endsWith(".jpg")).toBe(true);
       expect(avatar.dataUrl).not.toContain("unsplash.com");
       expect(avatar.dataUrl).not.toContain("http://");
       expect(avatar.dataUrl).not.toContain("https://");
 
-      const decoded = decodeURIComponent(avatar.dataUrl.replace("data:image/svg+xml;charset=utf-8,", ""));
-      expect(decoded).toContain('viewBox="0 0 120 120"');
-      expect(decoded).toContain("</svg>");
+      const diskPath = resolve(process.cwd(), "public", avatar.dataUrl.replace(/^\//, ""));
+      expect(existsSync(diskPath), `Missing avatar asset ${diskPath}`).toBe(true);
+      const sizeBytes = statSync(diskPath).size;
+      expect(sizeBytes).toBeGreaterThan(5_000);
+      expect(sizeBytes).toBeLessThan(80_000);
     }
   });
 
-  it("deterministically resolves gender-appropriate default cartoon avatars without external dependencies", () => {
+  it("deterministically resolves gender-appropriate default motion-graphics avatars without external dependencies", () => {
     const maleAvatar = getDefaultHrCartoonAvatar("male", "emp-1001");
     const femaleAvatar = getDefaultHrCartoonAvatar("female", "emp-2002");
     const arabicFemaleAvatar = getDefaultHrCartoonAvatar("أنثى", "emp-2002");
 
-    expect(maleAvatar.startsWith("data:image/svg+xml;charset=utf-8,")).toBe(true);
-    expect(femaleAvatar.startsWith("data:image/svg+xml;charset=utf-8,")).toBe(true);
+    expect(maleAvatar.startsWith("/avatars/hr-")).toBe(true);
+    expect(femaleAvatar.startsWith("/avatars/hr-")).toBe(true);
     expect(arabicFemaleAvatar).toBe(femaleAvatar);
     expect(HR_CARTOON_AVATARS.some((a) => a.category === "male" && a.dataUrl === maleAvatar)).toBe(true);
     expect(HR_CARTOON_AVATARS.some((a) => a.category === "female" && a.dataUrl === femaleAvatar)).toBe(true);

@@ -75,7 +75,14 @@ export function payrollDayWeight(day: number, days: number, basis: PayrollCalcul
 
 export function employeePeriodSalary(
   period: ReturnType<typeof payrollPeriod>,
-  employee: { hire_date: string; exit_date?: string | null; basic_salary: number | string },
+  employee: {
+    hire_date: string;
+    exit_date?: string | null;
+    basic_salary: number | string;
+    housing_allowance?: number | string | null;
+    transport_allowance?: number | string | null;
+    other_allowances?: number | string | { amount?: number | string }[] | null;
+  },
   versions: SalaryVersion[],
   basis: PayrollCalculationBasis,
   precision = 2,
@@ -94,7 +101,14 @@ export function employeePeriodSalary(
     const date = `${period.start.slice(0, 8)}${String(day).padStart(2, "0")}`;
     const profile = sorted.filter(version => version.effective_from <= date).at(-1);
     if (!profile && sorted.length) throw new Error("توجد فجوة في تاريخ سريان راتب الموظف");
-    const amounts = salaryAmounts(profile ?? { basic_salary: employee.basic_salary });
+    const amounts = salaryAmounts(
+      profile ?? {
+        basic_salary: employee.basic_salary,
+        housing_allowance: employee.housing_allowance ?? 0,
+        transport_allowance: employee.transport_allowance ?? 0,
+        other_allowances: employee.other_allowances ?? 0,
+      },
+    );
     const dayWeight = payrollDayWeight(day, period.days, basis);
     amounts.forEach((amount, index) => { earned[index] += amount * dayWeight; });
     weight += dayWeight;

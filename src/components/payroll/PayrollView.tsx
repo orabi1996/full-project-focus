@@ -30,7 +30,9 @@ import { LoansTreasuryPanel } from "./LoansTreasuryPanel";
 import { BankTransferPanel } from "./BankTransferPanel";
 import { PayrollLifecycleStepper } from "./PayrollLifecycleStepper";
 import { PayrollRunWizardChrome } from "./PayrollRunWizardChrome";
+import { PayrollStudioAuditPanel } from "./PayrollStudioAuditPanel";
 import { SaudiBankWpsExportModal } from "./SaudiBankWpsExportModal";
+import { buildPayrollStudioExecutiveAudit } from "../../lib/domains/payroll/payroll-studio-audit";
 import { PayrollRegulationsLiveCard } from "./PayrollRegulationsLiveCard";
 import { BranchLoanBudgetsStrip } from "./BranchLoanBudgetsStrip";
 import { PayrollHoldSummaryBanner } from "./PayrollHoldSummaryBanner";
@@ -84,6 +86,9 @@ import {
   SlidersHorizontal,
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
+  ChevronRight,
+  Sparkles,
   Landmark,
   Trash2,
   GitBranch,
@@ -208,9 +213,11 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   const [runDeptFilter, setRunDeptFilter] = useState<string>("all");
   const [runCategoryFilter, setRunCategoryFilter] = useState<string>("all");
   const [runEmpSearch, setRunEmpSearch] = useState<string>("");
+  const [runEmpPage, setRunEmpPage] = useState<number>(1);
   const [selectedRunEmpIds, setSelectedRunEmpIds] = useState<string[]>([]);
   const [replaceRunDraft, setReplaceRunDraft] = useState(false);
   const [runNotes, setRunNotes] = useState<string>("");
+  const RUN_STUDIO_PAGE_SIZE = 25;
 
   const previewKey = JSON.stringify([runGroupId, runBasis, runYear, runMonth, runBranchId, runDeptFilter,
     runCategoryFilter, runPeriodMode, runCustomEndDate, runCustomDays, selectedRunEmpIds, schemeOverrides, registeredWages, replaceRunDraft,
@@ -925,6 +932,56 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     return { count: selectedEmps.length, saudiCount, expatCount: selectedEmps.length - saudiCount };
   }, [employees, selectedRunEmpIds, companyCountry]);
 
+  const totalRunEmpPages = Math.max(1, Math.ceil(eligibleRunEmployees.length / RUN_STUDIO_PAGE_SIZE));
+  const safeRunEmpPage = Math.min(runEmpPage, totalRunEmpPages);
+  const paginatedEligibleRunEmployees = useMemo(() => {
+    const start = (safeRunEmpPage - 1) * RUN_STUDIO_PAGE_SIZE;
+    return eligibleRunEmployees.slice(start, start + RUN_STUDIO_PAGE_SIZE);
+  }, [eligibleRunEmployees, safeRunEmpPage]);
+
+  useEffect(() => {
+    setRunEmpPage(1);
+  }, [runEmpSearch, runGroupId, runBranchId, runDeptFilter, runCategoryFilter, isRunModalOpen]);
+
+  const studioExecutiveAudit = useMemo(() => {
+    const selectedSet = new Set(selectedRunEmpIds);
+    const chosenEmployees = employees.filter((e) => selectedSet.has(e.id));
+    const payrollDateIso = `${runYear}-${String(runMonth).padStart(2, "0")}-${String(
+      new Date(Date.UTC(runYear, runMonth, 0)).getUTCDate(),
+    ).padStart(2, "0")}`;
+    return buildPayrollStudioExecutiveAudit({
+      selectedEmployees: chosenEmployees,
+      workLocations,
+      loans,
+      bankAccounts,
+      setupState: basicDataSetupState,
+      payrollDateIso,
+      schemeOverrides,
+    });
+  }, [
+    employees,
+    selectedRunEmpIds,
+    workLocations,
+    loans,
+    bankAccounts,
+    basicDataSetupState,
+    runYear,
+    runMonth,
+    schemeOverrides,
+  ]);
+
+  const openQuickCompanyRunStudio = () => {
+    setRunGroupId("all");
+    setRunBranchId("all");
+    setRunDeptFilter("all");
+    setRunCategoryFilter("all");
+    setRunEmpSearch("");
+    setRunPeriodMode("full_month");
+    setRunPreview(null);
+    setRunWizardStep(3);
+    setIsRunModalOpen(true);
+  };
+
   const previewNewPayroll = async () => {
     const requestedKey = latestPreviewKey.current;
     setPreviewPending(true); setPreviewError(""); setRunPreview(null);
@@ -1248,19 +1305,31 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             </Button>
           )}
           {section === "payroll" && canManagePayroll && (
-            <Button
-              onClick={() => {
-                setRunGroupId(payrollGroups[0]?.id || "all");
-                setRunWizardStep(1);
-                setRunPreview(null);
-                setIsRunModalOpen(true);
-              }}
-              size="sm"
-              className="classera-btn-primary rounded-full font-bold text-xs gap-1.5 shadow-xs h-10 px-5 cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-              تشغيل مسير رواتب جديد
-            </Button>
+            <>
+              <Button
+                onClick={openQuickCompanyRunStudio}
+                data-testid="payroll-quick-run-btn"
+                size="sm"
+                variant="outline"
+                className="rounded-full font-bold text-xs gap-1.5 border-emerald-400/60 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20 h-10 px-4 shadow-xs cursor-pointer"
+              >
+                <Sparkles className="h-4 w-4 text-emerald-600" />
+                مسير سريع لكامل المنشأة ({employees.filter((e) => e.status === "active").length})
+              </Button>
+              <Button
+                onClick={() => {
+                  setRunGroupId("all");
+                  setRunWizardStep(1);
+                  setRunPreview(null);
+                  setIsRunModalOpen(true);
+                }}
+                size="sm"
+                className="classera-btn-primary rounded-full font-bold text-xs gap-1.5 shadow-xs h-10 px-5 cursor-pointer"
+              >
+                <Plus className="h-4 w-4" />
+                تشغيل مسير رواتب جديد
+              </Button>
+            </>
           )}
           {section === "loans" && canManageSettlements && (
             <Button
@@ -2399,7 +2468,11 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
       </Dialog>}
 
       <Dialog open={isRunModalOpen} onOpenChange={setIsRunModalOpen}>
-        <DialogContent dir="rtl" className="max-w-4xl rounded-3xl p-6 md:p-8 overflow-y-auto max-h-[92vh] border border-border/80 shadow-2xl space-y-5">
+        <DialogContent
+          dir="rtl"
+          data-testid="payroll-run-studio-dialog"
+          className="max-w-[96vw] sm:max-w-[95vw] xl:max-w-[1380px] w-[96vw] rounded-3xl p-5 md:p-7 overflow-y-auto max-h-[94vh] border border-border/80 shadow-2xl space-y-5"
+        >
           <div className="absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
 
           <DialogHeader className="pt-2 border-b border-border/60 pb-3">
@@ -2435,6 +2508,77 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
 
           {runWizardStep === 1 && (
             <div className="space-y-4">
+          {/* Quick-Run Scope Presets Bar (Full-Screen Payroll Studio) */}
+          <div className="rounded-2xl border border-primary/25 bg-primary/5 p-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-black text-foreground flex items-center gap-1.5">
+                <Sparkles className="h-4 w-4 text-primary" />
+                قوالب التشغيل السريع — استوديو الرواتب ({workLocations.length} فرعاً)
+              </span>
+              <span className="text-[11px] text-muted-foreground">
+                اختر النطاق بنقرة واحدة أو خصّص الفرع والفترة أدناه
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setRunGroupId("all");
+                  setRunBranchId("all");
+                  setRunDeptFilter("all");
+                }}
+                className={`rounded-xl border p-3 text-right transition-all cursor-pointer ${
+                  runGroupId === "all" && runBranchId === "all"
+                    ? "border-primary bg-card shadow-xs ring-1 ring-primary/30"
+                    : "border-border/70 bg-card/70 hover:border-primary/40"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-black text-xs text-foreground">كامل المنشأة (الكل)</span>
+                  <Badge variant="secondary" className="font-mono text-[10px]">
+                    {employees.filter((e) => e.status === "active" || e.status === "on_leave").length} موظف
+                  </Badge>
+                </div>
+                <p className="text-[10px] text-muted-foreground mt-1">
+                  جميع الفروع الأربعين والمجموعات في مسير موحّد
+                </p>
+              </button>
+              {payrollGroups.slice(0, 2).map((grp) => {
+                const grpCount = employees.filter(
+                  (e) =>
+                    (e.status === "active" || e.status === "on_leave") &&
+                    (e as any).payrollGroupId === grp.id,
+                ).length;
+                return (
+                  <button
+                    key={grp.id}
+                    type="button"
+                    onClick={() => {
+                      setRunGroupId(grp.id);
+                      setRunBranchId("all");
+                      setRunDeptFilter("all");
+                    }}
+                    className={`rounded-xl border p-3 text-right transition-all cursor-pointer ${
+                      runGroupId === grp.id
+                        ? "border-primary bg-card shadow-xs ring-1 ring-primary/30"
+                        : "border-border/70 bg-card/70 hover:border-primary/40"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-black text-xs text-foreground truncate">{grp.nameAr}</span>
+                      <Badge variant="outline" className="font-mono text-[10px] shrink-0">
+                        {grpCount > 0 ? `${grpCount} موظف` : grp.code || "مجموعة"}
+                      </Badge>
+                    </div>
+                    <p className="text-[10px] text-muted-foreground mt-1">
+                      أساس: {grp.calculationBasis === "fixed_30_days" ? "ثابت 30 يوماً" : "أيام الشهر"} • الصرف يوم {grp.payday}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Section 1: الدورة والفرع */}
           <div className="rounded-2xl border border-border/80 bg-muted/20 p-4 space-y-3">
             <div className="flex items-center gap-2 text-xs font-black text-foreground">
@@ -2818,8 +2962,8 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               </div>
             </div>
 
-            {/* Employees Table container */}
-            <div className="border border-border/70 rounded-xl overflow-hidden max-h-64 overflow-y-auto">
+            {/* Employees Table container (Paginated 25/page for zero-lag 500-employee Studio) */}
+            <div className="border border-border/70 rounded-xl overflow-hidden max-h-[46vh] overflow-y-auto">
               <table className="w-full text-xs text-right border-collapse">
                 <thead className="bg-muted/60 sticky top-0 z-10 border-b border-border/80 text-muted-foreground font-bold text-[11px]">
                   <tr>
@@ -2837,22 +2981,29 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                     <th className="p-2.5">الموظف</th>
                     <th className="p-2.5">الإدارة / الوظيفة</th>
                     <th className="p-2.5">الفرع / الموقع</th>
+                    <th className="p-2.5">إجمالي الراتب</th>
                     <th className="p-2.5">نظام الاشتراك</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
                   {eligibleRunEmployees.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="text-center py-8 text-muted-foreground text-xs font-medium">
+                      <td colSpan={6} className="text-center py-8 text-muted-foreground text-xs font-medium">
                         لا يوجد موظفون مطابقون للفلاتر المحددة حالياً. جرّب تغيير الفرع أو القسم أو مسح حقل البحث.
                       </td>
                     </tr>
                   ) : (
-                    eligibleRunEmployees.map((emp) => {
+                    paginatedEligibleRunEmployees.map((emp) => {
                       const isSelected = selectedRunEmpIds.includes(emp.id);
                       const isSaudi = Boolean(emp.nationality && companyCountry && isNationalOf(emp.nationality, companyCountry));
                       const branch = workLocations.find((l) => l.id === emp.workLocationId || l.id === (emp as any).locationId);
                       const dept = orgUnits.find((u) => u.id === emp.departmentId);
+                      const empGross =
+                        Number(emp.basicSalary || 0) +
+                        Number(emp.housingAllowance || 0) +
+                        Number(emp.transportAllowance || 0) +
+                        Number(emp.otherAllowances || 0);
+                      const isNew1445 = isSaudi && Boolean(emp.hireDate && emp.hireDate.slice(0, 10) >= "2024-07-03");
 
                       return (
                         <tr
@@ -2873,14 +3024,14 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                             />
                           </td>
                           <td className="p-2.5">
-                            <div className="font-bold text-foreground flex items-center gap-1.5">
+                            <div className="font-bold text-foreground flex items-center gap-1.5 flex-wrap">
                               <span>{emp.fullName || `${emp.firstNameAr || ""} ${emp.lastNameAr || ""}`}</span>
-                              <Badge variant="outline" className={`text-[10px] px-1 py-0 font-bold ${isSaudi ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20" : "bg-blue-500/10 text-blue-600 border-blue-500/20"}`}>
-                                {isSaudi ? "مواطن" : "غير مواطن"}
+                              <Badge variant="outline" className={`text-[10px] px-1.5 py-0 font-bold ${isSaudi ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20" : "bg-blue-500/10 text-blue-600 border-blue-500/20"}`}>
+                                {isSaudi ? (isNew1445 ? "سعودي • تدرج 1445هـ" : "سعودي • قديم") : "غير مواطن"}
                               </Badge>
                             </div>
                             <span className="text-[10px] font-mono text-muted-foreground">
-                              {emp.employeeNo}
+                              {emp.employeeNo} {emp.bankName ? `• ${emp.bankName}` : ""}
                             </span>
                           </td>
                           <td className="p-2.5">
@@ -2891,6 +3042,14 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                             <span className="text-[11px] font-medium text-foreground">
                               {branch ? branch.nameAr : "المقر الرئيسي"}
                             </span>
+                          </td>
+                          <td className="p-2.5 font-mono">
+                            <div className="font-bold text-foreground">
+                              {formatPayrollMoney(empGross, countryPack?.currencyCode || company.currency || "SAR")}
+                            </div>
+                            <div className="text-[10px] text-muted-foreground">
+                              أساسي {Number(emp.basicSalary || 0).toLocaleString("en-US")}
+                            </div>
                           </td>
                           <td className="p-2.5 space-y-1" onClick={event => event.stopPropagation()}>
                             <select aria-label={`نظام الاشتراك ${emp.employeeNo}`} className="w-full rounded-lg border bg-card p-2 text-xs"
@@ -2912,6 +3071,37 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                 </tbody>
               </table>
             </div>
+            {totalRunEmpPages > 1 && (
+              <div className="flex items-center justify-between pt-2 text-xs">
+                <span className="text-muted-foreground font-mono">
+                  عرض {(safeRunEmpPage - 1) * RUN_STUDIO_PAGE_SIZE + 1}–{Math.min(safeRunEmpPage * RUN_STUDIO_PAGE_SIZE, eligibleRunEmployees.length)} من {eligibleRunEmployees.length} موظف (صفحة {safeRunEmpPage}/{totalRunEmpPages})
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={safeRunEmpPage <= 1}
+                    onClick={() => setRunEmpPage((p) => Math.max(1, p - 1))}
+                    className="h-7 rounded-lg px-2.5 text-[11px] font-bold gap-1 cursor-pointer"
+                  >
+                    <ChevronRight className="h-3.5 w-3.5" />
+                    السابق
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={safeRunEmpPage >= totalRunEmpPages}
+                    onClick={() => setRunEmpPage((p) => Math.min(totalRunEmpPages, p + 1))}
+                    className="h-7 rounded-lg px-2.5 text-[11px] font-bold gap-1 cursor-pointer"
+                  >
+                    التالي
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
 
             </div>
@@ -2919,6 +3109,12 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
 
           {runWizardStep === 3 && (
             <div className="space-y-4">
+          {/* Executive 40-Branch, GOSI 2024–2028, Bank Commissions & Readiness Audit */}
+          <PayrollStudioAuditPanel
+            audit={studioExecutiveAudit}
+            currency={countryPack?.currencyCode || company.currency || "SAR"}
+          />
+
           {/* ملاحظات المسير وموجز الإحصاءات */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="md:col-span-2 space-y-1.5">

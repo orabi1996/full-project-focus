@@ -186,7 +186,7 @@ export async function computePayrollRun(supabase: any, data: RunPayrollInput, pr
 
   const buildEmployeeQuery = (ids?: string[]) => {
   let query = supabase.from("employees")
-    .select("id, employee_no, full_name, company_id, basic_salary, nationality, hire_date, exit_date, status, payroll_group_id, metadata")
+    .select("id, employee_no, full_name, company_id, basic_salary, housing_allowance, transport_allowance, other_allowances, nationality, hire_date, exit_date, status, payroll_group_id, metadata")
     .in("status", ["active", "on_leave", "terminated"])
     .lte("hire_date", period.end);
   if (data.companyId) query = query.eq("company_id", data.companyId);

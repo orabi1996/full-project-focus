@@ -41,6 +41,7 @@ import {
   rollbackUploadedFile,
 } from "../../lib/storage/storage-service";
 import { useEmployee, useEmployeeAvatar, useChangeEmployeeStatus } from "../../lib/domains/employees";
+import { useMyLeaveBalances, findPrimaryAnnualLeaveBalance } from "../../lib/domains/leaves";
 import { transliterateArabicName } from "../../lib/utils/arabic-transliteration";
 import {
   HR_CARTOON_AVATARS,
@@ -169,6 +170,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
 
   // Authoritative 360 query (never fall back to employees.find((e) => e.id === employeeId) || null)
   const { employee, isLoading: isEmployeeLoading, refetch: refetchEmployee } = useEmployee(employeeId);
+  const { balances: liveEmpLeaveBalances } = useMyLeaveBalances(new Date().getFullYear(), employeeId);
   const { changeStatus } = useChangeEmployeeStatus();
   const { state: basicDataSetupState } = useBasicDataSetup(
     company?.id || employee?.companyId || "default",
@@ -1471,7 +1473,14 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
     return `${clean.slice(0, 4)} •••• •••• ${clean.slice(-4)}`;
   };
 
-  const empLeaveBalance = employee ? leaveBalances.find((b) => b.employeeId === employee.id) || null : null;
+  const empLeaveBalancesList =
+    liveEmpLeaveBalances.length > 0
+      ? liveEmpLeaveBalances
+      : employee
+        ? leaveBalances.filter((b) => b.employeeId === employee.id)
+        : [];
+  const empLeaveBalance =
+    findPrimaryAnnualLeaveBalance(empLeaveBalancesList, new Date().getFullYear()) || null;
 
   const empRequests = employee ? requests.filter((r) => r.requesterId === employee.id) : [];
 

@@ -238,7 +238,13 @@ export async function fetchOperationalSnapshot(
       .select("*")
       .order("created_at", { ascending: false }),
     enterpriseSupabase.from("leave_types").select("*").order("name_ar"),
-    enterpriseSupabase.from("leave_balances").select("*"),
+    enterpriseSupabase
+      .from("leave_balances")
+      .select(
+        "id, employee_id, leave_type_id, annual_entitlement, accrued_days, used_days, reserved_days, carried_over_days, carried_over_used_days, balance, year",
+      )
+      .eq("year", new Date().getFullYear())
+      .limit(5000),
     enterpriseSupabase.from("shifts").select("*").order("start_time"),
     enterpriseSupabase.from("payroll_groups").select("*"),
     enterpriseSupabase.from("payroll_runs").select("*").order("created_at", { ascending: false }),
@@ -390,6 +396,7 @@ export async function fetchOperationalSnapshot(
     (leaveTypesResult.data ?? []).map((row) => [
       row.id,
       {
+        code: row.code,
         nameAr: row.name_ar,
         nameEn: row.name_en,
         color: row.color ?? "#365F91",
@@ -527,8 +534,10 @@ export async function fetchOperationalSnapshot(
       const reserved = numberValue(row.reserved_days);
       const carried = numberValue(row.carried_over_days);
       return {
+        id: row.id,
         employeeId: row.employee_id,
         leaveTypeId: row.leave_type_id,
+        leaveTypeCode: type?.code,
         leaveTypeNameAr: type?.nameAr ?? "إجازة",
         leaveTypeNameEn: type?.nameEn ?? "Leave",
         color: type?.color ?? "#365F91",
@@ -537,7 +546,8 @@ export async function fetchOperationalSnapshot(
         usedDays: used,
         reservedDays: reserved,
         carriedOverDays: carried,
-        availableBalance: annual + accrued + carried - used - reserved,
+        availableBalance: computeLeaveFallbackAvailableBalance(row),
+        year: typeof row.year === "number" ? row.year : new Date().getFullYear(),
       };
     }),
     shifts: (shiftsResult.data ?? []).map((row) => ({
@@ -1506,13 +1516,39 @@ export async function fetchCompanyLeaveBalancesRecord(
   companyId?: string,
 ): Promise<EmployeeLeaveBalance[]> {
   // The deployed schema exposes company balances through RLS. Keep department reads on their RPC.
+  // Paginate in 1,000-row pages so large workforces (e.g. 500 employees × 8 leave types = 4,000 rows)
+  // are never truncated by PostgREST's default 1,000-row limit.
   if (companyId && !departmentId) {
-    const result = await supabase.from("leave_balances")
-      .select("id, employee_id, leave_type_id, annual_entitlement, accrued_days, used_days, reserved_days, carried_over_days, balance, year, leave_types!leave_balances_leave_type_id_fkey(name_ar, name_en, code, color)")
-      .eq("company_id", companyId)
-      .eq("year", year || new Date().getFullYear());
-    if (result.error) throw new Error(result.error.message);
-    return result.data.map((item) => ({
+    const targetYear = year || new Date().getFullYear();
+    const PAGE_SIZE = 1000;
+    const allRows: Array<Record<string, any>> = [];
+    let offset = 0;
+
+    while (offset < 20_000) {
+      let q: any = supabase
+        .from("leave_balances")
+        .select(
+          "id, employee_id, leave_type_id, annual_entitlement, accrued_days, used_days, reserved_days, carried_over_days, carried_over_used_days, balance, year, leave_types!leave_balances_leave_type_id_fkey(name_ar, name_en, code, color)",
+        )
+        .eq("company_id", companyId)
+        .eq("year", targetYear);
+
+      const canPage = typeof q?.range === "function";
+      if (canPage) {
+        q = q.order("id", { ascending: true }).range(offset, offset + PAGE_SIZE - 1);
+      }
+
+      const result = await q;
+      if (result.error) throw new Error(result.error.message);
+      const batch = (result.data ?? []) as Array<Record<string, any>>;
+      allRows.push(...batch);
+      if (!canPage || batch.length < PAGE_SIZE) {
+        break;
+      }
+      offset += PAGE_SIZE;
+    }
+
+    return allRows.map((item) => ({
       id: item.id,
       employeeId: item.employee_id || "",
       employeeNo: "",
@@ -1524,13 +1560,13 @@ export async function fetchCompanyLeaveBalancesRecord(
       leaveTypeNameAr: item.leave_types?.name_ar || "—",
       leaveTypeNameEn: item.leave_types?.name_en || "",
       color: item.leave_types?.color || "",
-      annualEntitlement: item.annual_entitlement,
-      accruedDays: item.accrued_days,
-      usedDays: item.used_days,
-      reservedDays: item.reserved_days,
-      carriedOverDays: item.carried_over_days,
-      availableBalance: item.balance ?? 0,
-      year: item.year ?? year ?? new Date().getFullYear(),
+      annualEntitlement: Number(item.annual_entitlement ?? 0),
+      accruedDays: Number(item.accrued_days ?? 0),
+      usedDays: Number(item.used_days ?? 0),
+      reservedDays: Number(item.reserved_days ?? 0),
+      carriedOverDays: Number(item.carried_over_days ?? 0),
+      availableBalance: computeLeaveFallbackAvailableBalance(item),
+      year: item.year ?? targetYear,
     }));
   }
   const { data, error } = await callEnterpriseRpc<Record<string, unknown>[]>(
@@ -2259,6 +2295,32 @@ export async function adjustLeaveBalanceRecord(
       leave_type_id: leaveTypeId,
       amount: days,
     };
+  }
+  return data;
+}
+
+export async function initializeCompanyLeaveBalancesRecord(options: {
+  year: number;
+  companyId?: string;
+  includeStatutory?: boolean;
+  educational30Policy?: boolean;
+  prorateNewHires?: boolean;
+  overwriteUnmodified?: boolean;
+}) {
+  const { data, error } = await callEnterpriseRpc<Record<string, unknown>>(
+    "initialize_company_leave_balances",
+    {
+      p_year: options.year,
+      p_company_id: options.companyId || null,
+      p_include_statutory: options.includeStatutory ?? true,
+      p_educational_30_policy: options.educational30Policy ?? true,
+      p_prorate_new_hires: options.prorateNewHires ?? true,
+      p_overwrite_unmodified: options.overwriteUnmodified ?? false,
+    },
+  );
+
+  if (error) {
+    throw new Error(error.message || "تعذر تشغيل محرك تأسيس أرصدة الإجازات");
   }
   return data;
 }

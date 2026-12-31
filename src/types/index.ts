@@ -760,6 +760,7 @@ export interface EmployeeLeaveBalance {
   employeeId?: string;
   companyId?: string;
   leaveTypeId: string;
+  leaveTypeCode?: string;
   leaveTypeNameAr: string;
   leaveTypeNameEn: string;
   color: string;
@@ -843,6 +844,7 @@ export interface TeamLeaveCalendarItem {
 
 export interface LeaveRequestPayload {
   leaveTypeId: string;
+  leaveTypeCode?: string;
   leaveTypeNameAr: string;
   leaveTypeNameEn: string;
   startDate: string;

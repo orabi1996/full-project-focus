@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useApp } from "../../lib/context/AppContext";
 import { canManageModule } from "../../lib/auth/permissions";
 import { useLeaveTypes, useLeaveMutations } from "../../lib/domains/leaves";
+import { BulkLeaveBalanceInitModal } from "../leaves/BulkLeaveBalanceInitModal";
 import { useEmployeeDirectory } from "../../lib/domains/employees";
 import { useBootstrapData } from "../../lib/domains/bootstrap/use-bootstrap";
 import { normalizeLeaveTypeName } from "../../lib/data/operational-repository";
@@ -274,6 +275,7 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
     archiveLeaveType,
     deduplicateLeaveTypes,
     adjustLeaveBalance,
+    initializeLeaveBalances,
     accrueLeaveBalances,
     carryoverLeaveBalances,
     expireCarryoverBalances,
@@ -285,6 +287,7 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
 
   // Add / Edit Type Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isBulkInitModalOpen, setIsBulkInitModalOpen] = useState(false);
   const [editingLeaveType, setEditingLeaveType] = useState<LeaveTypePolicy | null>(null);
   const [archivingTarget, setArchivingTarget] = useState<LeaveTypePolicy | null>(null);
   const [isArchiving, setIsArchiving] = useState(false);
@@ -769,6 +772,16 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <Button
+              onClick={() => setIsBulkInitModalOpen(true)}
+              data-testid="setup-leaves-bulk-init-btn"
+              size="sm"
+              className="classera-btn-primary rounded-full font-bold text-xs gap-1.5 h-9 px-4 shadow-xs cursor-pointer"
+            >
+              <Sparkles className="h-4 w-4" />
+              توليد وفتح أرصدة الموظفين (نظام العمل)
+            </Button>
+
             <Button
               onClick={() => {
                 if (!hasValidTimezone) {
@@ -1950,6 +1963,17 @@ export const LeavePoliciesSetupPanel: React.FC = () => {
           </div>
         </div>
       </section>
+      {canManage && (
+        <BulkLeaveBalanceInitModal
+          open={isBulkInitModalOpen}
+          onOpenChange={setIsBulkInitModalOpen}
+          defaultYear={currentYear}
+          companyId={company?.id}
+          companyName={company?.legalNameAr || "المنشأة"}
+          employees={filteredAdjustEmployees}
+          onExecute={(opts) => initializeLeaveBalances(opts)}
+        />
+      )}
     </div>
   );
 };

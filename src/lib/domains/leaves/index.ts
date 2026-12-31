@@ -18,6 +18,7 @@ import {
   type CreateLeaveTypeInput,
   type UpdateLeaveTypeInput,
   adjustLeaveBalanceRecord,
+  initializeCompanyLeaveBalancesRecord,
   runLeaveAccrualRecord,
   runLeaveCarryoverRecord,
   runLeaveCarryoverExpiryRecord,
@@ -28,6 +29,21 @@ import { executeReliableMutation, type MutationDataMode } from "../../data/relia
 import { queryKeys } from "../../query/query-keys";
 import { useBootstrapData } from "../bootstrap/use-bootstrap";
 import { toast } from "sonner";
+import type { InitializeCompanyLeaveBalancesResult } from "./leave-balance-initializer";
+export {
+  buildCompanyLeaveInitPreview,
+  computeEmployeeLeaveEntitlementPlan,
+  findPrimaryAnnualLeaveBalance,
+  isAnnualLeaveBalanceRow,
+  isEducationalStaffRole,
+  type CompanyLeaveInitPreview,
+  type EmployeeEntitlementPlan,
+  type InitializeCompanyLeaveBalancesResult,
+  type LeaveBalanceInitEmployeeInput,
+  type LeaveBalanceInitOptions,
+  type ResolvedAnnualLeaveTier,
+  type StatutoryLeaveGrant,
+} from "./leave-balance-initializer";
 
 function isValidCalendarYear(year?: number): year is number {
   return typeof year === "number" && Number.isInteger(year) && year >= 1900 && year <= 2200;
@@ -555,6 +571,51 @@ export function useLeaveMutations() {
     [mode, queryClient],
   );
 
+  const initializeLeaveBalances = useCallback(
+    async (options: {
+      year: number;
+      companyId?: string;
+      includeStatutory?: boolean;
+      educational30Policy?: boolean;
+      prorateNewHires?: boolean;
+      overwriteUnmodified?: boolean;
+    }): Promise<InitializeCompanyLeaveBalancesResult | null> => {
+      if (!isValidCalendarYear(options.year)) {
+        toast.error("السنة المحددة لفتح الأرصدة غير صالحة");
+        return null;
+      }
+
+      const result = await executeReliableMutation<InitializeCompanyLeaveBalancesResult>({
+        mode,
+        mutationKey: `init-leave-balances-${options.year}-${options.companyId || "current"}`,
+        operation: async () => {
+          const res = (await initializeCompanyLeaveBalancesRecord(
+            options,
+          )) as unknown as InitializeCompanyLeaveBalancesResult;
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: queryKeys.leaves.balances() }),
+            queryClient.invalidateQueries({ queryKey: queryKeys.leaves.all }),
+            queryClient.invalidateQueries({ queryKey: queryKeys.bootstrap.all }),
+          ]);
+          return res;
+        },
+        onCommitted: (data) => {
+          if (data?.message) {
+            toast.success(data.message);
+          } else {
+            toast.success(`تم تأسيس أرصدة الإجازات لسنة ${options.year} بنجاح`);
+          }
+        },
+        onRejected: (err) => {
+          toast.error(err.message || "تعذر تأسيس أرصدة الإجازات الجماعي");
+        },
+      });
+
+      return result.ok && result.data ? result.data : null;
+    },
+    [mode, queryClient],
+  );
+
   const accrueLeaveBalances = useCallback(
     async (
       year: number,
@@ -678,6 +739,7 @@ export function useLeaveMutations() {
     archiveLeaveType,
     deduplicateLeaveTypes,
     adjustLeaveBalance,
+    initializeLeaveBalances,
     accrueLeaveBalances,
     carryoverLeaveBalances,
     expireCarryoverBalances,

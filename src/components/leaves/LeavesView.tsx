@@ -55,7 +55,9 @@ import {
   useLeaveMutations,
   useLeaveTeamCalendar,
   useMyLeaveRequests,
+  isAnnualLeaveBalanceRow,
 } from "../../lib/domains/leaves";
+import { BulkLeaveBalanceInitModal } from "./BulkLeaveBalanceInitModal";
 import { useEmployeeDirectory } from "../../lib/domains/employees";
 import { fetchEmployeeDirectoryRecord } from "../../lib/data/hrms-repository";
 import {
@@ -268,11 +270,35 @@ export const LeavesView: React.FC = () => {
   };
 
   const canManage = canManageModule(currentRole, "leaves");
+  const [balanceYear, setBalanceYear] = useState<number>(() => currentYear);
+  const [companyBalanceTypeFilter, setCompanyBalanceTypeFilter] = useState<string>("all");
+  const [companyBalancePage, setCompanyBalancePage] = useState<number>(1);
+  const [isBulkInitModalOpen, setIsBulkInitModalOpen] = useState<boolean>(false);
 
   // Dedicated queries (no bootstrap whole-app reload)
   const { leaveTypes } = useLeaveTypes();
   const { balances: myBalances } = useMyLeaveBalances(currentYear);
-  const { balances: companyBalances, isLoading: loadingBalances, isError: balancesError, refetch: retryBalances } = useCompanyLeaveBalances(currentYear, undefined, { enabled: canManage });
+  const {
+    balances: currentYearCompanyBalances,
+    isLoading: loadingCurrentBalances,
+    isError: currentBalancesError,
+    refetch: retryCurrentBalances,
+  } = useCompanyLeaveBalances(currentYear, undefined, { enabled: canManage });
+  const {
+    balances: alternateYearCompanyBalances,
+    isLoading: loadingAltBalances,
+    isError: altBalancesError,
+    refetch: retryAltBalances,
+  } = useCompanyLeaveBalances(balanceYear, undefined, {
+    enabled: canManage && balanceYear !== currentYear,
+  });
+  const isAltBalanceYear = balanceYear !== currentYear;
+  const companyBalances = isAltBalanceYear
+    ? alternateYearCompanyBalances
+    : currentYearCompanyBalances;
+  const loadingBalances = isAltBalanceYear ? loadingAltBalances : loadingCurrentBalances;
+  const balancesError = isAltBalanceYear ? altBalancesError : currentBalancesError;
+  const retryBalances = isAltBalanceYear ? retryAltBalances : retryCurrentBalances;
   const { requests: myLeaveRequests, isError: leaveHistoryError, isLoading: leaveHistoryLoading, refetch: retryLeaveHistory } = useMyLeaveRequests(currentYear);
   const { calendarItems, isLoading: isCalendarLoading } = useLeaveTeamCalendar(startOfMonth, endOfMonth);
 
@@ -372,6 +398,7 @@ export const LeavesView: React.FC = () => {
     archiveLeaveType,
     deduplicateLeaveTypes,
     adjustLeaveBalance,
+    initializeLeaveBalances,
     accrueLeaveBalances,
     carryoverLeaveBalances,
     expireCarryoverBalances,
@@ -514,10 +541,22 @@ export const LeavesView: React.FC = () => {
     return map;
   }, [allDirectoryEmployees, filteredAdjustEmployees]);
 
+  const COMPANY_BALANCES_PAGE_SIZE = 50;
+
   const filteredCompanyBalances = useMemo(() => {
-    if (!companyBalanceSearch.trim()) return companyBalances;
     const q = companyBalanceSearch.trim().toLowerCase();
     return companyBalances.filter((b) => {
+      if (companyBalanceTypeFilter === "annual_only" && !isAnnualLeaveBalanceRow(b)) {
+        return false;
+      }
+      if (
+        companyBalanceTypeFilter !== "all" &&
+        companyBalanceTypeFilter !== "annual_only" &&
+        b.leaveTypeId !== companyBalanceTypeFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
       const emp = b.employeeId ? empMap.get(b.employeeId) : undefined;
       const empName = emp ? `${emp.firstNameAr} ${emp.lastNameAr}`.toLowerCase() : "";
       const empNo = (emp?.employeeNo || "").toLowerCase();
@@ -525,7 +564,21 @@ export const LeavesView: React.FC = () => {
       const dept = (emp?.departmentName || "").toLowerCase();
       return empName.includes(q) || empNo.includes(q) || typeName.includes(q) || dept.includes(q);
     });
-  }, [companyBalances, companyBalanceSearch, empMap]);
+  }, [companyBalances, companyBalanceSearch, companyBalanceTypeFilter, empMap]);
+
+  const totalCompanyBalancePages = Math.max(
+    1,
+    Math.ceil(filteredCompanyBalances.length / COMPANY_BALANCES_PAGE_SIZE),
+  );
+  const safeCompanyBalancePage = Math.min(companyBalancePage, totalCompanyBalancePages);
+  const paginatedCompanyBalances = useMemo(() => {
+    const start = (safeCompanyBalancePage - 1) * COMPANY_BALANCES_PAGE_SIZE;
+    return filteredCompanyBalances.slice(start, start + COMPANY_BALANCES_PAGE_SIZE);
+  }, [filteredCompanyBalances, safeCompanyBalancePage]);
+
+  useEffect(() => {
+    setCompanyBalancePage(1);
+  }, [companyBalanceSearch, companyBalanceTypeFilter, balanceYear]);
 
   // Returned Requests for resubmission (derived from dedicated myLeaveRequests)
   const returnedLeaveRequests = useMemo(() => {
@@ -969,6 +1022,16 @@ export const LeavesView: React.FC = () => {
               >
                 <Settings className="h-4 w-4" />
                 لائحة الإجازات (في تهيئة اللوائح)
+              </Button>
+              <Button
+                onClick={() => setIsBulkInitModalOpen(true)}
+                data-testid="leaves-bulk-init-btn"
+                size="sm"
+                variant="outline"
+                className="rounded-full font-bold text-xs gap-1.5 border-emerald-400/60 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20 h-10 px-4 shadow-xs cursor-pointer"
+              >
+                <Sparkles className="h-4 w-4 text-emerald-600" />
+                توليد وفتح أرصدة الموظفين (نظام العمل)
               </Button>
               <Button
                 onClick={() => {
@@ -1493,25 +1556,69 @@ export const LeavesView: React.FC = () => {
         {canManage && (
           <TabsContent value="company_balances" className="space-y-4 pt-4">
             <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-border/60 pb-3">
+              <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 border-b border-border/60 pb-3">
                 <div>
                   <h2 className="text-sm font-black text-foreground flex items-center gap-2">
                     <Users className="h-4 w-4 text-primary" />
-                    أرصدة إجازات منسوبي المنشأة ({currentYear})
+                    أرصدة إجازات منسوبي المنشأة ({balanceYear})
+                    <Badge variant="secondary" className="font-mono text-[10px] rounded-full">
+                      {filteredCompanyBalances.length} سجل
+                    </Badge>
                   </h2>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
                     استعراض تفصيلي لأرصدة الموظفين المستحقة، المستخدمة، والمحجوزة {company?.id ? `لشركة «${companyName}»` : "للمنشأة الحالية"}
                   </p>
                 </div>
-                <div className="relative w-full sm:w-64">
-                  <Search className="absolute right-3 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-                  <input
-                    type="text"
-                    placeholder="ابحث بالاسم أو الرقم الوظيفي..."
-                    value={companyBalanceSearch}
-                    onChange={(e) => setCompanyBalanceSearch(e.target.value)}
-                    className="w-full h-8 rounded-xl border border-border/80 bg-muted/40 pr-8 pl-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                  />
+                <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+                  <div className="inline-flex items-center rounded-xl border border-border/80 bg-muted/40 p-0.5">
+                    {[currentYear, currentYear + 1].map((yr) => (
+                      <button
+                        key={yr}
+                        type="button"
+                        onClick={() => setBalanceYear(yr)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold cursor-pointer transition-all ${
+                          balanceYear === yr
+                            ? "bg-card text-primary shadow-2xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {yr}
+                      </button>
+                    ))}
+                  </div>
+                  <select
+                    value={companyBalanceTypeFilter}
+                    onChange={(e) => setCompanyBalanceTypeFilter(e.target.value)}
+                    aria-label="تصفية حسب نوع الإجازة"
+                    className="h-8 rounded-xl border border-border/80 bg-muted/40 px-2.5 text-xs font-medium text-foreground focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  >
+                    <option value="all">كل الأنواع ({companyBalances.length})</option>
+                    <option value="annual_only">الإجازات السنوية فقط</option>
+                    {leaveTypes.map((lt) => (
+                      <option key={lt.id} value={lt.id}>
+                        {lt.nameAr}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="relative flex-1 sm:w-56">
+                    <Search className="absolute right-3 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                    <input
+                      type="text"
+                      placeholder="ابحث بالاسم أو الرقم الوظيفي..."
+                      value={companyBalanceSearch}
+                      onChange={(e) => setCompanyBalanceSearch(e.target.value)}
+                      className="w-full h-8 rounded-xl border border-border/80 bg-muted/40 pr-8 pl-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setIsBulkInitModalOpen(true)}
+                    className="h-8 rounded-xl text-[11px] font-bold gap-1 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    توليد الأرصدة
+                  </Button>
                 </div>
               </div>
 
@@ -1550,7 +1657,7 @@ export const LeavesView: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/40 font-mono">
-                      {filteredCompanyBalances.map((bal, idx) => {
+                      {paginatedCompanyBalances.map((bal, idx) => {
                         const emp = bal.employeeId ? empMap.get(bal.employeeId) : undefined;
                         const empName = emp ? `${emp.firstNameAr} ${emp.lastNameAr}` : (bal.employeeId ? bal.employeeId.slice(0, 8) : "موظف");
                         const empNo = emp?.employeeNo || "";
@@ -1593,6 +1700,39 @@ export const LeavesView: React.FC = () => {
                       })}
                     </tbody>
                   </table>
+                  {totalCompanyBalancePages > 1 && (
+                    <div className="flex items-center justify-between pt-3 mt-3 border-t border-border/60 text-xs">
+                      <span className="text-muted-foreground font-mono">
+                        صفحة {safeCompanyBalancePage} من {totalCompanyBalancePages} ({filteredCompanyBalances.length} سجل)
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={safeCompanyBalancePage <= 1}
+                          onClick={() => setCompanyBalancePage((p) => Math.max(1, p - 1))}
+                          className="h-8 rounded-xl px-3 text-xs font-bold gap-1 cursor-pointer"
+                        >
+                          <ChevronRight className="h-3.5 w-3.5" />
+                          السابق
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={safeCompanyBalancePage >= totalCompanyBalancePages}
+                          onClick={() =>
+                            setCompanyBalancePage((p) => Math.min(totalCompanyBalancePages, p + 1))
+                          }
+                          className="h-8 rounded-xl px-3 text-xs font-bold gap-1 cursor-pointer"
+                        >
+                          التالي
+                          <ChevronLeft className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -2860,6 +3000,22 @@ export const LeavesView: React.FC = () => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {/* Bulk Leave Balance Initialization Modal (Saudi Labor Law) */}
+      {canManage && (
+        <BulkLeaveBalanceInitModal
+          open={isBulkInitModalOpen}
+          onOpenChange={setIsBulkInitModalOpen}
+          defaultYear={balanceYear}
+          companyId={company?.id}
+          companyName={companyName}
+          employees={allDirectoryEmployees}
+          onExecute={(opts) => initializeLeaveBalances(opts)}
+          onSuccess={(res) => {
+            setBalanceYear(res.year);
+            void retryBalances();
+          }}
+        />
+      )}
     </div>
   );
 };

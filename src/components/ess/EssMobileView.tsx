@@ -63,6 +63,7 @@ import {
   useAttendanceMutations,
 } from "../../lib/domains/attendance";
 import { useApprovalInbox, useMyRequests } from "../../lib/domains/workflow";
+import { useMyLeaveBalances, findPrimaryAnnualLeaveBalance } from "../../lib/domains/leaves";
 import type {
   AttendanceCorrectionRequest,
   Employee,
@@ -556,8 +557,13 @@ function EssLoadedView({
   const [isSavingEssDoc, setIsSavingEssDoc] = useState(false);
 
   // Balances & Payroll resolution
-  const myBalances = employeeLeaveBalances(empProfile.id, leaveBalances, dataMode === "demo");
-  const annualBalance = myBalances.find((b) => b.leaveTypeId === "lt-annual") || myBalances[0];
+  const currentBalanceYear = new Date().getFullYear();
+  const { balances: liveMyLeaveBalances } = useMyLeaveBalances(currentBalanceYear, empProfile.id);
+  const myBalances =
+    liveMyLeaveBalances.length > 0
+      ? liveMyLeaveBalances
+      : employeeLeaveBalances(empProfile.id, leaveBalances, dataMode === "demo");
+  const annualBalance = findPrimaryAnnualLeaveBalance(myBalances, currentBalanceYear);
   const myPayroll = latestEmployeePayroll(empProfile.id, payrollDetails, payrollRuns);
   const myRun = payrollRuns.find((r) => r.id === myPayroll?.payrollRunId);
 

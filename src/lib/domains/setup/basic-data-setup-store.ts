@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Employee, WorkLocation } from "../../../types";
+import { supabase } from "../../../integrations/supabase/client";
+
+const CLOUD_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const cloudHydrateInFlight = new Map<string, Promise<BasicDataSetupState | null>>();
+const cloudLastHydratedAt = new Map<string, number>();
+
+function canSyncRegulationsToCloud(companyId: string): boolean {
+  if (typeof window === "undefined") return false;
+  if ((import.meta as unknown as { env?: Record<string, unknown> }).env?.VITEST) return false;
+  if ((globalThis as unknown as { __vitest_worker__?: unknown }).__vitest_worker__) return false;
+  return Boolean(companyId && CLOUD_UUID_RE.test(companyId.trim()));
+}
 
 // ============================================================================
 // Focus HRMS — System Settings -> Basic Data Setup (تهيئة البيانات الأساسية)
@@ -3799,12 +3811,110 @@ export function loadBasicDataSetupState(
 
 export function saveBasicDataSetupState(companyId: string, state: BasicDataSetupState): void {
   if (typeof window === "undefined") return;
+  const stamped: BasicDataSetupState = {
+    ...state,
+    general: {
+      ...state.general,
+      updatedAt: new Date().toISOString(),
+    },
+  };
   try {
-    window.localStorage.setItem(getBasicDataStorageKey(companyId), JSON.stringify(state));
+    window.localStorage.setItem(getBasicDataStorageKey(companyId), JSON.stringify(stamped));
     window.dispatchEvent(new CustomEvent(SYNC_EVENT, { detail: { companyId } }));
   } catch {
     // Ignore storage quota errors cleanly
   }
+  if (canSyncRegulationsToCloud(companyId)) {
+    void persistBasicDataSetupToCloud(companyId, stamped);
+  }
+}
+
+export async function persistBasicDataSetupToCloud(
+  companyId: string,
+  state: BasicDataSetupState,
+): Promise<boolean> {
+  if (!canSyncRegulationsToCloud(companyId)) return false;
+  try {
+    const db = supabase as any;
+    const { data: authData } = await db.auth.getUser();
+    const userId = authData?.user?.id ?? null;
+    if (!userId) return false;
+    const { error } = await db.from("company_regulations_state").upsert(
+      {
+        company_id: companyId,
+        state,
+        updated_by: userId,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "company_id" },
+    );
+    if (error) {
+      // Non-HR viewers are read-only by RLS; silently keep local state without crashing UI
+      return false;
+    }
+    cloudLastHydratedAt.set(companyId, Date.now());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function hydrateBasicDataSetupFromCloud(
+  companyId: string,
+  companyNameAr?: string,
+  crNumber?: string,
+  force = false,
+): Promise<BasicDataSetupState | null> {
+  if (!canSyncRegulationsToCloud(companyId)) return null;
+  const lastMs = cloudLastHydratedAt.get(companyId) ?? 0;
+  if (!force && Date.now() - lastMs < 30_000) {
+    return null;
+  }
+  const existing = cloudHydrateInFlight.get(companyId);
+  if (existing) return existing;
+
+  const task = (async (): Promise<BasicDataSetupState | null> => {
+    try {
+      const db = supabase as any;
+      const { data: sessionData } = await db.auth.getSession();
+      if (!sessionData?.session?.user) return null;
+
+      const { data, error } = await db
+        .from("company_regulations_state")
+        .select("state, updated_at")
+        .eq("company_id", companyId)
+        .maybeSingle();
+
+      cloudLastHydratedAt.set(companyId, Date.now());
+
+      if (error || !data?.state || typeof data.state !== "object") {
+        return null;
+      }
+
+      const localRaw = window.localStorage.getItem(getBasicDataStorageKey(companyId));
+      const localParsed = localRaw ? (JSON.parse(localRaw) as Partial<BasicDataSetupState>) : null;
+      const localUpdatedMs = localParsed?.general?.updatedAt
+        ? Date.parse(localParsed.general.updatedAt)
+        : 0;
+      const cloudUpdatedMs = data.updated_at ? Date.parse(String(data.updated_at)) : 0;
+
+      // Apply cloud state whenever cloud is newer OR local hasn't been persisted yet
+      if (!localRaw || (Number.isFinite(cloudUpdatedMs) && cloudUpdatedMs >= localUpdatedMs)) {
+        window.localStorage.setItem(getBasicDataStorageKey(companyId), JSON.stringify(data.state));
+        const normalized = loadBasicDataSetupState(companyId, companyNameAr, crNumber);
+        window.dispatchEvent(new CustomEvent(SYNC_EVENT, { detail: { companyId } }));
+        return normalized;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      cloudHydrateInFlight.delete(companyId);
+    }
+  })();
+
+  cloudHydrateInFlight.set(companyId, task);
+  return task;
 }
 
 export function useBasicDataSetup(
@@ -3822,7 +3932,12 @@ export function useBasicDataSetup(
 
   useEffect(() => {
     refresh();
-  }, [refresh]);
+    if (canSyncRegulationsToCloud(companyId)) {
+      void hydrateBasicDataSetupFromCloud(companyId, companyNameAr, crNumber).then((cloudState) => {
+        if (cloudState) setState(cloudState);
+      });
+    }
+  }, [companyId, companyNameAr, crNumber, refresh]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;

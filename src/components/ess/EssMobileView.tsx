@@ -42,6 +42,7 @@ import {
   Trash2,
   Loader2,
   Globe,
+  Laptop,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -72,6 +73,7 @@ import type {
   ServiceRequest,
 } from "../../types";
 import { resolveEmployeeWorkSchedule } from "../../lib/domains/shifts/employee-schedule-resolver";
+import { resolveEmployeeApprovalPaths } from "../../lib/domains/employees/employee-regulations-binding";
 import { EmployeeWorkScheduleCard } from "../shifts/EmployeeWorkScheduleCard";
 import {
   isStorageInDemoMode,
@@ -273,6 +275,7 @@ function EssLoadedView({
     employees,
     workLocations,
     shifts,
+    approvalChains,
     updateEmployee,
     leaveBalances,
     leaveTypes,
@@ -883,6 +886,27 @@ function EssLoadedView({
     empMeta.currentResidenceAddress ?? selfEmployeeRecord?.currentResidenceAddress ?? "";
   const selfHomeCountryAddress =
     empMeta.homeCountryAddress ?? selfEmployeeRecord?.homeCountryAddress;
+  const selfAssignedAssets = useMemo(
+    () =>
+      (empMeta.assignedAssets as Employee["assignedAssets"] | undefined) ??
+      selfEmployeeRecord?.assignedAssets ??
+      [],
+    [empMeta.assignedAssets, selfEmployeeRecord?.assignedAssets],
+  );
+  const selfApprovalPaths = useMemo(
+    () =>
+      resolveEmployeeApprovalPaths({
+        employee: {
+          id: empProfile.id,
+          departmentId: empProfile.department_id,
+          managerName: empProfile.manager_name,
+          ...(selfEmployeeRecord || {}),
+        },
+        approvalChains,
+        loanApprovalStages: activeLoanApprovalStages,
+      }),
+    [empProfile, selfEmployeeRecord, approvalChains, activeLoanApprovalStages],
+  );
 
   const mobilePunchDisabled = attendancePolicy?.allowMobilePunch === false;
   const geofenceEnforced = attendancePolicy?.geofenceEnforced ?? true;
@@ -3318,6 +3342,96 @@ function EssLoadedView({
                     </p>
                   )}
                 </div>
+              </div>
+            </div>
+
+            {/* Card 5: Assigned Assets & Approval Paths (Linked to Live Regulations) */}
+            <div
+              data-testid="ess-profile-assets-card"
+              className="rounded-3xl border border-border/80 bg-card p-4 sm:p-5 shadow-xs space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-black text-foreground uppercase flex items-center gap-1.5">
+                  <Laptop className="h-4 w-4 text-primary" />
+                  عهدي والأجهزة المستلمة ({selfAssignedAssets?.length || 0})
+                </h3>
+                <Badge
+                  variant="outline"
+                  className="text-[10px] font-bold rounded-full border-emerald-300 text-emerald-700 bg-emerald-500/10"
+                >
+                  {(selfAssignedAssets || []).filter((a) => a.status !== "returned").length === 0
+                    ? "ذمة خالية ✓"
+                    : `${(selfAssignedAssets || []).filter((a) => a.status !== "returned").length} قيد العهدة`}
+                </Badge>
+              </div>
+              {selfAssignedAssets && selfAssignedAssets.length > 0 ? (
+                <div className="space-y-2 text-xs">
+                  {selfAssignedAssets.map((ast, idx) => (
+                    <div
+                      key={ast.id || idx}
+                      className="rounded-2xl border border-border/70 bg-muted/20 p-3 flex items-center justify-between gap-2"
+                    >
+                      <div className="space-y-0.5">
+                        <span className="font-bold text-foreground block">{ast.name}</span>
+                        <span className="text-[10px] font-mono text-muted-foreground block">
+                          {ast.type} • تسلسلي: {ast.serialNo} • {ast.assignedDate}
+                        </span>
+                      </div>
+                      <Badge
+                        variant="outline"
+                        className={`text-[10px] rounded-full ${
+                          ast.status === "returned"
+                            ? "bg-muted text-muted-foreground"
+                            : "bg-emerald-500/10 text-emerald-700 border-emerald-300"
+                        }`}
+                      >
+                        {ast.status === "returned" ? "مُرجعة ✓" : "في العهدة"}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="rounded-2xl border border-dashed border-border/80 bg-muted/10 p-4 text-center text-xs text-muted-foreground">
+                  لا توجد عهد أو أجهزة مسجلة على ذمتك حالياً
+                </p>
+              )}
+            </div>
+
+            <div
+              data-testid="ess-profile-approval-paths-card"
+              className="rounded-3xl border border-border/80 bg-card p-4 sm:p-5 shadow-xs space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-black text-foreground uppercase flex items-center gap-1.5">
+                  <GitBranch className="h-4 w-4 text-purple-600" />
+                  مسار اعتماد طلباتي (سلاسل الموافقات)
+                </h3>
+                <Badge variant="secondary" className="text-[10px] font-bold">
+                  {selfApprovalPaths.length} مسارات
+                </Badge>
+              </div>
+              <div className="space-y-2 text-xs">
+                {selfApprovalPaths.slice(0, 4).map((path) => (
+                  <div
+                    key={path.requestType}
+                    className="rounded-2xl border border-border/60 bg-muted/20 p-3 space-y-1.5"
+                  >
+                    <span className="font-bold text-foreground block">{path.requestTypeLabelAr}</span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {path.steps.map((step, sIdx) => (
+                        <React.Fragment key={step.order}>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-card border border-purple-300/60 px-2 py-0.5 text-[10px] font-bold">
+                            <span className="font-mono text-purple-600">{step.order}.</span>
+                            {step.roleLabelAr}
+                          </span>
+                          {sIdx < path.steps.length - 1 && (
+                            <span className="text-muted-foreground text-[10px]">➔</span>
+                          )}
+                        </React.Fragment>
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 

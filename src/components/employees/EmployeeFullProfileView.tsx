@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useApp } from "../../lib/context/AppContext";
+import { useAuth } from "../../lib/auth/AuthContext";
+import { resolveEmployeeWorkSchedule } from "../../lib/domains/shifts/employee-schedule-resolver";
+import { EmployeeWorkScheduleCard } from "../shifts/EmployeeWorkScheduleCard";
 import {
   evaluateEmployeeProfileHealth,
   type EmployeeProfileTabKey,
@@ -35,7 +38,15 @@ import {
   getSupabaseSqlEditorUrl,
   subscribeHasRoleRepairRequired,
 } from "../../lib/data/db-has-role-repair";
-import type { Employee, ContractType, Gender, MaritalStatus } from "../../types";
+import type {
+  Employee,
+  EmployeeContractRecord,
+  EmployeeEducationRecord,
+  EmployeeCertificationRecord,
+  ContractType,
+  Gender,
+  MaritalStatus,
+} from "../../types";
 import {
   fetchMovementsList,
   fetchEmployeeAssignmentHistoryList,
@@ -125,6 +136,8 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
     orgUnits,
     subsidiaries,
     workLocations,
+    shifts,
+    company,
     leaveBalances,
     requests,
     employeeDocs,
@@ -135,6 +148,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
     language,
     t,
   } = useApp();
+  const { user: authUser } = useAuth();
 
   // Authoritative 360 query (never fall back to employees.find((e) => e.id === employeeId) || null)
   const { employee, isLoading: isEmployeeLoading, refetch: refetchEmployee } = useEmployee(employeeId);
@@ -145,6 +159,68 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
   const [activeTab, setActiveTab] = useState<EmployeeProfileTabKey>("overview");
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [formData, setFormData] = useState<Partial<Employee>>({});
+
+  // Inline card editing & structured record modals (Address, Contracts, Education, Certs, Vault)
+  const [editingAddressCard, setEditingAddressCard] = useState<
+    "national" | "home" | "emergency" | null
+  >(null);
+  const [isSavingQuickCard, setIsSavingQuickCard] = useState(false);
+  const [isEditingContractCard, setIsEditingContractCard] = useState(false);
+  const [contractEditFile, setContractEditFile] = useState<File | null>(null);
+  const [isNewContractModalOpen, setIsNewContractModalOpen] = useState(false);
+  const [newContractForm, setNewContractForm] = useState({
+    qiwaContractNo: "",
+    contractDurationType: "fixed_term" as NonNullable<Employee["contractDurationType"]>,
+    contractType: "full_time" as ContractType,
+    startDate: new Date().toISOString().slice(0, 10),
+    endDate: "",
+    annualLeaveDays: 21,
+    annualLeavePolicy: "لائحة العمل القياسية (21 يوماً)",
+    weeklyWorkDays: 5,
+    weeklyRestDays: 2,
+    standardWorkHoursCount: 8,
+    workHoursStandard: "daily" as "daily" | "weekly",
+    clauses: "",
+    notes: "",
+    autoRenew: true,
+  });
+  const [newContractFile, setNewContractFile] = useState<File | null>(null);
+  const [isSubmittingNewContract, setIsSubmittingNewContract] = useState(false);
+
+  const [isAddEducationModalOpen, setIsAddEducationModalOpen] = useState(false);
+  const [eduForm, setEduForm] = useState({
+    degree: "بكالوريوس",
+    major: "",
+    institution: "",
+    graduationYear: String(new Date().getFullYear()),
+    gradeOrGpa: "",
+    country: "المملكة العربية السعودية",
+  });
+  const [eduFile, setEduFile] = useState<File | null>(null);
+  const [isSubmittingEdu, setIsSubmittingEdu] = useState(false);
+
+  const [isAddCertModalOpen, setIsAddCertModalOpen] = useState(false);
+  const [certForm, setCertForm] = useState({
+    title: "",
+    issuer: "",
+    credentialId: "",
+    issueDate: new Date().toISOString().slice(0, 10),
+    expiryDate: "",
+  });
+  const [certFile, setCertFile] = useState<File | null>(null);
+  const [isSubmittingCert, setIsSubmittingCert] = useState(false);
+
+  const [newLanguageInput, setNewLanguageInput] = useState("");
+
+  const [isAddVaultDocModalOpen, setIsAddVaultDocModalOpen] = useState(false);
+  const [vaultDocForm, setVaultDocForm] = useState({
+    title: "",
+    category: "qualification",
+    docNo: "",
+    expiryDate: "",
+  });
+  const [vaultDocFile, setVaultDocFile] = useState<File | null>(null);
+  const [isSubmittingVaultDoc, setIsSubmittingVaultDoc] = useState(false);
 
   // Lifecycle Status Change Dialog state
   const [isStatusDialogOpen, setIsStatusDialogOpen] = useState(false);
@@ -347,8 +423,11 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
         standardWorkHoursCount: employee.standardWorkHoursCount ?? 8,
         qiwaContractClauses: employee.qiwaContractClauses || "",
         contractAttachmentName: employee.contractAttachmentName || "",
+        contractAttachmentUrl: employee.contractAttachmentUrl || "",
+        contractAttachmentStoragePath: employee.contractAttachmentStoragePath || "",
         contractNotes: employee.contractNotes || "",
         contractAutoRenew: employee.contractAutoRenew ?? true,
+        contractHistory: employee.contractHistory || [],
         yearsOfService: dynamicYears,
         contractType: employee.contractType,
         status: employee.status,
@@ -373,18 +452,41 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
         educationDegree: employee.educationDegree || employee.highestQualification || "",
         university: employee.university || "",
         graduationYear: employee.graduationYear,
+        educationRecords: employee.educationRecords || [],
         certifications: employee.certifications || [],
+        certificationRecords: employee.certificationRecords || [],
         languages: employee.languages || [],
+        documentsList: employee.documentsList || [],
+        shiftNameAr: employee.shiftNameAr || "",
         nationalAddress: employee.nationalAddress,
         emergencyContact: employee.emergencyContact,
       });
       setIsEditing(false);
+      setEditingAddressCard(null);
+      setIsEditingContractCard(false);
     }
   }, [employee]);
 
   const profileHealth = useMemo(
     () => evaluateEmployeeProfileHealth({ ...(employee ?? {}), ...formData }),
     [employee, formData],
+  );
+
+  const resolvedWorkSchedule = useMemo(
+    () =>
+      resolveEmployeeWorkSchedule({
+        employee: employee
+          ? {
+              ...employee,
+              shiftId: formData.shiftId || employee.shiftId,
+              workLocationId: formData.workLocationId || employee.workLocationId,
+            }
+          : null,
+        shifts,
+        workLocations,
+        company,
+      }),
+    [employee, formData.shiftId, formData.workLocationId, shifts, workLocations, company],
   );
 
   if (isEmployeeLoading && !employee) {
@@ -428,8 +530,666 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
   const canEditBnk = canEditBank(currentRole);
   const canEditLifecycle = canChangeLifecycle(currentRole);
   const canEdit = canEditHr || canEditAssign || canEditPay || canEditBnk;
+  const isOwnProfile = Boolean(
+    authUser?.id &&
+      (employee.userId === authUser.id ||
+        (employee.email && authUser.email && employee.email.toLowerCase() === authUser.email.toLowerCase())),
+  );
+  const canEditSelfDetails = canEdit || isOwnProfile;
   const canManage = canEditLifecycle || canEdit;
   const canViewPayroll = canAccessModule(currentRole, "payroll");
+
+  const uploadEmployeeAttachment = async (
+    file: File,
+    entityType:
+      | "employee_contract"
+      | "employee_qualification"
+      | "employee_certification"
+      | "employee_document",
+    prefix: string,
+  ): Promise<{ fileName: string; storagePath: string; fileUrl: string }> => {
+    if (file.size > 10 * 1024 * 1024) {
+      throw new Error("الحد الأقصى لحجم الملف المرفق هو 10 ميجابايت");
+    }
+    const ext = (file.name.split(".").pop() || "pdf").toLowerCase();
+    const objectPath = `employees/${employee.id}/${prefix}-${Date.now()}.${ext}`;
+    if (isStorageInDemoMode()) {
+      return {
+        fileName: file.name,
+        storagePath: objectPath,
+        fileUrl: URL.createObjectURL(file),
+      };
+    }
+    await uploadSecureFile({
+      bucket: "employee-documents",
+      objectPath,
+      file,
+      originalFilename: file.name,
+      contentType: file.type || "application/octet-stream",
+      entityType,
+      entityId: employee.id,
+      employeeId: employee.id,
+      companyId: employee.companyId || company?.id,
+    });
+    let signedUrl = "";
+    try {
+      const signed = await createSignedDownloadUrl("employee-documents", objectPath, {
+        expiresInSeconds: 3600,
+      });
+      signedUrl = signed.signedUrl;
+    } catch {
+      signedUrl = "";
+    }
+    return {
+      fileName: file.name,
+      storagePath: objectPath,
+      fileUrl: signedUrl,
+    };
+  };
+
+  const handleOpenAttachment = async (storagePath?: string, fileUrl?: string) => {
+    try {
+      if (storagePath && !isStorageInDemoMode()) {
+        const signed = await createSignedDownloadUrl("employee-documents", storagePath, {
+          expiresInSeconds: 3600,
+        });
+        window.open(signed.signedUrl, "_blank", "noopener,noreferrer");
+        return;
+      }
+      if (fileUrl) {
+        window.open(fileUrl, "_blank", "noopener,noreferrer");
+        return;
+      }
+      toast.info("لا يوجد ملف مرفق قابل للمعاينة لهذا السجل");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذر فتح الملف المرفق");
+    }
+  };
+
+  const handleSaveAddressCard = async (section: "national" | "home" | "emergency") => {
+    if (!employee || isSavingQuickCard) return;
+    setIsSavingQuickCard(true);
+    try {
+      let patch: Partial<Employee> = {};
+      if (section === "national") {
+        patch = {
+          shortNationalAddress: (formData.shortNationalAddress || "").trim().toUpperCase(),
+          currentResidenceAddress: (formData.currentResidenceAddress || "").trim(),
+          nationalAddress: {
+            buildingNo: formData.nationalAddress?.buildingNo || "",
+            street: formData.nationalAddress?.street || "",
+            district: formData.nationalAddress?.district || "",
+            city: formData.nationalAddress?.city || "",
+            postalCode: formData.nationalAddress?.postalCode || "",
+            additionalNo: formData.nationalAddress?.additionalNo || "",
+          },
+        };
+      } else if (section === "home") {
+        patch = {
+          homeCountryAddress: {
+            country: formData.homeCountryAddress?.country || "",
+            city: formData.homeCountryAddress?.city || "",
+            detailedAddress: formData.homeCountryAddress?.detailedAddress || "",
+            phone: formData.homeCountryAddress?.phone || "",
+          },
+        };
+      } else {
+        patch = {
+          emergencyContact: {
+            name: formData.emergencyContact?.name || "",
+            relation: formData.emergencyContact?.relation || "",
+            phone: formData.emergencyContact?.phone || "",
+          },
+        };
+      }
+      const ok = await updateEmployee(employee.id, patch);
+      if (ok) {
+        setEditingAddressCard(null);
+        await refetchEmployee();
+        toast.success(
+          section === "national"
+            ? "تم حفظ العنوان الوطني وعنوان الإقامة بنجاح"
+            : section === "home"
+              ? "تم حفظ عنوان الإقامة في البلد الأم بنجاح"
+              : "تم حفظ بيانات جهة اتصال الطوارئ بنجاح",
+        );
+      }
+    } finally {
+      setIsSavingQuickCard(false);
+    }
+  };
+
+  const handleQuickShiftChange = async (nextShiftId: string) => {
+    const matched = shifts.find((s) => s.id === nextShiftId);
+    setFormData((prev) => ({
+      ...prev,
+      shiftId: nextShiftId,
+      shiftNameAr: matched?.nameAr || "",
+    }));
+    if (!isEditing && canEdit) {
+      const ok = await updateEmployee(employee.id, {
+        shiftId: nextShiftId,
+        shiftNameAr: matched?.nameAr || "",
+      });
+      if (ok) {
+        await refetchEmployee();
+        toast.success(
+          matched
+            ? `تم إسناد جدول الدوام «${matched.nameAr}» للموظف بنجاح`
+            : "تم إعادة الموظف إلى جدول الدوام الافتراضي للفرع",
+        );
+      }
+    }
+  };
+
+  const handleSaveContractCard = async () => {
+    if (!employee || !canEdit || isSavingQuickCard) return;
+    setIsSavingQuickCard(true);
+    try {
+      let attachmentName = formData.contractAttachmentName || employee.contractAttachmentName || "";
+      let attachmentStoragePath =
+        formData.contractAttachmentStoragePath || employee.contractAttachmentStoragePath || "";
+      let attachmentUrl = formData.contractAttachmentUrl || employee.contractAttachmentUrl || "";
+      const nextDocs = [...(employee.documentsList || [])];
+
+      if (contractEditFile) {
+        const uploaded = await uploadEmployeeAttachment(
+          contractEditFile,
+          "employee_contract",
+          "contract",
+        );
+        attachmentName = uploaded.fileName;
+        attachmentStoragePath = uploaded.storagePath;
+        attachmentUrl = uploaded.fileUrl;
+        nextDocs.unshift({
+          id: `doc-contract-${Date.now()}`,
+          type: "contract",
+          category: "contract",
+          title: `عقد العمل — ${formData.qiwaContractNo || employee.qiwaContractNo || "عقد حالي"}`,
+          docNo: formData.qiwaContractNo || employee.qiwaContractNo || employee.employeeNo,
+          expiryDate: formData.contractEndDate || "غير محدد",
+          status: "valid",
+          storagePath: uploaded.storagePath,
+          fileUrl: uploaded.fileUrl,
+          fileName: uploaded.fileName,
+          uploadedAt: new Date().toISOString().slice(0, 10),
+        });
+      }
+
+      const workDays = Number(formData.weeklyWorkDays ?? 5);
+      const restDays =
+        formData.weeklyRestDays !== undefined
+          ? Number(formData.weeklyRestDays)
+          : Math.max(0, 7 - workDays);
+
+      const ok = await updateEmployee(employee.id, {
+        qiwaContractNo: (formData.qiwaContractNo || "").trim(),
+        contractDurationType: formData.contractDurationType || "fixed_term",
+        contractType: formData.contractType ?? employee.contractType ?? "full_time",
+        contractStartDate: formData.contractStartDate || employee.hireDate,
+        contractEndDate:
+          formData.contractDurationType === "indefinite" ? "" : formData.contractEndDate || "",
+        contractAnnualLeaveDays:
+          formData.contractDurationType === "ajeer"
+            ? 0
+            : Number(formData.contractAnnualLeaveDays ?? 21),
+        annualLeavePolicy: formData.annualLeavePolicy || "لائحة العمل القياسية",
+        weeklyWorkDays: workDays,
+        weeklyRestDays: restDays,
+        standardWorkHoursCount: Number(formData.standardWorkHoursCount ?? 8),
+        workHoursStandard: formData.workHoursStandard || "daily",
+        qiwaContractClauses: formData.qiwaContractClauses || "",
+        contractNotes: formData.contractNotes || "",
+        contractAutoRenew: formData.contractAutoRenew ?? true,
+        contractAttachmentName: attachmentName,
+        contractAttachmentStoragePath: attachmentStoragePath,
+        contractAttachmentUrl: attachmentUrl,
+        ...(contractEditFile ? { documentsList: nextDocs } : {}),
+      });
+      if (ok) {
+        setContractEditFile(null);
+        setIsEditingContractCard(false);
+        await refetchEmployee();
+        toast.success("تم حفظ تعديلات العقد بنجاح");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذر حفظ تعديلات العقد");
+    } finally {
+      setIsSavingQuickCard(false);
+    }
+  };
+
+  const handleOpenNewContractModal = () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const nextYear = new Date();
+    nextYear.setFullYear(nextYear.getFullYear() + 1);
+    setNewContractForm({
+      qiwaContractNo: "",
+      contractDurationType: employee.contractDurationType || "fixed_term",
+      contractType: (employee.contractType || "full_time") as ContractType,
+      startDate: today,
+      endDate: nextYear.toISOString().slice(0, 10),
+      annualLeaveDays: employee.contractAnnualLeaveDays ?? 21,
+      annualLeavePolicy: employee.annualLeavePolicy || "لائحة العمل القياسية (21 يوماً)",
+      weeklyWorkDays: employee.weeklyWorkDays ?? 5,
+      weeklyRestDays: employee.weeklyRestDays ?? 2,
+      standardWorkHoursCount: employee.standardWorkHoursCount ?? 8,
+      workHoursStandard: employee.workHoursStandard || "daily",
+      clauses: "",
+      notes: "",
+      autoRenew: true,
+    });
+    setNewContractFile(null);
+    setIsNewContractModalOpen(true);
+  };
+
+  const handleCreateNewContract = async () => {
+    if (!employee || !canEdit || isSubmittingNewContract) return;
+    if (!newContractForm.startDate) {
+      toast.error("يرجى تحديد تاريخ بداية العقد الجديد");
+      return;
+    }
+    if (newContractForm.contractDurationType !== "indefinite" && !newContractForm.endDate) {
+      toast.error("يرجى تحديد تاريخ نهاية العقد أو اختيار عقد غير محدد المدة");
+      return;
+    }
+    setIsSubmittingNewContract(true);
+    try {
+      let attachmentName = "";
+      let attachmentStoragePath = "";
+      let attachmentUrl = "";
+      const nextDocs = [...(employee.documentsList || [])];
+
+      if (newContractFile) {
+        const uploaded = await uploadEmployeeAttachment(
+          newContractFile,
+          "employee_contract",
+          "contract-new",
+        );
+        attachmentName = uploaded.fileName;
+        attachmentStoragePath = uploaded.storagePath;
+        attachmentUrl = uploaded.fileUrl;
+        nextDocs.unshift({
+          id: `doc-contract-${Date.now()}`,
+          type: "contract",
+          category: "contract",
+          title: `عقد عمل جديد — ${newContractForm.qiwaContractNo || newContractForm.startDate}`,
+          docNo: newContractForm.qiwaContractNo || employee.employeeNo,
+          expiryDate:
+            newContractForm.contractDurationType === "indefinite"
+              ? "غير محدد"
+              : newContractForm.endDate,
+          status: "valid",
+          storagePath: uploaded.storagePath,
+          fileUrl: uploaded.fileUrl,
+          fileName: uploaded.fileName,
+          uploadedAt: new Date().toISOString().slice(0, 10),
+        });
+      }
+
+      const prevHistory: EmployeeContractRecord[] = [...(employee.contractHistory || [])];
+      if (employee.contractStartDate || employee.qiwaContractNo || employee.contractEndDate) {
+        prevHistory.unshift({
+          id: `ctr-${Date.now()}-prev`,
+          qiwaContractNo: employee.qiwaContractNo || undefined,
+          contractDurationType: employee.contractDurationType || "fixed_term",
+          contractType: employee.contractType ?? "full_time",
+          startDate: employee.contractStartDate || employee.hireDate || "",
+          endDate: employee.contractEndDate || undefined,
+          annualLeaveDays: employee.contractAnnualLeaveDays ?? 21,
+          annualLeavePolicy: employee.annualLeavePolicy,
+          weeklyWorkDays: employee.weeklyWorkDays ?? 5,
+          weeklyRestDays: employee.weeklyRestDays ?? 2,
+          standardWorkHoursCount: employee.standardWorkHoursCount ?? 8,
+          workHoursStandard: employee.workHoursStandard || "daily",
+          clauses: employee.qiwaContractClauses,
+          notes: employee.contractNotes,
+          attachmentName: employee.contractAttachmentName,
+          attachmentUrl: employee.contractAttachmentUrl,
+          attachmentStoragePath: employee.contractAttachmentStoragePath,
+          status: "renewed",
+          createdAt: new Date().toISOString(),
+        });
+      }
+
+      const ok = await updateEmployee(employee.id, {
+        qiwaContractNo: newContractForm.qiwaContractNo.trim(),
+        contractDurationType: newContractForm.contractDurationType,
+        contractType: newContractForm.contractType,
+        contractStartDate: newContractForm.startDate,
+        contractEndDate:
+          newContractForm.contractDurationType === "indefinite" ? "" : newContractForm.endDate,
+        contractAnnualLeaveDays:
+          newContractForm.contractDurationType === "ajeer"
+            ? 0
+            : Number(newContractForm.annualLeaveDays),
+        annualLeavePolicy: newContractForm.annualLeavePolicy,
+        weeklyWorkDays: Number(newContractForm.weeklyWorkDays),
+        weeklyRestDays: Number(newContractForm.weeklyRestDays),
+        standardWorkHoursCount: Number(newContractForm.standardWorkHoursCount),
+        workHoursStandard: newContractForm.workHoursStandard,
+        qiwaContractClauses: newContractForm.clauses.trim(),
+        contractNotes: newContractForm.notes.trim(),
+        contractAutoRenew: newContractForm.autoRenew,
+        contractAttachmentName: attachmentName || undefined,
+        contractAttachmentStoragePath: attachmentStoragePath || undefined,
+        contractAttachmentUrl: attachmentUrl || undefined,
+        contractHistory: prevHistory,
+        ...(newContractFile ? { documentsList: nextDocs } : {}),
+      });
+
+      if (ok) {
+        setIsNewContractModalOpen(false);
+        setNewContractFile(null);
+        await refetchEmployee();
+        toast.success("تم اعتماد وإضافة العقد الجديد وأرشفة العقد السابق بنجاح");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذر إضافة العقد الجديد");
+    } finally {
+      setIsSubmittingNewContract(false);
+    }
+  };
+
+  const handleAddEducationRecord = async () => {
+    if (!employee || !canEditSelfDetails || isSubmittingEdu) return;
+    if (!eduForm.degree.trim() || !eduForm.institution.trim()) {
+      toast.error("يرجى إدخال الدرجة العلمية واسم الجامعة أو الجهة التعليمية");
+      return;
+    }
+    setIsSubmittingEdu(true);
+    try {
+      let attachmentName: string | undefined;
+      let attachmentStoragePath: string | undefined;
+      let attachmentUrl: string | undefined;
+      const nextDocs = [...(employee.documentsList || [])];
+
+      if (eduFile) {
+        const uploaded = await uploadEmployeeAttachment(
+          eduFile,
+          "employee_qualification",
+          "qualification",
+        );
+        attachmentName = uploaded.fileName;
+        attachmentStoragePath = uploaded.storagePath;
+        attachmentUrl = uploaded.fileUrl;
+        nextDocs.unshift({
+          id: `doc-edu-${Date.now()}`,
+          type: "qualification",
+          category: "qualification",
+          title: `شهادة ${eduForm.degree}${eduForm.major ? ` — ${eduForm.major}` : ""}`,
+          docNo: eduForm.graduationYear || "مؤهل",
+          expiryDate: "دائم",
+          status: "valid",
+          storagePath: uploaded.storagePath,
+          fileUrl: uploaded.fileUrl,
+          fileName: uploaded.fileName,
+          uploadedAt: new Date().toISOString().slice(0, 10),
+        });
+      }
+
+      const newRec: EmployeeEducationRecord = {
+        id: `edu-${Date.now()}`,
+        degree: eduForm.degree.trim(),
+        major: eduForm.major.trim() || undefined,
+        institution: eduForm.institution.trim(),
+        graduationYear: eduForm.graduationYear ? Number(eduForm.graduationYear) : undefined,
+        gradeOrGpa: eduForm.gradeOrGpa.trim() || undefined,
+        country: eduForm.country.trim() || undefined,
+        attachmentName,
+        attachmentStoragePath,
+        attachmentUrl,
+        addedAt: new Date().toISOString().slice(0, 10),
+      };
+
+      const nextList = [newRec, ...(employee.educationRecords || [])];
+      const degreeSummary = newRec.major ? `${newRec.degree} — ${newRec.major}` : newRec.degree;
+
+      const ok = await updateEmployee(employee.id, {
+        educationRecords: nextList,
+        educationDegree: degreeSummary,
+        highestQualification: newRec.degree,
+        university: newRec.institution,
+        graduationYear: newRec.graduationYear,
+        ...(eduFile ? { documentsList: nextDocs } : {}),
+      });
+      if (ok) {
+        setIsAddEducationModalOpen(false);
+        setEduFile(null);
+        setEduForm({
+          degree: "بكالوريوس",
+          major: "",
+          institution: "",
+          graduationYear: String(new Date().getFullYear()),
+          gradeOrGpa: "",
+          country: "المملكة العربية السعودية",
+        });
+        await refetchEmployee();
+        toast.success("تمت إضافة المؤهل الدراسي بنجاح");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذر إضافة المؤهل الدراسي");
+    } finally {
+      setIsSubmittingEdu(false);
+    }
+  };
+
+  const handleDeleteEducationRecord = async (recordId: string) => {
+    if (!employee || !canEditSelfDetails) return;
+    const nextList = (employee.educationRecords || []).filter((r) => r.id !== recordId);
+    const primary = nextList[0];
+    const ok = await updateEmployee(employee.id, {
+      educationRecords: nextList,
+      educationDegree: primary
+        ? primary.major
+          ? `${primary.degree} — ${primary.major}`
+          : primary.degree
+        : "",
+      university: primary?.institution || "",
+      graduationYear: primary?.graduationYear,
+    });
+    if (ok) {
+      await refetchEmployee();
+      toast.success("تم حذف المؤهل الدراسي من السجل");
+    }
+  };
+
+  const handleAddCertificationRecord = async () => {
+    if (!employee || !canEditSelfDetails || isSubmittingCert) return;
+    if (!certForm.title.trim()) {
+      toast.error("يرجى إدخال اسم الشهادة المهنية أو الدورة التدريبية");
+      return;
+    }
+    setIsSubmittingCert(true);
+    try {
+      let attachmentName: string | undefined;
+      let attachmentStoragePath: string | undefined;
+      let attachmentUrl: string | undefined;
+      const nextDocs = [...(employee.documentsList || [])];
+
+      if (certFile) {
+        const uploaded = await uploadEmployeeAttachment(
+          certFile,
+          "employee_certification",
+          "certification",
+        );
+        attachmentName = uploaded.fileName;
+        attachmentStoragePath = uploaded.storagePath;
+        attachmentUrl = uploaded.fileUrl;
+        nextDocs.unshift({
+          id: `doc-cert-${Date.now()}`,
+          type: "certification",
+          category: "certification",
+          title: certForm.title.trim(),
+          docNo: certForm.credentialId.trim() || "شهادة مهنية",
+          expiryDate: certForm.expiryDate || "دائم",
+          status: "valid",
+          storagePath: uploaded.storagePath,
+          fileUrl: uploaded.fileUrl,
+          fileName: uploaded.fileName,
+          uploadedAt: new Date().toISOString().slice(0, 10),
+        });
+      }
+
+      const newCert: EmployeeCertificationRecord = {
+        id: `cert-${Date.now()}`,
+        title: certForm.title.trim(),
+        issuer: certForm.issuer.trim() || undefined,
+        credentialId: certForm.credentialId.trim() || undefined,
+        issueDate: certForm.issueDate || undefined,
+        expiryDate: certForm.expiryDate || undefined,
+        attachmentName,
+        attachmentStoragePath,
+        attachmentUrl,
+        addedAt: new Date().toISOString().slice(0, 10),
+      };
+
+      const nextCertRecords = [newCert, ...(employee.certificationRecords || [])];
+      const nextLegacyCerts = Array.from(
+        new Set([...(employee.certifications || []), newCert.title]),
+      );
+
+      const ok = await updateEmployee(employee.id, {
+        certificationRecords: nextCertRecords,
+        certifications: nextLegacyCerts,
+        ...(certFile ? { documentsList: nextDocs } : {}),
+      });
+      if (ok) {
+        setIsAddCertModalOpen(false);
+        setCertFile(null);
+        setCertForm({
+          title: "",
+          issuer: "",
+          credentialId: "",
+          issueDate: new Date().toISOString().slice(0, 10),
+          expiryDate: "",
+        });
+        await refetchEmployee();
+        toast.success("تمت إضافة الشهادة المهنية بنجاح");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذر إضافة الشهادة المهنية");
+    } finally {
+      setIsSubmittingCert(false);
+    }
+  };
+
+  const handleDeleteCertificationRecord = async (recordId: string, titleToRemove?: string) => {
+    if (!employee || !canEditSelfDetails) return;
+    const nextCertRecords = (employee.certificationRecords || []).filter((c) => c.id !== recordId);
+    const nextLegacyCerts = titleToRemove
+      ? (employee.certifications || []).filter((c) => c !== titleToRemove)
+      : employee.certifications || [];
+    const ok = await updateEmployee(employee.id, {
+      certificationRecords: nextCertRecords,
+      certifications: nextLegacyCerts,
+    });
+    if (ok) {
+      await refetchEmployee();
+      toast.success("تم حذف الشهادة من السجل");
+    }
+  };
+
+  const handleAddLanguage = async () => {
+    const lang = newLanguageInput.trim();
+    if (!lang || !employee || !canEditSelfDetails) return;
+    const nextLangs = Array.from(new Set([...(employee.languages || []), lang]));
+    const ok = await updateEmployee(employee.id, { languages: nextLangs });
+    if (ok) {
+      setNewLanguageInput("");
+      await refetchEmployee();
+      toast.success(`تمت إضافة اللغة (${lang}) بنجاح`);
+    }
+  };
+
+  const handleRemoveLanguage = async (lang: string) => {
+    if (!employee || !canEditSelfDetails) return;
+    const nextLangs = (employee.languages || []).filter((l) => l !== lang);
+    const ok = await updateEmployee(employee.id, { languages: nextLangs });
+    if (ok) {
+      await refetchEmployee();
+      toast.success(`تم حذف اللغة (${lang})`);
+    }
+  };
+
+  const handleAddVaultDocument = async () => {
+    if (!employee || !canEditSelfDetails || isSubmittingVaultDoc) return;
+    if (!vaultDocForm.title.trim()) {
+      toast.error("يرجى إدخال عنوان المستند");
+      return;
+    }
+    setIsSubmittingVaultDoc(true);
+    try {
+      let storagePath: string | undefined;
+      let fileUrl: string | undefined;
+      let fileName: string | undefined;
+
+      if (vaultDocFile) {
+        const uploaded = await uploadEmployeeAttachment(
+          vaultDocFile,
+          "employee_document",
+          vaultDocForm.category || "doc",
+        );
+        storagePath = uploaded.storagePath;
+        fileUrl = uploaded.fileUrl;
+        fileName = uploaded.fileName;
+      }
+
+      const expiry = vaultDocForm.expiryDate || "غير محدد";
+      const status: "valid" | "expiring" | "expired" =
+        vaultDocForm.expiryDate && Date.parse(vaultDocForm.expiryDate) < Date.now()
+          ? "expired"
+          : vaultDocForm.expiryDate &&
+              Date.parse(vaultDocForm.expiryDate) - Date.now() < 60 * 24 * 60 * 60 * 1000
+            ? "expiring"
+            : "valid";
+
+      const nextDocs = [
+        {
+          id: `doc-${Date.now()}`,
+          type: vaultDocForm.category || "other",
+          category: vaultDocForm.category || "other",
+          title: vaultDocForm.title.trim(),
+          docNo: vaultDocForm.docNo.trim() || "—",
+          expiryDate: expiry,
+          status,
+          storagePath,
+          fileUrl,
+          fileName,
+          uploadedAt: new Date().toISOString().slice(0, 10),
+        },
+        ...(employee.documentsList || []),
+      ];
+
+      const ok = await updateEmployee(employee.id, { documentsList: nextDocs });
+      if (ok) {
+        setIsAddVaultDocModalOpen(false);
+        setVaultDocFile(null);
+        setVaultDocForm({
+          title: "",
+          category: "qualification",
+          docNo: "",
+          expiryDate: "",
+        });
+        await refetchEmployee();
+        toast.success("تم رفع وحفظ المستند في الخزينة الرقمية بنجاح");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذر رفع المستند");
+    } finally {
+      setIsSubmittingVaultDoc(false);
+    }
+  };
+
+  const handleDeleteVaultDocument = async (idx: number) => {
+    if (!employee || !canEditSelfDetails) return;
+    const nextDocs = (employee.documentsList || []).filter((_, i) => i !== idx);
+    const ok = await updateEmployee(employee.id, { documentsList: nextDocs });
+    if (ok) {
+      await refetchEmployee();
+      toast.success("تم حذف المستند من الخزينة الرقمية");
+    }
+  };
 
   const handleOpenStatusDialog = () => {
     const initialStatus: "active" | "on_leave" | "suspended" | "terminated" =
@@ -1771,120 +2531,569 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
 
           {/* Saudi National Address, Home Country Address & Emergency Contacts */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
-              <div className="flex items-center gap-2 border-b border-border/60 pb-3">
-                <Home className="h-5 w-5 text-emerald-600" />
-                <h4 className="font-black text-xs text-foreground">
-                  العنوان الوطني والمعلومات البريدية (SPL)
-                </h4>
+            {/* Card 1: Saudi National Address (SPL) */}
+            <div
+              data-testid="employee-national-address-card"
+              className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-3">
+                <div className="flex items-center gap-2">
+                  <Home className="h-5 w-5 text-emerald-600" />
+                  <h4 className="font-black text-xs text-foreground">
+                    العنوان الوطني والمعلومات البريدية (SPL)
+                  </h4>
+                </div>
+                {canEditSelfDetails && !isEditing && (
+                  editingAddressCard === "national" ? (
+                    <div className="flex items-center gap-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={isSavingQuickCard}
+                        onClick={() => void handleSaveAddressCard("national")}
+                        data-testid="save-national-address-btn"
+                        className="h-7 rounded-full text-[11px] font-bold px-3 bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                      >
+                        <Save className="h-3 w-3" />
+                        حفظ
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setEditingAddressCard(null)}
+                        className="h-7 rounded-full text-[11px] px-2"
+                      >
+                        <X className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setEditingAddressCard("national")}
+                      data-testid="edit-national-address-btn"
+                      className="h-7 rounded-full text-[11px] font-bold px-2.5 gap-1"
+                    >
+                      <Edit className="h-3 w-3 text-primary" />
+                      تعديل
+                    </Button>
+                  )
+                )}
               </div>
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div className="bg-muted/20 p-3 rounded-2xl col-span-2">
-                  <span className="text-[10px] text-muted-foreground font-bold block">
-                    العنوان الوطني المختصر وعنوان الإقامة الحالي
-                  </span>
-                  <span className="font-mono font-black text-primary">
-                    {employee.shortNationalAddress || "—"}
-                  </span>{" "}
-                  <span className="font-bold text-foreground">
-                    {employee.currentResidenceAddress ? `• ${employee.currentResidenceAddress}` : ""}
-                  </span>
+
+              {isEditing || editingAddressCard === "national" ? (
+                <div className="grid grid-cols-2 gap-2.5 text-xs">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground">
+                      العنوان المختصر (SPL)
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.shortNationalAddress || ""}
+                      onChange={(e) =>
+                        setFormData({ ...formData, shortNationalAddress: e.target.value.toUpperCase() })
+                      }
+                      placeholder="مثال: RRRD2929"
+                      className="w-full h-9 rounded-xl border border-border/80 bg-muted/40 px-2.5 font-mono font-bold uppercase focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground">المدينة</label>
+                    <input
+                      type="text"
+                      value={formData.nationalAddress?.city || ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          nationalAddress: {
+                            buildingNo: formData.nationalAddress?.buildingNo || "",
+                            street: formData.nationalAddress?.street || "",
+                            district: formData.nationalAddress?.district || "",
+                            city: e.target.value,
+                            postalCode: formData.nationalAddress?.postalCode || "",
+                            additionalNo: formData.nationalAddress?.additionalNo || "",
+                          },
+                        })
+                      }
+                      placeholder="الرياض / جدة"
+                      className="w-full h-9 rounded-xl border border-border/80 bg-muted/40 px-2.5 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground">الحي</label>
+                    <input
+                      type="text"
+                      value={formData.nationalAddress?.district || ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          nationalAddress: {
+                            buildingNo: formData.nationalAddress?.buildingNo || "",
+                            street: formData.nationalAddress?.street || "",
+                            district: e.target.value,
+                            city: formData.nationalAddress?.city || "",
+                            postalCode: formData.nationalAddress?.postalCode || "",
+                            additionalNo: formData.nationalAddress?.additionalNo || "",
+                          },
+                        })
+                      }
+                      placeholder="اسم الحي"
+                      className="w-full h-9 rounded-xl border border-border/80 bg-muted/40 px-2.5 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground">اسم الشارع</label>
+                    <input
+                      type="text"
+                      value={formData.nationalAddress?.street || ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          nationalAddress: {
+                            buildingNo: formData.nationalAddress?.buildingNo || "",
+                            street: e.target.value,
+                            district: formData.nationalAddress?.district || "",
+                            city: formData.nationalAddress?.city || "",
+                            postalCode: formData.nationalAddress?.postalCode || "",
+                            additionalNo: formData.nationalAddress?.additionalNo || "",
+                          },
+                        })
+                      }
+                      placeholder="اسم الشارع"
+                      className="w-full h-9 rounded-xl border border-border/80 bg-muted/40 px-2.5 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground">رقم المبنى</label>
+                    <input
+                      type="text"
+                      value={formData.nationalAddress?.buildingNo || ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          nationalAddress: {
+                            buildingNo: e.target.value,
+                            street: formData.nationalAddress?.street || "",
+                            district: formData.nationalAddress?.district || "",
+                            city: formData.nationalAddress?.city || "",
+                            postalCode: formData.nationalAddress?.postalCode || "",
+                            additionalNo: formData.nationalAddress?.additionalNo || "",
+                          },
+                        })
+                      }
+                      placeholder="4 أرقام"
+                      className="w-full h-9 rounded-xl border border-border/80 bg-muted/40 px-2.5 font-mono font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground">الرمز البريدي</label>
+                    <input
+                      type="text"
+                      value={formData.nationalAddress?.postalCode || ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          nationalAddress: {
+                            buildingNo: formData.nationalAddress?.buildingNo || "",
+                            street: formData.nationalAddress?.street || "",
+                            district: formData.nationalAddress?.district || "",
+                            city: formData.nationalAddress?.city || "",
+                            postalCode: e.target.value,
+                            additionalNo: formData.nationalAddress?.additionalNo || "",
+                          },
+                        })
+                      }
+                      placeholder="5 أرقام"
+                      className="w-full h-9 rounded-xl border border-border/80 bg-muted/40 px-2.5 font-mono font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground">الرقم الإضافي</label>
+                    <input
+                      type="text"
+                      value={formData.nationalAddress?.additionalNo || ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          nationalAddress: {
+                            buildingNo: formData.nationalAddress?.buildingNo || "",
+                            street: formData.nationalAddress?.street || "",
+                            district: formData.nationalAddress?.district || "",
+                            city: formData.nationalAddress?.city || "",
+                            postalCode: formData.nationalAddress?.postalCode || "",
+                            additionalNo: e.target.value,
+                          },
+                        })
+                      }
+                      placeholder="4 أرقام"
+                      className="w-full h-9 rounded-xl border border-border/80 bg-muted/40 px-2.5 font-mono font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <div className="space-y-1 col-span-2">
+                    <label className="text-[10px] font-bold text-muted-foreground">
+                      عنوان الإقامة الحالي (تفصيلي)
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.currentResidenceAddress || ""}
+                      onChange={(e) =>
+                        setFormData({ ...formData, currentResidenceAddress: e.target.value })
+                      }
+                      placeholder="مثال: حي الزهراء، شارع الأمير سلطان، شقة 12"
+                      className="w-full h-9 rounded-xl border border-border/80 bg-muted/40 px-2.5 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
                 </div>
-                <div className="bg-muted/20 p-3 rounded-2xl">
-                  <span className="text-[10px] text-muted-foreground font-bold block">
-                    المدينة والحي
-                  </span>
-                  <span className="font-bold text-foreground">
-                    {employee.nationalAddress
-                      ? `${employee.nationalAddress.city || ""} - ${employee.nationalAddress.district || ""}`
-                      : "غير مسجل"}
-                  </span>
+              ) : (
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div className="bg-muted/20 p-3 rounded-2xl col-span-2">
+                    <span className="text-[10px] text-muted-foreground font-bold block">
+                      العنوان الوطني المختصر وعنوان الإقامة الحالي
+                    </span>
+                    <span className="font-mono font-black text-primary">
+                      {employee.shortNationalAddress || "—"}
+                    </span>{" "}
+                    <span className="font-bold text-foreground">
+                      {employee.currentResidenceAddress ? `• ${employee.currentResidenceAddress}` : ""}
+                    </span>
+                  </div>
+                  <div className="bg-muted/20 p-3 rounded-2xl">
+                    <span className="text-[10px] text-muted-foreground font-bold block">
+                      المدينة والحي
+                    </span>
+                    <span className="font-bold text-foreground">
+                      {employee.nationalAddress?.city || employee.nationalAddress?.district
+                        ? `${employee.nationalAddress?.city || "—"} - ${employee.nationalAddress?.district || "—"}`
+                        : "غير مسجل"}
+                    </span>
+                  </div>
+                  <div className="bg-muted/20 p-3 rounded-2xl">
+                    <span className="text-[10px] text-muted-foreground font-bold block">
+                      اسم الشارع
+                    </span>
+                    <span className="font-bold text-foreground">
+                      {employee.nationalAddress?.street || "غير مسجل"}
+                    </span>
+                  </div>
+                  <div className="bg-muted/20 p-3 rounded-2xl">
+                    <span className="text-[10px] text-muted-foreground font-bold block">
+                      رقم المبنى
+                    </span>
+                    <span className="font-mono font-black text-primary">
+                      {employee.nationalAddress?.buildingNo || "—"}
+                    </span>
+                  </div>
+                  <div className="bg-muted/20 p-3 rounded-2xl">
+                    <span className="text-[10px] text-muted-foreground font-bold block">
+                      الرمز البريدي والإضافي
+                    </span>
+                    <span className="font-mono font-bold text-foreground">
+                      {employee.nationalAddress?.postalCode || "—"} -{" "}
+                      {employee.nationalAddress?.additionalNo || "—"}
+                    </span>
+                  </div>
                 </div>
-                <div className="bg-muted/20 p-3 rounded-2xl">
-                  <span className="text-[10px] text-muted-foreground font-bold block">
-                    اسم الشارع
-                  </span>
-                  <span className="font-bold text-foreground">
-                    {employee.nationalAddress?.street || "غير مسجل"}
-                  </span>
-                </div>
-                <div className="bg-muted/20 p-3 rounded-2xl">
-                  <span className="text-[10px] text-muted-foreground font-bold block">
-                    رقم المبنى
-                  </span>
-                  <span className="font-mono font-black text-primary">
-                    {employee.nationalAddress?.buildingNo || "—"}
-                  </span>
-                </div>
-                <div className="bg-muted/20 p-3 rounded-2xl">
-                  <span className="text-[10px] text-muted-foreground font-bold block">
-                    الرمز البريدي والإضافي
-                  </span>
-                  <span className="font-mono font-bold text-foreground">
-                    {employee.nationalAddress?.postalCode || "—"} -{" "}
-                    {employee.nationalAddress?.additionalNo || "—"}
-                  </span>
-                </div>
-              </div>
+              )}
             </div>
 
-            <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
-              <div className="flex items-center gap-2 border-b border-border/60 pb-3">
-                <Globe className="h-5 w-5 text-blue-600" />
-                <h4 className="font-black text-xs text-foreground">
-                  عنوان الإقامة في البلد الأم
-                </h4>
+            {/* Card 2: Home Country Address */}
+            <div
+              data-testid="employee-home-address-card"
+              className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-3">
+                <div className="flex items-center gap-2">
+                  <Globe className="h-5 w-5 text-blue-600" />
+                  <h4 className="font-black text-xs text-foreground">
+                    عنوان الإقامة في البلد الأم
+                  </h4>
+                </div>
+                {canEditSelfDetails && !isEditing && (
+                  editingAddressCard === "home" ? (
+                    <div className="flex items-center gap-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={isSavingQuickCard}
+                        onClick={() => void handleSaveAddressCard("home")}
+                        data-testid="save-home-address-btn"
+                        className="h-7 rounded-full text-[11px] font-bold px-3 bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                      >
+                        <Save className="h-3 w-3" />
+                        حفظ
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setEditingAddressCard(null)}
+                        className="h-7 rounded-full text-[11px] px-2"
+                      >
+                        <X className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setEditingAddressCard("home")}
+                      data-testid="edit-home-address-btn"
+                      className="h-7 rounded-full text-[11px] font-bold px-2.5 gap-1"
+                    >
+                      <Edit className="h-3 w-3 text-primary" />
+                      تعديل
+                    </Button>
+                  )
+                )}
               </div>
-              <div className="space-y-2.5 text-xs">
-                <div className="flex justify-between bg-muted/20 p-3 rounded-2xl">
-                  <span className="text-muted-foreground font-bold">الدولة والمدينة:</span>
-                  <span className="font-bold text-foreground">
-                    {employee.homeCountryAddress?.country || "غير مسجل"}{" "}
-                    {employee.homeCountryAddress?.city ? `- ${employee.homeCountryAddress.city}` : ""}
-                  </span>
+
+              {isEditing || editingAddressCard === "home" ? (
+                <div className="space-y-2.5 text-xs">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-muted-foreground">الدولة</label>
+                      <input
+                        type="text"
+                        value={formData.homeCountryAddress?.country || ""}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            homeCountryAddress: {
+                              ...formData.homeCountryAddress,
+                              country: e.target.value,
+                            },
+                          })
+                        }
+                        placeholder="مثال: مصر / الأردن / السعودية"
+                        className="w-full h-9 rounded-xl border border-border/80 bg-muted/40 px-2.5 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-muted-foreground">المدينة</label>
+                      <input
+                        type="text"
+                        value={formData.homeCountryAddress?.city || ""}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            homeCountryAddress: {
+                              ...formData.homeCountryAddress,
+                              city: e.target.value,
+                            },
+                          })
+                        }
+                        placeholder="اسم المدينة"
+                        className="w-full h-9 rounded-xl border border-border/80 bg-muted/40 px-2.5 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground">
+                      العنوان التفصيلي
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.homeCountryAddress?.detailedAddress || ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          homeCountryAddress: {
+                            ...formData.homeCountryAddress,
+                            detailedAddress: e.target.value,
+                          },
+                        })
+                      }
+                      placeholder="المنطقة، الشارع، رقم العمارة"
+                      className="w-full h-9 rounded-xl border border-border/80 bg-muted/40 px-2.5 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground">
+                      هاتف البلد الأم
+                    </label>
+                    <input
+                      type="tel"
+                      value={formData.homeCountryAddress?.phone || ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          homeCountryAddress: {
+                            ...formData.homeCountryAddress,
+                            phone: e.target.value,
+                          },
+                        })
+                      }
+                      placeholder="+20 / +962 ..."
+                      className="w-full h-9 rounded-xl border border-border/80 bg-muted/40 px-2.5 font-mono font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
                 </div>
-                <div className="flex justify-between bg-muted/20 p-3 rounded-2xl">
-                  <span className="text-muted-foreground font-bold">العنوان التفصيلي:</span>
-                  <span className="font-bold text-foreground truncate max-w-[180px]">
-                    {employee.homeCountryAddress?.detailedAddress || "—"}
-                  </span>
+              ) : (
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex justify-between bg-muted/20 p-3 rounded-2xl">
+                    <span className="text-muted-foreground font-bold">الدولة والمدينة:</span>
+                    <span className="font-bold text-foreground">
+                      {employee.homeCountryAddress?.country || "غير مسجل"}{" "}
+                      {employee.homeCountryAddress?.city ? `- ${employee.homeCountryAddress.city}` : ""}
+                    </span>
+                  </div>
+                  <div className="flex justify-between bg-muted/20 p-3 rounded-2xl">
+                    <span className="text-muted-foreground font-bold">العنوان التفصيلي:</span>
+                    <span className="font-bold text-foreground truncate max-w-[180px]">
+                      {employee.homeCountryAddress?.detailedAddress || "—"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between bg-muted/20 p-3 rounded-2xl">
+                    <span className="text-muted-foreground font-bold">هاتف البلد الأم:</span>
+                    <span className="font-mono font-bold text-primary">
+                      {employee.homeCountryAddress?.phone || "—"}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex justify-between bg-muted/20 p-3 rounded-2xl">
-                  <span className="text-muted-foreground font-bold">هاتف البلد الأم:</span>
-                  <span className="font-mono font-bold text-primary">
-                    {employee.homeCountryAddress?.phone || "—"}
-                  </span>
-                </div>
-              </div>
+              )}
             </div>
 
-            <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
-              <div className="flex items-center gap-2 border-b border-border/60 pb-3">
-                <HeartPulse className="h-5 w-5 text-destructive" />
-                <h4 className="font-black text-xs text-foreground">
-                  جهة اتصال الطوارئ (Emergency Contact)
-                </h4>
+            {/* Card 3: Emergency Contact */}
+            <div
+              data-testid="employee-emergency-contact-card"
+              className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-3">
+                <div className="flex items-center gap-2">
+                  <HeartPulse className="h-5 w-5 text-destructive" />
+                  <h4 className="font-black text-xs text-foreground">
+                    جهة اتصال الطوارئ (Emergency Contact)
+                  </h4>
+                </div>
+                {canEditSelfDetails && !isEditing && (
+                  editingAddressCard === "emergency" ? (
+                    <div className="flex items-center gap-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={isSavingQuickCard}
+                        onClick={() => void handleSaveAddressCard("emergency")}
+                        data-testid="save-emergency-contact-btn"
+                        className="h-7 rounded-full text-[11px] font-bold px-3 bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
+                      >
+                        <Save className="h-3 w-3" />
+                        حفظ
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setEditingAddressCard(null)}
+                        className="h-7 rounded-full text-[11px] px-2"
+                      >
+                        <X className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setEditingAddressCard("emergency")}
+                      data-testid="edit-emergency-contact-btn"
+                      className="h-7 rounded-full text-[11px] font-bold px-2.5 gap-1"
+                    >
+                      <Edit className="h-3 w-3 text-primary" />
+                      تعديل
+                    </Button>
+                  )
+                )}
               </div>
-              <div className="space-y-2.5 text-xs">
-                <div className="flex justify-between bg-muted/20 p-3 rounded-2xl">
-                  <span className="text-muted-foreground font-bold">اسم جهة الاتصال:</span>
-                  <span className="font-bold text-foreground">
-                    {employee.emergencyContact?.name || "غير مسجل"}
-                  </span>
+
+              {isEditing || editingAddressCard === "emergency" ? (
+                <div className="space-y-2.5 text-xs">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground">
+                      اسم جهة الاتصال
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.emergencyContact?.name || ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          emergencyContact: {
+                            name: e.target.value,
+                            relation: formData.emergencyContact?.relation || "",
+                            phone: formData.emergencyContact?.phone || "",
+                          },
+                        })
+                      }
+                      placeholder="مثال: عبدالله الغامدي"
+                      className="w-full h-9 rounded-xl border border-border/80 bg-muted/40 px-2.5 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground">صلة القرابة</label>
+                    <input
+                      type="text"
+                      value={formData.emergencyContact?.relation || ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          emergencyContact: {
+                            name: formData.emergencyContact?.name || "",
+                            relation: e.target.value,
+                            phone: formData.emergencyContact?.phone || "",
+                          },
+                        })
+                      }
+                      placeholder="أب / أخ / زوجة / قريب"
+                      className="w-full h-9 rounded-xl border border-border/80 bg-muted/40 px-2.5 font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground">
+                      رقم الهاتف المباشر
+                    </label>
+                    <input
+                      type="tel"
+                      value={formData.emergencyContact?.phone || ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          emergencyContact: {
+                            name: formData.emergencyContact?.name || "",
+                            relation: formData.emergencyContact?.relation || "",
+                            phone: e.target.value,
+                          },
+                        })
+                      }
+                      placeholder="05xxxxxxxx"
+                      className="w-full h-9 rounded-xl border border-border/80 bg-muted/40 px-2.5 font-mono font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
                 </div>
-                <div className="flex justify-between bg-muted/20 p-3 rounded-2xl">
-                  <span className="text-muted-foreground font-bold">صلة القرابة:</span>
-                  <span className="font-bold text-foreground">
-                    {employee.emergencyContact?.relation || "—"}
-                  </span>
+              ) : (
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex justify-between bg-muted/20 p-3 rounded-2xl">
+                    <span className="text-muted-foreground font-bold">اسم جهة الاتصال:</span>
+                    <span className="font-bold text-foreground">
+                      {employee.emergencyContact?.name || "غير مسجل"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between bg-muted/20 p-3 rounded-2xl">
+                    <span className="text-muted-foreground font-bold">صلة القرابة:</span>
+                    <span className="font-bold text-foreground">
+                      {employee.emergencyContact?.relation || "—"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between bg-muted/20 p-3 rounded-2xl">
+                    <span className="text-muted-foreground font-bold">رقم الهاتف المباشر:</span>
+                    <span className="font-mono font-bold text-primary">
+                      {employee.emergencyContact?.phone || "—"}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex justify-between bg-muted/20 p-3 rounded-2xl">
-                  <span className="text-muted-foreground font-bold">رقم الهاتف المباشر:</span>
-                  <span className="font-mono font-bold text-primary">
-                    {employee.emergencyContact?.phone || "—"}
-                  </span>
-                </div>
-              </div>
+              )}
             </div>
           </div>
         </TabsContent>
@@ -2086,8 +3295,21 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
             </div>
           </div>
 
+          {/* Assigned Work Schedule & Shift Timings Card */}
+          <EmployeeWorkScheduleCard
+            schedule={resolvedWorkSchedule}
+            editable={canEdit}
+            shifts={shifts}
+            selectedShiftId={formData.shiftId || employee.shiftId || ""}
+            onSelectShift={(nextId) => void handleQuickShiftChange(nextId)}
+            testId="profile-work-schedule-card"
+          />
+
           {/* Contract & Working Hours Regulation Details Card */}
-          <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
+          <div
+            data-testid="employee-contract-card"
+            className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
               <div className="flex items-center gap-2">
                 <FileText className="h-5 w-5 text-emerald-600" />
@@ -2095,83 +3317,390 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                   تفاصيل العقد، تنظيم أوقات العمل، الراحة الأسبوعية، وبنود منصة قوى
                 </h3>
               </div>
-              <Badge variant="outline" className="text-[11px] font-bold border-primary/30 text-primary">
-                {employee.contractDurationType === "ajeer"
-                  ? "عقد أجير (بدون إجازة سنوية)"
-                  : employee.contractDurationType === "indefinite"
-                    ? "عقد غير محدد المدة"
-                    : "عقد محدد المدة"}
-              </Badge>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline" className="text-[11px] font-bold border-primary/30 text-primary">
+                  {(formData.contractDurationType || employee.contractDurationType) === "ajeer"
+                    ? "عقد أجير (بدون إجازة سنوية)"
+                    : (formData.contractDurationType || employee.contractDurationType) === "indefinite"
+                      ? "عقد غير محدد المدة"
+                      : (formData.contractDurationType || employee.contractDurationType) === "part_time"
+                        ? "عقد عمل جزئي"
+                        : (formData.contractDurationType || employee.contractDurationType) === "seasonal"
+                          ? "عقد موسمي"
+                          : "عقد محدد المدة"}
+                </Badge>
+                {canEdit && !isEditing && (
+                  isEditingContractCard ? (
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={isSavingQuickCard}
+                        onClick={() => void handleSaveContractCard()}
+                        data-testid="save-contract-card-btn"
+                        className="h-8 rounded-full text-xs font-bold px-3.5 bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+                      >
+                        <Save className="h-3.5 w-3.5" />
+                        حفظ تعديلات العقد
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setIsEditingContractCard(false);
+                          setContractEditFile(null);
+                        }}
+                        className="h-8 rounded-full text-xs font-bold px-3"
+                      >
+                        إلغاء
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setIsEditingContractCard(true)}
+                        data-testid="edit-contract-card-btn"
+                        className="h-8 rounded-full text-xs font-bold px-3 gap-1.5"
+                      >
+                        <Edit className="h-3.5 w-3.5 text-primary" />
+                        تعديل العقد
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={handleOpenNewContractModal}
+                        data-testid="add-new-contract-btn"
+                        className="h-8 rounded-full text-xs font-bold px-3.5 gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        إضافة عقد جديد / تجديد
+                      </Button>
+                    </>
+                  )
+                )}
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-              <div className="space-y-1.5">
-                <label className="font-bold text-muted-foreground">
-                  رقم العقد الموحد في قوى (QIWA ID)
-                </label>
-                <p className="font-mono font-bold text-emerald-600 bg-muted/20 p-2.5 rounded-2xl">
-                  {employee.qiwaContractNo || "غير مسجل"}
-                </p>
-              </div>
+            {isEditing || isEditingContractCard ? (
+              <div className="space-y-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-muted-foreground">نوع مدة العقد</label>
+                    <select
+                      value={formData.contractDurationType || "fixed_term"}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          contractDurationType: e.target.value as Employee["contractDurationType"],
+                        })
+                      }
+                      className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    >
+                      <option value="fixed_term">عقد محدد المدة</option>
+                      <option value="indefinite">عقد غير محدد المدة</option>
+                      <option value="part_time">عمل جزئي</option>
+                      <option value="seasonal">عقد موسمي</option>
+                      <option value="ajeer">عقد أجير (بدون إجازة سنوية)</option>
+                    </select>
+                  </div>
 
-              <div className="space-y-1.5">
-                <label className="font-bold text-muted-foreground">تاريخ بداية العقد ونهايته</label>
-                <p className="font-mono font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
-                  {employee.contractStartDate || employee.hireDate} ➔{" "}
-                  {employee.contractDurationType === "indefinite"
-                    ? "عقد غير محدد المدة"
-                    : employee.contractEndDate || "غير محدد"}
-                </p>
-              </div>
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-muted-foreground">
+                      رقم العقد الموحد في قوى (QIWA ID)
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.qiwaContractNo || ""}
+                      onChange={(e) => setFormData({ ...formData, qiwaContractNo: e.target.value })}
+                      placeholder="مثال: QIWA-2026-00914"
+                      className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-mono font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
 
-              <div className="space-y-1.5">
-                <label className="font-bold text-muted-foreground">استحقاق الإجازة السنوية بالعقد</label>
-                <p className="font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
-                  {employee.contractDurationType === "ajeer"
-                    ? "0 يوم (نظام أجير لا يمنح إجازة سنوية)"
-                    : `${employee.contractAnnualLeaveDays ?? 21} يوماً (${employee.annualLeavePolicy || "لائحة العمل"})`}
-                </p>
-              </div>
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-muted-foreground">تاريخ بداية العقد</label>
+                    <input
+                      type="date"
+                      value={formData.contractStartDate || ""}
+                      onChange={(e) => setFormData({ ...formData, contractStartDate: e.target.value })}
+                      className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-mono font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
 
-              <div className="space-y-1.5">
-                <label className="font-bold text-muted-foreground">تنظيم أوقات العمل والراحة</label>
-                <p className="font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
-                  {employee.weeklyWorkDays ?? 5} أيام عمل /{" "}
-                  <span className="text-emerald-700">
-                    {employee.weeklyRestDays ?? Math.max(0, 7 - (employee.weeklyWorkDays ?? 5))} أيام راحة
-                  </span>{" "}
-                  • {employee.standardWorkHoursCount ?? 8} ساعات (
-                  {employee.workHoursStandard === "weekly" ? "أسبوعياً" : "يومياً"})
-                </p>
-              </div>
-            </div>
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-muted-foreground">تاريخ نهاية العقد</label>
+                    <input
+                      type="date"
+                      disabled={formData.contractDurationType === "indefinite"}
+                      value={
+                        formData.contractDurationType === "indefinite"
+                          ? ""
+                          : formData.contractEndDate || ""
+                      }
+                      onChange={(e) => setFormData({ ...formData, contractEndDate: e.target.value })}
+                      className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-mono font-bold disabled:opacity-50 focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
 
-            {(employee.qiwaContractClauses ||
-              employee.contractNotes ||
-              employee.contractAttachmentName) && (
-              <div className="rounded-2xl bg-muted/20 border border-border/60 p-4 space-y-2 text-xs">
-                {employee.qiwaContractClauses && (
-                  <div>
-                    <span className="font-black text-foreground block mb-1">
-                      بنود العقد المدرجة (منصة قوى):
-                    </span>
-                    <p className="whitespace-pre-line text-muted-foreground leading-relaxed">
-                      {employee.qiwaContractClauses}
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-muted-foreground">
+                      استحقاق الإجازة السنوية (أيام)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={60}
+                      disabled={formData.contractDurationType === "ajeer"}
+                      value={
+                        formData.contractDurationType === "ajeer"
+                          ? 0
+                          : (formData.contractAnnualLeaveDays ?? 21)
+                      }
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          contractAnnualLeaveDays: Number(e.target.value || 0),
+                        })
+                      }
+                      className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-mono font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-muted-foreground">أيام العمل الأسبوعية</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={6}
+                      value={formData.weeklyWorkDays ?? 5}
+                      onChange={(e) => {
+                        const wd = Math.min(6, Math.max(1, Number(e.target.value || 5)));
+                        setFormData({
+                          ...formData,
+                          weeklyWorkDays: wd,
+                          weeklyRestDays: Math.max(1, 7 - wd),
+                        });
+                      }}
+                      className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-mono font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-muted-foreground">ساعات العمل المعتمدة</label>
+                    <div className="flex gap-2">
+                      <input
+                        type="number"
+                        min={1}
+                        max={48}
+                        value={formData.standardWorkHoursCount ?? 8}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            standardWorkHoursCount: Number(e.target.value || 8),
+                          })
+                        }
+                        className="w-20 h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-mono font-bold"
+                      />
+                      <select
+                        value={formData.workHoursStandard || "daily"}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            workHoursStandard: e.target.value as "daily" | "weekly",
+                          })
+                        }
+                        className="flex-1 h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-bold"
+                      >
+                        <option value="daily">ساعة يومياً</option>
+                        <option value="weekly">ساعة أسبوعياً</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-muted-foreground">مرفق نسخة العقد (PDF / صورة)</label>
+                    <input
+                      type="file"
+                      accept=".pdf,image/*"
+                      onChange={(e) => setContractEditFile(e.target.files?.[0] || null)}
+                      className="w-full h-10 rounded-2xl border border-dashed border-primary/50 bg-primary/5 px-2.5 py-2 text-[11px] font-semibold"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-muted-foreground">بنود العقد الإضافية (منصة قوى)</label>
+                    <textarea
+                      rows={3}
+                      value={formData.qiwaContractClauses || ""}
+                      onChange={(e) =>
+                        setFormData({ ...formData, qiwaContractClauses: e.target.value })
+                      }
+                      placeholder="بنود عدم المنافسة، السرية، بدلات إضافية أو شروط خاصة..."
+                      className="w-full rounded-2xl border border-border/80 bg-muted/40 p-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-muted-foreground">ملاحظات العقد</label>
+                    <textarea
+                      rows={3}
+                      value={formData.contractNotes || ""}
+                      onChange={(e) => setFormData({ ...formData, contractNotes: e.target.value })}
+                      placeholder="أي ملاحظات إدارية حول تجديد أو تعديل العقد..."
+                      className="w-full rounded-2xl border border-border/80 bg-muted/40 p-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-muted-foreground">
+                      رقم العقد الموحد في قوى (QIWA ID)
+                    </label>
+                    <p className="font-mono font-bold text-emerald-600 bg-muted/20 p-2.5 rounded-2xl">
+                      {employee.qiwaContractNo || "غير مسجل"}
                     </p>
                   </div>
-                )}
-                {employee.contractNotes && (
-                  <div className="pt-1">
-                    <span className="font-bold text-foreground">ملاحظات العقد: </span>
-                    <span className="text-muted-foreground">{employee.contractNotes}</span>
+
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-muted-foreground">تاريخ بداية العقد ونهايته</label>
+                    <p className="font-mono font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
+                      {employee.contractStartDate || employee.hireDate} ➔{" "}
+                      {employee.contractDurationType === "indefinite"
+                        ? "عقد غير محدد المدة"
+                        : employee.contractEndDate || "غير محدد"}
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-muted-foreground">استحقاق الإجازة السنوية بالعقد</label>
+                    <p className="font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
+                      {employee.contractDurationType === "ajeer"
+                        ? "0 يوم (نظام أجير لا يمنح إجازة سنوية)"
+                        : `${employee.contractAnnualLeaveDays ?? 21} يوماً (${employee.annualLeavePolicy || "لائحة العمل"})`}
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-muted-foreground">تنظيم أوقات العمل والراحة</label>
+                    <p className="font-bold text-foreground bg-muted/20 p-2.5 rounded-2xl">
+                      {employee.weeklyWorkDays ?? 5} أيام عمل /{" "}
+                      <span className="text-emerald-700">
+                        {employee.weeklyRestDays ?? Math.max(0, 7 - (employee.weeklyWorkDays ?? 5))} أيام راحة
+                      </span>{" "}
+                      • {employee.standardWorkHoursCount ?? 8} ساعات (
+                      {employee.workHoursStandard === "weekly" ? "أسبوعياً" : "يومياً"})
+                    </p>
+                  </div>
+                </div>
+
+                {(employee.qiwaContractClauses ||
+                  employee.contractNotes ||
+                  employee.contractAttachmentName) && (
+                  <div className="rounded-2xl bg-muted/20 border border-border/60 p-4 space-y-2 text-xs">
+                    {employee.qiwaContractClauses && (
+                      <div>
+                        <span className="font-black text-foreground block mb-1">
+                          بنود العقد المدرجة (منصة قوى):
+                        </span>
+                        <p className="whitespace-pre-line text-muted-foreground leading-relaxed">
+                          {employee.qiwaContractClauses}
+                        </p>
+                      </div>
+                    )}
+                    {employee.contractNotes && (
+                      <div className="pt-1">
+                        <span className="font-bold text-foreground">ملاحظات العقد: </span>
+                        <span className="text-muted-foreground">{employee.contractNotes}</span>
+                      </div>
+                    )}
+                    {employee.contractAttachmentName && (
+                      <div className="pt-1 flex items-center justify-between gap-2 text-primary font-bold">
+                        <span className="inline-flex items-center gap-2">
+                          <FileText className="h-4 w-4" />
+                          مرفق العقد المرفوع: {employee.contractAttachmentName}
+                        </span>
+                        {(employee.contractAttachmentStoragePath || employee.contractAttachmentUrl) && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              void handleOpenAttachment(
+                                employee.contractAttachmentStoragePath,
+                                employee.contractAttachmentUrl,
+                              )
+                            }
+                            className="h-7 rounded-full text-[11px] font-bold gap-1 px-2.5"
+                          >
+                            <Eye className="h-3 w-3" />
+                            معاينة
+                          </Button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
-                {employee.contractAttachmentName && (
-                  <div className="pt-1 flex items-center gap-2 text-primary font-bold">
-                    <FileText className="h-4 w-4" />
-                    <span>مرفق العقد المرفوع: {employee.contractAttachmentName}</span>
-                  </div>
-                )}
+              </>
+            )}
+
+            {/* Contract History List */}
+            {employee.contractHistory && employee.contractHistory.length > 0 && (
+              <div className="border-t border-border/60 pt-4 space-y-2.5">
+                <h4 className="text-xs font-black text-foreground flex items-center gap-2">
+                  <Clock className="h-4 w-4 text-primary" />
+                  سجل العقود السابقة والمجددة ({employee.contractHistory.length})
+                </h4>
+                <div className="space-y-2">
+                  {employee.contractHistory.map((ctr) => (
+                    <div
+                      key={ctr.id}
+                      className="rounded-2xl border border-border/60 bg-muted/20 p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-foreground">
+                            {ctr.qiwaContractNo || "عقد سابق"}
+                          </span>
+                          <Badge variant="secondary" className="text-[10px] rounded-full">
+                            {ctr.status === "renewed"
+                              ? "مُجدَّد"
+                              : ctr.status === "expired"
+                                ? "منتهي"
+                                : "مؤرشف"}
+                          </Badge>
+                        </div>
+                        <span className="text-[11px] font-mono text-muted-foreground block">
+                          {ctr.startDate || "—"} ➔{" "}
+                          {ctr.contractDurationType === "indefinite"
+                            ? "غير محدد المدة"
+                            : ctr.endDate || "—"}
+                        </span>
+                      </div>
+                      {(ctr.attachmentStoragePath || ctr.attachmentUrl) && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            void handleOpenAttachment(ctr.attachmentStoragePath, ctr.attachmentUrl)
+                          }
+                          className="h-7 rounded-full text-[11px] font-bold gap-1"
+                        >
+                          <Eye className="h-3 w-3 text-primary" />
+                          نسخة العقد
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </div>
@@ -2550,55 +4079,214 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
         {/* Tab 4: Education, Certifications & Skills */}
         <TabsContent value="education" className="space-y-4 pt-4">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
-              <div className="flex items-center gap-2 border-b border-border/60 pb-3">
-                <GraduationCap className="h-5 w-5 text-primary" />
-                <h4 className="font-black text-xs text-foreground">المؤهل الأكاديمي والتعليمي</h4>
+            {/* Academic Qualifications Card */}
+            <div
+              data-testid="employee-education-card"
+              className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-3">
+                <div className="flex items-center gap-2">
+                  <GraduationCap className="h-5 w-5 text-primary" />
+                  <h4 className="font-black text-xs text-foreground">
+                    المؤهلات الأكاديمية والدراسية ({employee.educationRecords?.length || (employee.educationDegree ? 1 : 0)})
+                  </h4>
+                </div>
+                {canEditSelfDetails && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setIsAddEducationModalOpen(true)}
+                    data-testid="add-education-btn"
+                    className="h-8 rounded-full text-xs font-bold px-3.5 gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    إضافة مؤهل دراسي
+                  </Button>
+                )}
               </div>
-              <div className="bg-muted/20 p-4 rounded-2xl space-y-1.5 text-xs">
-                <span className="font-black text-foreground block text-base">
-                  {employee.educationDegree || "غير مسجل"}
-                </span>
-                <p className="text-muted-foreground font-semibold">
-                  {employee.university || "غير مسجل"}
-                </p>
-                <span className="text-[10px] text-primary font-mono font-bold block">
-                  سنة التخرج: {employee.graduationYear || "غير مسجل"}
-                </span>
-              </div>
+
+              {employee.educationRecords && employee.educationRecords.length > 0 ? (
+                <div className="space-y-2.5 text-xs">
+                  {employee.educationRecords.map((rec) => (
+                    <div
+                      key={rec.id}
+                      className="rounded-2xl border border-border/60 bg-muted/20 p-4 flex items-start justify-between gap-3"
+                    >
+                      <div className="space-y-1">
+                        <span className="font-black text-foreground block text-sm">
+                          {rec.degree}
+                          {rec.major ? ` — ${rec.major}` : ""}
+                        </span>
+                        <p className="text-muted-foreground font-semibold">
+                          {rec.institution}
+                          {rec.country ? ` • ${rec.country}` : ""}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono font-bold text-primary">
+                          {rec.graduationYear && <span>سنة التخرج: {rec.graduationYear}</span>}
+                          {rec.gradeOrGpa && (
+                            <Badge variant="outline" className="text-[10px] rounded-full">
+                              التقدير: {rec.gradeOrGpa}
+                            </Badge>
+                          )}
+                        </div>
+                        {rec.attachmentName && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleOpenAttachment(rec.attachmentStoragePath, rec.attachmentUrl)
+                            }
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:underline pt-1"
+                          >
+                            <FileText className="h-3.5 w-3.5" />
+                            {rec.attachmentName}
+                          </button>
+                        )}
+                      </div>
+                      {canEditSelfDetails && (
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          onClick={() => void handleDeleteEducationRecord(rec.id)}
+                          className="h-7 w-7 rounded-full text-muted-foreground hover:text-destructive shrink-0"
+                          title="حذف المؤهل"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="bg-muted/20 p-4 rounded-2xl space-y-1.5 text-xs">
+                  <span className="font-black text-foreground block text-base">
+                    {employee.educationDegree || employee.highestQualification || "غير مسجل"}
+                  </span>
+                  <p className="text-muted-foreground font-semibold">
+                    {employee.university || "لم يتم تسجيل اسم الجامعة بعد"}
+                  </p>
+                  <span className="text-[10px] text-primary font-mono font-bold block">
+                    سنة التخرج: {employee.graduationYear || "غير مسجل"}
+                  </span>
+                </div>
+              )}
             </div>
 
-            <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
-              <div className="flex items-center gap-2 border-b border-border/60 pb-3">
-                <Award className="h-5 w-5 text-amber-500" />
-                <h4 className="font-black text-xs text-foreground">
-                  الشهادات المهنية واللغات المتقنة
-                </h4>
+            {/* Professional Certifications & Languages Card */}
+            <div
+              data-testid="employee-certifications-card"
+              className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-3">
+                <div className="flex items-center gap-2">
+                  <Award className="h-5 w-5 text-amber-500" />
+                  <h4 className="font-black text-xs text-foreground">
+                    الشهادات المهنية واللغات المتقنة
+                  </h4>
+                </div>
+                {canEditSelfDetails && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setIsAddCertModalOpen(true)}
+                    data-testid="add-certification-btn"
+                    className="h-8 rounded-full text-xs font-bold px-3 gap-1.5 border-amber-400/60 text-amber-800 dark:text-amber-300 hover:bg-amber-500/10"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    إضافة شهادة مهنية
+                  </Button>
+                )}
               </div>
-              <div className="space-y-3.5 text-xs">
-                <div>
-                  <span className="text-[10px] text-muted-foreground font-bold block mb-2">
-                    الشهادات المعتمدة:
+
+              <div className="space-y-4 text-xs">
+                <div className="space-y-2">
+                  <span className="text-[10px] text-muted-foreground font-bold block">
+                    الشهادات المهنية والدورات المعتمدة:
                   </span>
-                  {employee.certifications && employee.certifications.length > 0 ? (
+                  {employee.certificationRecords && employee.certificationRecords.length > 0 ? (
+                    <div className="space-y-2">
+                      {employee.certificationRecords.map((cert) => (
+                        <div
+                          key={cert.id}
+                          className="rounded-2xl border border-border/60 bg-muted/20 p-3 flex items-start justify-between gap-2"
+                        >
+                          <div className="space-y-0.5">
+                            <span className="font-bold text-foreground block">{cert.title}</span>
+                            <span className="text-[11px] text-muted-foreground block">
+                              {cert.issuer || "جهة معتمدة"}
+                              {cert.credentialId ? ` • رقم: ${cert.credentialId}` : ""}
+                            </span>
+                            {(cert.issueDate || cert.expiryDate) && (
+                              <span className="text-[10px] font-mono text-primary block">
+                                {cert.issueDate ? `إصدار: ${cert.issueDate}` : ""}
+                                {cert.expiryDate ? ` • انتهاء: ${cert.expiryDate}` : ""}
+                              </span>
+                            )}
+                            {cert.attachmentName && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleOpenAttachment(
+                                    cert.attachmentStoragePath,
+                                    cert.attachmentUrl,
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:underline pt-0.5"
+                              >
+                                <FileText className="h-3 w-3" />
+                                {cert.attachmentName}
+                              </button>
+                            )}
+                          </div>
+                          {canEditSelfDetails && (
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              onClick={() =>
+                                void handleDeleteCertificationRecord(cert.id, cert.title)
+                              }
+                              className="h-7 w-7 rounded-full text-muted-foreground hover:text-destructive shrink-0"
+                              title="حذف الشهادة"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : employee.certifications && employee.certifications.length > 0 ? (
                     <div className="flex flex-wrap gap-2">
                       {employee.certifications.map((cert, idx) => (
                         <Badge
                           key={idx}
                           variant="secondary"
-                          className="text-[11px] rounded-full px-3 py-1 font-bold"
+                          className="text-[11px] rounded-full px-3 py-1 font-bold gap-1.5"
                         >
-                          ✓ {cert}
+                          <span>✓ {cert}</span>
+                          {canEditSelfDetails && (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteCertificationRecord("", cert)}
+                              className="hover:text-destructive"
+                            >
+                              ×
+                            </button>
+                          )}
                         </Badge>
                       ))}
                     </div>
                   ) : (
-                    <p className="text-muted-foreground text-xs font-medium">لا توجد شهادات مهنية مسجلة</p>
+                    <p className="text-muted-foreground text-xs font-medium">
+                      لا توجد شهادات مهنية مسجلة — اضغط «إضافة شهادة مهنية» لتسجيل شهاداتك
+                    </p>
                   )}
                 </div>
-                <div>
-                  <span className="text-[10px] text-muted-foreground font-bold block mb-2">
-                    اللغات:
+
+                <div className="border-t border-border/60 pt-3 space-y-2">
+                  <span className="text-[10px] text-muted-foreground font-bold block">
+                    اللغات المتقنة:
                   </span>
                   {employee.languages && employee.languages.length > 0 ? (
                     <div className="flex flex-wrap gap-2">
@@ -2606,14 +4294,52 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                         <Badge
                           key={idx}
                           variant="outline"
-                          className="text-[11px] rounded-full px-3 py-1 font-bold border-primary/30 text-primary"
+                          className="text-[11px] rounded-full px-3 py-1 font-bold border-primary/30 text-primary gap-1.5"
                         >
-                          🌐 {lang}
+                          <span>🌐 {lang}</span>
+                          {canEditSelfDetails && (
+                            <button
+                              type="button"
+                              onClick={() => void handleRemoveLanguage(lang)}
+                              className="hover:text-destructive font-black"
+                            >
+                              ×
+                            </button>
+                          )}
                         </Badge>
                       ))}
                     </div>
                   ) : (
-                    <p className="text-muted-foreground text-xs font-medium">لا توجد لغات إضافية مسجلة</p>
+                    <p className="text-muted-foreground text-xs font-medium">
+                      لا توجد لغات إضافية مسجلة
+                    </p>
+                  )}
+                  {canEditSelfDetails && (
+                    <div className="flex gap-2 pt-1">
+                      <input
+                        type="text"
+                        value={newLanguageInput}
+                        onChange={(e) => setNewLanguageInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void handleAddLanguage();
+                          }
+                        }}
+                        placeholder="أضف لغة (مثال: الإنجليزية — متقدم)"
+                        className="flex-1 h-9 rounded-xl border border-border/80 bg-muted/40 px-3 text-xs font-semibold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void handleAddLanguage()}
+                        className="h-9 rounded-xl text-xs font-bold px-3 gap-1"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        إضافة
+                      </Button>
+                    </div>
                   )}
                 </div>
               </div>
@@ -2668,55 +4394,101 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
 
         {/* Tab 6: Digital Documents Vault */}
         <TabsContent value="documents" className="space-y-4 pt-4">
-          <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between border-b border-border/60 pb-3">
+          <div
+            data-testid="employee-documents-vault-card"
+            className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
               <div className="flex items-center gap-2">
                 <FileText className="h-5 w-5 text-emerald-600" />
                 <h3 className="font-black text-sm text-foreground">
                   الخزينة الرقمية والمستندات المعتمدة ({employee.documentsList?.length || 0})
                 </h3>
               </div>
+              {canEditSelfDetails && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setIsAddVaultDocModalOpen(true)}
+                  data-testid="add-vault-document-btn"
+                  className="h-8 rounded-full text-xs font-bold px-3.5 gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  رفع / إضافة مستند
+                </Button>
+              )}
             </div>
 
             {employee.documentsList && employee.documentsList.length > 0 ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
                 {employee.documentsList.map((doc, idx) => (
                   <div
-                    key={idx}
-                    className="rounded-2xl border border-border/60 bg-muted/20 p-4 flex justify-between items-center"
+                    key={doc.id || idx}
+                    className="rounded-2xl border border-border/60 bg-muted/20 p-4 flex justify-between items-center gap-3"
                   >
-                    <div className="space-y-1">
-                      <span className="font-bold text-foreground block text-sm">{doc.title}</span>
+                    <div className="space-y-1 min-w-0">
+                      <span className="font-bold text-foreground block text-sm truncate">
+                        {doc.title}
+                      </span>
                       <span className="text-[10px] text-muted-foreground font-mono block">
                         رقم المستند: {doc.docNo}
                       </span>
                       <span className="text-[10px] text-muted-foreground font-mono block">
                         تاريخ الانتهاء: {doc.expiryDate}
+                        {doc.fileName ? ` • ${doc.fileName}` : ""}
                       </span>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <Badge
                         variant="outline"
-                        className={`text-[10px] rounded-full ${doc.status === "valid" ? "bg-emerald-500/10 text-emerald-700 border-emerald-200" : "bg-amber-500/10 text-amber-700 border-amber-200"}`}
+                        className={`text-[10px] rounded-full ${
+                          doc.status === "valid"
+                            ? "bg-emerald-500/10 text-emerald-700 border-emerald-200"
+                            : doc.status === "expired"
+                              ? "bg-rose-500/10 text-rose-700 border-rose-200"
+                              : "bg-amber-500/10 text-amber-700 border-amber-200"
+                        }`}
                       >
-                        {doc.status === "valid" ? "ساري الصلاحية" : "ينتهي قريباً"}
+                        {doc.status === "valid"
+                          ? "ساري"
+                          : doc.status === "expired"
+                            ? "منتهي"
+                            : "ينتهي قريباً"}
                       </Badge>
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => setDocModalType("salary_certificate")}
+                        onClick={() => {
+                          if (doc.storagePath || doc.fileUrl) {
+                            void handleOpenAttachment(doc.storagePath, doc.fileUrl);
+                          } else {
+                            setDocModalType("salary_certificate");
+                          }
+                        }}
                         className="h-8 rounded-full text-xs font-bold gap-1 px-3"
                       >
                         <Eye className="h-3.5 w-3.5 text-primary" />
                         معاينة
                       </Button>
+                      {canEditSelfDetails && (
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          onClick={() => void handleDeleteVaultDocument(idx)}
+                          className="h-8 w-8 rounded-full text-muted-foreground hover:text-destructive"
+                          title="حذف المستند"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
                     </div>
                   </div>
                 ))}
               </div>
             ) : (
               <p className="text-center py-8 text-muted-foreground text-xs font-medium">
-                لا توجد مستندات أو وثائق معتمدة مسجلة في الخزينة
+                لا توجد مستندات أو وثائق معتمدة مسجلة في الخزينة — اضغط «رفع / إضافة مستند» للبدء
               </p>
             )}
           </div>
@@ -3137,6 +4909,517 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
             >
               {isChangingStatus && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {isChangingStatus ? "جاري التحديث..." : "تأكيد تغيير الحالة"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal: Add / Renew Employee Contract */}
+      <Dialog open={isNewContractModalOpen} onOpenChange={setIsNewContractModalOpen}>
+        <DialogContent dir="rtl" className="max-w-2xl rounded-3xl p-6 max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-base font-black flex items-center gap-2">
+              <FileText className="h-5 w-5 text-emerald-600" />
+              إضافة عقد عمل جديد / تجديد عقد ({employee.firstNameAr} {employee.lastNameAr})
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              سيتم أرشفة العقد السابق تلقائياً في «سجل العقود» وتفعيل العقد الجديد في ملف الموظف.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 text-xs py-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">نوع مدة العقد *</label>
+                <select
+                  value={newContractForm.contractDurationType}
+                  onChange={(e) =>
+                    setNewContractForm({
+                      ...newContractForm,
+                      contractDurationType: e.target.value as NonNullable<Employee["contractDurationType"]>,
+                    })
+                  }
+                  className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold"
+                >
+                  <option value="fixed_term">عقد محدد المدة</option>
+                  <option value="indefinite">عقد غير محدد المدة</option>
+                  <option value="part_time">عمل جزئي</option>
+                  <option value="seasonal">عقد موسمي</option>
+                  <option value="ajeer">عقد أجير</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">رقم العقد الموحد في قوى (QIWA ID)</label>
+                <input
+                  type="text"
+                  value={newContractForm.qiwaContractNo}
+                  onChange={(e) =>
+                    setNewContractForm({ ...newContractForm, qiwaContractNo: e.target.value })
+                  }
+                  placeholder="مثال: QIWA-2026-10482"
+                  className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono font-bold"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">تاريخ بداية العقد *</label>
+                <input
+                  type="date"
+                  value={newContractForm.startDate}
+                  onChange={(e) =>
+                    setNewContractForm({ ...newContractForm, startDate: e.target.value })
+                  }
+                  className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono font-bold"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">تاريخ نهاية العقد</label>
+                <input
+                  type="date"
+                  disabled={newContractForm.contractDurationType === "indefinite"}
+                  value={
+                    newContractForm.contractDurationType === "indefinite"
+                      ? ""
+                      : newContractForm.endDate
+                  }
+                  onChange={(e) =>
+                    setNewContractForm({ ...newContractForm, endDate: e.target.value })
+                  }
+                  className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono font-bold disabled:opacity-50"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">الإجازة السنوية (أيام)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={60}
+                  disabled={newContractForm.contractDurationType === "ajeer"}
+                  value={
+                    newContractForm.contractDurationType === "ajeer"
+                      ? 0
+                      : newContractForm.annualLeaveDays
+                  }
+                  onChange={(e) =>
+                    setNewContractForm({
+                      ...newContractForm,
+                      annualLeaveDays: Number(e.target.value || 0),
+                    })
+                  }
+                  className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono font-bold"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">أيام العمل / ساعات اليوم</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    max={6}
+                    value={newContractForm.weeklyWorkDays}
+                    onChange={(e) => {
+                      const wd = Math.min(6, Math.max(1, Number(e.target.value || 5)));
+                      setNewContractForm({
+                        ...newContractForm,
+                        weeklyWorkDays: wd,
+                        weeklyRestDays: Math.max(1, 7 - wd),
+                      });
+                    }}
+                    className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono font-bold"
+                    title="أيام العمل الأسبوعية"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    max={12}
+                    value={newContractForm.standardWorkHoursCount}
+                    onChange={(e) =>
+                      setNewContractForm({
+                        ...newContractForm,
+                        standardWorkHoursCount: Number(e.target.value || 8),
+                      })
+                    }
+                    className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono font-bold"
+                    title="ساعات العمل اليومية"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-bold text-foreground">بنود العقد الإضافية (قوى)</label>
+              <textarea
+                rows={2}
+                value={newContractForm.clauses}
+                onChange={(e) =>
+                  setNewContractForm({ ...newContractForm, clauses: e.target.value })
+                }
+                placeholder="الشروط الإضافية أو التعديلات المعتمدة في العقد الجديد..."
+                className="w-full rounded-xl border border-border/80 bg-muted/30 p-3 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-bold text-foreground">ملاحظات العقد</label>
+              <input
+                type="text"
+                value={newContractForm.notes}
+                onChange={(e) => setNewContractForm({ ...newContractForm, notes: e.target.value })}
+                placeholder="مثال: تجديد سنوي مع ترقية الدرجة الوظيفية"
+                className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-bold text-foreground">إرفاق نسخة العقد الموقع (PDF / صورة)</label>
+              <input
+                type="file"
+                accept=".pdf,image/*"
+                onChange={(e) => setNewContractFile(e.target.files?.[0] || null)}
+                className="w-full rounded-xl border border-dashed border-primary/50 bg-primary/5 p-2.5 text-xs"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 border-t border-border/60 pt-4">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setIsNewContractModalOpen(false)}
+              className="rounded-full px-4 h-9 text-xs font-bold"
+            >
+              إلغاء
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={isSubmittingNewContract}
+              onClick={() => void handleCreateNewContract()}
+              className="rounded-full px-5 h-9 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+            >
+              {isSubmittingNewContract && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              اعتماد وإضافة العقد
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal: Add Academic Qualification */}
+      <Dialog open={isAddEducationModalOpen} onOpenChange={setIsAddEducationModalOpen}>
+        <DialogContent dir="rtl" className="max-w-lg rounded-3xl p-6 max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-base font-black flex items-center gap-2">
+              <GraduationCap className="h-5 w-5 text-primary" />
+              إضافة مؤهل دراسي / أكاديمي
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              أضف الشهادة الدراسية مع إمكانية إرفاق نسخة رسمية محفوظة في ملف الموظف.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 text-xs py-2">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">الدرجة العلمية *</label>
+                <select
+                  value={eduForm.degree}
+                  onChange={(e) => setEduForm({ ...eduForm, degree: e.target.value })}
+                  className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold"
+                >
+                  <option value="ثانوية عامة">ثانوية عامة</option>
+                  <option value="دبلوم">دبلوم</option>
+                  <option value="بكالوريوس">بكالوريوس</option>
+                  <option value="دبلوم عالي">دبلوم عالي</option>
+                  <option value="ماجستير">ماجستير</option>
+                  <option value="دكتوراه">دكتوراه</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">التخصص</label>
+                <input
+                  type="text"
+                  value={eduForm.major}
+                  onChange={(e) => setEduForm({ ...eduForm, major: e.target.value })}
+                  placeholder="مثال: إدارة موارد بشرية / رياضيات"
+                  className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-bold text-foreground">الجامعة / المؤسسة التعليمية *</label>
+              <input
+                type="text"
+                value={eduForm.institution}
+                onChange={(e) => setEduForm({ ...eduForm, institution: e.target.value })}
+                placeholder="مثال: جامعة الملك عبدالعزيز"
+                className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold"
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">سنة التخرج</label>
+                <input
+                  type="number"
+                  value={eduForm.graduationYear}
+                  onChange={(e) => setEduForm({ ...eduForm, graduationYear: e.target.value })}
+                  className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono font-bold"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">التقدير / المعدل</label>
+                <input
+                  type="text"
+                  value={eduForm.gradeOrGpa}
+                  onChange={(e) => setEduForm({ ...eduForm, gradeOrGpa: e.target.value })}
+                  placeholder="ممتاز / 4.75"
+                  className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">الدولة</label>
+                <input
+                  type="text"
+                  value={eduForm.country}
+                  onChange={(e) => setEduForm({ ...eduForm, country: e.target.value })}
+                  className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-bold text-foreground">مرفق شهادة التخرج (PDF / صورة — اختياري)</label>
+              <input
+                type="file"
+                accept=".pdf,image/*"
+                onChange={(e) => setEduFile(e.target.files?.[0] || null)}
+                className="w-full rounded-xl border border-dashed border-primary/50 bg-primary/5 p-2.5 text-xs"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 border-t border-border/60 pt-4">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setIsAddEducationModalOpen(false)}
+              className="rounded-full px-4 h-9 text-xs font-bold"
+            >
+              إلغاء
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={isSubmittingEdu}
+              onClick={() => void handleAddEducationRecord()}
+              className="rounded-full px-5 h-9 text-xs font-bold bg-primary hover:bg-primary/90 text-primary-foreground gap-1.5"
+            >
+              {isSubmittingEdu && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              حفظ المؤهل
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal: Add Professional Certification */}
+      <Dialog open={isAddCertModalOpen} onOpenChange={setIsAddCertModalOpen}>
+        <DialogContent dir="rtl" className="max-w-lg rounded-3xl p-6 max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-base font-black flex items-center gap-2">
+              <Award className="h-5 w-5 text-amber-500" />
+              إضافة شهادة مهنية / دورة تدريبية
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              توثيق الرخص المهنية والدورات التخصصية مع إرفاق نسخة الشهادة.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 text-xs py-2">
+            <div className="space-y-1.5">
+              <label className="font-bold text-foreground">اسم الشهادة أو الدورة *</label>
+              <input
+                type="text"
+                value={certForm.title}
+                onChange={(e) => setCertForm({ ...certForm, title: e.target.value })}
+                placeholder="مثال: الرخصة المهنية للوظائف التعليمية / SHRM-CP / PMP"
+                className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">الجهة المانحة</label>
+                <input
+                  type="text"
+                  value={certForm.issuer}
+                  onChange={(e) => setCertForm({ ...certForm, issuer: e.target.value })}
+                  placeholder="مثال: هيئة تقويم التعليم والتدريب"
+                  className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">رقم الاعتماد / الرخصة</label>
+                <input
+                  type="text"
+                  value={certForm.credentialId}
+                  onChange={(e) => setCertForm({ ...certForm, credentialId: e.target.value })}
+                  placeholder="اختياري"
+                  className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono font-bold"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">تاريخ الإصدار</label>
+                <input
+                  type="date"
+                  value={certForm.issueDate}
+                  onChange={(e) => setCertForm({ ...certForm, issueDate: e.target.value })}
+                  className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono font-bold"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">تاريخ الانتهاء (اختياري)</label>
+                <input
+                  type="date"
+                  value={certForm.expiryDate}
+                  onChange={(e) => setCertForm({ ...certForm, expiryDate: e.target.value })}
+                  className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono font-bold"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-bold text-foreground">إرفاق نسخة الشهادة (PDF / صورة — اختياري)</label>
+              <input
+                type="file"
+                accept=".pdf,image/*"
+                onChange={(e) => setCertFile(e.target.files?.[0] || null)}
+                className="w-full rounded-xl border border-dashed border-amber-400/60 bg-amber-500/5 p-2.5 text-xs"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 border-t border-border/60 pt-4">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setIsAddCertModalOpen(false)}
+              className="rounded-full px-4 h-9 text-xs font-bold"
+            >
+              إلغاء
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={isSubmittingCert}
+              onClick={() => void handleAddCertificationRecord()}
+              className="rounded-full px-5 h-9 text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white gap-1.5"
+            >
+              {isSubmittingCert && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              حفظ الشهادة
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal: Upload / Add Document to Employee Vault */}
+      <Dialog open={isAddVaultDocModalOpen} onOpenChange={setIsAddVaultDocModalOpen}>
+        <DialogContent dir="rtl" className="max-w-lg rounded-3xl p-6 max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-base font-black flex items-center gap-2">
+              <Upload className="h-5 w-5 text-emerald-600" />
+              رفع / إضافة مستند إلى الخزينة الرقمية
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              أرفق الشهادات والمستندات الرسمية ليتم حفظها بأمان في سجل الموظف.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 text-xs py-2">
+            <div className="space-y-1.5">
+              <label className="font-bold text-foreground">عنوان المستند *</label>
+              <input
+                type="text"
+                value={vaultDocForm.title}
+                onChange={(e) => setVaultDocForm({ ...vaultDocForm, title: e.target.value })}
+                placeholder="مثال: شهادة البكالوريوس / شهادة الخبرة / صورة جواز السفر"
+                className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">تصنيف المستند</label>
+                <select
+                  value={vaultDocForm.category}
+                  onChange={(e) => setVaultDocForm({ ...vaultDocForm, category: e.target.value })}
+                  className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold"
+                >
+                  <option value="qualification">مؤهل دراسي</option>
+                  <option value="certification">شهادة مهنية / رخصة</option>
+                  <option value="national_id">هوية وطنية / إقامة</option>
+                  <option value="passport">جواز سفر</option>
+                  <option value="contract">عقد عمل / ملحق</option>
+                  <option value="other">مستند آخر</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">رقم المستند</label>
+                <input
+                  type="text"
+                  value={vaultDocForm.docNo}
+                  onChange={(e) => setVaultDocForm({ ...vaultDocForm, docNo: e.target.value })}
+                  placeholder="اختياري"
+                  className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono font-bold"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-bold text-foreground">تاريخ الانتهاء (إن وجد)</label>
+              <input
+                type="date"
+                value={vaultDocForm.expiryDate}
+                onChange={(e) => setVaultDocForm({ ...vaultDocForm, expiryDate: e.target.value })}
+                className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono font-bold"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-bold text-foreground">اختيار الملف (PDF / صورة / Word)</label>
+              <input
+                type="file"
+                accept=".pdf,image/*,.doc,.docx"
+                onChange={(e) => setVaultDocFile(e.target.files?.[0] || null)}
+                className="w-full rounded-xl border border-dashed border-emerald-500/60 bg-emerald-500/5 p-2.5 text-xs"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 border-t border-border/60 pt-4">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setIsAddVaultDocModalOpen(false)}
+              className="rounded-full px-4 h-9 text-xs font-bold"
+            >
+              إلغاء
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={isSubmittingVaultDoc}
+              onClick={() => void handleAddVaultDocument()}
+              className="rounded-full px-5 h-9 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+            >
+              {isSubmittingVaultDoc && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              حفظ ورفع المستند
             </Button>
           </DialogFooter>
         </DialogContent>

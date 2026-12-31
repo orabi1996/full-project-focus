@@ -556,6 +556,19 @@ export async function fetchOperationalSnapshot(
       graceMinutesDeparture: row.grace_minutes_departure ?? 15,
       allowSinglePunch: row.allow_single_punch,
       overtimeEligible: row.overtime_eligible ?? true,
+      breakMinutes: typeof (row as Record<string, unknown>).break_minutes === "number" ? Number((row as Record<string, unknown>).break_minutes) : undefined,
+      isOvernight: Boolean((row as Record<string, unknown>).is_overnight),
+      workDays: Array.isArray((row as Record<string, unknown>).work_days)
+        ? ((row as Record<string, unknown>).work_days as number[])
+        : undefined,
+      restDays: Array.isArray((row as Record<string, unknown>).rest_days)
+        ? ((row as Record<string, unknown>).rest_days as number[])
+        : undefined,
+      status:
+        (row as Record<string, unknown>).status === "draft" ||
+        (row as Record<string, unknown>).status === "archived"
+          ? ((row as Record<string, unknown>).status as "draft" | "archived")
+          : "active",
     })),
     payrollGroups: (payrollGroupsResult.data ?? []).map((row) => ({
       id: row.id,

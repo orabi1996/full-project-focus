@@ -85,157 +85,191 @@ export function getAllExtendedEmployees(): Record<string, Partial<Employee>> {
   return map;
 }
 
+export const EMPLOYEE_METADATA_EXTENDED_KEYS: ReadonlyArray<keyof Employee> = [
+  "jobTitleEn",
+  "identityType",
+  "biometricId",
+  "religion",
+  "birthPlace",
+  "secondaryPhone",
+  "workPhone",
+  "homeCountryAddress",
+  "currentResidenceAddress",
+  "shortNationalAddress",
+  "nationalAddress",
+  "emergencyContact",
+  "region",
+  "mainDepartment",
+  "careerTrack",
+  "sector",
+  "currentRoleName",
+  "specialization",
+  "annualLeaveCalculation",
+  "experienceYears",
+  "probationDays",
+  "kingdomEntryDate",
+  "highestQualification",
+  "jobCategory",
+  "sponsorName",
+  "paymentMethod",
+  "bankCommissionStatus",
+  "bankAccountNumber",
+  "lockBankData",
+  "customAllowances",
+  "customDeductions",
+  "contractDurationType",
+  "contractAnnualLeaveDays",
+  "annualLeavePolicy",
+  "contractWorkPattern",
+  "workJurisdiction",
+  "weeklyWorkDays",
+  "workHoursStandard",
+  "standardWorkHoursCount",
+  "weeklyRestDays",
+  "qiwaContractClauses",
+  "contractAttachmentName",
+  "contractAttachmentUrl",
+  "contractAttachmentStoragePath",
+  "contractNotes",
+  "contractAutoRenew",
+  "contractHistory",
+  "educationDegree",
+  "university",
+  "graduationYear",
+  "educationRecords",
+  "certifications",
+  "certificationRecords",
+  "languages",
+  "documentsList",
+  "shiftId",
+  "shiftNameAr",
+  "joiningDate",
+  "costCenter",
+];
+
+/**
+ * Extracts all non-sensitive extended profile fields from an employee update
+ * payload so they can be merged directly into Postgres `public.employees.metadata`.
+ */
+export function extractEmployeeMetadataPatch(updates: Partial<Employee>): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  if (updates.customFields && typeof updates.customFields === "object") {
+    Object.assign(patch, updates.customFields);
+  }
+  for (const key of EMPLOYEE_METADATA_EXTENDED_KEYS) {
+    if (updates[key] !== undefined) {
+      patch[key] = updates[key];
+    }
+  }
+  return patch;
+}
+
 export function mergeEmployeeWithExtendedFields(employee: Employee): Employee {
   const extById = getEmployeeExtendedFields(employee.id);
   const extByEmail = employee.email ? getEmployeeExtendedFields(employee.email) : {};
   const meta = (employee.customFields && typeof employee.customFields === "object"
     ? employee.customFields
     : {}) as Partial<Employee>;
+  const pick = <K extends keyof Employee>(key: K): Employee[K] => {
+    if (employee[key] !== undefined) return employee[key];
+    if (meta[key] !== undefined) return meta[key] as Employee[K];
+    if (extById[key] !== undefined) return extById[key] as Employee[K];
+    return extByEmail[key] as Employee[K];
+  };
   return {
-    ...meta,
     ...extByEmail,
     ...extById,
+    ...meta,
     ...employee,
+    userId: employee.userId ?? (typeof (meta as Record<string, unknown>).userId === "string" ? String((meta as Record<string, unknown>).userId) : null),
     housingAllowance:
-      employee.housingAllowance || extById.housingAllowance || extByEmail.housingAllowance || Number(meta.housingAllowance || 0),
+      employee.housingAllowance || Number(meta.housingAllowance || 0) || extById.housingAllowance || extByEmail.housingAllowance || 0,
     transportAllowance:
-      employee.transportAllowance || extById.transportAllowance || extByEmail.transportAllowance || Number(meta.transportAllowance || 0),
+      employee.transportAllowance || Number(meta.transportAllowance || 0) || extById.transportAllowance || extByEmail.transportAllowance || 0,
     otherAllowances:
-      employee.otherAllowances || extById.otherAllowances || extByEmail.otherAllowances || Number(meta.otherAllowances || 0),
-    workType: employee.workType ?? extById.workType ?? extByEmail.workType ?? meta.workType ?? null,
-    jobGrade: employee.jobGrade || extById.jobGrade || extByEmail.jobGrade || meta.jobGrade,
-    gosiNumber: employee.gosiNumber || extById.gosiNumber || extByEmail.gosiNumber || meta.gosiNumber,
-    qiwaContractNo: employee.qiwaContractNo || extById.qiwaContractNo || extByEmail.qiwaContractNo || meta.qiwaContractNo,
+      employee.otherAllowances || Number(meta.otherAllowances || 0) || extById.otherAllowances || extByEmail.otherAllowances || 0,
+    workType: employee.workType ?? meta.workType ?? extById.workType ?? extByEmail.workType ?? null,
+    jobGrade: employee.jobGrade || meta.jobGrade || extById.jobGrade || extByEmail.jobGrade,
+    gosiNumber: employee.gosiNumber || meta.gosiNumber || extById.gosiNumber || extByEmail.gosiNumber,
+    qiwaContractNo: employee.qiwaContractNo || meta.qiwaContractNo || extById.qiwaContractNo || extByEmail.qiwaContractNo,
     contractStartDate:
-      employee.contractStartDate ?? extById.contractStartDate ?? extByEmail.contractStartDate ?? meta.contractStartDate,
+      employee.contractStartDate ?? meta.contractStartDate ?? extById.contractStartDate ?? extByEmail.contractStartDate,
     contractEndDate:
-      employee.contractEndDate || extById.contractEndDate || extByEmail.contractEndDate || meta.contractEndDate,
+      employee.contractEndDate || meta.contractEndDate || extById.contractEndDate || extByEmail.contractEndDate,
     nationalIdExpiry:
-      employee.nationalIdExpiry || extById.nationalIdExpiry || extByEmail.nationalIdExpiry || meta.nationalIdExpiry,
-    passportNo: employee.passportNo || extById.passportNo || extByEmail.passportNo || meta.passportNo,
+      employee.nationalIdExpiry || meta.nationalIdExpiry || extById.nationalIdExpiry || extByEmail.nationalIdExpiry,
+    passportNo: employee.passportNo || meta.passportNo || extById.passportNo || extByEmail.passportNo,
     passportExpiry:
-      employee.passportExpiry || extById.passportExpiry || extByEmail.passportExpiry || meta.passportExpiry,
-    bloodType: employee.bloodType || extById.bloodType || extByEmail.bloodType || meta.bloodType,
+      employee.passportExpiry || meta.passportExpiry || extById.passportExpiry || extByEmail.passportExpiry,
+    bloodType: employee.bloodType || meta.bloodType || extById.bloodType || extByEmail.bloodType,
     dependentsCount:
-      employee.dependentsCount || extById.dependentsCount || extByEmail.dependentsCount || Number(meta.dependentsCount || 0),
-    identityType: extById.identityType ?? extByEmail.identityType ?? meta.identityType ?? employee.identityType,
-    biometricId: extById.biometricId ?? extByEmail.biometricId ?? meta.biometricId ?? employee.biometricId,
-    religion: extById.religion ?? extByEmail.religion ?? meta.religion ?? employee.religion,
-    birthPlace: extById.birthPlace ?? extByEmail.birthPlace ?? meta.birthPlace ?? employee.birthPlace,
-    secondaryPhone: extById.secondaryPhone ?? extByEmail.secondaryPhone ?? meta.secondaryPhone ?? employee.secondaryPhone,
-    workPhone: extById.workPhone ?? extByEmail.workPhone ?? meta.workPhone ?? employee.workPhone,
-    homeCountryAddress:
-      extById.homeCountryAddress ?? extByEmail.homeCountryAddress ?? meta.homeCountryAddress ?? employee.homeCountryAddress,
-    currentResidenceAddress:
-      extById.currentResidenceAddress ??
-      extByEmail.currentResidenceAddress ??
-      meta.currentResidenceAddress ??
-      employee.currentResidenceAddress,
-    shortNationalAddress:
-      extById.shortNationalAddress ??
-      extByEmail.shortNationalAddress ??
-      meta.shortNationalAddress ??
-      employee.shortNationalAddress,
-    nationalAddress:
-      extById.nationalAddress ?? extByEmail.nationalAddress ?? meta.nationalAddress ?? employee.nationalAddress,
-    emergencyContact:
-      extById.emergencyContact ?? extByEmail.emergencyContact ?? meta.emergencyContact ?? employee.emergencyContact,
-    region: extById.region ?? extByEmail.region ?? meta.region ?? employee.region,
-    mainDepartment:
-      extById.mainDepartment ?? extByEmail.mainDepartment ?? meta.mainDepartment ?? employee.mainDepartment,
-    careerTrack: extById.careerTrack ?? extByEmail.careerTrack ?? meta.careerTrack ?? employee.careerTrack,
-    sector: extById.sector ?? extByEmail.sector ?? meta.sector ?? employee.sector,
-    currentRoleName:
-      extById.currentRoleName ?? extByEmail.currentRoleName ?? meta.currentRoleName ?? employee.currentRoleName,
-    specialization:
-      extById.specialization ?? extByEmail.specialization ?? meta.specialization ?? employee.specialization,
-    annualLeaveCalculation:
-      extById.annualLeaveCalculation ??
-      extByEmail.annualLeaveCalculation ??
-      meta.annualLeaveCalculation ??
-      employee.annualLeaveCalculation,
-    experienceYears:
-      extById.experienceYears ?? extByEmail.experienceYears ?? meta.experienceYears ?? employee.experienceYears,
-    probationDays: extById.probationDays ?? extByEmail.probationDays ?? meta.probationDays ?? employee.probationDays,
-    kingdomEntryDate:
-      extById.kingdomEntryDate ?? extByEmail.kingdomEntryDate ?? meta.kingdomEntryDate ?? employee.kingdomEntryDate,
-    highestQualification:
-      extById.highestQualification ??
-      extByEmail.highestQualification ??
-      meta.highestQualification ??
-      employee.highestQualification,
-    jobCategory: extById.jobCategory ?? extByEmail.jobCategory ?? meta.jobCategory ?? employee.jobCategory,
-    sponsorName: extById.sponsorName ?? extByEmail.sponsorName ?? meta.sponsorName ?? employee.sponsorName,
-    paymentMethod: extById.paymentMethod ?? extByEmail.paymentMethod ?? meta.paymentMethod ?? employee.paymentMethod,
-    bankCommissionStatus:
-      extById.bankCommissionStatus ??
-      extByEmail.bankCommissionStatus ??
-      meta.bankCommissionStatus ??
-      employee.bankCommissionStatus,
-    bankAccountNumber:
-      extById.bankAccountNumber ?? extByEmail.bankAccountNumber ?? meta.bankAccountNumber ?? employee.bankAccountNumber,
-    lockBankData: extById.lockBankData ?? extByEmail.lockBankData ?? meta.lockBankData ?? employee.lockBankData,
-    customAllowances:
-      extById.customAllowances ?? extByEmail.customAllowances ?? meta.customAllowances ?? employee.customAllowances,
-    customDeductions:
-      extById.customDeductions ?? extByEmail.customDeductions ?? meta.customDeductions ?? employee.customDeductions,
-    contractDurationType:
-      extById.contractDurationType ??
-      extByEmail.contractDurationType ??
-      meta.contractDurationType ??
-      employee.contractDurationType,
-    contractAnnualLeaveDays:
-      extById.contractAnnualLeaveDays ??
-      extByEmail.contractAnnualLeaveDays ??
-      meta.contractAnnualLeaveDays ??
-      employee.contractAnnualLeaveDays,
-    annualLeavePolicy:
-      extById.annualLeavePolicy ?? extByEmail.annualLeavePolicy ?? meta.annualLeavePolicy ?? employee.annualLeavePolicy,
-    contractWorkPattern:
-      extById.contractWorkPattern ??
-      extByEmail.contractWorkPattern ??
-      meta.contractWorkPattern ??
-      employee.contractWorkPattern,
-    workJurisdiction:
-      extById.workJurisdiction ?? extByEmail.workJurisdiction ?? meta.workJurisdiction ?? employee.workJurisdiction,
-    weeklyWorkDays:
-      extById.weeklyWorkDays ?? extByEmail.weeklyWorkDays ?? meta.weeklyWorkDays ?? employee.weeklyWorkDays,
-    workHoursStandard:
-      extById.workHoursStandard ?? extByEmail.workHoursStandard ?? meta.workHoursStandard ?? employee.workHoursStandard,
-    standardWorkHoursCount:
-      extById.standardWorkHoursCount ??
-      extByEmail.standardWorkHoursCount ??
-      meta.standardWorkHoursCount ??
-      employee.standardWorkHoursCount,
-    weeklyRestDays:
-      extById.weeklyRestDays ?? extByEmail.weeklyRestDays ?? meta.weeklyRestDays ?? employee.weeklyRestDays,
-    qiwaContractClauses:
-      extById.qiwaContractClauses ??
-      extByEmail.qiwaContractClauses ??
-      meta.qiwaContractClauses ??
-      employee.qiwaContractClauses,
-    contractAttachmentName:
-      extById.contractAttachmentName ??
-      extByEmail.contractAttachmentName ??
-      meta.contractAttachmentName ??
-      employee.contractAttachmentName,
-    contractAttachmentUrl:
-      extById.contractAttachmentUrl ??
-      extByEmail.contractAttachmentUrl ??
-      meta.contractAttachmentUrl ??
-      employee.contractAttachmentUrl,
-    contractNotes: extById.contractNotes ?? extByEmail.contractNotes ?? meta.contractNotes ?? employee.contractNotes,
-    contractAutoRenew:
-      extById.contractAutoRenew ?? extByEmail.contractAutoRenew ?? meta.contractAutoRenew ?? employee.contractAutoRenew,
-    avatarUrl: employee.avatarUrl || extById.avatarUrl || extByEmail.avatarUrl || meta.avatarUrl,
+      employee.dependentsCount || Number(meta.dependentsCount || 0) || extById.dependentsCount || extByEmail.dependentsCount || 0,
+    identityType: pick("identityType"),
+    biometricId: pick("biometricId"),
+    religion: pick("religion"),
+    birthPlace: pick("birthPlace"),
+    secondaryPhone: pick("secondaryPhone"),
+    workPhone: pick("workPhone"),
+    homeCountryAddress: pick("homeCountryAddress"),
+    currentResidenceAddress: pick("currentResidenceAddress"),
+    shortNationalAddress: pick("shortNationalAddress"),
+    nationalAddress: pick("nationalAddress"),
+    emergencyContact: pick("emergencyContact"),
+    region: pick("region"),
+    mainDepartment: pick("mainDepartment"),
+    careerTrack: pick("careerTrack"),
+    sector: pick("sector"),
+    currentRoleName: pick("currentRoleName"),
+    specialization: pick("specialization"),
+    annualLeaveCalculation: pick("annualLeaveCalculation"),
+    experienceYears: pick("experienceYears"),
+    probationDays: pick("probationDays"),
+    kingdomEntryDate: pick("kingdomEntryDate"),
+    highestQualification: pick("highestQualification"),
+    jobCategory: pick("jobCategory"),
+    sponsorName: pick("sponsorName"),
+    paymentMethod: pick("paymentMethod"),
+    bankCommissionStatus: pick("bankCommissionStatus"),
+    bankAccountNumber: pick("bankAccountNumber"),
+    lockBankData: pick("lockBankData"),
+    customAllowances: pick("customAllowances"),
+    customDeductions: pick("customDeductions"),
+    contractDurationType: pick("contractDurationType"),
+    contractAnnualLeaveDays: pick("contractAnnualLeaveDays"),
+    annualLeavePolicy: pick("annualLeavePolicy"),
+    contractWorkPattern: pick("contractWorkPattern"),
+    workJurisdiction: pick("workJurisdiction"),
+    weeklyWorkDays: pick("weeklyWorkDays"),
+    workHoursStandard: pick("workHoursStandard"),
+    standardWorkHoursCount: pick("standardWorkHoursCount"),
+    weeklyRestDays: pick("weeklyRestDays"),
+    qiwaContractClauses: pick("qiwaContractClauses"),
+    contractAttachmentName: pick("contractAttachmentName"),
+    contractAttachmentUrl: pick("contractAttachmentUrl"),
+    contractAttachmentStoragePath: pick("contractAttachmentStoragePath"),
+    contractNotes: pick("contractNotes"),
+    contractAutoRenew: pick("contractAutoRenew"),
+    contractHistory: pick("contractHistory"),
+    educationDegree: pick("educationDegree"),
+    university: pick("university"),
+    graduationYear: pick("graduationYear"),
+    educationRecords: pick("educationRecords"),
+    certifications: pick("certifications"),
+    certificationRecords: pick("certificationRecords"),
+    languages: pick("languages"),
+    documentsList: pick("documentsList"),
+    shiftId: pick("shiftId"),
+    shiftNameAr: pick("shiftNameAr"),
+    joiningDate: pick("joiningDate"),
+    avatarUrl: employee.avatarUrl || meta.avatarUrl || extById.avatarUrl || extByEmail.avatarUrl,
     payrollHold:
-      employee.payrollHold ?? extById.payrollHold ?? extByEmail.payrollHold ?? meta.payrollHold,
+      employee.payrollHold ?? meta.payrollHold ?? extById.payrollHold ?? extByEmail.payrollHold,
     payrollHoldReason:
       employee.payrollHoldReason !== undefined
         ? employee.payrollHoldReason
-        : (extById.payrollHoldReason ?? extByEmail.payrollHoldReason ?? meta.payrollHoldReason ?? null),
+        : (meta.payrollHoldReason ?? extById.payrollHoldReason ?? extByEmail.payrollHoldReason ?? null),
     isSettled:
-      employee.isSettled ?? extById.isSettled ?? extByEmail.isSettled ?? meta.isSettled,
+      employee.isSettled ?? meta.isSettled ?? extById.isSettled ?? extByEmail.isSettled,
   };
 }
 

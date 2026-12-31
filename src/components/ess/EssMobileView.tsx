@@ -36,6 +36,12 @@ import {
   Wallet,
   AlertTriangle,
   GitBranch,
+  GraduationCap,
+  Award,
+  Upload,
+  Trash2,
+  Loader2,
+  Globe,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -58,10 +64,20 @@ import {
 import { useApprovalInbox, useMyRequests } from "../../lib/domains/workflow";
 import type {
   AttendanceCorrectionRequest,
+  Employee,
+  EmployeeCertificationRecord,
+  EmployeeEducationRecord,
   EmployeePayrollDetail,
   PayrollRun,
   ServiceRequest,
 } from "../../types";
+import { resolveEmployeeWorkSchedule } from "../../lib/domains/shifts/employee-schedule-resolver";
+import { EmployeeWorkScheduleCard } from "../shifts/EmployeeWorkScheduleCard";
+import {
+  isStorageInDemoMode,
+  uploadSecureFile,
+  createSignedDownloadUrl,
+} from "../../lib/storage/storage-service";
 import {
   PROFILE_CHANGE_FIELDS_CATALOG,
   type ProfileChangeRequest,
@@ -256,6 +272,8 @@ function EssLoadedView({
     currentUser,
     employees,
     workLocations,
+    shifts,
+    updateEmployee,
     leaveBalances,
     leaveTypes,
     attendanceRecords,
@@ -409,12 +427,130 @@ function EssLoadedView({
   const [pcrRequestedValue, setPcrRequestedValue] = useState("");
   const [pcrReason, setPcrReason] = useState("");
 
-  // Direct Contact Edit State
+  // Direct Contact, National Address & Emergency Edit State
+  const empMeta = useMemo(
+    () =>
+      ((empProfile.metadata && typeof empProfile.metadata === "object"
+        ? empProfile.metadata
+        : {}) as Partial<Employee>),
+    [empProfile.metadata],
+  );
   const [directPhone, setDirectPhone] = useState(empProfile.phone || currentUser.phone || "");
-  const [directPersonalEmail, setDirectPersonalEmail] = useState(currentUser.personalEmail || "");
-  const [emergencyName, setEmergencyName] = useState(empProfile.emergency_contact?.name || currentUser.emergencyContact?.name || "");
-  const [emergencyPhone, setEmergencyPhone] = useState(empProfile.emergency_contact?.phone || currentUser.emergencyContact?.phone || "");
-  const [emergencyRelation, setEmergencyRelation] = useState(empProfile.emergency_contact?.relation || currentUser.emergencyContact?.relation || "");
+  const [directPersonalEmail, setDirectPersonalEmail] = useState(
+    empProfile.personal_email || currentUser.personalEmail || "",
+  );
+  const [emergencyName, setEmergencyName] = useState(
+    empProfile.emergency_contact?.name || currentUser.emergencyContact?.name || "",
+  );
+  const [emergencyPhone, setEmergencyPhone] = useState(
+    empProfile.emergency_contact?.phone || currentUser.emergencyContact?.phone || "",
+  );
+  const [emergencyRelation, setEmergencyRelation] = useState(
+    empProfile.emergency_contact?.relation || currentUser.emergencyContact?.relation || "",
+  );
+  const [directShortNationalAddress, setDirectShortNationalAddress] = useState(
+    empMeta.shortNationalAddress || currentUser.shortNationalAddress || "",
+  );
+  const [directCurrentResidence, setDirectCurrentResidence] = useState(
+    empMeta.currentResidenceAddress || currentUser.currentResidenceAddress || "",
+  );
+  const [directNationalCity, setDirectNationalCity] = useState(
+    empMeta.nationalAddress?.city || currentUser.nationalAddress?.city || "",
+  );
+  const [directNationalDistrict, setDirectNationalDistrict] = useState(
+    empMeta.nationalAddress?.district || currentUser.nationalAddress?.district || "",
+  );
+  const [directNationalStreet, setDirectNationalStreet] = useState(
+    empMeta.nationalAddress?.street || currentUser.nationalAddress?.street || "",
+  );
+  const [directNationalBuilding, setDirectNationalBuilding] = useState(
+    empMeta.nationalAddress?.buildingNo || currentUser.nationalAddress?.buildingNo || "",
+  );
+  const [directNationalPostal, setDirectNationalPostal] = useState(
+    empMeta.nationalAddress?.postalCode || currentUser.nationalAddress?.postalCode || "",
+  );
+  const [directNationalAdditional, setDirectNationalAdditional] = useState(
+    empMeta.nationalAddress?.additionalNo || currentUser.nationalAddress?.additionalNo || "",
+  );
+  const [directHomeCountry, setDirectHomeCountry] = useState(
+    empMeta.homeCountryAddress?.country || currentUser.homeCountryAddress?.country || "",
+  );
+  const [directHomeCity, setDirectHomeCity] = useState(
+    empMeta.homeCountryAddress?.city || currentUser.homeCountryAddress?.city || "",
+  );
+  const [directHomeDetails, setDirectHomeDetails] = useState(
+    empMeta.homeCountryAddress?.detailedAddress || currentUser.homeCountryAddress?.detailedAddress || "",
+  );
+  const [directHomePhone, setDirectHomePhone] = useState(
+    empMeta.homeCountryAddress?.phone || currentUser.homeCountryAddress?.phone || "",
+  );
+
+  useEffect(() => {
+    if (!isDirectEditModalOpen) return;
+    setDirectPhone(empProfile.phone || currentUser.phone || "");
+    setDirectPersonalEmail(empProfile.personal_email || currentUser.personalEmail || "");
+    setEmergencyName(empProfile.emergency_contact?.name || currentUser.emergencyContact?.name || "");
+    setEmergencyPhone(empProfile.emergency_contact?.phone || currentUser.emergencyContact?.phone || "");
+    setEmergencyRelation(
+      empProfile.emergency_contact?.relation || currentUser.emergencyContact?.relation || "",
+    );
+    setDirectShortNationalAddress(
+      empMeta.shortNationalAddress || currentUser.shortNationalAddress || "",
+    );
+    setDirectCurrentResidence(
+      empMeta.currentResidenceAddress || currentUser.currentResidenceAddress || "",
+    );
+    setDirectNationalCity(empMeta.nationalAddress?.city || currentUser.nationalAddress?.city || "");
+    setDirectNationalDistrict(
+      empMeta.nationalAddress?.district || currentUser.nationalAddress?.district || "",
+    );
+    setDirectNationalStreet(
+      empMeta.nationalAddress?.street || currentUser.nationalAddress?.street || "",
+    );
+    setDirectNationalBuilding(
+      empMeta.nationalAddress?.buildingNo || currentUser.nationalAddress?.buildingNo || "",
+    );
+    setDirectNationalPostal(
+      empMeta.nationalAddress?.postalCode || currentUser.nationalAddress?.postalCode || "",
+    );
+    setDirectNationalAdditional(
+      empMeta.nationalAddress?.additionalNo || currentUser.nationalAddress?.additionalNo || "",
+    );
+    setDirectHomeCountry(
+      empMeta.homeCountryAddress?.country || currentUser.homeCountryAddress?.country || "",
+    );
+    setDirectHomeCity(empMeta.homeCountryAddress?.city || currentUser.homeCountryAddress?.city || "");
+    setDirectHomeDetails(
+      empMeta.homeCountryAddress?.detailedAddress ||
+        currentUser.homeCountryAddress?.detailedAddress ||
+        "",
+    );
+    setDirectHomePhone(
+      empMeta.homeCountryAddress?.phone || currentUser.homeCountryAddress?.phone || "",
+    );
+  }, [isDirectEditModalOpen, empProfile, empMeta, currentUser]);
+
+  // ESS Self-Service Qualifications, Certificates & Documents Modal States
+  const [isEssEduModalOpen, setIsEssEduModalOpen] = useState(false);
+  const [essEduForm, setEssEduForm] = useState({
+    degree: "بكالوريوس",
+    major: "",
+    institution: "",
+    graduationYear: String(new Date().getFullYear()),
+    gradeOrGpa: "",
+  });
+  const [essEduFile, setEssEduFile] = useState<File | null>(null);
+  const [isSavingEssEdu, setIsSavingEssEdu] = useState(false);
+
+  const [isEssDocModalOpen, setIsEssDocModalOpen] = useState(false);
+  const [essDocForm, setEssDocForm] = useState({
+    kind: "certification" as "certification" | "document",
+    title: "",
+    issuerOrDocNo: "",
+    expiryDate: "",
+  });
+  const [essDocFile, setEssDocFile] = useState<File | null>(null);
+  const [isSavingEssDoc, setIsSavingEssDoc] = useState(false);
 
   // Balances & Payroll resolution
   const myBalances = employeeLeaveBalances(empProfile.id, leaveBalances, dataMode === "demo");
@@ -657,8 +793,14 @@ function EssLoadedView({
   // Real GPS Geofence Resolution & Haversine Distance Verification
   const assignedWorkLocation = useMemo(() => {
     if (!workLocations || workLocations.length === 0) return null;
-    const targetLocationId = selfEmployeeRecord?.workLocationId || currentUser.workLocationId;
-    const targetLocationName = selfEmployeeRecord?.workLocationName || currentUser.workLocationName;
+    const targetLocationId =
+      empProfile.work_location_id ||
+      selfEmployeeRecord?.workLocationId ||
+      currentUser.workLocationId;
+    const targetLocationName =
+      empProfile.work_location_name ||
+      selfEmployeeRecord?.workLocationName ||
+      currentUser.workLocationName;
     if (targetLocationId) {
       const byId = workLocations.find((loc) => loc.id === targetLocationId);
       if (byId) return byId;
@@ -690,11 +832,57 @@ function EssLoadedView({
     );
   }, [
     workLocations,
+    empProfile.work_location_id,
+    empProfile.work_location_name,
     selfEmployeeRecord?.workLocationId,
     selfEmployeeRecord?.workLocationName,
     currentUser.workLocationId,
     currentUser.workLocationName,
   ]);
+
+  const resolvedWorkSchedule = useMemo(
+    () =>
+      resolveEmployeeWorkSchedule({
+        employee: selfEmployeeRecord,
+        empProfile,
+        shifts,
+        workLocations,
+        company,
+      }),
+    [selfEmployeeRecord, empProfile, shifts, workLocations, company],
+  );
+
+  const selfEducationRecords: EmployeeEducationRecord[] = useMemo(
+    () =>
+      (empMeta.educationRecords as EmployeeEducationRecord[] | undefined) ??
+      selfEmployeeRecord?.educationRecords ??
+      [],
+    [empMeta.educationRecords, selfEmployeeRecord?.educationRecords],
+  );
+
+  const selfCertificationRecords: EmployeeCertificationRecord[] = useMemo(
+    () =>
+      (empMeta.certificationRecords as EmployeeCertificationRecord[] | undefined) ??
+      selfEmployeeRecord?.certificationRecords ??
+      [],
+    [empMeta.certificationRecords, selfEmployeeRecord?.certificationRecords],
+  );
+
+  const selfDocumentsList = useMemo(
+    () =>
+      (empMeta.documentsList as Employee["documentsList"] | undefined) ??
+      selfEmployeeRecord?.documentsList ??
+      [],
+    [empMeta.documentsList, selfEmployeeRecord?.documentsList],
+  );
+
+  const selfNationalAddress = empMeta.nationalAddress ?? selfEmployeeRecord?.nationalAddress;
+  const selfShortNationalAddress =
+    empMeta.shortNationalAddress ?? selfEmployeeRecord?.shortNationalAddress ?? "";
+  const selfCurrentResidence =
+    empMeta.currentResidenceAddress ?? selfEmployeeRecord?.currentResidenceAddress ?? "";
+  const selfHomeCountryAddress =
+    empMeta.homeCountryAddress ?? selfEmployeeRecord?.homeCountryAddress;
 
   const mobilePunchDisabled = attendancePolicy?.allowMobilePunch === false;
   const geofenceEnforced = attendancePolicy?.geofenceEnforced ?? true;
@@ -1521,6 +1709,65 @@ function EssLoadedView({
     }
   };
 
+  const uploadEssSelfFile = async (
+    file: File,
+    entityType: "employee_qualification" | "employee_certification" | "employee_document",
+    prefix: string,
+  ): Promise<{ fileName: string; storagePath: string; fileUrl: string }> => {
+    if (file.size > 10 * 1024 * 1024) {
+      throw new Error("الحد الأقصى لحجم الملف المرفق هو 10 ميجابايت");
+    }
+    const ext = (file.name.split(".").pop() || "pdf").toLowerCase();
+    const objectPath = `employees/${empProfile.id}/${prefix}-${Date.now()}.${ext}`;
+    if (isStorageInDemoMode()) {
+      return {
+        fileName: file.name,
+        storagePath: objectPath,
+        fileUrl: URL.createObjectURL(file),
+      };
+    }
+    await uploadSecureFile({
+      bucket: "employee-documents",
+      objectPath,
+      file,
+      originalFilename: file.name,
+      contentType: file.type || "application/octet-stream",
+      entityType,
+      entityId: empProfile.id,
+      employeeId: empProfile.id,
+      companyId: empProfile.company_id || company?.id,
+    });
+    let signedUrl = "";
+    try {
+      const signed = await createSignedDownloadUrl("employee-documents", objectPath, {
+        expiresInSeconds: 3600,
+      });
+      signedUrl = signed.signedUrl;
+    } catch {
+      signedUrl = "";
+    }
+    return { fileName: file.name, storagePath: objectPath, fileUrl: signedUrl };
+  };
+
+  const handleOpenEssAttachment = async (storagePath?: string, fileUrl?: string) => {
+    try {
+      if (storagePath && !isStorageInDemoMode()) {
+        const signed = await createSignedDownloadUrl("employee-documents", storagePath, {
+          expiresInSeconds: 3600,
+        });
+        window.open(signed.signedUrl, "_blank", "noopener,noreferrer");
+        return;
+      }
+      if (fileUrl) {
+        window.open(fileUrl, "_blank", "noopener,noreferrer");
+        return;
+      }
+      toast.info("لا يوجد ملف مرفق قابل للعرض");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذر فتح الملف المرفق");
+    }
+  };
+
   const handleUpdateDirectProfile = async () => {
     try {
       const res = await updateDirectProfileMutation.mutateAsync({
@@ -1532,15 +1779,212 @@ function EssLoadedView({
           relation: emergencyRelation.trim(),
         },
       });
-      if (res.success) {
-        toast.success("تم تحديث بيانات الاتصال بنجاح في ملفك الشخصي");
-        setIsDirectEditModalOpen(false);
-        void refetchAuthContext();
-      } else {
+      if (!res.success) {
         toast.error(res.error || "تعذر التحديث");
+        return;
       }
+      // Also persist National Address, Current Residence, and Home Country Address to employee metadata
+      await updateEmployee(empProfile.id, {
+        shortNationalAddress: directShortNationalAddress.trim().toUpperCase(),
+        currentResidenceAddress: directCurrentResidence.trim(),
+        nationalAddress: {
+          city: directNationalCity.trim(),
+          district: directNationalDistrict.trim(),
+          street: directNationalStreet.trim(),
+          buildingNo: directNationalBuilding.trim(),
+          postalCode: directNationalPostal.trim(),
+          additionalNo: directNationalAdditional.trim(),
+        },
+        homeCountryAddress: {
+          country: directHomeCountry.trim(),
+          city: directHomeCity.trim(),
+          detailedAddress: directHomeDetails.trim(),
+          phone: directHomePhone.trim(),
+        },
+      });
+      toast.success("تم تحديث بيانات الاتصال والعنوان الوطني والطوارئ بنجاح");
+      setIsDirectEditModalOpen(false);
+      await refetchAuthContext();
     } catch (err: any) {
       toast.error(err?.message || "فشل تحديث البيانات");
+    }
+  };
+
+  const handleAddEssEducation = async () => {
+    if (isSavingEssEdu) return;
+    if (!essEduForm.degree.trim() || !essEduForm.institution.trim()) {
+      toast.error("يرجى إدخال الدرجة العلمية واسم الجامعة");
+      return;
+    }
+    setIsSavingEssEdu(true);
+    try {
+      let attachmentName: string | undefined;
+      let attachmentStoragePath: string | undefined;
+      let attachmentUrl: string | undefined;
+      const nextDocs = [...(selfDocumentsList || [])];
+
+      if (essEduFile) {
+        const uploaded = await uploadEssSelfFile(
+          essEduFile,
+          "employee_qualification",
+          "ess-qualification",
+        );
+        attachmentName = uploaded.fileName;
+        attachmentStoragePath = uploaded.storagePath;
+        attachmentUrl = uploaded.fileUrl;
+        nextDocs.unshift({
+          id: `doc-edu-${Date.now()}`,
+          type: "qualification",
+          category: "qualification",
+          title: `شهادة ${essEduForm.degree}${essEduForm.major ? ` — ${essEduForm.major}` : ""}`,
+          docNo: essEduForm.graduationYear || "مؤهل",
+          expiryDate: "دائم",
+          status: "valid",
+          storagePath: uploaded.storagePath,
+          fileUrl: uploaded.fileUrl,
+          fileName: uploaded.fileName,
+          uploadedAt: new Date().toISOString().slice(0, 10),
+        });
+      }
+
+      const newRec: EmployeeEducationRecord = {
+        id: `edu-${Date.now()}`,
+        degree: essEduForm.degree.trim(),
+        major: essEduForm.major.trim() || undefined,
+        institution: essEduForm.institution.trim(),
+        graduationYear: essEduForm.graduationYear ? Number(essEduForm.graduationYear) : undefined,
+        gradeOrGpa: essEduForm.gradeOrGpa.trim() || undefined,
+        attachmentName,
+        attachmentStoragePath,
+        attachmentUrl,
+        addedAt: new Date().toISOString().slice(0, 10),
+      };
+
+      const nextList = [newRec, ...selfEducationRecords];
+      const ok = await updateEmployee(empProfile.id, {
+        educationRecords: nextList,
+        educationDegree: newRec.major ? `${newRec.degree} — ${newRec.major}` : newRec.degree,
+        highestQualification: newRec.degree,
+        university: newRec.institution,
+        graduationYear: newRec.graduationYear,
+        ...(essEduFile ? { documentsList: nextDocs } : {}),
+      });
+      if (ok) {
+        setIsEssEduModalOpen(false);
+        setEssEduFile(null);
+        setEssEduForm({
+          degree: "بكالوريوس",
+          major: "",
+          institution: "",
+          graduationYear: String(new Date().getFullYear()),
+          gradeOrGpa: "",
+        });
+        await refetchAuthContext();
+        toast.success("تمت إضافة مؤهلك الدراسي بنجاح إلى ملفك");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "تعذر إضافة المؤهل الدراسي");
+    } finally {
+      setIsSavingEssEdu(false);
+    }
+  };
+
+  const handleAddEssCertOrDoc = async () => {
+    if (isSavingEssDoc) return;
+    if (!essDocForm.title.trim()) {
+      toast.error("يرجى إدخال عنوان الشهادة أو المستند");
+      return;
+    }
+    setIsSavingEssDoc(true);
+    try {
+      let attachmentName: string | undefined;
+      let attachmentStoragePath: string | undefined;
+      let attachmentUrl: string | undefined;
+
+      if (essDocFile) {
+        const uploaded = await uploadEssSelfFile(
+          essDocFile,
+          essDocForm.kind === "certification" ? "employee_certification" : "employee_document",
+          essDocForm.kind === "certification" ? "ess-cert" : "ess-doc",
+        );
+        attachmentName = uploaded.fileName;
+        attachmentStoragePath = uploaded.storagePath;
+        attachmentUrl = uploaded.fileUrl;
+      }
+
+      const nextDocs = [
+        {
+          id: `doc-${Date.now()}`,
+          type: essDocForm.kind === "certification" ? "certification" : "other",
+          category: essDocForm.kind === "certification" ? "certification" : "other",
+          title: essDocForm.title.trim(),
+          docNo: essDocForm.issuerOrDocNo.trim() || "—",
+          expiryDate: essDocForm.expiryDate || "غير محدد",
+          status: "valid" as const,
+          storagePath: attachmentStoragePath,
+          fileUrl: attachmentUrl,
+          fileName: attachmentName,
+          uploadedAt: new Date().toISOString().slice(0, 10),
+        },
+        ...(selfDocumentsList || []),
+      ];
+
+      let patch: Partial<Employee> = { documentsList: nextDocs };
+      if (essDocForm.kind === "certification") {
+        const newCert: EmployeeCertificationRecord = {
+          id: `cert-${Date.now()}`,
+          title: essDocForm.title.trim(),
+          issuer: essDocForm.issuerOrDocNo.trim() || undefined,
+          expiryDate: essDocForm.expiryDate || undefined,
+          attachmentName,
+          attachmentStoragePath,
+          attachmentUrl,
+          addedAt: new Date().toISOString().slice(0, 10),
+        };
+        patch = {
+          ...patch,
+          certificationRecords: [newCert, ...selfCertificationRecords],
+          certifications: Array.from(
+            new Set([...(selfEmployeeRecord?.certifications || []), newCert.title]),
+          ),
+        };
+      }
+
+      const ok = await updateEmployee(empProfile.id, patch);
+      if (ok) {
+        setIsEssDocModalOpen(false);
+        setEssDocFile(null);
+        setEssDocForm({
+          kind: "certification",
+          title: "",
+          issuerOrDocNo: "",
+          expiryDate: "",
+        });
+        await refetchAuthContext();
+        toast.success("تم حفظ المستند / الشهادة في ملفك بنجاح");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "تعذر حفظ المستند");
+    } finally {
+      setIsSavingEssDoc(false);
+    }
+  };
+
+  const handleDeleteEssEducation = async (id: string) => {
+    const nextList = selfEducationRecords.filter((r) => r.id !== id);
+    const ok = await updateEmployee(empProfile.id, { educationRecords: nextList });
+    if (ok) {
+      await refetchAuthContext();
+      toast.success("تم حذف المؤهل الدراسي");
+    }
+  };
+
+  const handleDeleteEssDocument = async (idx: number) => {
+    const nextDocs = (selfDocumentsList || []).filter((_, i) => i !== idx);
+    const ok = await updateEmployee(empProfile.id, { documentsList: nextDocs });
+    if (ok) {
+      await refetchAuthContext();
+      toast.success("تم حذف المستند من ملفك");
     }
   };
 
@@ -1851,6 +2295,12 @@ function EssLoadedView({
               </Button>
             </div>
           </div>
+
+          {/* Assigned Work Schedule & Shift Timings Card (ESS Overview) */}
+          <EmployeeWorkScheduleCard
+            schedule={resolvedWorkSchedule}
+            testId="ess-overview-work-schedule-card"
+          />
 
           {/* GPS Clock-In / Clock-Out Card */}
           <div
@@ -2552,6 +3002,13 @@ function EssLoadedView({
             </div>
           </div>
 
+          {/* Assigned Work Schedule & Timings Card in ESS Profile */}
+          <EmployeeWorkScheduleCard
+            schedule={resolvedWorkSchedule}
+            compact
+            testId="ess-profile-work-schedule-card"
+          />
+
           {/* Cards Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Card 1: Job & Contract Info */}
@@ -2647,6 +3104,219 @@ function EssLoadedView({
                       ? `${empProfile.emergency_contact.name} (${empProfile.emergency_contact.relation}) - ${empProfile.emergency_contact.phone}`
                       : "غير محدد"}
                   </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Card 3B: National Address & Residence Card (Self-Service Editable) */}
+            <div
+              data-testid="ess-profile-address-card"
+              className="rounded-3xl border border-border/80 bg-card p-4 sm:p-5 shadow-xs space-y-3 md:col-span-2"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-black text-foreground uppercase flex items-center gap-1.5">
+                  <Home className="h-4 w-4 text-emerald-600" />
+                  العنوان الوطني وعنوان الإقامة
+                </h3>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsDirectEditModalOpen(true)}
+                  className="rounded-2xl text-xs font-bold h-7 gap-1"
+                >
+                  <Edit3 className="h-3 w-3" />
+                  تعديل العنوان والطوارئ
+                </Button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="rounded-2xl border border-border/70 bg-muted/20 p-3 space-y-1">
+                  <span className="text-muted-foreground block text-[11px]">العنوان المختصر (SPL):</span>
+                  <span className="font-mono font-black text-primary text-sm">
+                    {selfShortNationalAddress || "غير مسجل"}
+                  </span>
+                </div>
+                <div className="rounded-2xl border border-border/70 bg-muted/20 p-3 space-y-1">
+                  <span className="text-muted-foreground block text-[11px]">المدينة / الحي / الشارع:</span>
+                  <span className="font-bold text-foreground">
+                    {selfNationalAddress?.city || selfNationalAddress?.district
+                      ? `${selfNationalAddress?.city || "—"} — ${selfNationalAddress?.district || "—"} ${selfNationalAddress?.street ? `(${selfNationalAddress.street})` : ""}`
+                      : selfCurrentResidence || "غير مسجل"}
+                  </span>
+                </div>
+                <div className="rounded-2xl border border-border/70 bg-muted/20 p-3 space-y-1">
+                  <span className="text-muted-foreground block text-[11px]">المبنى / الرمز البريدي / الإضافي:</span>
+                  <span className="font-mono font-bold text-foreground">
+                    {selfNationalAddress?.buildingNo || "—"} / {selfNationalAddress?.postalCode || "—"} /{" "}
+                    {selfNationalAddress?.additionalNo || "—"}
+                  </span>
+                </div>
+              </div>
+              {selfHomeCountryAddress?.country && (
+                <div className="rounded-2xl border border-border/60 bg-muted/15 px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-muted-foreground font-bold">
+                    <Globe className="h-3.5 w-3.5 text-blue-600" />
+                    عنوان البلد الأم:
+                  </span>
+                  <span className="font-bold text-foreground">
+                    {selfHomeCountryAddress.country}
+                    {selfHomeCountryAddress.city ? ` - ${selfHomeCountryAddress.city}` : ""}
+                    {selfHomeCountryAddress.detailedAddress ? ` (${selfHomeCountryAddress.detailedAddress})` : ""}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Card 4: Self-Service Qualifications, Certifications & Documents */}
+            <div
+              data-testid="ess-profile-qualifications-card"
+              className="rounded-3xl border border-border/80 bg-card p-4 sm:p-5 shadow-xs space-y-4 md:col-span-2"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-black text-foreground uppercase flex items-center gap-1.5">
+                    <GraduationCap className="h-4 w-4 text-primary" />
+                    مؤهلاتي الدراسية وشهاداتي ومستنداتي
+                  </h3>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    يمكنك إضافة مؤهلاتك الدراسية وشهاداتك المهنية ورفع المستندات الخاصة بك مباشرة
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setIsEssEduModalOpen(true)}
+                    data-testid="ess-add-education-btn"
+                    className="rounded-2xl text-xs font-bold h-8 gap-1.5"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    إضافة مؤهل دراسي
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setIsEssDocModalOpen(true)}
+                    data-testid="ess-add-document-btn"
+                    className="rounded-2xl text-xs font-bold h-8 gap-1.5 border-emerald-400/70 text-emerald-700 dark:text-emerald-300"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    إضافة شهادة / مستند
+                  </Button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+                {/* Qualifications List */}
+                <div className="space-y-2">
+                  <span className="text-[11px] font-black text-muted-foreground block">
+                    المؤهلات الدراسية ({selfEducationRecords.length})
+                  </span>
+                  {selfEducationRecords.length > 0 ? (
+                    <div className="space-y-2">
+                      {selfEducationRecords.map((rec) => (
+                        <div
+                          key={rec.id}
+                          className="rounded-2xl border border-border/70 bg-muted/20 p-3 flex items-start justify-between gap-2"
+                        >
+                          <div className="space-y-0.5">
+                            <span className="font-bold text-foreground block">
+                              {rec.degree}
+                              {rec.major ? ` — ${rec.major}` : ""}
+                            </span>
+                            <span className="text-[11px] text-muted-foreground block">
+                              {rec.institution}
+                              {rec.graduationYear ? ` • ${rec.graduationYear}` : ""}
+                              {rec.gradeOrGpa ? ` • ${rec.gradeOrGpa}` : ""}
+                            </span>
+                            {rec.attachmentName && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleOpenEssAttachment(
+                                    rec.attachmentStoragePath,
+                                    rec.attachmentUrl,
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-primary hover:underline pt-0.5"
+                              >
+                                <FileText className="h-3 w-3" />
+                                {rec.attachmentName}
+                              </button>
+                            )}
+                          </div>
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            onClick={() => void handleDeleteEssEducation(rec.id)}
+                            className="h-7 w-7 rounded-full text-muted-foreground hover:text-destructive shrink-0"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="rounded-2xl border border-dashed border-border/80 bg-muted/10 p-4 text-center text-muted-foreground">
+                      لم تضف مؤهلات دراسية بعد — اضغط «إضافة مؤهل دراسي»
+                    </p>
+                  )}
+                </div>
+
+                {/* Certificates & Documents List */}
+                <div className="space-y-2">
+                  <span className="text-[11px] font-black text-muted-foreground block">
+                    الشهادات والمستندات المرفقة ({selfDocumentsList?.length || 0})
+                  </span>
+                  {selfDocumentsList && selfDocumentsList.length > 0 ? (
+                    <div className="space-y-2">
+                      {selfDocumentsList.map((doc, idx) => (
+                        <div
+                          key={doc.id || idx}
+                          className="rounded-2xl border border-border/70 bg-muted/20 p-3 flex items-center justify-between gap-2"
+                        >
+                          <div className="space-y-0.5 min-w-0">
+                            <span className="font-bold text-foreground block truncate">
+                              {doc.title}
+                            </span>
+                            <span className="text-[10px] font-mono text-muted-foreground block">
+                              {doc.docNo} • الانتهاء: {doc.expiryDate}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {(doc.storagePath || doc.fileUrl) && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  void handleOpenEssAttachment(doc.storagePath, doc.fileUrl)
+                                }
+                                className="h-7 rounded-full text-[11px] font-bold px-2.5 gap-1"
+                              >
+                                <Eye className="h-3 w-3 text-primary" />
+                                معاينة
+                              </Button>
+                            )}
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              onClick={() => void handleDeleteEssDocument(idx)}
+                              className="h-7 w-7 rounded-full text-muted-foreground hover:text-destructive"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="rounded-2xl border border-dashed border-border/80 bg-muted/10 p-4 text-center text-muted-foreground">
+                      لا توجد شهادات أو مستندات مرفوعة — اضغط «إضافة شهادة / مستند»
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -3891,6 +4561,128 @@ function EssLoadedView({
             </div>
 
             <div className="border-t border-border/60 pt-3 space-y-2">
+              <h4 className="font-bold text-foreground">العنوان الوطني وعنوان الإقامة (SPL)</h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <label className="text-[11px] text-muted-foreground">العنوان المختصر (SPL)</label>
+                  <input
+                    type="text"
+                    value={directShortNationalAddress}
+                    onChange={(e) => setDirectShortNationalAddress(e.target.value.toUpperCase())}
+                    placeholder="مثال: RRRD2929"
+                    className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono uppercase"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] text-muted-foreground">المدينة</label>
+                  <input
+                    type="text"
+                    value={directNationalCity}
+                    onChange={(e) => setDirectNationalCity(e.target.value)}
+                    placeholder="الرياض / جدة"
+                    className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] text-muted-foreground">الحي</label>
+                  <input
+                    type="text"
+                    value={directNationalDistrict}
+                    onChange={(e) => setDirectNationalDistrict(e.target.value)}
+                    placeholder="اسم الحي"
+                    className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] text-muted-foreground">اسم الشارع</label>
+                  <input
+                    type="text"
+                    value={directNationalStreet}
+                    onChange={(e) => setDirectNationalStreet(e.target.value)}
+                    placeholder="اسم الشارع"
+                    className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] text-muted-foreground">رقم المبنى</label>
+                  <input
+                    type="text"
+                    value={directNationalBuilding}
+                    onChange={(e) => setDirectNationalBuilding(e.target.value)}
+                    placeholder="4 أرقام"
+                    className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-muted-foreground">الرمز البريدي</label>
+                    <input
+                      type="text"
+                      value={directNationalPostal}
+                      onChange={(e) => setDirectNationalPostal(e.target.value)}
+                      placeholder="5 أرقام"
+                      className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-2.5 text-xs font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-muted-foreground">الإضافي</label>
+                    <input
+                      type="text"
+                      value={directNationalAdditional}
+                      onChange={(e) => setDirectNationalAdditional(e.target.value)}
+                      placeholder="4 أرقام"
+                      className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-2.5 text-xs font-mono"
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] text-muted-foreground">عنوان الإقامة الحالي</label>
+                <input
+                  type="text"
+                  value={directCurrentResidence}
+                  onChange={(e) => setDirectCurrentResidence(e.target.value)}
+                  placeholder="تفاصيل عنوان السكن الحالي"
+                  className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="border-t border-border/60 pt-3 space-y-2">
+              <h4 className="font-bold text-foreground">عنوان الإقامة في البلد الأم (اختياري)</h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={directHomeCountry}
+                  onChange={(e) => setDirectHomeCountry(e.target.value)}
+                  placeholder="الدولة"
+                  className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs"
+                />
+                <input
+                  type="text"
+                  value={directHomeCity}
+                  onChange={(e) => setDirectHomeCity(e.target.value)}
+                  placeholder="المدينة"
+                  className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs"
+                />
+                <input
+                  type="text"
+                  value={directHomeDetails}
+                  onChange={(e) => setDirectHomeDetails(e.target.value)}
+                  placeholder="العنوان التفصيلي"
+                  className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs"
+                />
+                <input
+                  type="tel"
+                  value={directHomePhone}
+                  onChange={(e) => setDirectHomePhone(e.target.value)}
+                  placeholder="هاتف البلد الأم"
+                  className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="border-t border-border/60 pt-3 space-y-2">
               <h4 className="font-bold text-foreground">جهة الاتصال في حالات الطوارئ</h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div className="space-y-1">
@@ -3935,6 +4727,217 @@ function EssLoadedView({
               className="rounded-full text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-bold px-6 h-10 shadow-xs cursor-pointer"
             >
               {updateDirectProfileMutation.isPending ? "جاري الحفظ…" : "حفظ التعديلات"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* MODAL 6B: ESS Add Academic Qualification */}
+      <Dialog open={isEssEduModalOpen} onOpenChange={setIsEssEduModalOpen}>
+        <DialogContent dir="rtl" className="max-w-md rounded-3xl p-5 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
+          <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary via-[#00B5FF] to-emerald-400" />
+          <DialogHeader className="pt-1">
+            <DialogTitle className="text-base font-black flex items-center gap-2">
+              <GraduationCap className="h-5 w-5 text-primary" />
+              إضافة مؤهل دراسي إلى ملفك
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              أدخل بيانات المؤهل الدراسي مع إمكانية إرفاق صورة الشهادة
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 text-xs py-2">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <label className="font-bold">الدرجة العلمية *</label>
+                <select
+                  value={essEduForm.degree}
+                  onChange={(e) => setEssEduForm({ ...essEduForm, degree: e.target.value })}
+                  className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-bold"
+                >
+                  <option value="ثانوية عامة">ثانوية عامة</option>
+                  <option value="دبلوم">دبلوم</option>
+                  <option value="بكالوريوس">بكالوريوس</option>
+                  <option value="دبلوم عالي">دبلوم عالي</option>
+                  <option value="ماجستير">ماجستير</option>
+                  <option value="دكتوراه">دكتوراه</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="font-bold">التخصص</label>
+                <input
+                  type="text"
+                  value={essEduForm.major}
+                  onChange={(e) => setEssEduForm({ ...essEduForm, major: e.target.value })}
+                  placeholder="التخصص الدراسي"
+                  className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-bold">الجامعة / الجهة التعليمية *</label>
+              <input
+                type="text"
+                value={essEduForm.institution}
+                onChange={(e) => setEssEduForm({ ...essEduForm, institution: e.target.value })}
+                placeholder="مثال: جامعة الملك سعود"
+                className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <label className="font-bold">سنة التخرج</label>
+                <input
+                  type="number"
+                  value={essEduForm.graduationYear}
+                  onChange={(e) => setEssEduForm({ ...essEduForm, graduationYear: e.target.value })}
+                  className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-bold">التقدير / المعدل</label>
+                <input
+                  type="text"
+                  value={essEduForm.gradeOrGpa}
+                  onChange={(e) => setEssEduForm({ ...essEduForm, gradeOrGpa: e.target.value })}
+                  placeholder="ممتاز / 4.5"
+                  className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-bold">مرفق الشهادة (PDF / صورة — اختياري)</label>
+              <input
+                type="file"
+                accept=".pdf,image/*"
+                onChange={(e) => setEssEduFile(e.target.files?.[0] || null)}
+                className="w-full rounded-2xl border border-dashed border-primary/50 bg-primary/5 p-2 text-xs"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="mt-2 gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setIsEssEduModalOpen(false)}
+              className="rounded-full text-xs font-bold h-9 px-4"
+            >
+              إلغاء
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={isSavingEssEdu}
+              onClick={() => void handleAddEssEducation()}
+              className="rounded-full text-xs font-bold h-9 px-5 gap-1.5"
+            >
+              {isSavingEssEdu && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              حفظ المؤهل
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* MODAL 6C: ESS Add Certificate or Personal Document */}
+      <Dialog open={isEssDocModalOpen} onOpenChange={setIsEssDocModalOpen}>
+        <DialogContent dir="rtl" className="max-w-md rounded-3xl p-5 overflow-y-auto max-h-[90vh] border border-border/80 shadow-2xl">
+          <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-emerald-500 via-primary to-amber-400" />
+          <DialogHeader className="pt-1">
+            <DialogTitle className="text-base font-black flex items-center gap-2">
+              <Award className="h-5 w-5 text-emerald-600" />
+              إضافة شهادة مهنية أو مستند شخصي
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              أضف شهاداتك ودوراتك ومستنداتك الشخصية لتُحفظ في ملفك الموحد
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 text-xs py-2">
+            <div className="space-y-1">
+              <label className="font-bold">نوع الإضافة</label>
+              <select
+                value={essDocForm.kind}
+                onChange={(e) =>
+                  setEssDocForm({
+                    ...essDocForm,
+                    kind: e.target.value as "certification" | "document",
+                  })
+                }
+                className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-bold"
+              >
+                <option value="certification">شهادة مهنية / رخصة / دورة تدريبية</option>
+                <option value="document">مستند شخصي / وثيقة رسمية</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-bold">العنوان / اسم الشهادة *</label>
+              <input
+                type="text"
+                value={essDocForm.title}
+                onChange={(e) => setEssDocForm({ ...essDocForm, title: e.target.value })}
+                placeholder="مثال: الرخصة المهنية / شهادة خبرة / دورة تدريبية"
+                className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <label className="font-bold">الجهة المانحة / الرقم</label>
+                <input
+                  type="text"
+                  value={essDocForm.issuerOrDocNo}
+                  onChange={(e) => setEssDocForm({ ...essDocForm, issuerOrDocNo: e.target.value })}
+                  placeholder="اختياري"
+                  className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-bold">تاريخ الانتهاء (إن وجد)</label>
+                <input
+                  type="date"
+                  value={essDocForm.expiryDate}
+                  onChange={(e) => setEssDocForm({ ...essDocForm, expiryDate: e.target.value })}
+                  className="w-full h-9 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-bold">رفع الملف (PDF / صورة / Word)</label>
+              <input
+                type="file"
+                accept=".pdf,image/*,.doc,.docx"
+                onChange={(e) => setEssDocFile(e.target.files?.[0] || null)}
+                className="w-full rounded-2xl border border-dashed border-emerald-500/60 bg-emerald-500/5 p-2 text-xs"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="mt-2 gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setIsEssDocModalOpen(false)}
+              className="rounded-full text-xs font-bold h-9 px-4"
+            >
+              إلغاء
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={isSavingEssDoc}
+              onClick={() => void handleAddEssCertOrDoc()}
+              className="rounded-full text-xs font-bold h-9 px-5 bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+            >
+              {isSavingEssDoc && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              حفظ ورفع
             </Button>
           </DialogFooter>
         </DialogContent>

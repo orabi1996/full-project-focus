@@ -28,6 +28,7 @@ import type {
 import { calculateProfileCompletion } from "../domains/employees/completion";
 import {
   saveEmployeeExtendedFields,
+  extractEmployeeMetadataPatch,
   mergeEmployeeWithExtendedFields,
   saveDemoEmployee,
   getDemoEmployeesList,
@@ -176,6 +177,12 @@ function mapEmployee(
       ...(row.metadata && typeof row.metadata === "object" ? row.metadata : {}),
       userId: row.user_id,
     },
+    userId: row.user_id ? String(row.user_id) : null,
+    emergencyContact:
+      (row as unknown as Record<string, unknown>).emergency_contact &&
+      typeof (row as unknown as Record<string, unknown>).emergency_contact === "object"
+        ? ((row as unknown as Record<string, unknown>).emergency_contact as Employee["emergencyContact"])
+        : undefined,
   };
 
   const hydrated = mergeEmployeeWithExtendedFields(empObj);
@@ -490,13 +497,12 @@ export async function updateEmployeeRecord(id: string, updates: Partial<Employee
     saveDemoEmployee({ ...existingDemo, ...updates });
   }
   // 1. Controlled HR Profile mutation
-  const hasHrUpdates =
+  const hasNonPhoneHrUpdates =
     updates.firstNameAr !== undefined ||
     updates.lastNameAr !== undefined ||
     updates.firstNameEn !== undefined ||
     updates.lastNameEn !== undefined ||
     updates.email !== undefined ||
-    updates.phone !== undefined ||
     updates.nationalIdOrIqama !== undefined ||
     updates.nationality !== undefined ||
     updates.gender !== undefined ||
@@ -510,6 +516,9 @@ export async function updateEmployeeRecord(id: string, updates: Partial<Employee
     updates.dependentsCount !== undefined ||
     updates.jobGrade !== undefined;
 
+  const hasHrUpdates = hasNonPhoneHrUpdates || updates.phone !== undefined;
+  let selfPhoneFallback = false;
+
   if (hasHrUpdates) {
     let firstNameAr = updates.firstNameAr;
     let lastNameAr = updates.lastNameAr;
@@ -521,27 +530,40 @@ export async function updateEmployeeRecord(id: string, updates: Partial<Employee
       }
     }
     if (firstNameAr && lastNameAr) {
-      await updateEmployeeHrProfileRecord({
-        employeeId: id,
-        firstNameAr,
-        lastNameAr,
-        firstNameEn: updates.firstNameEn,
-        lastNameEn: updates.lastNameEn,
-        email: updates.email,
-        phone: updates.phone,
-        nationalId: updates.nationalIdOrIqama,
-        nationality: updates.nationality,
-        gender: updates.gender,
-        birthDate: updates.birthDate,
-        maritalStatus: updates.maritalStatus,
-        jobTitle: updates.jobTitleAr,
-        nationalIdExpiry: updates.nationalIdExpiry,
-        passportNo: updates.passportNo,
-        passportExpiry: updates.passportExpiry,
-        bloodType: updates.bloodType,
-        dependentsCount: updates.dependentsCount,
-        jobGrade: updates.jobGrade,
-      });
+      try {
+        await updateEmployeeHrProfileRecord({
+          employeeId: id,
+          firstNameAr,
+          lastNameAr,
+          firstNameEn: updates.firstNameEn,
+          lastNameEn: updates.lastNameEn,
+          email: updates.email,
+          phone: updates.phone,
+          nationalId: updates.nationalIdOrIqama,
+          nationality: updates.nationality,
+          gender: updates.gender,
+          birthDate: updates.birthDate,
+          maritalStatus: updates.maritalStatus,
+          jobTitle: updates.jobTitleAr,
+          nationalIdExpiry: updates.nationalIdExpiry,
+          passportNo: updates.passportNo,
+          passportExpiry: updates.passportExpiry,
+          bloodType: updates.bloodType,
+          dependentsCount: updates.dependentsCount,
+          jobGrade: updates.jobGrade,
+        });
+      } catch (hrErr) {
+        const msg = hrErr instanceof Error ? hrErr.message : String(hrErr || "");
+        const isUnauthorizedSelfPhone =
+          !hasNonPhoneHrUpdates &&
+          updates.phone !== undefined &&
+          (msg.includes("غير مصرح") || msg.includes("42501") || msg.toLowerCase().includes("permission"));
+        if (isUnauthorizedSelfPhone) {
+          selfPhoneFallback = true;
+        } else {
+          throw hrErr;
+        }
+      }
     }
   }
 
@@ -593,13 +615,54 @@ export async function updateEmployeeRecord(id: string, updates: Partial<Employee
     });
   }
 
-  // 5. Whitelisted non-sensitive technical updates
+  // 5. Whitelisted non-sensitive technical & extended profile updates
   const dbUpdates: Partial<EmployeeExtendedRow> = {};
+  if (selfPhoneFallback && updates.phone !== undefined) {
+    dbUpdates.phone = updates.phone || null;
+  }
+  if (updates.personalEmail !== undefined) {
+    dbUpdates.personal_email = updates.personalEmail || null;
+  }
+  if (updates.emergencyContact !== undefined) {
+    dbUpdates.emergency_contact = updates.emergencyContact || null;
+  }
+  if (updates.qiwaContractNo !== undefined) {
+    dbUpdates.qiwa_contract_no = updates.qiwaContractNo || null;
+  }
+  if (updates.contractStartDate !== undefined) {
+    dbUpdates.contract_start_date = updates.contractStartDate || null;
+  }
+  if (updates.contractEndDate !== undefined) {
+    dbUpdates.contract_end_date = updates.contractEndDate || null;
+  }
+  if (updates.contractType !== undefined && updates.contractType !== null) {
+    dbUpdates.contract_type = updates.contractType;
+  }
   if (updates.completionScore !== undefined)
     dbUpdates.completion_score = Number(updates.completionScore || 0);
   if (updates.avatarStoragePath !== undefined) dbUpdates.avatar_storage_path = updates.avatarStoragePath || null;
   if (updates.avatarUrl !== undefined) dbUpdates.avatar_url = updates.avatarUrl || null;
-  if (updates.customFields !== undefined) dbUpdates.metadata = updates.customFields;
+
+  const metadataPatch = extractEmployeeMetadataPatch(updates);
+  if (Object.keys(metadataPatch).length > 0) {
+    let existingMeta: Record<string, unknown> = {};
+    try {
+      const { data: metaRow } = await enterpriseSupabase
+        .from("employees")
+        .select("metadata")
+        .eq("id", id)
+        .maybeSingle();
+      if (metaRow?.metadata && typeof metaRow.metadata === "object") {
+        existingMeta = metaRow.metadata as Record<string, unknown>;
+      }
+    } catch {
+      // ignore read failure and merge patch cleanly
+    }
+    dbUpdates.metadata = {
+      ...existingMeta,
+      ...metadataPatch,
+    };
+  }
 
   // Strictly delete sensitive, financial, and compliance keys from direct table update
   delete (dbUpdates as Record<string, unknown>).status;
@@ -1022,8 +1085,17 @@ export async function fetchEmployeeDirectoryKpisRecord(): Promise<EmployeeDirect
 }
 
 function mapEmployeeDetail(data: Record<string, unknown>): Employee {
+  const rawMeta =
+    data.metadata && typeof data.metadata === "object"
+      ? (data.metadata as Record<string, unknown>)
+      : {};
+  const rawEmergency =
+    data.emergency_contact && typeof data.emergency_contact === "object"
+      ? (data.emergency_contact as Employee["emergencyContact"])
+      : undefined;
   return {
     id: String(data.id),
+    userId: data.user_id ? String(data.user_id) : null,
     companyId: data.company_id ? String(data.company_id) : undefined,
     employeeNo: String(data.employee_no || ""),
     firstNameAr: String(data.first_name_ar || ""),
@@ -1045,7 +1117,7 @@ function mapEmployeeDetail(data: Record<string, unknown>): Employee {
     departmentId: String(data.department_id || ""),
     departmentName: data.department_name ? String(data.department_name) : undefined,
     jobTitleAr: String(data.job_title || ""),
-    jobTitleEn: String(data.job_title || ""),
+    jobTitleEn: String(data.job_title_en || rawMeta.jobTitleEn || data.job_title || ""),
     jobPositionId: data.job_position_id ? String(data.job_position_id) : null,
     managerId: data.manager_id ? String(data.manager_id) : null,
     managerName: data.manager_name ? String(data.manager_name) : undefined,
@@ -1082,6 +1154,8 @@ function mapEmployeeDetail(data: Record<string, unknown>): Employee {
     passportNo: data.passport_no ? String(data.passport_no) : undefined,
     passportExpiry: data.passport_expiry ? String(data.passport_expiry) : undefined,
     nationalIdExpiry: data.national_id_expiry ? String(data.national_id_expiry) : undefined,
+    emergencyContact: rawEmergency,
+    customFields: rawMeta,
   };
 }
 

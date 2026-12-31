@@ -13,16 +13,22 @@ export interface EmployeeSelfProfile {
   last_name_en: string;
   full_name: string;
   email: string;
+  personal_email?: string;
   phone: string;
   job_title_ar: string;
   job_title_en: string;
   department_id: string;
   department_name: string;
+  work_location_id?: string | null;
+  work_location_name?: string;
   manager_id: string | null;
   manager_name: string;
   status: string;
   hire_date: string;
   contract_type: string;
+  contract_start_date?: string | null;
+  contract_end_date?: string | null;
+  qiwa_contract_no?: string | null;
   national_id_or_iqama: string;
   nationality: string;
   gender: string;
@@ -39,6 +45,7 @@ export interface EmployeeSelfProfile {
     relation?: string;
     phone?: string;
   } | null;
+  metadata?: Record<string, unknown> | null;
 }
 
 export interface AuthenticatedEmployeeContext {

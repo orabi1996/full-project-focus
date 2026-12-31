@@ -385,15 +385,78 @@ export interface Employee {
     assignedDate: string;
   }[];
   documentsList?: {
+    id?: string;
     type: string;
     title: string;
     docNo: string;
     expiryDate: string;
     status: "valid" | "expiring" | "expired";
+    category?: string;
+    storagePath?: string;
+    fileUrl?: string;
+    fileName?: string;
+    uploadedAt?: string;
   }[];
 
   // Custom Fields
   customFields?: Record<string, unknown>;
+
+  // Auth user link & Extended Structured Records
+  userId?: string | null;
+  shiftNameAr?: string;
+  contractAttachmentStoragePath?: string;
+  contractHistory?: EmployeeContractRecord[];
+  educationRecords?: EmployeeEducationRecord[];
+  certificationRecords?: EmployeeCertificationRecord[];
+}
+
+export interface EmployeeContractRecord {
+  id: string;
+  qiwaContractNo?: string;
+  contractDurationType?: "fixed_term" | "indefinite" | "ajeer" | "part_time" | "seasonal";
+  contractType?: ContractType | null;
+  startDate: string;
+  endDate?: string;
+  annualLeaveDays?: number;
+  annualLeavePolicy?: string;
+  weeklyWorkDays?: number;
+  weeklyRestDays?: number;
+  standardWorkHoursCount?: number;
+  workHoursStandard?: "daily" | "weekly";
+  clauses?: string;
+  notes?: string;
+  attachmentName?: string;
+  attachmentUrl?: string;
+  attachmentStoragePath?: string;
+  status: "active" | "renewed" | "expired" | "terminated";
+  createdAt?: string;
+}
+
+export interface EmployeeEducationRecord {
+  id: string;
+  degree: string;
+  major?: string;
+  institution: string;
+  graduationYear?: number;
+  gradeOrGpa?: string;
+  country?: string;
+  attachmentName?: string;
+  attachmentStoragePath?: string;
+  attachmentUrl?: string;
+  addedAt?: string;
+}
+
+export interface EmployeeCertificationRecord {
+  id: string;
+  title: string;
+  issuer?: string;
+  credentialId?: string;
+  issueDate?: string;
+  expiryDate?: string;
+  attachmentName?: string;
+  attachmentStoragePath?: string;
+  attachmentUrl?: string;
+  addedAt?: string;
 }
 
 export interface EmployeeDirectoryItem {
@@ -814,7 +877,11 @@ export interface ShiftDefinition {
   effectiveFrom?: string;
   effectiveTo?: string;
   breakType?: ShiftBreakType;
+  breakMinutes?: number;
   autoDeductBreaks?: boolean;
+  isOvernight?: boolean;
+  workDays?: number[];
+  restDays?: number[];
   minRestHoursAfter?: number;
   createdBy?: string;
   segments?: ShiftSegment[];

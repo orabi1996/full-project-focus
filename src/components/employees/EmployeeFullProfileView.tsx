@@ -9,6 +9,14 @@ import {
   scanEmployeeContractsForRenewal,
 } from "../../lib/domains/employees/contract-renewal-engine";
 import { EmployeeWorkScheduleCard } from "../shifts/EmployeeWorkScheduleCard";
+import { EmployeeFinancialRegulationsPanel } from "./EmployeeFinancialRegulationsPanel";
+import { EmployeeProbationRegulationCard } from "./EmployeeProbationRegulationCard";
+import { EmployeeLoansExpensesApprovalsPanel } from "./EmployeeLoansExpensesApprovalsPanel";
+import { useBasicDataSetup } from "../../lib/domains/setup/basic-data-setup-store";
+import {
+  DEFAULT_ASSET_CATEGORIES_AR,
+  computeEmployeeFinancialRegulationSummary,
+} from "../../lib/domains/employees/employee-regulations-binding";
 import {
   evaluateEmployeeProfileHealth,
   type EmployeeProfileTabKey,
@@ -145,6 +153,9 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
     company,
     leaveTypes,
     leaveBalances,
+    loans,
+    expenseCategories,
+    approvalChains,
     requests,
     employeeDocs,
     addEmployeeDocument,
@@ -159,6 +170,11 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
   // Authoritative 360 query (never fall back to employees.find((e) => e.id === employeeId) || null)
   const { employee, isLoading: isEmployeeLoading, refetch: refetchEmployee } = useEmployee(employeeId);
   const { changeStatus } = useChangeEmployeeStatus();
+  const { state: basicDataSetupState } = useBasicDataSetup(
+    company?.id || employee?.companyId || "default",
+    company?.legalNameAr,
+    company?.crNumber,
+  );
 
   // Edit Mode & Active Tab state
   const [isEditing, setIsEditing] = useState(false);
@@ -232,6 +248,18 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
   });
   const [vaultDocFile, setVaultDocFile] = useState<File | null>(null);
   const [isSubmittingVaultDoc, setIsSubmittingVaultDoc] = useState(false);
+
+  // Asset Assignment Modal state (Linked to «لائحة العهد والوثائق»)
+  const [isAddAssetModalOpen, setIsAddAssetModalOpen] = useState(false);
+  const [assetForm, setAssetForm] = useState({
+    type: DEFAULT_ASSET_CATEGORIES_AR[0] as string,
+    name: "",
+    serialNo: "",
+    assignedDate: new Date().toISOString().slice(0, 10),
+    condition: "جديد / ممتاز",
+    notes: "",
+  });
+  const [isSubmittingAsset, setIsSubmittingAsset] = useState(false);
 
   // Lifecycle Status Change Dialog state
   const [isStatusDialogOpen, setIsStatusDialogOpen] = useState(false);
@@ -1255,12 +1283,17 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
         fileName = uploaded.fileName;
       }
 
+      const alertWindowDays = Math.max(
+        1,
+        Number(basicDataSetupState.general?.docExpiryAlertDays ?? 30),
+      );
       const expiry = vaultDocForm.expiryDate || "غير محدد";
       const status: "valid" | "expiring" | "expired" =
         vaultDocForm.expiryDate && Date.parse(vaultDocForm.expiryDate) < Date.now()
           ? "expired"
           : vaultDocForm.expiryDate &&
-              Date.parse(vaultDocForm.expiryDate) - Date.now() < 60 * 24 * 60 * 60 * 1000
+              Date.parse(vaultDocForm.expiryDate) - Date.now() <
+                alertWindowDays * 24 * 60 * 60 * 1000
             ? "expiring"
             : "valid";
 
@@ -1309,6 +1342,84 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
       await refetchEmployee();
       toast.success("تم حذف المستند من الخزينة الرقمية");
     }
+  };
+
+  const handleQuickSavePatch = async (
+    patch: Partial<Employee>,
+    successMsg: string,
+  ): Promise<boolean> => {
+    if (!employee) return false;
+    const ok = await updateEmployee(employee.id, patch);
+    if (ok) {
+      await refetchEmployee();
+      toast.success(successMsg);
+    }
+    return ok;
+  };
+
+  const handleAddAssignedAsset = async () => {
+    if (!employee || !canEdit || isSubmittingAsset) return;
+    if (!assetForm.name.trim()) {
+      toast.error("يرجى إدخال اسم العهدة أو الجهاز");
+      return;
+    }
+    setIsSubmittingAsset(true);
+    try {
+      const nextAssets = [
+        {
+          id: `ast-${Date.now()}`,
+          type: assetForm.type,
+          name: assetForm.name.trim(),
+          serialNo: assetForm.serialNo.trim() || "—",
+          assignedDate: assetForm.assignedDate || new Date().toISOString().slice(0, 10),
+          status: "assigned" as const,
+          condition: assetForm.condition.trim() || "ممتاز",
+          notes: assetForm.notes.trim() || undefined,
+        },
+        ...(employee.assignedAssets || []),
+      ];
+      const ok = await handleQuickSavePatch(
+        { assignedAssets: nextAssets },
+        `تم تسليم العهدة «${assetForm.name.trim()}» وتسجيلها في ذمة الموظف`,
+      );
+      if (ok) {
+        setIsAddAssetModalOpen(false);
+        setAssetForm({
+          type: DEFAULT_ASSET_CATEGORIES_AR[0],
+          name: "",
+          serialNo: "",
+          assignedDate: new Date().toISOString().slice(0, 10),
+          condition: "جديد / ممتاز",
+          notes: "",
+        });
+      }
+    } finally {
+      setIsSubmittingAsset(false);
+    }
+  };
+
+  const handleToggleAssetReturn = async (idx: number) => {
+    if (!employee || !canEdit) return;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const nextAssets = (employee.assignedAssets || []).map((ast, i) =>
+      i === idx
+        ? {
+            ...ast,
+            status: (ast.status === "returned" ? "assigned" : "returned") as "assigned" | "returned",
+            returnedDate: ast.status === "returned" ? undefined : todayIso,
+          }
+        : ast,
+    );
+    await handleQuickSavePatch(
+      { assignedAssets: nextAssets },
+      "تم تحديث حالة تسليم وإخلاء العهدة بنجاح",
+    );
+  };
+
+  const handleDeleteAssignedAsset = async (idx: number) => {
+    if (!employee || !canEdit) return;
+    const nextAssets = (employee.assignedAssets || []).filter((_, i) => i !== idx);
+    await handleQuickSavePatch({ assignedAssets: nextAssets }, "تم حذف سجل العهدة");
   };
 
   const handleOpenStatusDialog = () => {
@@ -1561,12 +1672,20 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
     const selectedLoc = workLocations.find((l) => l.id === formData.workLocationId);
     const selectedMgr = employees.find((e) => e.id === formData.managerId);
 
-    const isSaudi = formData.nationality === "سعودي" || formData.nationality === "سعودية";
-    const gosiContributoryWage = Math.min(45000, basic + housing);
-    const gosiEmp = isSaudi ? Math.round(gosiContributoryWage * 0.0975) : 0;
-    const gosiComp = isSaudi
-      ? Math.round(gosiContributoryWage * 0.1175)
-      : Math.round(gosiContributoryWage * 0.02);
+    const financialCalc = computeEmployeeFinancialRegulationSummary({
+      employee: {
+        ...employee,
+        ...formData,
+        basicSalary: basic,
+        housingAllowance: housing,
+        transportAllowance: transport,
+        otherAllowances: other,
+        totalSalary: total,
+      },
+      setupState: basicDataSetupState,
+    });
+    const gosiEmp = financialCalc.gosi.employeeAmount;
+    const gosiComp = financialCalc.gosi.employerAmount;
 
     const liveCompletionScore = evaluateEmployeeProfileHealth({
       ...employee,
@@ -3919,6 +4038,14 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
             )}
           </div>
 
+          {/* Onboarding & Probation Period Regulation Card (Article 53 — 90/180 Days) */}
+          <EmployeeProbationRegulationCard
+            employee={employee}
+            canEdit={canEdit}
+            setupState={basicDataSetupState}
+            onQuickSavePatch={handleQuickSavePatch}
+          />
+
           {/* Career Movements & Effective-Dated Assignment History */}
           <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
             <div className="flex items-center justify-between border-b border-border/60 pb-3">
@@ -4203,87 +4330,16 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                 )}
               </div>
 
-              {/* Custom Allowances & Deductions Breakdown */}
-              {((employee.customAllowances && employee.customAllowances.length > 0) ||
-                (employee.customDeductions && employee.customDeductions.length > 0)) && (
-                <div className="sm:col-span-4 grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                  <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-3.5 space-y-2">
-                    <span className="font-black text-emerald-700 text-xs block">
-                      الاستحقاقات والبدلات الإضافية المسجلة:
-                    </span>
-                    {(employee.customAllowances || []).map((alw) => (
-                      <div key={alw.id} className="flex justify-between text-xs">
-                        <span className="font-semibold">{alw.name}</span>
-                        <span className="font-mono font-bold text-emerald-700">
-                          +{Number(alw.amount).toLocaleString()} ر.س
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="rounded-2xl border border-rose-500/30 bg-rose-500/5 p-3.5 space-y-2">
-                    <span className="font-black text-rose-700 text-xs block">
-                      الاستقطاعات والحسميات الثابتة المسجلة:
-                    </span>
-                    {(employee.customDeductions || []).map((ded) => (
-                      <div key={ded.id} className="flex justify-between text-xs">
-                        <span className="font-semibold">{ded.name}</span>
-                        <span className="font-mono font-bold text-rose-700">
-                          -{Number(ded.amount).toLocaleString()} ر.س
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* GOSI Breakdown Box */}
-              <div className="sm:col-span-4 rounded-2xl border border-emerald-300 bg-emerald-500/10 p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-emerald-800 flex items-center gap-1.5 text-xs">
-                    <Shield className="h-4 w-4 text-emerald-600" />
-                    اشتراك المؤسسة العامة للتأمينات الاجتماعية (GOSI) - مسجل برقم:{" "}
-                    {employee.gosiNumber || "غير مسجل"}
-                  </span>
-                  <Badge className="bg-emerald-600 text-white text-[10px] rounded-full">
-                    ساري ومطابق لنظام العمل
-                  </Badge>
-                </div>
-                {(() => {
-                  const gosiEmpDeduction =
-                    employee.gosiEmployeeDeduction ?? Math.round(displayBasic * 0.0975);
-                  const gosiEmpContribution =
-                    employee.gosiEmployerContribution ?? Math.round(displayBasic * 0.1175);
-                  const netTransferredSalary = Math.max(0, displayTotal - gosiEmpDeduction);
-                  return (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-1">
-                      <div className="bg-card/80 p-3 rounded-2xl border border-border/50">
-                        <span className="text-muted-foreground block text-[10px]">
-                          {gosiEmpDeduction === 0 ? "استقطاع الموظف (معفى / 0%)" : "استقطاع الموظف (9.75%)"}
-                        </span>
-                        <span className="font-mono font-bold text-destructive text-sm">
-                          {gosiEmpDeduction > 0 ? `-${gosiEmpDeduction.toLocaleString()}` : "0"} ر.س
-                        </span>
-                      </div>
-                      <div className="bg-card/80 p-3 rounded-2xl border border-border/50">
-                        <span className="text-muted-foreground block text-[10px]">
-                          مساهمة المنشأة (11.75%)
-                        </span>
-                        <span className="font-mono font-bold text-emerald-700 text-sm">
-                          {gosiEmpContribution > 0 ? `+${gosiEmpContribution.toLocaleString()}` : "0"} ر.س
-                        </span>
-                      </div>
-                      <div className="bg-card/80 p-3 rounded-2xl border border-border/50">
-                        <span className="text-muted-foreground block text-[10px]">
-                          صافي الراتب المحول للحساب
-                        </span>
-                        <span className="font-mono font-black text-primary text-sm">
-                          {netTransferredSalary.toLocaleString()} ر.س
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })()}
-              </div>
+              {/* Live Regulations Binding: Bank Commissions + Earnings + Deductions + GOSI 2024–2028 Gradient */}
+              <EmployeeFinancialRegulationsPanel
+                employee={employee}
+                formData={formData}
+                setFormData={setFormData}
+                isEditing={isEditing}
+                canEdit={canEdit}
+                setupState={basicDataSetupState}
+                onQuickSavePatch={handleQuickSavePatch}
+              />
             </div>
               );
             })()}
@@ -4561,46 +4617,129 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
           </div>
         </TabsContent>
 
-        {/* Tab 5: Hardware Assets */}
+        {/* Tab 5: Hardware Assets (Linked to «لائحة العهد والوثائق») */}
         <TabsContent value="assets" className="space-y-4 pt-4">
-          <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
-            <div className="flex items-center justify-between border-b border-border/60 pb-3">
+          <div
+            data-testid="employee-assets-regulation-card"
+            className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
               <div className="flex items-center gap-2">
                 <Laptop className="h-5 w-5 text-primary" />
-                <h3 className="font-black text-sm text-foreground">
-                  العهد والأجهزة المستلمة ({employee.assignedAssets?.length || 0})
-                </h3>
+                <div>
+                  <h3 className="font-black text-sm text-foreground">
+                    العهد والأجهزة المستلمة ({employee.assignedAssets?.length || 0})
+                  </h3>
+                  <span className="text-[11px] text-muted-foreground font-semibold">
+                    مرتبطة بـ «لائحة العهد والوثائق» وإجراءات إخلاء الطرف
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {(() => {
+                  const activeCount = (employee.assignedAssets || []).filter(
+                    (a) => a.status !== "returned",
+                  ).length;
+                  return (
+                    <Badge
+                      variant="outline"
+                      className={`text-[10px] font-bold rounded-full ${
+                        activeCount === 0
+                          ? "bg-emerald-500/10 text-emerald-700 border-emerald-300"
+                          : "bg-amber-500/10 text-amber-700 border-amber-300"
+                      }`}
+                    >
+                      {activeCount === 0
+                        ? "ذمة خالية لإخلاء الطرف ✓"
+                        : `${activeCount} عهد نشطة قيد الذمة`}
+                    </Badge>
+                  );
+                })()}
+                {canEdit && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setIsAddAssetModalOpen(true)}
+                    data-testid="add-assigned-asset-btn"
+                    className="h-8 rounded-full text-xs font-bold px-3.5 gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    تسليم عهدة جديدة
+                  </Button>
+                )}
               </div>
             </div>
 
             {employee.assignedAssets && employee.assignedAssets.length > 0 ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
-                {employee.assignedAssets.map((ast, idx) => (
-                  <div
-                    key={idx}
-                    className="rounded-2xl border border-border/60 bg-muted/20 p-4 flex justify-between items-center"
-                  >
-                    <div className="space-y-1">
-                      <span className="font-bold text-foreground block text-sm">{ast.name}</span>
-                      <span className="text-[10px] text-muted-foreground font-mono block">
-                        الرقم التسلسلي: {ast.serialNo}
-                      </span>
-                      <span className="text-[10px] text-primary font-mono block">
-                        تاريخ التسليم: {ast.assignedDate}
-                      </span>
-                    </div>
-                    <Badge
-                      variant="outline"
-                      className="text-[10px] rounded-full bg-emerald-500/10 text-emerald-700 border-emerald-200"
+                {employee.assignedAssets.map((ast, idx) => {
+                  const isReturned = ast.status === "returned";
+                  return (
+                    <div
+                      key={ast.id || idx}
+                      className={`rounded-2xl border p-4 flex justify-between items-start gap-3 ${
+                        isReturned
+                          ? "border-border/50 bg-muted/10 opacity-75"
+                          : "border-border/70 bg-muted/20"
+                      }`}
                     >
-                      مسندة وفي العهدة
-                    </Badge>
-                  </div>
-                ))}
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-foreground text-sm">{ast.name}</span>
+                          <Badge variant="secondary" className="text-[9px] rounded-full">
+                            {ast.type}
+                          </Badge>
+                        </div>
+                        <span className="text-[10px] text-muted-foreground font-mono block">
+                          الرقم التسلسلي: {ast.serialNo}
+                          {ast.condition ? ` • الحالة: ${ast.condition}` : ""}
+                        </span>
+                        <span className="text-[10px] text-primary font-mono block">
+                          تاريخ التسليم: {ast.assignedDate}
+                          {ast.returnedDate ? ` • الإرجاع: ${ast.returnedDate}` : ""}
+                        </span>
+                      </div>
+                      <div className="flex flex-col items-end gap-1.5 shrink-0">
+                        <Badge
+                          variant="outline"
+                          className={`text-[10px] rounded-full ${
+                            isReturned
+                              ? "bg-muted text-muted-foreground border-border"
+                              : "bg-emerald-500/10 text-emerald-700 border-emerald-200"
+                          }`}
+                        >
+                          {isReturned ? "تم الإرجاع والإخلاء ✓" : "مسندة وفي العهدة"}
+                        </Badge>
+                        {canEdit && (
+                          <div className="flex items-center gap-1">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => void handleToggleAssetReturn(idx)}
+                              className="h-7 rounded-full text-[10px] font-bold px-2.5"
+                            >
+                              {isReturned ? "إعادة تسليم" : "إخلاء / إرجاع"}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              onClick={() => void handleDeleteAssignedAsset(idx)}
+                              className="h-7 w-7 rounded-full text-muted-foreground hover:text-destructive"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             ) : (
               <p className="text-center py-8 text-muted-foreground text-xs font-medium">
-                لا توجد عهد أو أجهزة مستلمة مسجلة للموظف
+                لا توجد عهد أو أجهزة مستلمة مسجلة للموظف — اضغط «تسليم عهدة جديدة» للتسجيل من لائحة العهد
               </p>
             )}
           </div>
@@ -4615,9 +4754,16 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
               <div className="flex items-center gap-2">
                 <FileText className="h-5 w-5 text-emerald-600" />
-                <h3 className="font-black text-sm text-foreground">
-                  الخزينة الرقمية والمستندات المعتمدة ({employee.documentsList?.length || 0})
-                </h3>
+                <div>
+                  <h3 className="font-black text-sm text-foreground">
+                    الخزينة الرقمية والمستندات المعتمدة ({employee.documentsList?.length || 0})
+                  </h3>
+                  <span className="text-[10px] text-muted-foreground font-semibold">
+                    تنبيه انتهاء الوثائق باللائحة: قبل{" "}
+                    {basicDataSetupState.general?.docExpiryAlertDays ?? 30} يوماً • الإقامة قبل{" "}
+                    {basicDataSetupState.general?.iqamaExpiryAlertDays ?? 60} يوماً
+                  </span>
+                </div>
               </div>
               {canEditSelfDetails && (
                 <Button
@@ -4708,8 +4854,18 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
           </div>
         </TabsContent>
 
-        {/* Tab 7: Leaves, Attendance & Requests Activity */}
+        {/* Tab 7: Leaves, Attendance, Loans Eligibility, Expense Limits, Approval Chains & Requests Activity */}
         <TabsContent value="activity" className="space-y-4 pt-4">
+          <EmployeeLoansExpensesApprovalsPanel
+            employee={employee}
+            employees={employees}
+            loans={loans}
+            expenseCategories={expenseCategories}
+            approvalChains={approvalChains}
+            workLocations={workLocations}
+            setupState={basicDataSetupState}
+          />
+
           <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
             <div className="flex items-center gap-2 border-b border-border/60 pb-3">
               <Clock className="h-5 w-5 text-primary" />
@@ -5852,6 +6008,118 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
             >
               {isSubmittingVaultDoc && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               حفظ ورفع المستند
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal: Assign New Asset from «لائحة العهد والوثائق» */}
+      <Dialog open={isAddAssetModalOpen} onOpenChange={setIsAddAssetModalOpen}>
+        <DialogContent dir="rtl" className="max-w-lg rounded-3xl p-6 max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-base font-black flex items-center gap-2">
+              <Laptop className="h-5 w-5 text-primary" />
+              تسليم عهدة جديدة (لائحة العهد والوثائق)
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              تُسجّل العهدة في ذمة الموظف وتُربط آلياً بإجراءات إخلاء الطرف عند انتهاء الخدمة.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 text-xs py-2">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">تصنيف العهدة (من اللائحة) *</label>
+                <select
+                  value={assetForm.type}
+                  onChange={(e) => setAssetForm({ ...assetForm, type: e.target.value })}
+                  className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold"
+                >
+                  {DEFAULT_ASSET_CATEGORIES_AR.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">تاريخ التسليم</label>
+                <input
+                  type="date"
+                  value={assetForm.assignedDate}
+                  onChange={(e) => setAssetForm({ ...assetForm, assignedDate: e.target.value })}
+                  className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono font-bold"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-bold text-foreground">اسم / وصف العهدة *</label>
+              <input
+                type="text"
+                value={assetForm.name}
+                onChange={(e) => setAssetForm({ ...assetForm, name: e.target.value })}
+                placeholder="مثال: Dell Latitude 5540 / شريحة جوال عمل"
+                className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-semibold"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">الرقم التسلسلي / كود الأصل</label>
+                <input
+                  type="text"
+                  value={assetForm.serialNo}
+                  onChange={(e) => setAssetForm({ ...assetForm, serialNo: e.target.value })}
+                  placeholder="SN-2026-..."
+                  className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono font-bold"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">الحالة عند التسليم</label>
+                <select
+                  value={assetForm.condition}
+                  onChange={(e) => setAssetForm({ ...assetForm, condition: e.target.value })}
+                  className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold"
+                >
+                  <option value="جديد / ممتاز">جديد / ممتاز</option>
+                  <option value="مستخدم بحالة جيدة">مستخدم بحالة جيدة</option>
+                  <option value="يحتاج صيانة دورية">يحتاج صيانة دورية</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-bold text-foreground">ملاحظات (اختياري)</label>
+              <input
+                type="text"
+                value={assetForm.notes}
+                onChange={(e) => setAssetForm({ ...assetForm, notes: e.target.value })}
+                placeholder="ملحقات، شاحن، حقيبة..."
+                className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 text-xs"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 border-t border-border/60 pt-4">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setIsAddAssetModalOpen(false)}
+              className="rounded-full px-4 h-9 text-xs font-bold"
+            >
+              إلغاء
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={isSubmittingAsset}
+              onClick={() => void handleAddAssignedAsset()}
+              className="rounded-full px-5 h-9 text-xs font-bold bg-primary hover:bg-primary/90 text-primary-foreground gap-1.5"
+            >
+              {isSubmittingAsset && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              اعتماد وتسليم العهدة
             </Button>
           </DialogFooter>
         </DialogContent>

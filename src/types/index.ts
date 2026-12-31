@@ -284,6 +284,8 @@ export interface Employee {
   bankName?: string;
   iban?: string;
   gosiNumber?: string;
+  gosiRegistrationDate?: string;
+  gosiCohortOverride?: "saudi_new_entrant" | "saudi_legacy" | "non_saudi";
   gosiEmployeeDeduction?: number;
   gosiEmployerContribution?: number;
   gosiDeductionPercentage?: number;
@@ -337,8 +339,29 @@ export interface Employee {
   contractAttachmentUrl?: string;
   contractNotes?: string;
   contractAutoRenew?: boolean;
-  customAllowances?: { id: string; name: string; amount: number }[];
-  customDeductions?: { id: string; name: string; amount: number }[];
+  customAllowances?: {
+    id: string;
+    name: string;
+    amount: number;
+    regulationId?: string;
+    code?: string;
+    calcType?: string;
+    value?: number;
+    isTaxableGosi?: boolean;
+    includeInEosb?: boolean;
+    includeInLeavePay?: boolean;
+  }[];
+  customDeductions?: {
+    id: string;
+    name: string;
+    amount: number;
+    regulationId?: string;
+    code?: string;
+    category?: string;
+    calcType?: string;
+    value?: number;
+    subjectToArt93Cap?: boolean;
+  }[];
   passportNo?: string;
   passportExpiry?: string;
   nationalIdExpiry?: string;
@@ -381,10 +404,22 @@ export interface Employee {
 
   // Assigned Assets & Digital Documents
   assignedAssets?: {
+    id?: string;
     name: string;
     type: string;
     serialNo: string;
     assignedDate: string;
+    status?: "assigned" | "returned";
+    returnedDate?: string;
+    condition?: string;
+    notes?: string;
+  }[];
+  probationStatus?: "active" | "passed" | "extended" | "waived";
+  onboardingChecklist?: {
+    id: string;
+    titleAr: string;
+    completed: boolean;
+    completedAt?: string;
   }[];
   documentsList?: {
     id?: string;

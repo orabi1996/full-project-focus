@@ -868,9 +868,10 @@ export async function fetchNineBoxGrid(cycleId?: string, departmentId?: string):
   cells: NineBoxCellInfo[];
   totalWorkforce: number;
 }> {
-  // Try calling server atomic KPI first
+  // Try calling server atomic KPI first (pass p_company_id explicitly to avoid PostgREST overload ambiguity)
   const { data: kpiData, error: kpiError } = await db.rpc("get_performance_kpis_atomic", {
     p_cycle_id: cycleId || null,
+    p_company_id: null,
   });
 
   const rawDist: Record<string, number> = (!kpiError && kpiData?.nine_box_distribution) ? kpiData.nine_box_distribution : {};
@@ -990,6 +991,7 @@ export async function fetchPIPs(filters?: {
 export async function fetchPerformanceKPIs(cycleId?: string): Promise<PerformanceKPIs> {
   const { data, error } = await db.rpc("get_performance_kpis_atomic", {
     p_cycle_id: cycleId || null,
+    p_company_id: null,
   });
 
   if (error) throw new Error(error.message);
@@ -1538,13 +1540,15 @@ export async function updateGoalProgressAtomic(
   goalId: string,
   newValue: number,
   percentage: number,
-  note?: string
+  note?: string,
+  evidenceUrl?: string
 ): Promise<{ success: boolean; newPercentage: number }> {
   const { data, error } = await db.rpc("update_goal_progress_atomic", {
     p_goal_id: goalId,
     p_new_value: newValue,
     p_percentage: percentage,
     p_note: note || null,
+    p_evidence_url: evidenceUrl || null,
   });
 
   if (error) throw mapError(error, "تعذر تحديث تقدم الهدف");
@@ -1568,6 +1572,7 @@ export async function submitPerformanceReviewAtomic(review: {
   strengthsSummary?: string;
   growthAreasSummary?: string;
   generalFeedback?: string;
+  privateManagerNotes?: string;
 }): Promise<{
   success: boolean;
   reviewId: string;
@@ -1581,6 +1586,7 @@ export async function submitPerformanceReviewAtomic(review: {
     p_strengths_summary: review.strengthsSummary || null,
     p_growth_areas_summary: review.growthAreasSummary || null,
     p_general_feedback: review.generalFeedback || null,
+    p_private_manager_notes: review.privateManagerNotes || null,
   });
 
   if (error) throw mapError(error, "تعذر اعتماد تقييم الأداء");

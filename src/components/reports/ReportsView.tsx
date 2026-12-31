@@ -94,6 +94,8 @@ import {
   exportReportDataToCsv,
   exportReportDataToExcel,
   exportReportDataToArabicPdf,
+  getArabicReportColumnLabel,
+  formatReportCellDisplay,
 } from "../../lib/domains/reports";
 import { PayrollReportsPanel } from "./PayrollReportsPanel";
 import { BranchAnalyticsExecutivePanel } from "./BranchAnalyticsExecutivePanel";
@@ -273,15 +275,16 @@ export const ReportsView: React.FC = () => {
     }
     const cols = Object.keys(reportResult.data[0] || {})
       .filter((k) => k !== "id")
-      .map((k) => ({ key: k, label: k }));
+      .map((k) => ({ key: k, label: getArabicReportColumnLabel(k) }));
 
     exportReportDataToArabicPdf(
       currentReport.nameAr,
-      `${currentReport.categoryNameAr} | الفترة من ${resolvedDates.startDate} إلى ${resolvedDates.endDate}`,
+      `${bootstrap.company?.legalNameAr || "مدارس الأندلس"} | ${currentReport.categoryNameAr} | الفترة من ${resolvedDates.startDate} إلى ${resolvedDates.endDate}`,
       cols,
       reportResult.data,
       [
         { label: "إجمالي السجلات", value: String(reportResult.totalCount) },
+        { label: "المعروض في الطباعة", value: String(reportResult.data.length) },
         { label: "كود التقرير", value: currentReport.code },
       ],
     );
@@ -1207,7 +1210,7 @@ export const ReportsView: React.FC = () => {
                           .map((colKey) => (
                             <th key={colKey} className="py-3 px-4 font-bold text-muted-foreground whitespace-nowrap">
                               <div className="flex items-center gap-1 cursor-pointer">
-                                <span>{colKey}</span>
+                                <span>{getArabicReportColumnLabel(colKey)}</span>
                               </div>
                             </th>
                           ))}
@@ -1233,7 +1236,7 @@ export const ReportsView: React.FC = () => {
                                     </Badge>
                                   )
                                 ) : (
-                                  String(val)
+                                  formatReportCellDisplay(k, val)
                                 )}
                               </td>
                             ))}

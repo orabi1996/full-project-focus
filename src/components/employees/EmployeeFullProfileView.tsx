@@ -3,6 +3,11 @@ import { useNavigate } from "@tanstack/react-router";
 import { useApp } from "../../lib/context/AppContext";
 import { useAuth } from "../../lib/auth/AuthContext";
 import { resolveEmployeeWorkSchedule } from "../../lib/domains/shifts/employee-schedule-resolver";
+import {
+  buildContractLeavePolicyCatalog,
+  getSupportingStatutoryLeaves,
+  scanEmployeeContractsForRenewal,
+} from "../../lib/domains/employees/contract-renewal-engine";
 import { EmployeeWorkScheduleCard } from "../shifts/EmployeeWorkScheduleCard";
 import {
   evaluateEmployeeProfileHealth,
@@ -138,6 +143,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
     workLocations,
     shifts,
     company,
+    leaveTypes,
     leaveBalances,
     requests,
     employeeDocs,
@@ -168,6 +174,9 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
   const [isEditingContractCard, setIsEditingContractCard] = useState(false);
   const [contractEditFile, setContractEditFile] = useState<File | null>(null);
   const [isNewContractModalOpen, setIsNewContractModalOpen] = useState(false);
+  const [contractModalMode, setContractModalMode] = useState<"auto_renewal" | "new_contract">(
+    "auto_renewal",
+  );
   const [newContractForm, setNewContractForm] = useState({
     qiwaContractNo: "",
     contractDurationType: "fixed_term" as NonNullable<Employee["contractDurationType"]>,
@@ -176,6 +185,8 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
     endDate: "",
     annualLeaveDays: 21,
     annualLeavePolicy: "لائحة العمل القياسية (21 يوماً)",
+    annualLeavePolicyId: "",
+    annualLeavePolicyCode: "SA_ANNUAL",
     weeklyWorkDays: 5,
     weeklyRestDays: 2,
     standardWorkHoursCount: 8,
@@ -415,6 +426,8 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
         contractDurationType: employee.contractDurationType || "fixed_term",
         contractAnnualLeaveDays: employee.contractAnnualLeaveDays ?? 21,
         annualLeavePolicy: employee.annualLeavePolicy || "لائحة العمل القياسية (21 يوماً)",
+        annualLeavePolicyId: employee.annualLeavePolicyId || "",
+        annualLeavePolicyCode: employee.annualLeavePolicyCode || "",
         contractWorkPattern: employee.contractWorkPattern || "full_time",
         workJurisdiction: employee.workJurisdiction || "inside_kingdom",
         weeklyWorkDays: employee.weeklyWorkDays ?? 5,
@@ -487,6 +500,45 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
         company,
       }),
     [employee, formData.shiftId, formData.workLocationId, shifts, workLocations, company],
+  );
+
+  const contractRenewalScan = useMemo(
+    () =>
+      scanEmployeeContractsForRenewal({
+        employee: employee ?? {},
+        leaveTypes,
+      }),
+    [employee, leaveTypes],
+  );
+
+  const contractEditLeaveOptions = useMemo(
+    () =>
+      buildContractLeavePolicyCatalog({
+        leaveTypes,
+        contractDurationType: formData.contractDurationType || employee?.contractDurationType,
+        totalServiceYears: contractRenewalScan.totalServiceYears,
+      }),
+    [
+      leaveTypes,
+      formData.contractDurationType,
+      employee?.contractDurationType,
+      contractRenewalScan.totalServiceYears,
+    ],
+  );
+
+  const modalLeaveOptions = useMemo(
+    () =>
+      buildContractLeavePolicyCatalog({
+        leaveTypes,
+        contractDurationType: newContractForm.contractDurationType,
+        totalServiceYears: contractRenewalScan.totalServiceYears,
+      }),
+    [leaveTypes, newContractForm.contractDurationType, contractRenewalScan.totalServiceYears],
+  );
+
+  const supportingStatutoryLeaves = useMemo(
+    () => getSupportingStatutoryLeaves(leaveTypes),
+    [leaveTypes],
   );
 
   if (isEmployeeLoading && !employee) {
@@ -733,7 +785,18 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
           formData.contractDurationType === "ajeer"
             ? 0
             : Number(formData.contractAnnualLeaveDays ?? 21),
-        annualLeavePolicy: formData.annualLeavePolicy || "لائحة العمل القياسية",
+        annualLeavePolicy:
+          formData.contractDurationType === "ajeer"
+            ? "نظام أجير (بدون إجازة سنوية)"
+            : formData.annualLeavePolicy || "لائحة العمل القياسية",
+        annualLeavePolicyId:
+          formData.contractDurationType === "ajeer"
+            ? "AJEER_ZERO"
+            : formData.annualLeavePolicyId || "",
+        annualLeavePolicyCode:
+          formData.contractDurationType === "ajeer"
+            ? "AJEER_ZERO"
+            : formData.annualLeavePolicyCode || "",
         weeklyWorkDays: workDays,
         weeklyRestDays: restDays,
         standardWorkHoursCount: Number(formData.standardWorkHoursCount ?? 8),
@@ -759,26 +822,68 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
     }
   };
 
-  const handleOpenNewContractModal = () => {
-    const today = new Date().toISOString().slice(0, 10);
-    const nextYear = new Date();
-    nextYear.setFullYear(nextYear.getFullYear() + 1);
-    setNewContractForm({
-      qiwaContractNo: "",
-      contractDurationType: employee.contractDurationType || "fixed_term",
-      contractType: (employee.contractType || "full_time") as ContractType,
-      startDate: today,
-      endDate: nextYear.toISOString().slice(0, 10),
-      annualLeaveDays: employee.contractAnnualLeaveDays ?? 21,
-      annualLeavePolicy: employee.annualLeavePolicy || "لائحة العمل القياسية (21 يوماً)",
-      weeklyWorkDays: employee.weeklyWorkDays ?? 5,
-      weeklyRestDays: employee.weeklyRestDays ?? 2,
-      standardWorkHoursCount: employee.standardWorkHoursCount ?? 8,
-      workHoursStandard: employee.workHoursStandard || "daily",
-      clauses: "",
-      notes: "",
-      autoRenew: true,
-    });
+  const applySmartRenewalScanToForm = (
+    mode: "auto_renewal" | "new_contract",
+    scanResult = contractRenewalScan,
+  ) => {
+    setContractModalMode(mode);
+    if (mode === "auto_renewal") {
+      setNewContractForm({
+        qiwaContractNo: "",
+        contractDurationType: scanResult.suggestedDurationType,
+        contractType: scanResult.suggestedContractType,
+        startDate: scanResult.suggestedStartDate,
+        endDate: scanResult.suggestedEndDate,
+        annualLeaveDays: scanResult.recommendedLeavePolicy.daysPerYear,
+        annualLeavePolicy: scanResult.recommendedLeavePolicy.shortLabelAr,
+        annualLeavePolicyId: scanResult.recommendedLeavePolicy.id,
+        annualLeavePolicyCode: scanResult.recommendedLeavePolicy.code,
+        weeklyWorkDays: scanResult.inheritedTerms.weeklyWorkDays,
+        weeklyRestDays: scanResult.inheritedTerms.weeklyRestDays,
+        standardWorkHoursCount: scanResult.inheritedTerms.standardWorkHoursCount,
+        workHoursStandard: scanResult.inheritedTerms.workHoursStandard,
+        clauses: scanResult.inheritedTerms.clauses,
+        notes: scanResult.leaveUpgradedTo30ByLaw
+          ? `تجديد تلقائي رقم ${scanResult.nextRenewalNumber} — ترقية الإجازة إلى ${scanResult.recommendedLeavePolicy.daysPerYear} يوماً (المادة 109 — 5 سنوات خدمة متصلة)`
+          : `تجديد تلقائي رقم ${scanResult.nextRenewalNumber} بناءً على فحص العقود السابقة ولائحة الإجازات`,
+        autoRenew: scanResult.inheritedTerms.autoRenew,
+      });
+    } else {
+      const today = new Date().toISOString().slice(0, 10);
+      const nextYear = new Date();
+      nextYear.setFullYear(nextYear.getFullYear() + 1);
+      const freshOptions = buildContractLeavePolicyCatalog({
+        leaveTypes,
+        contractDurationType: "fixed_term",
+        totalServiceYears: scanResult.totalServiceYears,
+      });
+      const defaultPolicy = freshOptions[0];
+      setNewContractForm({
+        qiwaContractNo: "",
+        contractDurationType: "fixed_term",
+        contractType: (employee.contractType || "full_time") as ContractType,
+        startDate: today,
+        endDate: nextYear.toISOString().slice(0, 10),
+        annualLeaveDays: defaultPolicy?.daysPerYear ?? 21,
+        annualLeavePolicy: defaultPolicy?.shortLabelAr ?? "لائحة العمل القياسية (21 يوماً)",
+        annualLeavePolicyId: defaultPolicy?.id ?? "",
+        annualLeavePolicyCode: defaultPolicy?.code ?? "SA_ANNUAL",
+        weeklyWorkDays: employee.weeklyWorkDays ?? 5,
+        weeklyRestDays: employee.weeklyRestDays ?? 2,
+        standardWorkHoursCount: employee.standardWorkHoursCount ?? 8,
+        workHoursStandard: employee.workHoursStandard || "daily",
+        clauses: "",
+        notes: "",
+        autoRenew: true,
+      });
+    }
+  };
+
+  const handleOpenNewContractModal = (preferredMode?: "auto_renewal" | "new_contract") => {
+    const freshScan = scanEmployeeContractsForRenewal({ employee, leaveTypes });
+    const initialMode =
+      preferredMode ?? (freshScan.hasExistingContract ? "auto_renewal" : "new_contract");
+    applySmartRenewalScanToForm(initialMode, freshScan);
     setNewContractFile(null);
     setIsNewContractModalOpen(true);
   };
@@ -838,6 +943,10 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
           endDate: employee.contractEndDate || undefined,
           annualLeaveDays: employee.contractAnnualLeaveDays ?? 21,
           annualLeavePolicy: employee.annualLeavePolicy,
+          annualLeavePolicyId: employee.annualLeavePolicyId,
+          annualLeavePolicyCode: employee.annualLeavePolicyCode,
+          autoRenew: employee.contractAutoRenew ?? true,
+          renewalMode: contractModalMode,
           weeklyWorkDays: employee.weeklyWorkDays ?? 5,
           weeklyRestDays: employee.weeklyRestDays ?? 2,
           standardWorkHoursCount: employee.standardWorkHoursCount ?? 8,
@@ -863,7 +972,18 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
           newContractForm.contractDurationType === "ajeer"
             ? 0
             : Number(newContractForm.annualLeaveDays),
-        annualLeavePolicy: newContractForm.annualLeavePolicy,
+        annualLeavePolicy:
+          newContractForm.contractDurationType === "ajeer"
+            ? "نظام أجير (بدون إجازة سنوية)"
+            : newContractForm.annualLeavePolicy,
+        annualLeavePolicyId:
+          newContractForm.contractDurationType === "ajeer"
+            ? "AJEER_ZERO"
+            : newContractForm.annualLeavePolicyId,
+        annualLeavePolicyCode:
+          newContractForm.contractDurationType === "ajeer"
+            ? "AJEER_ZERO"
+            : newContractForm.annualLeavePolicyCode,
         weeklyWorkDays: Number(newContractForm.weeklyWorkDays),
         weeklyRestDays: Number(newContractForm.weeklyRestDays),
         standardWorkHoursCount: Number(newContractForm.standardWorkHoursCount),
@@ -3329,6 +3449,18 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                           ? "عقد موسمي"
                           : "عقد محدد المدة"}
                 </Badge>
+                <Badge
+                  variant="outline"
+                  className={`text-[11px] font-bold ${
+                    (formData.contractAutoRenew ?? employee.contractAutoRenew ?? true)
+                      ? "border-emerald-300 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                      : "border-border/80 text-muted-foreground"
+                  }`}
+                >
+                  {(formData.contractAutoRenew ?? employee.contractAutoRenew ?? true)
+                    ? "تجديد تلقائي مفعّل ✓"
+                    : "تجديد يدوي"}
+                </Badge>
                 {canEdit && !isEditing && (
                   isEditingContractCard ? (
                     <>
@@ -3372,18 +3504,55 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                       <Button
                         type="button"
                         size="sm"
-                        onClick={handleOpenNewContractModal}
+                        onClick={() => handleOpenNewContractModal()}
                         data-testid="add-new-contract-btn"
                         className="h-8 rounded-full text-xs font-bold px-3.5 gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground"
                       >
-                        <Plus className="h-3.5 w-3.5" />
-                        إضافة عقد جديد / تجديد
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        إضافة عقد / تجديد تلقائي (2 في 1)
                       </Button>
                     </>
                   )
                 )}
               </div>
             </div>
+
+            {/* Proactive Saudi Labor Law Article 109 / Article 55 Smart Alert Banner */}
+            {(contractRenewalScan.leaveUpgradedTo30ByLaw ||
+              contractRenewalScan.article55TriggersIndefinite) && (
+              <div
+                data-testid="contract-labor-law-alert"
+                className="rounded-2xl border border-amber-300/80 bg-amber-500/10 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+              >
+                <div className="space-y-1 text-amber-900 dark:text-amber-200">
+                  <div className="flex items-center gap-1.5 font-black">
+                    <Sparkles className="h-4 w-4 text-amber-600 shrink-0" />
+                    <span>تنبيه نظام العمل السعودي — فحص الخدمة والعقود السابقة</span>
+                  </div>
+                  {contractRenewalScan.leaveUpgradedTo30ByLaw && (
+                    <p className="font-semibold">
+                      أتم الموظف {contractRenewalScan.totalServiceYears} سنوات خدمة متصلة منذ{" "}
+                      {contractRenewalScan.earliestStartDate} — يستحق الترقية التلقائية إلى{" "}
+                      <strong>30 يوماً سنوياً</strong> وفق المادة (109) من نظام العمل.
+                    </p>
+                  )}
+                  {contractRenewalScan.article55NoticeAr && (
+                    <p className="font-semibold">{contractRenewalScan.article55NoticeAr}</p>
+                  )}
+                </div>
+                {canEdit && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => handleOpenNewContractModal("auto_renewal")}
+                    className="rounded-full text-xs font-bold h-8 px-4 bg-amber-600 hover:bg-amber-700 text-white shrink-0 gap-1.5"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    تشغيل التجديد التلقائي الذكي
+                  </Button>
+                )}
+              </div>
+            )}
 
             {isEditing || isEditingContractCard ? (
               <div className="space-y-4 text-xs">
@@ -3448,26 +3617,61 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
 
                   <div className="space-y-1.5">
                     <label className="font-bold text-muted-foreground">
-                      استحقاق الإجازة السنوية (أيام)
+                      لائحة الإجازة السنوية (مرتبطة بلائحة النظام — م109)
                     </label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={60}
+                    <select
+                      data-testid="contract-edit-leave-policy-select"
                       disabled={formData.contractDurationType === "ajeer"}
                       value={
                         formData.contractDurationType === "ajeer"
-                          ? 0
-                          : (formData.contractAnnualLeaveDays ?? 21)
+                          ? "AJEER_ZERO"
+                          : contractEditLeaveOptions.find(
+                              (opt) =>
+                                (formData.annualLeavePolicyId &&
+                                  opt.id === formData.annualLeavePolicyId) ||
+                                opt.daysPerYear === Number(formData.contractAnnualLeaveDays ?? 21),
+                            )?.id ||
+                            contractEditLeaveOptions[0]?.id ||
+                            ""
                       }
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          contractAnnualLeaveDays: Number(e.target.value || 0),
-                        })
-                      }
-                      className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-mono font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                    />
+                      onChange={(e) => {
+                        const chosen = contractEditLeaveOptions.find((o) => o.id === e.target.value);
+                        if (chosen) {
+                          setFormData({
+                            ...formData,
+                            contractAnnualLeaveDays: chosen.daysPerYear,
+                            annualLeavePolicy: chosen.shortLabelAr,
+                            annualLeavePolicyId: chosen.id,
+                            annualLeavePolicyCode: chosen.code,
+                          });
+                        }
+                      }}
+                      className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-60"
+                    >
+                      {contractEditLeaveOptions.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.labelAr}
+                          {opt.isRecommended ? " ★ موصى به" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="font-bold text-muted-foreground">التجديد التلقائي للعقد</label>
+                    <label className="flex items-center justify-between gap-2 h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 cursor-pointer">
+                      <span className="font-bold text-foreground">
+                        {formData.contractAutoRenew ?? true ? "تجديد تلقائي مفعّل" : "تجديد يدوي"}
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={formData.contractAutoRenew ?? true}
+                        onChange={(e) =>
+                          setFormData({ ...formData, contractAutoRenew: e.target.checked })
+                        }
+                        className="h-4 w-4 accent-emerald-600 rounded"
+                      />
+                    </label>
                   </div>
 
                   <div className="space-y-1.5">
@@ -3665,7 +3869,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                       className="rounded-2xl border border-border/60 bg-muted/20 p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
                     >
                       <div className="space-y-0.5">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono font-bold text-foreground">
                             {ctr.qiwaContractNo || "عقد سابق"}
                           </span>
@@ -3676,6 +3880,16 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                                 ? "منتهي"
                                 : "مؤرشف"}
                           </Badge>
+                          {typeof ctr.annualLeaveDays === "number" && (
+                            <Badge variant="outline" className="text-[10px] rounded-full border-sky-300 text-sky-700">
+                              إجازة: {ctr.annualLeaveDays} يوماً
+                            </Badge>
+                          )}
+                          {ctr.autoRenew && (
+                            <Badge variant="outline" className="text-[10px] rounded-full border-emerald-300 text-emerald-700">
+                              تجديد تلقائي
+                            </Badge>
+                          )}
                         </div>
                         <span className="text-[11px] font-mono text-muted-foreground block">
                           {ctr.startDate || "—"} ➔{" "}
@@ -4914,38 +5128,187 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
         </DialogContent>
       </Dialog>
 
-      {/* Modal: Add / Renew Employee Contract */}
+      {/* Modal: 2-in-1 Add Contract & Smart Auto-Renewal (Linked to Live Leave Regulations & Labor Law) */}
       <Dialog open={isNewContractModalOpen} onOpenChange={setIsNewContractModalOpen}>
         <DialogContent dir="rtl" className="max-w-2xl rounded-3xl p-6 max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-base font-black flex items-center gap-2">
-              <FileText className="h-5 w-5 text-emerald-600" />
-              إضافة عقد عمل جديد / تجديد عقد ({employee.firstNameAr} {employee.lastNameAr})
+              <RefreshCw className="h-5 w-5 text-emerald-600" />
+              إضافة عقد / تجديد تلقائي ذكي (2 في 1) — {employee.firstNameAr} {employee.lastNameAr}
             </DialogTitle>
             <DialogDescription className="text-xs">
-              سيتم أرشفة العقد السابق تلقائياً في «سجل العقود» وتفعيل العقد الجديد في ملف الموظف.
+              يفحص النظام العقود السابقة وسنوات الخدمة المتصلة ويربط الإجازة تلقائياً بلائحة الإجازات ونظام العمل السعودي (المواد 8، 55، 109).
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 text-xs py-2">
+            {/* 2-in-1 Mode Switcher */}
+            <div className="grid grid-cols-2 gap-2 p-1.5 rounded-2xl bg-muted/40 border border-border/70">
+              <button
+                type="button"
+                data-testid="contract-mode-auto-renewal"
+                onClick={() => applySmartRenewalScanToForm("auto_renewal")}
+                className={`rounded-xl py-2.5 px-3 font-black text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                  contractModalMode === "auto_renewal"
+                    ? "bg-emerald-600 text-white shadow-xs"
+                    : "text-muted-foreground hover:text-foreground hover:bg-card/70"
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                تجديد تلقائي ذكي (فحص العقود السابقة)
+              </button>
+              <button
+                type="button"
+                data-testid="contract-mode-new"
+                onClick={() => applySmartRenewalScanToForm("new_contract")}
+                className={`rounded-xl py-2.5 px-3 font-black text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                  contractModalMode === "new_contract"
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground hover:bg-card/70"
+                }`}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                إضافة عقد جديد مخصص
+              </button>
+            </div>
+
+            {/* Smart Historical Contract Scan Panel */}
+            {contractModalMode === "auto_renewal" && (
+              <div
+                data-testid="smart-contract-scan-panel"
+                className="rounded-2xl border border-emerald-300/70 bg-emerald-500/5 p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-black text-emerald-800 dark:text-emerald-300">
+                    <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                    <span>نتائج الفحص التلقائي للعقود السابقة وسنوات الخدمة</span>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const rescanned = scanEmployeeContractsForRenewal({ employee, leaveTypes });
+                      applySmartRenewalScanToForm("auto_renewal", rescanned);
+                      toast.success("تم إعادة فحص العقود السابقة وتحديث التوصيات تلقائياً");
+                    }}
+                    className="h-7 rounded-full text-[11px] font-bold px-3 gap-1 border-emerald-400/60"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    إعادة الفحص والتعبئة
+                  </Button>
+                </div>
+
+                {/* 4 Scan Summary Tiles */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="rounded-xl bg-card border border-border/70 p-2.5">
+                    <span className="text-[10px] text-muted-foreground font-bold block">العقود المفحوصة</span>
+                    <span className="font-mono font-black text-sm text-foreground">
+                      {contractRenewalScan.previousContractsCount} عقد
+                    </span>
+                    <span className="text-[10px] text-muted-foreground block">
+                      تجديد #{contractRenewalScan.nextRenewalNumber}
+                    </span>
+                  </div>
+                  <div className="rounded-xl bg-card border border-border/70 p-2.5">
+                    <span className="text-[10px] text-muted-foreground font-bold block">الخدمة المتصلة</span>
+                    <span className="font-mono font-black text-sm text-primary">
+                      {contractRenewalScan.totalServiceYears} سنة
+                    </span>
+                    <span className="text-[10px] font-mono text-muted-foreground block">
+                      منذ {contractRenewalScan.earliestStartDate}
+                    </span>
+                  </div>
+                  <div className="rounded-xl bg-card border border-border/70 p-2.5">
+                    <span className="text-[10px] text-muted-foreground font-bold block">الإجازة السابقة</span>
+                    <span className="font-mono font-black text-sm text-foreground">
+                      {contractRenewalScan.previousLeaveDays ?? "—"} يوماً
+                    </span>
+                    <span className="text-[10px] text-muted-foreground block truncate">
+                      {contractRenewalScan.previousLeavePolicyName || "غير محدد"}
+                    </span>
+                  </div>
+                  <div className="rounded-xl bg-card border border-emerald-400/70 p-2.5">
+                    <span className="text-[10px] text-muted-foreground font-bold block">الاستحقاق الموصى (م109)</span>
+                    <span className="font-mono font-black text-sm text-emerald-700 dark:text-emerald-300">
+                      {contractRenewalScan.recommendedLeavePolicy.daysPerYear} يوماً
+                    </span>
+                    <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 block">
+                      {contractRenewalScan.leaveUpgradedTo30ByLaw
+                        ? "ترقية تلقائية لـ 30 يوماً ★"
+                        : contractRenewalScan.preservedAcquiredRight
+                          ? "حفظ الحق المكتسب (م8)"
+                          : contractRenewalScan.totalServiceYears >= 5
+                            ? "5 سنوات فأكثر (م109)"
+                            : "أقل من 5 سنوات (م109)"}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Bullet Findings */}
+                <ul className="space-y-1 text-[11px] text-foreground/90 font-semibold list-disc pr-4">
+                  {contractRenewalScan.scanFindingsAr.map((line, idx) => (
+                    <li key={idx}>{line}</li>
+                  ))}
+                </ul>
+
+                {contractRenewalScan.article55TriggersIndefinite &&
+                  newContractForm.contractDurationType !== "indefinite" && (
+                    <div className="flex items-center justify-between gap-2 rounded-xl bg-amber-500/15 border border-amber-400/60 px-3 py-2 text-[11px]">
+                      <span className="font-bold text-amber-900 dark:text-amber-200">
+                        توصية المادة (55): يُنصح بتحويل عقد الموظف السعودي إلى «غير محدد المدة».
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() =>
+                          setNewContractForm((prev) => ({
+                            ...prev,
+                            contractDurationType: "indefinite",
+                            endDate: "",
+                          }))
+                        }
+                        className="h-7 rounded-full text-[11px] font-bold bg-amber-600 hover:bg-amber-700 text-white shrink-0"
+                      >
+                        تطبيق م55
+                      </Button>
+                    </div>
+                  )}
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <label className="font-bold text-foreground">نوع مدة العقد *</label>
                 <select
                   value={newContractForm.contractDurationType}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextDur = e.target.value as NonNullable<Employee["contractDurationType"]>;
+                    const nextCatalog = buildContractLeavePolicyCatalog({
+                      leaveTypes,
+                      contractDurationType: nextDur,
+                      totalServiceYears: contractRenewalScan.totalServiceYears,
+                    });
+                    const chosen =
+                      nextCatalog.find((c) => c.id === newContractForm.annualLeavePolicyId) ??
+                      nextCatalog[0];
                     setNewContractForm({
                       ...newContractForm,
-                      contractDurationType: e.target.value as NonNullable<Employee["contractDurationType"]>,
-                    })
-                  }
+                      contractDurationType: nextDur,
+                      endDate: nextDur === "indefinite" ? "" : newContractForm.endDate,
+                      annualLeaveDays: chosen?.daysPerYear ?? (nextDur === "ajeer" ? 0 : 21),
+                      annualLeavePolicy: chosen?.shortLabelAr ?? "",
+                      annualLeavePolicyId: chosen?.id ?? "",
+                      annualLeavePolicyCode: chosen?.code ?? "",
+                    });
+                  }}
                   className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold"
                 >
                   <option value="fixed_term">عقد محدد المدة</option>
                   <option value="indefinite">عقد غير محدد المدة</option>
                   <option value="part_time">عمل جزئي</option>
                   <option value="seasonal">عقد موسمي</option>
-                  <option value="ajeer">عقد أجير</option>
+                  <option value="ajeer">عقد أجير (بدون إجازة سنوية)</option>
                 </select>
               </div>
               <div className="space-y-1.5">
@@ -4956,7 +5319,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                   onChange={(e) =>
                     setNewContractForm({ ...newContractForm, qiwaContractNo: e.target.value })
                   }
-                  placeholder="مثال: QIWA-2026-10482"
+                  placeholder="مثال: QIWA-2027-10482"
                   className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono font-bold"
                 />
               </div>
@@ -4987,27 +5350,72 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                   className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono font-bold disabled:opacity-50"
                 />
               </div>
-              <div className="space-y-1.5">
-                <label className="font-bold text-foreground">الإجازة السنوية (أيام)</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={60}
+
+              {/* Leave Policy Selector Linked Directly to System Leave Regulations (NO Manual Input) */}
+              <div className="space-y-1.5 sm:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="font-bold text-foreground">
+                    لائحة الإجازة السنوية (من لائحة الإجازات بالنظام وقانون العمل — م109) *
+                  </label>
+                  <Badge variant="outline" className="text-[10px] font-bold border-sky-300 text-sky-700 bg-sky-500/10">
+                    مرتبط حياً بـ «تهيئة اللوائح ➔ لائحة الإجازات»
+                  </Badge>
+                </div>
+                <select
+                  data-testid="contract-modal-leave-policy-select"
                   disabled={newContractForm.contractDurationType === "ajeer"}
                   value={
                     newContractForm.contractDurationType === "ajeer"
-                      ? 0
-                      : newContractForm.annualLeaveDays
+                      ? "AJEER_ZERO"
+                      : modalLeaveOptions.find(
+                          (o) =>
+                            (newContractForm.annualLeavePolicyId &&
+                              o.id === newContractForm.annualLeavePolicyId) ||
+                            o.daysPerYear === newContractForm.annualLeaveDays,
+                        )?.id ||
+                        modalLeaveOptions[0]?.id ||
+                        ""
                   }
-                  onChange={(e) =>
-                    setNewContractForm({
-                      ...newContractForm,
-                      annualLeaveDays: Number(e.target.value || 0),
-                    })
-                  }
-                  className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-mono font-bold"
-                />
+                  onChange={(e) => {
+                    const chosen = modalLeaveOptions.find((o) => o.id === e.target.value);
+                    if (chosen) {
+                      setNewContractForm({
+                        ...newContractForm,
+                        annualLeaveDays: chosen.daysPerYear,
+                        annualLeavePolicy: chosen.shortLabelAr,
+                        annualLeavePolicyId: chosen.id,
+                        annualLeavePolicyCode: chosen.code,
+                      });
+                    }
+                  }}
+                  className="w-full h-10 rounded-xl border border-sky-400/60 bg-sky-500/5 px-3 font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-60"
+                >
+                  {modalLeaveOptions.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.labelAr}
+                      {opt.isRecommended ? " ★ موصى به وفق مدة الخدمة" : ""}
+                    </option>
+                  ))}
+                </select>
+                {supportingStatutoryLeaves.length > 0 &&
+                  newContractForm.contractDurationType !== "ajeer" && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <span className="text-[10px] font-bold text-muted-foreground">
+                        الإجازات النظامية المرافقة باللائحة:
+                      </span>
+                      {supportingStatutoryLeaves.slice(0, 6).map((sl) => (
+                        <Badge
+                          key={sl.code}
+                          variant="secondary"
+                          className="text-[10px] rounded-full px-2 py-0.5 font-semibold"
+                        >
+                          {sl.nameAr} ({sl.days}ي)
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
               </div>
+
               <div className="space-y-1.5">
                 <label className="font-bold text-foreground">أيام العمل / ساعات اليوم</label>
                 <div className="grid grid-cols-2 gap-2">
@@ -5043,6 +5451,27 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                   />
                 </div>
               </div>
+
+              {/* Auto-Renewal Toggle */}
+              <div className="space-y-1.5">
+                <label className="font-bold text-foreground">سياسة التجديد التلقائي (م55)</label>
+                <label className="flex items-center justify-between gap-2 h-10 rounded-xl border border-emerald-300/70 bg-emerald-500/5 px-3 cursor-pointer">
+                  <span className="font-bold text-foreground">
+                    {newContractForm.autoRenew
+                      ? "تجديد تلقائي لمدة مماثلة مفعّل"
+                      : "ينتهي بانتهاء مدته (بدون تجديد تلقائي)"}
+                  </span>
+                  <input
+                    data-testid="contract-modal-auto-renew-toggle"
+                    type="checkbox"
+                    checked={newContractForm.autoRenew}
+                    onChange={(e) =>
+                      setNewContractForm({ ...newContractForm, autoRenew: e.target.checked })
+                    }
+                    className="h-4 w-4 accent-emerald-600 rounded"
+                  />
+                </label>
+              </div>
             </div>
 
             <div className="space-y-1.5">
@@ -5053,7 +5482,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                 onChange={(e) =>
                   setNewContractForm({ ...newContractForm, clauses: e.target.value })
                 }
-                placeholder="الشروط الإضافية أو التعديلات المعتمدة في العقد الجديد..."
+                placeholder="الشروط الإضافية أو التعديلات المعتمدة في العقد..."
                 className="w-full rounded-xl border border-border/80 bg-muted/30 p-3 text-xs"
               />
             </div>
@@ -5064,7 +5493,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                 type="text"
                 value={newContractForm.notes}
                 onChange={(e) => setNewContractForm({ ...newContractForm, notes: e.target.value })}
-                placeholder="مثال: تجديد سنوي مع ترقية الدرجة الوظيفية"
+                placeholder="مثال: تجديد سنوي مع ترقية استحقاق الإجازة إلى 30 يوماً"
                 className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 text-xs"
               />
             </div>
@@ -5095,10 +5524,13 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
               size="sm"
               disabled={isSubmittingNewContract}
               onClick={() => void handleCreateNewContract()}
+              data-testid="confirm-save-contract-btn"
               className="rounded-full px-5 h-9 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
             >
               {isSubmittingNewContract && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              اعتماد وإضافة العقد
+              {contractModalMode === "auto_renewal"
+                ? "اعتماد التجديد التلقائي وأرشفة العقد السابق"
+                : "اعتماد وإضافة العقد الجديد"}
             </Button>
           </DialogFooter>
         </DialogContent>

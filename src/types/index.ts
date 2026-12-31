@@ -324,6 +324,8 @@ export interface Employee {
   contractDurationType?: "fixed_term" | "indefinite" | "ajeer" | "part_time" | "seasonal";
   contractAnnualLeaveDays?: number;
   annualLeavePolicy?: string;
+  annualLeavePolicyId?: string;
+  annualLeavePolicyCode?: string;
   contractWorkPattern?: "full_time" | "part_time" | "remote" | "voluntary";
   workJurisdiction?: "inside_kingdom" | "outside_kingdom";
   weeklyWorkDays?: number;
@@ -419,6 +421,10 @@ export interface EmployeeContractRecord {
   endDate?: string;
   annualLeaveDays?: number;
   annualLeavePolicy?: string;
+  annualLeavePolicyId?: string;
+  annualLeavePolicyCode?: string;
+  autoRenew?: boolean;
+  renewalMode?: "auto_renewal" | "new_contract";
   weeklyWorkDays?: number;
   weeklyRestDays?: number;
   standardWorkHoursCount?: number;

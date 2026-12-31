@@ -41,6 +41,7 @@ import type {
   EmployeeDirectoryItem,
 } from "../../types";
 import { isSaudiNationality } from "../../lib/domains/employees/completion";
+import { buildContractLeavePolicyCatalog } from "../../lib/domains/employees/contract-renewal-engine";
 import { transliterateArabicName } from "../../lib/utils/arabic-transliteration";
 import { IconSymbol } from "../ui/IconSymbol";
 import { OfficialDocumentModal, type DocType } from "../documents/OfficialDocumentModal";
@@ -164,6 +165,7 @@ export const EmployeesView: React.FC = () => {
     subsidiaries,
     workLocations,
     shifts,
+    leaveTypes,
     addEmployee,
     updateEmployee,
     addOrgUnit,
@@ -5163,41 +5165,47 @@ export const EmployeesView: React.FC = () => {
 
                   <div className="space-y-1.5">
                     <label className="font-bold text-foreground">
-                      استحقاق الإجازة السنوية{" "}
+                      لائحة الإجازة السنوية (من لائحة النظام — م109){" "}
                       {newEmp.contractDurationType === "ajeer" && "(محظور لأجير)"}
                     </label>
-                    <select
-                      disabled={newEmp.contractDurationType === "ajeer"}
-                      value={
-                        newEmp.contractDurationType === "ajeer"
-                          ? 0
-                          : newEmp.contractAnnualLeaveDays
-                      }
-                      onChange={(e) => {
-                        const days = Number(e.target.value);
-                        setNewEmp({
-                          ...newEmp,
-                          contractAnnualLeaveDays: days,
-                          annualLeavePolicy:
-                            days === 30
-                              ? "لائحة العمل المتقدمة (30 يوماً)"
-                              : days === 21
-                                ? "لائحة العمل القياسية (21 يوماً)"
-                                : `${days} يوماً سنوياً`,
-                        });
-                      }}
-                      className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold disabled:opacity-50 disabled:cursor-not-allowed focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                    >
-                      {newEmp.contractDurationType === "ajeer" ? (
-                        <option value={0}>0 يوم — نظام أجير لا يمنح إجازة سنوية</option>
-                      ) : (
-                        <>
-                          <option value={21}>21 يوماً سنوياً (الحد الأدنى النظامي)</option>
-                          <option value={30}>30 يوماً سنوياً (بعد 5 سنوات أو بالاتفاق)</option>
-                          <option value={25}>25 يوماً سنوياً</option>
-                        </>
-                      )}
-                    </select>
+                    {(() => {
+                      const wizardLeaveOptions = buildContractLeavePolicyCatalog({
+                        leaveTypes,
+                        contractDurationType: newEmp.contractDurationType,
+                        totalServiceYears: Number(newEmp.experienceYears || 0),
+                      });
+                      const currentOpt =
+                        wizardLeaveOptions.find(
+                          (o) =>
+                            o.shortLabelAr === newEmp.annualLeavePolicy ||
+                            o.daysPerYear === Number(newEmp.contractAnnualLeaveDays ?? 21),
+                        ) ?? wizardLeaveOptions[0];
+                      return (
+                        <select
+                          data-testid="wizard-annual-leave-policy-select"
+                          disabled={newEmp.contractDurationType === "ajeer"}
+                          value={currentOpt?.id || ""}
+                          onChange={(e) => {
+                            const chosen = wizardLeaveOptions.find((o) => o.id === e.target.value);
+                            if (chosen) {
+                              setNewEmp({
+                                ...newEmp,
+                                contractAnnualLeaveDays: chosen.daysPerYear,
+                                annualLeavePolicy: chosen.shortLabelAr,
+                              });
+                            }
+                          }}
+                          className="w-full h-10 rounded-xl border border-border/80 bg-muted/30 px-3 font-bold disabled:opacity-50 disabled:cursor-not-allowed focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                        >
+                          {wizardLeaveOptions.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.labelAr}
+                              {opt.isRecommended ? " ★ موصى به" : ""}
+                            </option>
+                          ))}
+                        </select>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>

@@ -303,9 +303,24 @@ function EssLoadedView({
     currentRole,
   } = useApp();
 
-  // Navigation & Mode States
-  const [activeTab, setActiveTab] = useState<EssActiveTab>("overview");
-  const [viewMode, setViewMode] = useState<"ess" | "mss">("ess");
+  // Navigation & Mode States (respect ?tab=team deep links for managers)
+  const [activeTab, setActiveTab] = useState<EssActiveTab>(() => {
+    if (typeof window !== "undefined") {
+      const tabParam = new URLSearchParams(window.location.search).get("tab");
+      if (tabParam === "team") return "team";
+      if (tabParam === "requests" || tabParam === "services" || tabParam === "profile") {
+        return tabParam;
+      }
+    }
+    return "overview";
+  });
+  const [viewMode, setViewMode] = useState<"ess" | "mss">(() => {
+    if (typeof window !== "undefined") {
+      const tabParam = new URLSearchParams(window.location.search).get("tab");
+      if (tabParam === "team") return "mss";
+    }
+    return "ess";
+  });
   const [mssTab, setMssTab] = useState<MssSubTab>("team_overview");
   const [requestsFilter, setRequestsFilter] = useState<"all" | "pending" | "approved" | "rejected">("all");
 

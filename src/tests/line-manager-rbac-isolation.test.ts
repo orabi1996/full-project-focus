@@ -107,6 +107,17 @@ describe("Line Manager (line_manager) RBAC & PDPL Isolation Contract", () => {
 
     const sidebar = readSrc("src/components/layout/AppSidebar.tsx");
     expect(sidebar).toContain("managerNavGroups");
+    expect(sidebar).toContain('id: "my_team"');
+
+    const employeesIndexRoute = readSrc("src/routes/_authenticated/employees/index.tsx");
+    expect(employeesIndexRoute).toContain('if (currentRole === "line_manager")');
+    expect(employeesIndexRoute).toContain("<ManagerTeamDirectoryView />");
+
+    const teamDir = readSrc("src/components/employees/ManagerTeamDirectoryView.tsx");
+    expect(teamDir).toContain('data-testid="manager-team-directory-view"');
+    expect(teamDir).toContain("e.managerId === currentUser.id");
+    expect(teamDir).not.toContain("totalSalary");
+    expect(teamDir).not.toContain("iban");
 
     const ess = readSrc("src/components/ess/EssMobileView.tsx");
     expect(ess).not.toContain("teamMemberIdSet.size === 0 || teamMemberIdSet.has(c.employeeId)");

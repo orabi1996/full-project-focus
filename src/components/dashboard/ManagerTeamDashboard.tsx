@@ -236,7 +236,7 @@ export const ManagerTeamDashboard: React.FC<ManagerTeamDashboardProps> = ({ onNa
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <button
           type="button"
-          onClick={() => onNavigate("/ess?tab=team")}
+          onClick={() => onNavigate("/employees")}
           data-testid="manager-kpi-team-count"
           className="classera-kpi-card p-4 text-start hover:border-primary/40 transition-colors cursor-pointer flex items-center justify-between"
         >
@@ -417,18 +417,29 @@ export const ManagerTeamDashboard: React.FC<ManagerTeamDashboardProps> = ({ onNa
               </div>
             </div>
 
-            <div className="relative w-full sm:w-52">
-              <Search
-                className="absolute start-2.5 top-2 h-3.5 w-3.5 text-muted-foreground pointer-events-none"
-                aria-hidden="true"
-              />
-              <input
-                type="text"
-                value={teamSearch}
-                onChange={(e) => setTeamSearch(e.target.value)}
-                placeholder="ابحث بالاسم أو الرقم..."
-                className="w-full h-8 rounded-full border border-border/80 bg-muted/30 ps-8 pe-3 text-[11px] focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-              />
+            <div className="flex items-center gap-2">
+              <div className="relative w-full sm:w-44">
+                <Search
+                  className="absolute start-2.5 top-2 h-3.5 w-3.5 text-muted-foreground pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={teamSearch}
+                  onChange={(e) => setTeamSearch(e.target.value)}
+                  placeholder="ابحث بالاسم أو الرقم..."
+                  className="w-full h-8 rounded-full border border-border/80 bg-muted/30 ps-8 pe-3 text-[11px] focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => onNavigate("/employees")}
+                className="rounded-full text-xs font-bold text-primary gap-1 shrink-0 cursor-pointer"
+              >
+                عرض الكل
+                <ArrowUpLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
             </div>
           </div>
 

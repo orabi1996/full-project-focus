@@ -21,6 +21,7 @@ interface AppSidebarProps {
 
 interface NavItemConfig {
   id: string;
+  route?: string;
   label: string;
   iconName: string;
   iconSource: IconSource;
@@ -468,6 +469,16 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           accentColor: "#0066FF",
         },
         {
+          id: "my_team",
+          route: "/employees",
+          label: language === "ar" ? "فريقي المباشر" : "My Direct Team",
+          iconName: "badge",
+          iconSource: "material",
+          accentColor: "#0066FF",
+          badge: directReportIds.size > 0 ? directReportIds.size : undefined,
+          badgeVariant: "secondary",
+        },
+        {
           id: "workflow",
           label: language === "ar" ? "الاعتمادات والطلبات" : t.nav.workflow,
           iconName: "approval_delegation",
@@ -593,7 +604,11 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       {/* Navigation List with M3 Pill Indicators & Material Symbols */}
       <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5 custom-scrollbar">
         {activeNavGroups.map((group, gIdx) => {
-          const visibleItems = group.items.filter((item) => shouldShowInSidebar(currentRole, item.id));
+          const visibleItems = group.items.filter(
+            (item) =>
+              (item.id === "my_team" && currentRole === "line_manager") ||
+              shouldShowInSidebar(currentRole, item.id),
+          );
           if (visibleItems.length === 0) return null;
           return (
             <div key={gIdx} className="space-y-1">
@@ -603,7 +618,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 </p>
               )}
               {visibleItems.map((item) => {
-                const itemRoute = MODULE_ROUTE_MAP[item.id] || `/${item.id}`;
+                const itemRoute = item.route || MODULE_ROUTE_MAP[item.id] || `/${item.id}`;
                 const isActive =
                   activePath === itemRoute ||
                   (itemRoute !== "/dashboard" && activePath.startsWith(itemRoute)) ||

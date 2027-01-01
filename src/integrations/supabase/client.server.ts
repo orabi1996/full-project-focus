@@ -3,7 +3,7 @@
 // For user-authenticated queries (with RLS), use the auth middleware instead.
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "./types";
-import { DEFAULT_SUPABASE_URL } from "./public-config";
+import { DEFAULT_SUPABASE_URL, isRetiredSupabaseUrl } from "./public-config";
 
 function isNewSupabaseApiKey(value: string): boolean {
   return value.startsWith("sb_publishable_") || value.startsWith("sb_secret_");
@@ -33,10 +33,9 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
 }
 
 function createSupabaseAdminClient() {
+  const rawUrl = process.env["SUPABASE_URL"] || process.env["VITE_SUPABASE_URL"];
   const SUPABASE_URL =
-    process.env["SUPABASE_URL"] ||
-    process.env["VITE_SUPABASE_URL"] ||
-    DEFAULT_SUPABASE_URL;
+    rawUrl && !isRetiredSupabaseUrl(rawUrl) ? rawUrl : DEFAULT_SUPABASE_URL;
   const SUPABASE_SECRET_KEY = process.env["SUPABASE_SECRET_KEY"];
 
   if (!SUPABASE_URL || !SUPABASE_SECRET_KEY) {

@@ -14,7 +14,6 @@ import {
   DialogFooter,
 } from "../ui/dialog";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Textarea } from "../ui/textarea";
 import { toast } from "sonner";
@@ -22,6 +21,8 @@ import { Award, Sparkles } from "lucide-react";
 import { nominateCampaignCandidate } from "../../lib/data/engagement-repository";
 import { useApp } from "../../lib/context/AppContext";
 import type { RecognitionCampaign } from "../../lib/domains/engagement";
+import { ManagedAttachmentUploader } from "../shared/ManagedAttachmentUploader";
+import type { ManagedAttachmentRef } from "../../lib/storage/storage-types";
 
 interface NominateCampaignModalProps {
   isOpen: boolean;
@@ -51,7 +52,7 @@ export const NominateCampaignModal: React.FC<NominateCampaignModalProps> = ({
   const [campaignId, setCampaignId] = useState(defaultCampaignId || campaigns[0]?.id || "");
   const [nomineeId, setNomineeId] = useState("");
   const [reason, setReason] = useState("");
-  const [evidenceUrl, setEvidenceUrl] = useState("");
+  const [evidenceAttachments, setEvidenceAttachments] = useState<ManagedAttachmentRef[]>([]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,10 +85,11 @@ export const NominateCampaignModal: React.FC<NominateCampaignModalProps> = ({
         nomineeId,
         effectiveNominatorId,
         reason,
-        evidenceUrl || undefined
+        evidenceAttachments[0]?.storagePath || undefined
       );
 
       toast.success("تم إرسال ملف الترشيح بنجاح للجنة التقييم");
+      setEvidenceAttachments([]);
       onSuccess();
       onClose();
     } catch (err: any) {
@@ -161,14 +163,19 @@ export const NominateCampaignModal: React.FC<NominateCampaignModalProps> = ({
             />
           </div>
 
-          <div className="space-y-1.5">
-            <Label>رابط الأدلة أو الوثائق الداعمة (اختياري)</Label>
-            <Input
-              value={evidenceUrl}
-              onChange={(e) => setEvidenceUrl(e.target.value)}
-              placeholder="https://... أو رابط التقرير / المشروع"
-            />
-          </div>
+          <ManagedAttachmentUploader
+            bucket="request-attachments"
+            entityType="recognition_nomination"
+            employeeId={effectiveNominatorId}
+            companyId={effectiveCompanyId}
+            requestType="recognition"
+            attachments={evidenceAttachments}
+            onChange={setEvidenceAttachments}
+            multiple={false}
+            label="ملف الأدلة أو الوثائق الداعمة (اختياري)"
+            disabled={loading}
+            testId="nomination-evidence-uploader"
+          />
 
           <DialogFooter className="pt-3">
             <Button type="button" variant="outline" onClick={onClose} disabled={loading}>

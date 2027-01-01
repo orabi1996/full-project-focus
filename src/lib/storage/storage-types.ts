@@ -9,7 +9,18 @@ export type StorageBucket =
   | 'candidate-cvs'
   | 'job-offers'
   | 'employee-avatars'
-  | 'leave-attachments';
+  | 'leave-attachments'
+  | 'request-attachments';
+
+export interface ManagedAttachmentRef {
+  fileId: string;
+  bucket: StorageBucket;
+  storagePath: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+}
 
 export type FileStatus =
   | 'active'

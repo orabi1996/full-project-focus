@@ -1,4 +1,9 @@
+import { useQuery } from "@tanstack/react-query";
 import { useBootstrapData } from "../../lib/domains/bootstrap/use-bootstrap";
+import {
+  calculateDailyOvertimeFromAttendance,
+  fetchEmployeeDailyAttendanceForOvertime,
+} from "../../lib/domains/attendance/overtime-calculator";
 import { getCompanyMonthBoundaries, isValidTimezone } from "../../lib/utils/timezone-dates";
 import { attendanceLabel, attendanceLabels, attendanceMonth } from "./attendance-display";
 import React, { useState, useMemo } from "react";
@@ -74,6 +79,8 @@ export const AttendanceView: React.FC = () => {
   const {
     employees,
     requests,
+    shifts,
+    workLocations,
     currentUser,
     currentRole,
     openEmployeeProfile,
@@ -211,6 +218,36 @@ export const AttendanceView: React.FC = () => {
 
   const otMultiplier =
     otRateType === "regular_150" ? regularOtMultiplier : holidayOtMultiplier;
+
+  // Live auto-detected overtime preview for admin overtime assignment modal
+  const adminOtAttendanceQuery = useQuery({
+    queryKey: ["attendance-admin-ot-detect", otEmpId, otDate],
+    enabled: Boolean(isOvertimeModalOpen && otEmpId && otDate),
+    queryFn: () => fetchEmployeeDailyAttendanceForOvertime(otEmpId, otDate, effectiveRecords),
+    staleTime: 15_000,
+  });
+
+  const adminOtAnalysis = useMemo(() => {
+    if (!isOvertimeModalOpen || !selectedOtEmployee || !otDate) return null;
+    return calculateDailyOvertimeFromAttendance({
+      workDate: otDate,
+      employee: selectedOtEmployee,
+      shifts,
+      workLocations,
+      company,
+      attendanceSnapshot: adminOtAttendanceQuery.data ?? null,
+      attendancePolicy: activeAttendancePolicy,
+    });
+  }, [
+    isOvertimeModalOpen,
+    selectedOtEmployee,
+    otDate,
+    shifts,
+    workLocations,
+    company,
+    adminOtAttendanceQuery.data,
+    activeAttendancePolicy,
+  ]);
 
   // Filtered Attendance Records
   const filteredRecords = useMemo(() => {
@@ -1575,6 +1612,64 @@ export const AttendanceView: React.FC = () => {
                 </select>
               </div>
             </div>
+
+            {/* Auto-Detected Actual Attendance Overtime Helper */}
+            {selectedOtEmployee && otDate && adminOtAnalysis && (
+              <div
+                data-testid="attendance-modal-overtime-detection"
+                className={`p-3 rounded-2xl border space-y-2 text-xs ${
+                  adminOtAnalysis.status === "detected"
+                    ? "border-emerald-500/30 bg-emerald-500/5"
+                    : "border-border/70 bg-muted/30"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-foreground">
+                    الوردية المسندة:{" "}
+                    {adminOtAnalysis.isRestDay
+                      ? "يوم راحة أسبوعية"
+                      : `${adminOtAnalysis.shiftStartFormatted} – ${adminOtAnalysis.shiftEndFormatted}`}
+                  </span>
+                  <span className="font-mono text-[11px] font-bold text-muted-foreground">
+                    البصمة:{" "}
+                    {adminOtAnalysis.actualInFormatted || adminOtAnalysis.actualOutFormatted
+                      ? `${adminOtAnalysis.actualInFormatted || "—"} – ${adminOtAnalysis.actualOutFormatted || "—"}`
+                      : "لا يوجد سجل"}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span
+                    className={`text-[11px] font-bold ${
+                      adminOtAnalysis.overtimeMinutes > 0
+                        ? "text-emerald-700 dark:text-emerald-300"
+                        : "text-muted-foreground"
+                    }`}
+                  >
+                    الإضافي المرصود من البصمة: {adminOtAnalysis.overtimeFormattedAr}
+                  </span>
+                  {adminOtAnalysis.overtimeMinutes > 0 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setOtStartTime(
+                          adminOtAnalysis.isRestDay
+                            ? adminOtAnalysis.actualIn || "08:00"
+                            : adminOtAnalysis.shiftEnd,
+                        );
+                        setOtEndTime(adminOtAnalysis.actualOut || otEndTime);
+                        setOtHours(adminOtAnalysis.overtimeHours);
+                        setOtRateType(adminOtAnalysis.rateType);
+                      }}
+                      className="h-7 rounded-full text-[11px] font-bold px-3 border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 cursor-pointer"
+                    >
+                      تطبيق الإضافي المرصود ({adminOtAnalysis.overtimeFormattedAr})
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1.5">

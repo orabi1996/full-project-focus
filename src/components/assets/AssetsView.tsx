@@ -30,10 +30,14 @@ import {
   DialogTitle,
   DialogFooter,
 } from "../ui/dialog";
+import { ManagedAttachmentUploader } from "../shared/ManagedAttachmentUploader";
+import type { ManagedAttachmentRef } from "../../lib/storage/storage-types";
 
 export const AssetsView: React.FC = () => {
   const navigate = useNavigate();
   const {
+    company,
+    currentUser,
     assets,
     companyDocs,
     employees,
@@ -62,7 +66,7 @@ export const AssetsView: React.FC = () => {
   // Doc Form State
   const [docTitle, setDocTitle] = useState("");
   const [docCategory, setDocCategory] = useState<CompanyDocument["category"]>("policy");
-  const [docFileUrl, setDocFileUrl] = useState("");
+  const [docAttachments, setDocAttachments] = useState<ManagedAttachmentRef[]>([]);
 
   const [isSubmittingAsset, setIsSubmittingAsset] = useState(false);
   const [isSubmittingDoc, setIsSubmittingDoc] = useState(false);
@@ -128,7 +132,8 @@ export const AssetsView: React.FC = () => {
         titleEn: docTitle.trim(),
         category: docCategory,
         version: "v1.0",
-        fileUrl: docFileUrl.trim(),
+        fileUrl: docAttachments[0]?.storagePath || "",
+        fileId: docAttachments[0]?.fileId || undefined,
         requiresAcknowledgment: true,
         visibilityScope: "all",
       });
@@ -136,7 +141,7 @@ export const AssetsView: React.FC = () => {
         toast.success(`تم نشر الوثيقة (${docTitle}) وإتاحتها لجميع الموظفين لتأكيد القراءة!`);
         setIsAddDocOpen(false);
         setDocTitle("");
-        setDocFileUrl("");
+        setDocAttachments([]);
       }
     } finally {
       setIsSubmittingDoc(false);
@@ -543,16 +548,19 @@ export const AssetsView: React.FC = () => {
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
               />
             </div>
-            <div className="space-y-1.5">
-              <label className="block font-bold">رابط الملف / المستند (URL أو PDF)</label>
-              <input
-                type="text"
-                value={docFileUrl}
-                onChange={(e) => setDocFileUrl(e.target.value)}
-                placeholder="https://..."
-                className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-              />
-            </div>
+            <ManagedAttachmentUploader
+              bucket="company-documents"
+              entityType="company_document"
+              companyId={company?.id}
+              employeeId={currentUser?.id}
+              requestType="company_document"
+              attachments={docAttachments}
+              onChange={setDocAttachments}
+              multiple={false}
+              label="ملف الوثيقة أو اللائحة (PDF / Word / Excel)"
+              disabled={isSubmittingDoc}
+              testId="assets-company-doc-uploader"
+            />
             <div className="space-y-1.5">
               <label className="block font-bold">التصنيف</label>
               <select

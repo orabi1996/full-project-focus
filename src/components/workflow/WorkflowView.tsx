@@ -74,6 +74,18 @@ import {
 } from "../../lib/domains/workflow";
 import { useMyLeaveBalances, findPrimaryAnnualLeaveBalance } from "../../lib/domains/leaves";
 import { useLoans } from "../../lib/domains/loans";
+import { useAttendancePolicies } from "../../lib/domains/attendance";
+import {
+  calculateDailyOvertimeFromAttendance,
+  fetchEmployeeDailyAttendanceForOvertime,
+} from "../../lib/domains/attendance/overtime-calculator";
+import {
+  ManagedAttachmentUploader,
+  ManagedAttachmentViewerList,
+  extractManagedAttachmentsFromPayload,
+} from "../shared/ManagedAttachmentUploader";
+import { rollbackUploadedFile } from "../../lib/storage/storage-service";
+import type { ManagedAttachmentRef } from "../../lib/storage/storage-types";
 import { WorkflowEmbeddedLeavesPanel } from "./WorkflowEmbeddedLeavesPanel";
 import { WorkflowEmbeddedLoansPanel } from "./WorkflowEmbeddedLoansPanel";
 
@@ -93,6 +105,12 @@ const PAYLOAD_KEY_LABELS_AR: Record<string, string> = {
   endDate: "تاريخ النهاية",
   days: "المدة (أيام / ساعات)",
   totalDays: "إجمالي الأيام",
+  overtimeFormattedAr: "إجمالي العمل الإضافي المحتسب",
+  overtimeMinutes: "العمل الإضافي (بالدقائق)",
+  overtimeHours: "العمل الإضافي (بالساعات)",
+  shiftWindowAr: "الوردية المعتمدة",
+  actualPunchWindowAr: "الحضور والانصراف الفعلي",
+  overtimeRateTypeAr: "فئة المعامل النظامي",
   amount: "المبلغ المطلوب (ر.س)",
   installmentsCount: "عدد الأقساط",
   subtype: "التصنيف الفرعي",
@@ -105,7 +123,6 @@ const PAYLOAD_KEY_LABELS_AR: Record<string, string> = {
   assetType: "نوع العهدة / الجهاز",
   requestSubject: "عنوان الطلب",
   expenseCategory: "فئة المصروف",
-  attachmentUrls: "المرفقات",
   decisionNote: "ملاحظة القرار",
 };
 
@@ -113,17 +130,27 @@ const HIDDEN_PAYLOAD_KEYS = new Set([
   "request_type",
   "approval_chain_id",
   "decidedAt",
+  "attachments",
+  "attachmentUrls",
+  "overtimeRateType",
+  "overtimeRateMultiplier",
+  "overtimeSource",
 ]);
 
 export const WorkflowView: React.FC = () => {
   const {
     currentRole,
     currentUser,
+    company,
+    shifts,
+    workLocations,
+    attendanceRecords,
     loans: contextLoans,
     t,
     openEmployeeProfile,
     isSaving,
   } = useApp();
+  const { policy: activeAttendancePolicy } = useAttendancePolicies();
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -243,7 +270,7 @@ export const WorkflowView: React.FC = () => {
   const [reqTargetAuthority, setReqTargetAuthority] = useState("");
   const [reqIncludeSalary, setReqIncludeSalary] = useState<"yes" | "no">("yes");
   const [reqCertLanguage, setReqCertLanguage] = useState<"ar" | "en" | "both">("ar");
-  const [reqAttachmentUrl, setReqAttachmentUrl] = useState("");
+  const [reqAttachments, setReqAttachments] = useState<ManagedAttachmentRef[]>([]);
 
   const resetNewRequestFields = () => {
     setReqReason("");
@@ -260,7 +287,22 @@ export const WorkflowView: React.FC = () => {
     setReqTargetAuthority("");
     setReqIncludeSalary("yes");
     setReqCertLanguage("ar");
-    setReqAttachmentUrl("");
+    setReqAttachments([]);
+  };
+
+  const handleCloseNewRequestModal = async (open: boolean) => {
+    if (!open && reqAttachments.length > 0 && !isSaving) {
+      for (const att of reqAttachments) {
+        await rollbackUploadedFile({
+          bucket: att.bucket,
+          objectPath: att.storagePath,
+          fileId: att.fileId || undefined,
+          reason: "request_modal_cancelled",
+        });
+      }
+      setReqAttachments([]);
+    }
+    setIsNewRequestOpen(open);
   };
 
   const openNewRequestForType = (code: RequestCategory) => {
@@ -309,6 +351,51 @@ export const WorkflowView: React.FC = () => {
   // Resubmit Form State
   const [resubmitReason, setResubmitReason] = useState("");
   const [resubmitNote, setResubmitNote] = useState("");
+  const [resubmitAttachments, setResubmitAttachments] = useState<ManagedAttachmentRef[]>([]);
+
+  // Live Attendance & Shift Overtime Auto-Calculator when requesting Overtime
+  const overtimeAttendanceQuery = useQuery({
+    queryKey: ["workflow-overtime-attendance", currentUser?.id, reqStartDate],
+    enabled: Boolean(isNewRequestOpen && reqType === "overtime" && reqStartDate && currentUser?.id),
+    queryFn: () =>
+      fetchEmployeeDailyAttendanceForOvertime(
+        currentUser?.id || "",
+        reqStartDate,
+        attendanceRecords,
+      ),
+    staleTime: 15_000,
+  });
+
+  const overtimeAnalysis = useMemo(() => {
+    if (reqType !== "overtime" || !reqStartDate) return null;
+    return calculateDailyOvertimeFromAttendance({
+      workDate: reqStartDate,
+      employee: currentUser,
+      shifts,
+      workLocations,
+      company,
+      attendanceSnapshot: overtimeAttendanceQuery.data ?? null,
+      attendancePolicy: activeAttendancePolicy,
+    });
+  }, [
+    reqType,
+    reqStartDate,
+    currentUser,
+    shifts,
+    workLocations,
+    company,
+    overtimeAttendanceQuery.data,
+    activeAttendancePolicy,
+  ]);
+
+  useEffect(() => {
+    if (reqType !== "overtime") return;
+    if (!reqStartDate || !overtimeAnalysis) {
+      setReqDays("");
+      return;
+    }
+    setReqDays(overtimeAnalysis.overtimeMinutes > 0 ? overtimeAnalysis.overtimeHours : "");
+  }, [reqType, reqStartDate, overtimeAnalysis]);
 
   // New Chain Designer State
   const [chainNameAr, setChainNameAr] = useState("");
@@ -371,7 +458,17 @@ export const WorkflowView: React.FC = () => {
     : !routing.data ? "يلزم ربط الحساب بموظف نشط ومنشأة."
     : routes.every(chain => chain.steps.some(step => step.resolverType === "direct_manager")) && !routing.data.manager
       ? "لا يوجد مدير مباشر مؤهل مرتبط بالموظف." : "";
-  const validation = requestProblem(reqType, reqStartDate, reqEndDate, reqAmount, reqDays);
+  const validation =
+    reqType === "overtime"
+      ? !reqStartDate
+        ? "حدّد تاريخ يوم العمل الإضافي لحساب الساعات تلقائياً"
+        : overtimeAttendanceQuery.isFetching
+          ? "جارٍ فحص سجل الحضور والانصراف والوردية لهذا اليوم..."
+          : !overtimeAnalysis || overtimeAnalysis.overtimeMinutes <= 0
+            ? overtimeAnalysis?.summaryMessageAr ||
+              "لا توجد ساعات عمل إضافي مرصودة من البصمة لهذا التاريخ"
+            : ""
+      : requestProblem(reqType, reqStartDate, reqEndDate, reqAmount, reqDays);
   const delegationNotice = routing.isFetching || isChainsLoading ? "جارٍ التحقق من إعدادات التفويض…"
     : routing.isError || chainsError ? "تعذر التحقق من إعدادات التفويض"
     : !activeChains.length ? "لا يوجد مسار اعتماد نشط للتفويض."
@@ -479,8 +576,26 @@ export const WorkflowView: React.FC = () => {
       payload.startDate = reqStartDate;
     }
     if (reqType === "leave" && reqEndDate) payload.endDate = reqEndDate;
-    if (
-      ["attendance_correction", "overtime", "permission_request"].includes(reqType) &&
+    if (reqType === "overtime" && overtimeAnalysis && overtimeAnalysis.overtimeMinutes > 0) {
+      payload.days = overtimeAnalysis.overtimeHours;
+      payload.overtimeMinutes = overtimeAnalysis.overtimeMinutes;
+      payload.overtimeHours = overtimeAnalysis.overtimeHours;
+      payload.overtimeFormattedAr = overtimeAnalysis.overtimeFormattedAr;
+      payload.shiftWindowAr = overtimeAnalysis.isRestDay
+        ? "يوم راحة أسبوعية"
+        : `${overtimeAnalysis.shiftStartFormatted} – ${overtimeAnalysis.shiftEndFormatted}`;
+      if (overtimeAnalysis.actualInFormatted || overtimeAnalysis.actualOutFormatted) {
+        payload.actualPunchWindowAr = `${overtimeAnalysis.actualInFormatted || "—"} – ${overtimeAnalysis.actualOutFormatted || "—"}`;
+      }
+      payload.overtimeRateType = overtimeAnalysis.rateType;
+      payload.overtimeRateMultiplier = overtimeAnalysis.rateMultiplier;
+      payload.overtimeRateTypeAr =
+        overtimeAnalysis.rateType === "holiday_200"
+          ? `عطلة / راحة أسبوعية (${Math.round(overtimeAnalysis.rateMultiplier * 100)}%)`
+          : `يوم عمل عادي (${Math.round(overtimeAnalysis.rateMultiplier * 100)}%)`;
+      payload.overtimeSource = overtimeAnalysis.source;
+    } else if (
+      ["attendance_correction", "permission_request"].includes(reqType) &&
       reqDays !== ""
     ) {
       payload.days = Number(reqDays);
@@ -517,8 +632,9 @@ export const WorkflowView: React.FC = () => {
             ? "إنجليزي"
             : "عربي";
     }
-    if (reqAttachmentUrl.trim()) {
-      payload.attachmentUrls = [reqAttachmentUrl.trim()];
+    if (reqAttachments.length > 0) {
+      payload.attachments = reqAttachments;
+      payload.attachmentUrls = reqAttachments.map((a) => a.storagePath);
     }
 
     const ok = await mutations.submitRequest({
@@ -539,6 +655,7 @@ export const WorkflowView: React.FC = () => {
     setRequestToResubmit(req);
     setResubmitReason(String(req.payload.reason || ""));
     setResubmitNote("");
+    setResubmitAttachments(extractManagedAttachmentsFromPayload(req.payload).managed);
     setIsResubmitOpen(true);
   };
 
@@ -549,10 +666,17 @@ export const WorkflowView: React.FC = () => {
       return;
     }
 
-    const updatedPayload = {
+    const updatedPayload: Record<string, unknown> = {
       ...requestToResubmit.payload,
       reason: resubmitReason.trim(),
     };
+    if (resubmitAttachments.length > 0) {
+      updatedPayload.attachments = resubmitAttachments;
+      updatedPayload.attachmentUrls = resubmitAttachments.map((a) => a.storagePath);
+    } else {
+      delete updatedPayload.attachments;
+      delete updatedPayload.attachmentUrls;
+    }
 
     const ok = await mutations.resubmitRequest(
       requestToResubmit.id,
@@ -565,6 +689,7 @@ export const WorkflowView: React.FC = () => {
       setRequestToResubmit(null);
       setResubmitReason("");
       setResubmitNote("");
+      setResubmitAttachments([]);
     }
   };
 
@@ -2027,6 +2152,39 @@ export const WorkflowView: React.FC = () => {
                 )}
               </div>
 
+              {/* Managed Attachments Viewer (Preview, Download, Delete inside system) */}
+              {(() => {
+                const extracted = extractManagedAttachmentsFromPayload(selectedRequest.payload);
+                const canDeleteAttachments =
+                  canApprove ||
+                  (selectedRequest.requesterId === currentUser?.id &&
+                    ["pending", "pending_approval", "returned"].includes(selectedRequest.status));
+                return (
+                  <ManagedAttachmentViewerList
+                    attachments={extracted.managed}
+                    legacyPaths={extracted.legacyPaths}
+                    canDelete={canDeleteAttachments}
+                    onDeleted={(deleted) => {
+                      const remaining = extracted.managed.filter(
+                        (a) => a.storagePath !== deleted.storagePath,
+                      );
+                      setSelectedRequest((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              payload: {
+                                ...prev.payload,
+                                attachments: remaining,
+                                attachmentUrls: remaining.map((a) => a.storagePath),
+                              } as unknown as ServiceRequest["payload"],
+                            }
+                          : null,
+                      );
+                    }}
+                  />
+                );
+              })()}
+
               {/* Approval Timeline Stepper */}
               <div className="space-y-2">
                 <span className="font-bold text-foreground block">
@@ -2153,7 +2311,7 @@ export const WorkflowView: React.FC = () => {
       </Dialog>
 
       {/* MODAL: Create New Request (Smart Context-Aware Form with Approval Path Preview) */}
-      <Dialog open={isNewRequestOpen} onOpenChange={setIsNewRequestOpen}>
+      <Dialog open={isNewRequestOpen} onOpenChange={(open) => void handleCloseNewRequestModal(open)}>
         <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl p-6" dir="rtl" data-testid="workflow-new-request-dialog">
           <DialogHeader className="text-start">
             <DialogTitle className="text-base font-black flex items-center gap-2">
@@ -2277,6 +2435,34 @@ export const WorkflowView: React.FC = () => {
                         className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                       />
                     </div>
+                  ) : reqType === "overtime" ? (
+                    <div className="space-y-1.5">
+                      <label htmlFor="workflow-overtime-auto-duration" className="block font-bold">
+                        العمل الإضافي المحسوب تلقائياً من البصمة
+                      </label>
+                      <div
+                        id="workflow-overtime-auto-duration"
+                        data-testid="workflow-overtime-auto-duration"
+                        className={`w-full h-10 rounded-2xl border px-3 flex items-center justify-between text-xs font-black ${
+                          overtimeAnalysis?.status === "detected"
+                            ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                            : "border-border/80 bg-muted/50 text-muted-foreground"
+                        }`}
+                      >
+                        <span>
+                          {!reqStartDate
+                            ? "اختر التاريخ أولاً..."
+                            : overtimeAttendanceQuery.isFetching
+                              ? "جارٍ الاحتساب..."
+                              : overtimeAnalysis?.overtimeFormattedAr || "0 دقيقة"}
+                        </span>
+                        {overtimeAnalysis?.status === "detected" && (
+                          <Badge className="rounded-full bg-emerald-600 text-white text-[10px] font-mono px-2">
+                            {overtimeAnalysis.overtimeHours} س
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
                   ) : (
                     <div className="space-y-1.5">
                       <label htmlFor="workflow-new-request-duration" className="block font-bold">
@@ -2293,6 +2479,112 @@ export const WorkflowView: React.FC = () => {
                     </div>
                   )}
                 </div>
+
+                {/* Live Shift vs. Actual Punch Overtime Breakdown Card */}
+                {reqType === "overtime" && reqStartDate && overtimeAnalysis && (
+                  <div
+                    data-testid="workflow-overtime-breakdown-card"
+                    className={`rounded-2xl border p-3.5 space-y-2.5 text-xs ${
+                      overtimeAnalysis.status === "detected"
+                        ? "border-emerald-500/30 bg-emerald-500/5"
+                        : "border-amber-500/30 bg-amber-500/5"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-black text-foreground flex items-center gap-1.5">
+                        <Clock className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                        تفاصيل الدوام والبصمة ليوم {reqStartDate}
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className="rounded-full text-[10px] font-bold bg-card"
+                      >
+                        {overtimeAnalysis.isRestDay
+                          ? `يوم راحة (${Math.round(overtimeAnalysis.rateMultiplier * 100)}%)`
+                          : `${overtimeAnalysis.schedule.shiftNameAr} (${Math.round(overtimeAnalysis.rateMultiplier * 100)}%)`}
+                      </Badge>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="rounded-xl bg-card border border-border/60 p-2 text-center">
+                        <span className="text-[10px] text-muted-foreground block">
+                          الوردية المعتمدة
+                        </span>
+                        <span className="font-mono font-bold text-foreground block mt-0.5">
+                          {overtimeAnalysis.isRestDay
+                            ? "راحة أسبوعية"
+                            : `${overtimeAnalysis.shiftStartFormatted} – ${overtimeAnalysis.shiftEndFormatted}`}
+                        </span>
+                      </div>
+                      <div className="rounded-xl bg-card border border-border/60 p-2 text-center">
+                        <span className="text-[10px] text-muted-foreground block">
+                          البصمة الفعلية
+                        </span>
+                        <span className="font-mono font-bold text-foreground block mt-0.5">
+                          {overtimeAnalysis.actualInFormatted || overtimeAnalysis.actualOutFormatted
+                            ? `${overtimeAnalysis.actualInFormatted || "—"} – ${overtimeAnalysis.actualOutFormatted || "—"}`
+                            : "غير مسجلة"}
+                        </span>
+                      </div>
+                      <div className="rounded-xl bg-card border border-border/60 p-2 text-center">
+                        <span className="text-[10px] text-muted-foreground block">
+                          الإضافي المرصود
+                        </span>
+                        <span
+                          className={`font-mono font-black block mt-0.5 ${
+                            overtimeAnalysis.overtimeMinutes > 0
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : "text-muted-foreground"
+                          }`}
+                        >
+                          {overtimeAnalysis.overtimeFormattedAr}
+                        </span>
+                      </div>
+                    </div>
+
+                    <p
+                      className={`text-[11px] font-semibold leading-relaxed ${
+                        overtimeAnalysis.status === "detected"
+                          ? "text-emerald-800 dark:text-emerald-300"
+                          : "text-amber-800 dark:text-amber-300"
+                      }`}
+                    >
+                      {overtimeAnalysis.summaryMessageAr}
+                    </p>
+
+                    {(overtimeAnalysis.status === "no_attendance" ||
+                      overtimeAnalysis.status === "missing_checkout") && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            const keptDate = reqStartDate;
+                            setReqType("attendance_correction");
+                            setReqStartDate(keptDate);
+                            setReqDays("");
+                          }}
+                          className="h-7 rounded-full text-[11px] font-bold px-3 cursor-pointer"
+                        >
+                          تقديم طلب تصحيح بصمة لهذا اليوم
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setIsNewRequestOpen(false);
+                            navigate({ to: "/attendance" as any });
+                          }}
+                          className="h-7 rounded-full text-[11px] font-bold px-3 text-primary cursor-pointer"
+                        >
+                          فتح سجل الحضور والانصراف
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -2600,20 +2892,20 @@ export const WorkflowView: React.FC = () => {
               />
             </div>
 
-            <div className="space-y-1.5">
-              <label htmlFor="workflow-new-request-attachment" className="block font-bold text-muted-foreground">
-                رابط المرفق أو المستند الداعم (اختياري)
-              </label>
-              <input
-                id="workflow-new-request-attachment"
-                type="url"
-                dir="ltr"
-                value={reqAttachmentUrl}
-                onChange={(e) => setReqAttachmentUrl(e.target.value)}
-                placeholder="https://..."
-                className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-              />
-            </div>
+            <ManagedAttachmentUploader
+              bucket="request-attachments"
+              entityType="workflow_request"
+              employeeId={currentUser?.id}
+              companyId={company?.id}
+              requestType={reqType}
+              attachments={reqAttachments}
+              onChange={setReqAttachments}
+              multiple
+              maxFiles={5}
+              label="المرفقات والمستندات الداعمة (اختياري)"
+              disabled={isSaving}
+              testId="workflow-request-attachments-uploader"
+            />
           </div>
 
           <DialogFooter className="mt-3 gap-2.5">
@@ -2622,7 +2914,7 @@ export const WorkflowView: React.FC = () => {
               size="sm"
               variant="outline"
               disabled={isSaving}
-              onClick={() => setIsNewRequestOpen(false)}
+              onClick={() => void handleCloseNewRequestModal(false)}
               className="rounded-full text-xs font-bold px-4 h-9"
             >
               إلغاء
@@ -2688,6 +2980,22 @@ export const WorkflowView: React.FC = () => {
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
               />
             </div>
+
+            <ManagedAttachmentUploader
+              bucket="request-attachments"
+              entityType="workflow_request"
+              entityId={requestToResubmit?.id}
+              employeeId={currentUser?.id}
+              companyId={company?.id}
+              requestType={requestToResubmit?.type || "general"}
+              attachments={resubmitAttachments}
+              onChange={setResubmitAttachments}
+              multiple
+              maxFiles={5}
+              label="تحديث أو إضافة مرفقات داعمة (اختياري)"
+              disabled={isSaving}
+              testId="workflow-resubmit-attachments-uploader"
+            />
           </div>
 
           <DialogFooter className="mt-3 gap-2.5">

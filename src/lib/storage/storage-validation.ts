@@ -71,6 +71,20 @@ export const BUCKET_VALIDATION_RULES: Record<StorageBucket, StorageValidationRul
     ],
     allowedExtensions: ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.doc', '.docx'],
   },
+  'request-attachments': {
+    maxSizeBytes: 15 * 1024 * 1024, // 15 MB
+    allowedMimeTypes: [
+      'application/pdf',
+      'image/png',
+      'image/jpeg',
+      'image/webp',
+      'application/msword',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.ms-excel',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ],
+    allowedExtensions: ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.doc', '.docx', '.xls', '.xlsx'],
+  },
 };
 
 export const FORBIDDEN_EXTENSIONS = new Set([

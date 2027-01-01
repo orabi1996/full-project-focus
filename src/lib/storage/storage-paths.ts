@@ -103,3 +103,25 @@ export function buildJobOfferPath({
   assertSafePath(path);
   return path;
 }
+
+export interface RequestAttachmentPathArgs {
+  employeeId: string;
+  requestType: string;
+  filename: string;
+}
+
+export function buildRequestAttachmentPath({
+  employeeId,
+  requestType,
+  filename,
+}: RequestAttachmentPathArgs): string {
+  const safeType = String(requestType || 'general')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '_')
+    .slice(0, 40) || 'general';
+  const safeName = sanitizeFilename(filename);
+  const token = generateObjectToken();
+  const path = `requests/${employeeId}/${safeType}/${token}_${safeName}`;
+  assertSafePath(path);
+  return path;
+}

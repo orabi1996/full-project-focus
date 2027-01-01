@@ -1752,14 +1752,20 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
             <ArrowRight className="h-4 w-4 text-primary" />
             {canAccessModule(currentRole, "employees")
               ? "العودة إلى دليل الموظفين"
-              : "العودة إلى الخدمة الذاتية"}
+              : currentRole === "line_manager"
+                ? "العودة إلى دليل فريقي المباشر"
+                : "العودة إلى الخدمة الذاتية"}
           </Button>
 
           <div className="h-4 w-px bg-border hidden sm:block" />
 
           <div className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
             <span>
-              {canAccessModule(currentRole, "employees") ? "دليل الموظفين" : "الخدمة الذاتية"}
+              {canAccessModule(currentRole, "employees")
+                ? "دليل الموظفين"
+                : currentRole === "line_manager"
+                  ? "فريقي المباشر"
+                  : "الخدمة الذاتية"}
             </span>
             <span>/</span>
             <span>الملف الشخصي</span>

@@ -115,9 +115,20 @@ describe("Line Manager (line_manager) RBAC & PDPL Isolation Contract", () => {
 
     const teamDir = readSrc("src/components/employees/ManagerTeamDirectoryView.tsx");
     expect(teamDir).toContain('data-testid="manager-team-directory-view"');
+    expect(teamDir).toContain('data-testid="manager-team-advanced-filters"');
+    expect(teamDir).toContain('data-testid="manager-team-filter-job-title"');
+    expect(teamDir).toContain('data-testid="manager-team-filter-contract-type"');
+    expect(teamDir).toContain('data-testid="manager-team-filter-nationality"');
+    expect(teamDir).toContain('to: "/employees/$employeeId"');
     expect(teamDir).toContain("e.managerId === currentUser.id");
     expect(teamDir).not.toContain("totalSalary");
     expect(teamDir).not.toContain("iban");
+
+    const authLayout = readSrc("src/routes/_authenticated.tsx");
+    expect(authLayout).toContain("registerEmployeeProfileNavigator");
+
+    const appCtx = readSrc("src/lib/context/AppContext.tsx");
+    expect(appCtx).toContain("registeredEmployeeProfileNavigator(id)");
 
     const ess = readSrc("src/components/ess/EssMobileView.tsx");
     expect(ess).not.toContain("teamMemberIdSet.size === 0 || teamMemberIdSet.has(c.employeeId)");

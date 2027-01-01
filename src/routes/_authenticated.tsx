@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { AuthGate } from "../components/auth/AuthGate";
-import { AppProvider } from "../lib/context/AppContext";
+import { AppProvider, registerEmployeeProfileNavigator } from "../lib/context/AppContext";
 import { AppLayout } from "../components/layout/AppLayout";
 import { getLegacyHashRedirect } from "../lib/router/legacy-hash";
 
@@ -11,6 +11,14 @@ export const Route = createFileRoute("/_authenticated")({
 
 function AuthenticatedLayout() {
   const navigate = useNavigate();
+
+  // Register TanStack Router navigation handler so openEmployeeProfile() works from every view
+  useEffect(() => {
+    registerEmployeeProfileNavigator((employeeId) => {
+      void navigate({ to: "/employees/$employeeId", params: { employeeId } });
+    });
+    return () => registerEmployeeProfileNavigator(null);
+  }, [navigate]);
 
   // Legacy hash compatibility migration on startup
   useEffect(() => {

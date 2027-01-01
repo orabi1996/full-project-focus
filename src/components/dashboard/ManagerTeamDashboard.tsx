@@ -454,7 +454,7 @@ export const ManagerTeamDashboard: React.FC<ManagerTeamDashboardProps> = ({ onNa
                 <button
                   key={emp.id}
                   type="button"
-                  onClick={() => openEmployeeProfile(emp.id)}
+                  onClick={() => onNavigate(`/employees/${emp.id}`)}
                   className="w-full py-2.5 px-2 -mx-2 rounded-2xl hover:bg-muted/50 transition-colors flex items-center justify-between gap-3 text-start cursor-pointer"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">

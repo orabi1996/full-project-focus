@@ -34,7 +34,8 @@ function EmployeeProfileRoute() {
     currentUser?.id,
   );
 
-  const fallbackRoute = canViewAllEmployees ? "/employees" : "/dashboard";
+  const fallbackRoute =
+    canViewAllEmployees || currentRole === "line_manager" ? "/employees" : "/ess";
 
   if (!canViewAllEmployees && !isSelf && !isDirectReport) {
     return (
@@ -80,7 +81,11 @@ function EmployeeProfileRoute() {
           className="rounded-full text-xs font-bold gap-2 cursor-pointer"
         >
           <ArrowRight className="h-4 w-4" />
-          {canViewAllEmployees ? "العودة لدليل الموظفين" : "العودة للخدمة الذاتية"}
+          {canViewAllEmployees
+            ? "العودة لدليل الموظفين"
+            : currentRole === "line_manager"
+              ? "العودة لدليل فريقي المباشر"
+              : "العودة للخدمة الذاتية"}
         </Button>
       </div>
     );

@@ -307,6 +307,14 @@ const AppContext: React.Context<AppContextType | null> =
   globalScope.__hrmsAppContext ?? createContext<AppContextType | null>(null);
 globalScope.__hrmsAppContext = AppContext;
 
+let registeredEmployeeProfileNavigator: ((employeeId: string) => void) | null = null;
+
+export function registerEmployeeProfileNavigator(
+  navigator: ((employeeId: string) => void) | null,
+): void {
+  registeredEmployeeProfileNavigator = navigator;
+}
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { session, role: authenticatedRole, isDemo } = useAuth();
   const [language, setLanguageState] = useState<Language>("ar");
@@ -378,7 +386,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const openEmployeeProfile = useCallback((employeeOrId: string | Employee) => {
     const id = typeof employeeOrId === "string" ? employeeOrId : employeeOrId.id;
     setActiveEmployeeModalId(id);
-    if (typeof window !== "undefined" && !window.location.pathname.startsWith("/employees")) {
+    if (registeredEmployeeProfileNavigator) {
+      registeredEmployeeProfileNavigator(id);
+    } else if (
+      typeof window !== "undefined" &&
+      !window.location.pathname.startsWith("/employees")
+    ) {
       window.history.pushState(null, "", `/employees/${id}`);
     }
   }, []);

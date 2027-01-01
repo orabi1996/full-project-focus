@@ -48,7 +48,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onOpenChange,
   onNavigate,
 }) => {
-  const { employees, currentRole } = useApp();
+  const { employees, currentRole, currentUser } = useApp();
   const [query, setQuery] = useState("");
 
   // Keyboard shortcut listener (Ctrl+K or Cmd+K)
@@ -312,16 +312,21 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       item.id.toLowerCase().includes(normalizedQuery),
   );
 
-  const canSearchEmployees = canAccessModule(currentRole, "employees");
-  const filteredEmployees = canSearchEmployees
-    ? employees.filter(
-        (emp) =>
-          emp.firstNameAr.includes(query) ||
-          emp.lastNameAr.includes(query) ||
-          emp.employeeNo.toLowerCase().includes(query.toLowerCase()) ||
-          emp.jobTitleAr.includes(query),
-      )
-    : [];
+  const canSearchAllEmployees = canAccessModule(currentRole, "employees");
+  const canSearchTeamEmployees = currentRole === "line_manager";
+  const canSeeSalaryPreview = canAccessModule(currentRole, "payroll");
+  const searchableEmployees = canSearchAllEmployees
+    ? employees
+    : canSearchTeamEmployees && currentUser?.id
+      ? employees.filter((emp) => emp.managerId === currentUser.id)
+      : [];
+  const filteredEmployees = searchableEmployees.filter(
+    (emp) =>
+      emp.firstNameAr.includes(query) ||
+      emp.lastNameAr.includes(query) ||
+      emp.employeeNo.toLowerCase().includes(query.toLowerCase()) ||
+      emp.jobTitleAr.includes(query),
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -334,7 +339,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             placeholder={
               currentRole === "employee"
                 ? "ابحث عن خدمة، طلب إجازة أو سلفة، أو شاشة..."
-                : "ابحث عن موظف، شاشة، مسير رواتب، أو إجراء سريع..."
+                : currentRole === "line_manager"
+                  ? "ابحث عن عضو في فريقك، صندوق الاعتمادات، أو شاشة..."
+                  : "ابحث عن موظف، شاشة، مسير رواتب، أو إجراء سريع..."
             }
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -412,9 +419,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                       </span>
                     </div>
                   </div>
-                  <span className="text-[10px] font-bold text-primary">
-                    {emp.totalSalary.toLocaleString()} ر.س
-                  </span>
+                  {canSeeSalaryPreview ? (
+                    <span className="text-[10px] font-bold text-primary">
+                      {emp.totalSalary.toLocaleString()} ر.س
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-semibold text-muted-foreground">
+                      عضو فريقك
+                    </span>
+                  )}
                 </button>
               ))}
             </div>

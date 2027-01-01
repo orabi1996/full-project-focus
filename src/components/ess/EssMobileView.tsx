@@ -741,11 +741,7 @@ function EssLoadedView({
       if (!isPendingStatus(req.status)) continue;
       const ownerId = req.employeeId || req.requesterId;
       if (!ownerId || ownerId === empProfile.id) continue;
-      if (
-        (teamMemberIdSet.size > 0 && teamMemberIdSet.has(ownerId)) ||
-        (teamMemberIdSet.size === 0 &&
-          (req.type === "leave" || req.type === "attendance_correction"))
-      ) {
+      if (teamMemberIdSet.has(ownerId)) {
         if (!byId.has(req.id)) {
           byId.set(req.id, req);
         }
@@ -765,7 +761,7 @@ function EssLoadedView({
       if (!isPendingStatus(c.status)) return false;
       if (c.employeeId === empProfile.id) return false;
       if (workflowReqIds.has(c.id)) return false;
-      return teamMemberIdSet.size === 0 || teamMemberIdSet.has(c.employeeId);
+      return teamMemberIdSet.has(c.employeeId);
     });
   }, [isManagerUser, attendanceCorrections, pendingTeamWorkflowRequests, teamMemberIdSet, empProfile.id]);
 

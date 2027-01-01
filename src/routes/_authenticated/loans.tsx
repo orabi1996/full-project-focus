@@ -18,7 +18,7 @@ export const Route = createFileRoute("/_authenticated/loans")({
 
 function LoansRoute() {
   const { currentRole } = useApp();
-  if (currentRole === "employee") {
+  if (currentRole === "employee" || currentRole === "line_manager") {
     return <Navigate to={"/workflows" as any} search={{ tab: "loans" } as any} replace />;
   }
 

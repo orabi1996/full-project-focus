@@ -481,15 +481,19 @@ export const ShiftsView: React.FC = () => {
           <TabsTrigger value="swaps" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-4">
             طلبات التبديل ({swapRequests.length})
           </TabsTrigger>
-          <TabsTrigger value="coverage" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-4">
-            متطلبات التغطية ({coverageRequirements.length})
-          </TabsTrigger>
-          <TabsTrigger value="definitions" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-4">
-            {t.attendance.shiftsManagement} ({shifts.length})
-          </TabsTrigger>
-          <TabsTrigger value="policy" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-4">
-            سياسة العمل والأسبوع
-          </TabsTrigger>
+          {(canManage || currentRole === "auditor") && (
+            <>
+              <TabsTrigger value="coverage" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-4">
+                متطلبات التغطية ({coverageRequirements.length})
+              </TabsTrigger>
+              <TabsTrigger value="definitions" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-4">
+                {t.attendance.shiftsManagement} ({shifts.length})
+              </TabsTrigger>
+              <TabsTrigger value="policy" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-4">
+                سياسة العمل والأسبوع
+              </TabsTrigger>
+            </>
+          )}
         </TabsList>
 
         {/* ========================================================================= */}

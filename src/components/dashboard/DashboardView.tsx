@@ -38,6 +38,7 @@ import { toast } from "sonner";
 import { HrProactiveAlertsRadar } from "./HrProactiveAlertsRadar";
 import { ExecutiveComplianceOverviewCard } from "./ExecutiveComplianceOverviewCard";
 import { EmployeePersonalDashboard } from "./EmployeePersonalDashboard";
+import { ManagerTeamDashboard } from "./ManagerTeamDashboard";
 import {
   AreaChart,
   Area,
@@ -146,10 +147,13 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
 }) => {
   const { currentRole } = useApp();
 
-  // Regular employees must strictly see ONLY their own personal dashboard —
-  // never org-wide headcount, Saudization/Nitaqat, org payroll, compliance radar, or org audit logs.
+  // Regular employees see ONLY their personal dashboard; line managers see ONLY their direct-team dashboard —
+  // never org-wide 40-branch headcount, Saudization/Nitaqat, org payroll mass, compliance radar, or org audit logs.
   if (currentRole === "employee") {
     return <EmployeePersonalDashboard onNavigate={onNavigate} />;
+  }
+  if (currentRole === "line_manager") {
+    return <ManagerTeamDashboard onNavigate={onNavigate} />;
   }
 
   return <ExecutiveDashboardView onNavigate={onNavigate} />;

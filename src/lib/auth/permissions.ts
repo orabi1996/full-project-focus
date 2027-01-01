@@ -182,12 +182,44 @@ export const EMPLOYEE_HIDDEN_FROM_SIDEBAR_MODULES = new Set<string>([
   "ai-copilot",
 ]);
 
+/**
+ * Modules hidden from the line_manager sidebar so managers see a focused, calm
+ * team-management & personal workspace without executive HR/Finance/Governance clutter.
+ */
+export const MANAGER_HIDDEN_FROM_SIDEBAR_MODULES = new Set<string>([
+  "expenses",
+  "shifts",
+  "movements",
+  "learning",
+  "talent",
+  "engagement",
+  "ai_copilot",
+  "ai-copilot",
+]);
+
 export function shouldShowInSidebar(role: UserRole, moduleId: string): boolean {
   if (!canAccessModule(role, moduleId)) return false;
   if (role === "employee" && EMPLOYEE_HIDDEN_FROM_SIDEBAR_MODULES.has(moduleId)) {
     return false;
   }
+  if (role === "line_manager" && MANAGER_HIDDEN_FROM_SIDEBAR_MODULES.has(moduleId)) {
+    return false;
+  }
   return true;
+}
+
+/**
+ * Returns true if a line_manager is viewing one of their direct reports.
+ */
+export function canViewDirectReportProfile(
+  role: UserRole,
+  targetManagerId?: string | null,
+  currentEmployeeId?: string | null,
+): boolean {
+  return (
+    role === "line_manager" &&
+    Boolean(currentEmployeeId && targetManagerId && targetManagerId === currentEmployeeId)
+  );
 }
 
 export function canEditHrProfile(role: UserRole): boolean {

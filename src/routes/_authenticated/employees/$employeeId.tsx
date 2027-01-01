@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
 import { useApp } from "../../../lib/context/AppContext";
-import { canAccessModule } from "../../../lib/auth/permissions";
+import { canAccessModule, canViewDirectReportProfile } from "../../../lib/auth/permissions";
 import { ArrowRight, UserX } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 
@@ -23,13 +23,20 @@ function EmployeeProfileRoute() {
   const { employees, currentRole, currentUser } = useApp();
   const navigate = useNavigate();
 
-  // Enforce Data Scope / RBAC: Admins & HR can view all; Employee can only view own profile
+  const employee = employees.find((e) => e.id === employeeId);
+
+  // Enforce Data Scope / RBAC: Admins & HR can view all; Line Manager can view direct reports (+ self); Employee can only view own profile
   const canViewAllEmployees = canAccessModule(currentRole, "employees");
   const isSelf = currentUser?.id === employeeId;
+  const isDirectReport = canViewDirectReportProfile(
+    currentRole,
+    employee?.managerId,
+    currentUser?.id,
+  );
 
-  const fallbackRoute = canViewAllEmployees ? "/employees" : "/ess";
+  const fallbackRoute = canViewAllEmployees ? "/employees" : "/dashboard";
 
-  if (!canViewAllEmployees && !isSelf) {
+  if (!canViewAllEmployees && !isSelf && !isDirectReport) {
     return (
       <div
         role="alert"
@@ -42,7 +49,7 @@ function EmployeeProfileRoute() {
           غير مصرح لك بعرض بيانات هذا الموظف
         </h2>
         <p className="text-sm text-muted-foreground max-w-md mb-6 leading-relaxed">
-          وفق ضوابط حماية البيانات ونطاق الصلاحيات، لا يمكنك استعراض الملف الوظيفي لغير حسابك الشخصي.
+          وفق ضوابط حماية البيانات ونطاق الصلاحيات، يمكنك استعراض حسابك الشخصي أو ملفات فريقك المباشر فقط.
         </p>
         <Button
           onClick={() => navigate({ to: "/dashboard" })}
@@ -54,8 +61,6 @@ function EmployeeProfileRoute() {
       </div>
     );
   }
-
-  const employee = employees.find((e) => e.id === employeeId);
 
   // Safe Not Found State for unknown employee IDs
   if (!employee) {

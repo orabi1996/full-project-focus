@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { Employee } from "../../types";
 import { useApp } from "../../lib/context/AppContext";
+import { canManageModule } from "../../lib/auth/permissions";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 
@@ -437,7 +438,7 @@ export const HrProactiveAlertsRadar: React.FC<HrProactiveAlertsRadarProps> = ({
   const [manualExpanded, setManualExpanded] = useState<boolean | null>(null);
   const isExpanded = manualExpanded !== null ? manualExpanded : radar.hasAlerts;
 
-  if (currentRole === "employee") {
+  if (!canManageModule(currentRole, "employees")) {
     return null;
   }
 

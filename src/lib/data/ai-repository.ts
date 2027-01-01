@@ -1640,6 +1640,19 @@ ${deptRows}
     !q.includes("تقرير");
 
   if (isDirectPayrollQuery) {
+    const canViewPayroll =
+      app.currentRole === "super_admin" ||
+      app.currentRole === "hr_manager" ||
+      app.currentRole === "payroll_officer" ||
+      app.currentRole === "finance_officer" ||
+      app.currentRole === "auditor";
+    if (!canViewPayroll) {
+      return {
+        intent: "payroll_denied_pdpl",
+        responseText:
+          "🔒 **بيانات الرواتب وكتلة الأجور محجوبة وفق ضوابط الخصوصية (PDPL):** لا يملك دورك الحالي صلاحية استعراض تفاصيل الرواتب أو أعلى الأجور على مستوى المنشأة.",
+      };
+    }
     const totalBasic = employees.reduce((s, e) => s + (Number(e.basicSalary) || 0), 0);
     const totalHousing = employees.reduce((s, e) => s + (Number(e.housingAllowance) || 0), 0);
     const totalTransport = employees.reduce((s, e) => s + (Number(e.transportAllowance) || 0), 0);
@@ -1693,6 +1706,19 @@ ${topEarners}
       q.includes("كام"));
 
   if (isLoansQuery) {
+    const canViewLoans =
+      app.currentRole === "super_admin" ||
+      app.currentRole === "hr_manager" ||
+      app.currentRole === "payroll_officer" ||
+      app.currentRole === "finance_officer" ||
+      app.currentRole === "auditor";
+    if (!canViewLoans) {
+      return {
+        intent: "loans_denied_pdpl",
+        responseText:
+          "🔒 **كشوف السلف المالية للموظفين محجوبة وفق ضوابط الصلاحيات:** يمكنك الاطلاع على سلفك الشخصية فقط من شاشة الطلبات والاعتمادات.",
+      };
+    }
     if (loans.length === 0) {
       return {
         intent: "loans_operational",
@@ -1956,6 +1982,23 @@ ${JSON.stringify(draft)}
     const usedDays = leaveBal ? (leaveBal.usedDays ?? leaveBal.annualUsed ?? 0) : 0;
     const entDays = leaveBal ? (leaveBal.entitledDays ?? leaveBal.annualEntitlement ?? 21) : (ext?.contractAnnualLeaveDays ?? 21);
 
+    const canViewPayrollDetails =
+      app.currentRole === "super_admin" ||
+      app.currentRole === "hr_manager" ||
+      app.currentRole === "payroll_officer" ||
+      app.currentRole === "finance_officer" ||
+      app.currentRole === "auditor" ||
+      matchedEmployee.id === app.currentUser?.id;
+
+    const financialSection = canViewPayrollDetails
+      ? `**2. الحزمة المالية والبيانات البنكية:**
+• **الراتب الأساسي:** ${(Number(matchedEmployee.basicSalary) || 0).toLocaleString("en-US")} ر.س
+• **بدل السكن:** ${(Number(matchedEmployee.housingAllowance) || 0).toLocaleString("en-US")} ر.س | **بدل النقل:** ${(Number(matchedEmployee.transportAllowance) || 0).toLocaleString("en-US")} ر.س
+• **إجمالي الراتب الشهري:** ${totalSalary.toLocaleString("en-US")} ر.س
+• **البنك والآيبان:** ${matchedEmployee.bankName || "غير محدد"} — \`${matchedEmployee.iban || "غير مسجل"}\` ${ext?.lockBankData ? "(تعديل الحساب مقفل 🔒)" : ""}`
+      : `**2. الحزمة المالية والبيانات البنكية:**
+• 🔒 محجوبة وفق سياسة حماية البيانات وصلاحيات الدور (PDPL).`;
+
     return {
       intent: "employee_search",
       matchedReportDomain: "workforce_saudization",
@@ -1967,11 +2010,7 @@ ${JSON.stringify(draft)}
 • **الحالة الوظيفية:** ${matchedEmployee.status === "active" ? "على رأس العمل (نشط)" : matchedEmployee.status === "probation" ? "فترة تجربة" : "في إجازة"}
 • **تاريخ المباشرة:** ${matchedEmployee.hireDate} | **الجنسية:** ${matchedEmployee.nationality}
 
-**2. الحزمة المالية والبيانات البنكية:**
-• **الراتب الأساسي:** ${(Number(matchedEmployee.basicSalary) || 0).toLocaleString("en-US")} ر.س
-• **بدل السكن:** ${(Number(matchedEmployee.housingAllowance) || 0).toLocaleString("en-US")} ر.س | **بدل النقل:** ${(Number(matchedEmployee.transportAllowance) || 0).toLocaleString("en-US")} ر.س
-• **إجمالي الراتب الشهري:** ${totalSalary.toLocaleString("en-US")} ر.س
-• **البنك والآيبان:** ${matchedEmployee.bankName || "غير محدد"} — \`${matchedEmployee.iban || "غير مسجل"}\` ${ext?.lockBankData ? "(تعديل الحساب مقفل 🔒)" : ""}
+${financialSection}
 
 **3. العقد والإجازات والحضور:**
 • **نوع العقد:** ${ext?.contractDurationType ? `عقد قوى (${ext.contractDurationType})` : "عقد عمل معتمد"} | **أيام العمل الأسبوعية:** ${ext?.weeklyWorkDays ?? 5} أيام (راحة أسبوعية: ${ext?.weeklyRestDays ?? 2} يوم)

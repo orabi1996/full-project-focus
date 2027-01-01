@@ -125,13 +125,14 @@ export const ComplianceExpiryRadarPanel: React.FC<ComplianceExpiryRadarPanelProp
     () =>
       computeComplianceExpiryRadar({
         employees: scopedEmployees,
-        workLocations,
-        basicDataSetupState,
-        companyDocs,
+        workLocations: canViewOrganizationWide ? workLocations : [],
+        basicDataSetupState: canViewOrganizationWide ? basicDataSetupState : undefined,
+        companyDocs: canViewOrganizationWide ? companyDocs : [],
         companyNameAr: company?.legalNameAr,
         referenceDateIso,
       }),
     [
+      canViewOrganizationWide,
       scopedEmployees,
       workLocations,
       basicDataSetupState,

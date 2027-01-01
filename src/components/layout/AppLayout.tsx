@@ -11,14 +11,23 @@ import { ViewErrorBoundary } from "../ui/ViewErrorBoundary";
 import { LayoutDashboard, Users, Clock, CheckSquare, Smartphone } from "lucide-react";
 
 export const AppLayout: React.FC = () => {
-  const { direction, requests, currentRole, currentUser } = useApp();
+  const { direction, requests, employees, currentRole, currentUser } = useApp();
+  const directReportIds = new Set(
+    currentRole === "line_manager" && currentUser?.id
+      ? employees.filter((e) => e.managerId === currentUser.id).map((e) => e.id)
+      : [],
+  );
   const pendingRequestsCount =
     requests?.filter((r) => {
       const isPending =
         r.status === "pending_approval" || (r.status as string) === "pending";
       if (!isPending) return false;
+      const ownerId = r.employeeId || r.requesterId;
       if (currentRole === "employee") {
-        return Boolean(currentUser?.id) && (r.employeeId === currentUser.id || r.requesterId === currentUser.id);
+        return Boolean(currentUser?.id) && ownerId === currentUser.id;
+      }
+      if (currentRole === "line_manager") {
+        return Boolean(ownerId && directReportIds.has(ownerId));
       }
       return true;
     }).length || 0;

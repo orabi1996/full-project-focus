@@ -119,6 +119,16 @@ export const AttendanceView: React.FC = () => {
 
   const canManageAttendance = canManageModule(currentRole, "attendance");
   const isEmployeeSelfMode = currentRole === "employee";
+  const isManagerTeamMode = currentRole === "line_manager";
+
+  const managerAllowedEmployeeIds = useMemo(() => {
+    if (!isManagerTeamMode || !currentUser?.id) return new Set<string>();
+    const ids = new Set<string>([currentUser.id]);
+    for (const emp of employees) {
+      if (emp.managerId === currentUser.id) ids.add(emp.id);
+    }
+    return ids;
+  }, [isManagerTeamMode, currentUser?.id, employees]);
 
   const scopedTimesheetParams = useMemo(() => {
     if (!isEmployeeSelfMode) return timesheetRange;
@@ -136,38 +146,49 @@ export const AttendanceView: React.FC = () => {
   const { policy: activeAttendancePolicy } = useAttendancePolicies();
   const attendanceMutations = useAttendanceMutations();
 
-  // Strictly scope all attendance, overtime & correction datasets to logged-in employee when in employee self mode
-  const effectiveRecords = useMemo(
-    () =>
-      isEmployeeSelfMode
-        ? liveAttendanceRecords.filter(
-            (r) =>
-              (currentUser?.id && r.employeeId === currentUser.id) ||
-              (currentUser?.employeeNo && r.employeeNo === currentUser.employeeNo),
-          )
-        : liveAttendanceRecords,
-    [isEmployeeSelfMode, liveAttendanceRecords, currentUser?.id, currentUser?.employeeNo],
-  );
+  // Strictly scope attendance, overtime & correction datasets:
+  // - employee: self only
+  // - line_manager: direct reports + self only
+  const effectiveRecords = useMemo(() => {
+    if (isEmployeeSelfMode) {
+      return liveAttendanceRecords.filter(
+        (r) =>
+          (currentUser?.id && r.employeeId === currentUser.id) ||
+          (currentUser?.employeeNo && r.employeeNo === currentUser.employeeNo),
+      );
+    }
+    if (isManagerTeamMode) {
+      return liveAttendanceRecords.filter((r) => managerAllowedEmployeeIds.has(r.employeeId));
+    }
+    return liveAttendanceRecords;
+  }, [
+    isEmployeeSelfMode,
+    isManagerTeamMode,
+    managerAllowedEmployeeIds,
+    liveAttendanceRecords,
+    currentUser?.id,
+    currentUser?.employeeNo,
+  ]);
 
-  const overtimeRecords = useMemo(
-    () =>
-      isEmployeeSelfMode
-        ? rawOvertimeRecords.filter(
-            (ot) => currentUser?.id && ot.employeeId === currentUser.id,
-          )
-        : rawOvertimeRecords,
-    [isEmployeeSelfMode, rawOvertimeRecords, currentUser?.id],
-  );
+  const overtimeRecords = useMemo(() => {
+    if (isEmployeeSelfMode) {
+      return rawOvertimeRecords.filter((ot) => currentUser?.id && ot.employeeId === currentUser.id);
+    }
+    if (isManagerTeamMode) {
+      return rawOvertimeRecords.filter((ot) => managerAllowedEmployeeIds.has(ot.employeeId));
+    }
+    return rawOvertimeRecords;
+  }, [isEmployeeSelfMode, isManagerTeamMode, managerAllowedEmployeeIds, rawOvertimeRecords, currentUser?.id]);
 
-  const attendanceCorrections = useMemo(
-    () =>
-      isEmployeeSelfMode
-        ? rawAttendanceCorrections.filter(
-            (cor) => currentUser?.id && cor.employeeId === currentUser.id,
-          )
-        : rawAttendanceCorrections,
-    [isEmployeeSelfMode, rawAttendanceCorrections, currentUser?.id],
-  );
+  const attendanceCorrections = useMemo(() => {
+    if (isEmployeeSelfMode) {
+      return rawAttendanceCorrections.filter((cor) => currentUser?.id && cor.employeeId === currentUser.id);
+    }
+    if (isManagerTeamMode) {
+      return rawAttendanceCorrections.filter((cor) => managerAllowedEmployeeIds.has(cor.employeeId));
+    }
+    return rawAttendanceCorrections;
+  }, [isEmployeeSelfMode, isManagerTeamMode, managerAllowedEmployeeIds, rawAttendanceCorrections, currentUser?.id]);
 
   const [activeTab, setActiveTab] = useState<AttendancePipelineTabKey>("timesheet");
 

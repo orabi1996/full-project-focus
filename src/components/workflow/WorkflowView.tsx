@@ -853,7 +853,8 @@ export const WorkflowView: React.FC = () => {
   }, [catalogSearch]);
 
   const showInboxTab = canApprove || inboxRequests.length > 0;
-  const showGovernanceTabs = canApprove || canAccessSetup(currentRole);
+  const canManageChains = canAccessSetup(currentRole);
+  const showGovernanceTabs = canManageChains;
 
   return (
     <div className="space-y-5" dir="rtl" data-testid="workflow-view">
@@ -876,7 +877,7 @@ export const WorkflowView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {isEmployeeSelfMode && (
+          {(isEmployeeSelfMode || currentRole === "line_manager") && (
             <>
               <button
                 type="button"
@@ -963,6 +964,7 @@ export const WorkflowView: React.FC = () => {
           </div>
         </div>
 
+        {canManageChains && (
         <div
           className="classera-kpi-card p-4 shadow-2xs flex items-center justify-between"
           data-testid="workflow-kpi-chains"
@@ -977,6 +979,7 @@ export const WorkflowView: React.FC = () => {
             <Layers className="h-5 w-5" />
           </div>
         </div>
+        )}
 
         <div
           className="classera-kpi-card p-4 shadow-2xs flex items-center justify-between"
@@ -1799,7 +1802,7 @@ export const WorkflowView: React.FC = () => {
                 </p>
               </div>
 
-              {canApprove && (
+              {canManageChains && (
                 <Button
                   size="sm"
                   onClick={() => setIsNewChainOpen(true)}
@@ -1833,7 +1836,7 @@ export const WorkflowView: React.FC = () => {
                   <p className="text-xs max-w-md">
                     قم بتصميم مسار اعتماد متعدد المستويات لربط أنواع الطلبات بالمديرين وأصحاب الصلاحية
                   </p>
-                  {canApprove && (
+                  {canManageChains && (
                     <Button
                       size="sm"
                       onClick={() => setIsNewChainOpen(true)}
@@ -1871,7 +1874,7 @@ export const WorkflowView: React.FC = () => {
                         </span>
                       </div>
 
-                      {!chain.isDefault && canApprove && (
+                      {!chain.isDefault && canManageChains && (
                         <button
                           type="button"
                           onClick={() => mutations.archiveChain(chain.id)}

@@ -621,6 +621,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
   const canEditSelfDetails = canEdit || isOwnProfile;
   const canManage = canEditLifecycle || canEdit;
   const canViewPayroll = canAccessModule(currentRole, "payroll");
+  const canViewFinancials = canViewPayroll || isOwnProfile;
 
   const uploadEmployeeAttachment = async (
     file: File,
@@ -1831,25 +1832,29 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
             </Button>
           )}
 
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setDocModalType("salary_certificate")}
-            className="rounded-full text-xs font-bold gap-1.5 border-border/80 hover:bg-secondary px-4 h-9 shadow-xs"
-          >
-            <Printer className="h-4 w-4 text-primary" />
-            شهادة راتب (A4)
-          </Button>
+          {canViewFinancials && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setDocModalType("salary_certificate")}
+                className="rounded-full text-xs font-bold gap-1.5 border-border/80 hover:bg-secondary px-4 h-9 shadow-xs"
+              >
+                <Printer className="h-4 w-4 text-primary" />
+                شهادة راتب (A4)
+              </Button>
 
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setDocModalType("employment_contract")}
-            className="rounded-full text-xs font-bold gap-1.5 border-border/80 hover:bg-secondary px-4 h-9 shadow-xs"
-          >
-            <FileText className="h-4 w-4 text-emerald-600" />
-            عقد قوى
-          </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setDocModalType("employment_contract")}
+                className="rounded-full text-xs font-bold gap-1.5 border-border/80 hover:bg-secondary px-4 h-9 shadow-xs"
+              >
+                <FileText className="h-4 w-4 text-emerald-600" />
+                عقد قوى
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
@@ -2290,17 +2295,19 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                 </span>
               )}
             </TabsTrigger>
-            <TabsTrigger
-              value="compensation"
-              className="rounded-xl text-xs font-bold py-2.5 px-3 gap-1.5 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-xs"
-            >
-              <span>الأجور والتأمينات</span>
-              {(profileHealth.missingByTab.compensation ?? 0) > 0 && (
-                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500/15 px-1 text-[10px] font-black text-rose-700">
-                  {profileHealth.missingByTab.compensation}
-                </span>
-              )}
-            </TabsTrigger>
+            {canViewFinancials && (
+              <TabsTrigger
+                value="compensation"
+                className="rounded-xl text-xs font-bold py-2.5 px-3 gap-1.5 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-xs"
+              >
+                <span>الأجور والتأمينات</span>
+                {(profileHealth.missingByTab.compensation ?? 0) > 0 && (
+                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500/15 px-1 text-[10px] font-black text-rose-700">
+                    {profileHealth.missingByTab.compensation}
+                  </span>
+                )}
+              </TabsTrigger>
+            )}
             <TabsTrigger
               value="education"
               className="rounded-xl text-xs font-bold py-2.5 px-3 data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-xs"
@@ -4152,7 +4159,8 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
           </div>
         </TabsContent>
 
-        {/* Tab 3: Compensation, GOSI & Banking */}
+        {/* Tab 3: Compensation, GOSI & Banking (Strictly restricted to Payroll/HR or Own Profile) */}
+        {canViewFinancials && (
         <TabsContent value="compensation" className="space-y-4 pt-4">
           <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
@@ -4359,6 +4367,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
             })()}
           </div>
         </TabsContent>
+        )}
 
         {/* Tab 4: Education, Certifications & Skills */}
         <TabsContent value="education" className="space-y-4 pt-4">
@@ -4829,21 +4838,23 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
                             ? "منتهي"
                             : "ينتهي قريباً"}
                       </Badge>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          if (doc.storagePath || doc.fileUrl) {
-                            void handleOpenAttachment(doc.storagePath, doc.fileUrl);
-                          } else {
-                            setDocModalType("salary_certificate");
-                          }
-                        }}
-                        className="h-8 rounded-full text-xs font-bold gap-1 px-3"
-                      >
-                        <Eye className="h-3.5 w-3.5 text-primary" />
-                        معاينة
-                      </Button>
+                      {(doc.storagePath || doc.fileUrl || canViewFinancials) && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            if (doc.storagePath || doc.fileUrl) {
+                              void handleOpenAttachment(doc.storagePath, doc.fileUrl);
+                            } else if (canViewFinancials) {
+                              setDocModalType("salary_certificate");
+                            }
+                          }}
+                          className="h-8 rounded-full text-xs font-bold gap-1 px-3"
+                        >
+                          <Eye className="h-3.5 w-3.5 text-primary" />
+                          معاينة
+                        </Button>
+                      )}
                       {canEditSelfDetails && (
                         <Button
                           type="button"
@@ -4870,15 +4881,17 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
 
         {/* Tab 7: Leaves, Attendance, Loans Eligibility, Expense Limits, Approval Chains & Requests Activity */}
         <TabsContent value="activity" className="space-y-4 pt-4">
-          <EmployeeLoansExpensesApprovalsPanel
-            employee={employee}
-            employees={employees}
-            loans={loans}
-            expenseCategories={expenseCategories}
-            approvalChains={approvalChains}
-            workLocations={workLocations}
-            setupState={basicDataSetupState}
-          />
+          {canViewFinancials && (
+            <EmployeeLoansExpensesApprovalsPanel
+              employee={employee}
+              employees={employees}
+              loans={loans}
+              expenseCategories={expenseCategories}
+              approvalChains={approvalChains}
+              workLocations={workLocations}
+              setupState={basicDataSetupState}
+            />
+          )}
 
           <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4">
             <div className="flex items-center gap-2 border-b border-border/60 pb-3">

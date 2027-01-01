@@ -13,7 +13,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/lib/context/AppContext";
-import { canAccessModule } from "@/lib/auth/permissions";
+import { canAccessModule, canManageModule } from "@/lib/auth/permissions";
 import type {
   LeaveBalanceReconciliationReport,
   LeaveReconciliationIssue,
@@ -87,7 +87,10 @@ export const LeaveBalanceSyncPanel: React.FC<LeaveBalanceSyncPanelProps> = ({
   const balanceAlertsTotal = report.negativeBalancesCount + report.mismatchCount;
   const isClean = report.isReconciled && report.issues.length === 0;
 
-  if (currentRole === "employee") {
+  if (
+    currentRole === "employee" ||
+    (!canManageModule(currentRole, "leaves") && !canOpenPayroll && currentRole !== "auditor")
+  ) {
     return null;
   }
 

@@ -156,7 +156,10 @@ export const PerformanceView: React.FC = () => {
   const queryClient = useContext(QueryClientContext);
   const { company, employees, currentUser, currentRole, openEmployeeProfile, language, t } = useApp();
   const canManage = canManageModule(currentRole, "performance");
-  const [activeTab, setActiveTab] = useState("cycles");
+  const isManagerTeamScope = currentRole === "line_manager" && !canManage;
+  const [activeTab, setActiveTab] = useState(() =>
+    isManagerTeamScope ? "team-reviews" : "cycles",
+  );
 
   // Operational Tasks & SLA -> Performance 360° Bridge (read-only; gracefully empty if unavailable)
   const [operationalTasks, setOperationalTasks] = useState<OperationalTask[]>([]);
@@ -884,9 +887,15 @@ export const PerformanceView: React.FC = () => {
       {/* Main Enterprise 8 Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
         <TabsList className="classera-tabs-strip w-full flex overflow-x-auto justify-start p-1.5 gap-1.5 scrollbar-none">
-          <TabsTrigger value="cycles" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-3.5">
-            <Calendar className="h-3.5 w-3.5 me-1.5 inline" />
-            الدورات والتخطيط ({cycles.length})
+          {!isManagerTeamScope && (
+            <TabsTrigger value="cycles" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-3.5">
+              <Calendar className="h-3.5 w-3.5 me-1.5 inline" />
+              الدورات والتخطيط ({cycles.length})
+            </TabsTrigger>
+          )}
+          <TabsTrigger value="team-reviews" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-3.5">
+            <Users className="h-3.5 w-3.5 me-1.5 inline" />
+            تقييمات فريقي ({teamReviews.length})
           </TabsTrigger>
           <TabsTrigger value="goals" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-3.5">
             <Target className="h-3.5 w-3.5 me-1.5 inline" />
@@ -896,22 +905,22 @@ export const PerformanceView: React.FC = () => {
             <UserCheck className="h-3.5 w-3.5 me-1.5 inline" />
             تقييماتي ({myReviews.length})
           </TabsTrigger>
-          <TabsTrigger value="team-reviews" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-3.5">
-            <Users className="h-3.5 w-3.5 me-1.5 inline" />
-            تقييمات فريقي ({teamReviews.length})
-          </TabsTrigger>
-          <TabsTrigger value="360" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-3.5">
-            <Award className="h-3.5 w-3.5 me-1.5 inline" />
-            التقييم الشامل 360° ({allAssignments.filter((a) => a.reviewType === "peer").length})
-          </TabsTrigger>
-          <TabsTrigger value="calibration" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-3.5">
-            <Scale className="h-3.5 w-3.5 me-1.5 inline" />
-            المعايرة والموازنة ({calibrationSessions.length})
-          </TabsTrigger>
-          <TabsTrigger value="ninebox" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-3.5">
-            <LayoutGrid className="h-3.5 w-3.5 me-1.5 inline" />
-            مصفوفة 9-Box Grid
-          </TabsTrigger>
+          {!isManagerTeamScope && (
+            <>
+              <TabsTrigger value="360" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-3.5">
+                <Award className="h-3.5 w-3.5 me-1.5 inline" />
+                التقييم الشامل 360° ({allAssignments.filter((a) => a.reviewType === "peer").length})
+              </TabsTrigger>
+              <TabsTrigger value="calibration" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-3.5">
+                <Scale className="h-3.5 w-3.5 me-1.5 inline" />
+                المعايرة والموازنة ({calibrationSessions.length})
+              </TabsTrigger>
+              <TabsTrigger value="ninebox" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-3.5">
+                <LayoutGrid className="h-3.5 w-3.5 me-1.5 inline" />
+                مصفوفة 9-Box Grid
+              </TabsTrigger>
+            </>
+          )}
           <TabsTrigger value="development" className="rounded-xl text-xs font-bold py-2 whitespace-nowrap px-3.5">
             <BookOpen className="h-3.5 w-3.5 me-1.5 inline" />
             خطط التطوير و PIP ({devPlans.length + pips.length})

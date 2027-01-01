@@ -25,7 +25,7 @@ describe("Employee Personal Dashboard Isolation, RBAC Hardening & Calm 2x2 Workf
 
     expect(dashSrc).toContain('if (currentRole === "employee")');
     expect(dashSrc).toContain("<EmployeePersonalDashboard onNavigate={onNavigate} />");
-    expect(radarSrc).toContain('if (currentRole === "employee")');
+    expect(radarSrc).toContain('if (!canManageModule(currentRole, "employees"))');
 
     expect(empDashSrc).toContain('data-testid="employee-personal-dashboard"');
     expect(empDashSrc).toContain('data-testid="employee-personal-kpis"');

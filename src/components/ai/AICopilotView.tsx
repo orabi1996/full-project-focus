@@ -1447,7 +1447,7 @@ ${extractedLines.join("\n")}`;
     }
   };
 
-  if (app.currentRole === "employee") {
+  if (app.currentRole === "employee" || app.currentRole === "line_manager") {
     return (
       <div
         dir="rtl"
@@ -1461,22 +1461,25 @@ ${extractedLines.join("\n")}`;
           مساعد التحليلات التنفيذية مخصّص للإدارة والموارد البشرية
         </h1>
         <p className="text-xs text-muted-foreground leading-relaxed max-w-lg mx-auto">
-          حفاظاً على خصوصية بيانات المنشأة والموظفين (PDPL)، تقتصر أدوات تحليل الرواتب والتقارير التنفيذية على أصحاب الصلاحية. يمكنك تنفيذ كافة خدماتك وطلباتك الشخصية مباشرة من «الطلبات والاعتمادات» أو «الخدمة الذاتية».
+          حفاظاً على خصوصية بيانات المنشأة والرواتب (PDPL)، تقتصر أدوات التحليل المؤسسي والرواتب على الموارد البشرية والإدارة العليا. يمكنك متابعة{" "}
+          {app.currentRole === "line_manager"
+            ? "فريقك المباشر وصندوق الاعتمادات مباشرة من «لوحة المدير» و«الاعتمادات والطلبات»."
+            : "كافة خدماتك وطلباتك الشخصية مباشرة من «الطلبات والاعتمادات» أو «الخدمة الذاتية»."}
         </p>
         <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
           <button
             type="button"
-            onClick={() => navigate({ to: "/workflows" as any })}
+            onClick={() => navigate({ to: (app.currentRole === "line_manager" ? "/dashboard" : "/workflows") as any })}
             className="rounded-full bg-primary px-5 py-2.5 text-xs font-bold text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer"
           >
-            فتح الطلبات والاعتمادات
+            {app.currentRole === "line_manager" ? "فتح لوحة المدير" : "فتح الطلبات والاعتمادات"}
           </button>
           <button
             type="button"
-            onClick={() => navigate({ to: "/ess" as any })}
+            onClick={() => navigate({ to: (app.currentRole === "line_manager" ? "/workflows" : "/ess") as any })}
             className="rounded-full border border-border bg-muted/40 px-5 py-2.5 text-xs font-bold text-foreground hover:bg-muted transition-colors cursor-pointer"
           >
-            فتح الخدمة الذاتية (ESS)
+            {app.currentRole === "line_manager" ? "فتح صندوق الاعتمادات" : "فتح الخدمة الذاتية (ESS)"}
           </button>
         </div>
       </div>

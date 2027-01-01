@@ -51,18 +51,28 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   }, []);
 
+  const directReportIds = React.useMemo(
+    () =>
+      currentRole === "line_manager" && currentUser?.id
+        ? new Set(employees.filter((e) => e.managerId === currentUser.id).map((e) => e.id))
+        : new Set<string>(),
+    [employees, currentRole, currentUser?.id],
+  );
+
   // Only count real actionable pending requests belonging to active existing employees
-  // For regular employees, strictly count ONLY their own pending requests (never org-wide counts)
+  // For regular employees: strictly own pending requests; for line_manager: strictly direct reports' pending requests
   const pendingRequestsCount = React.useMemo(
     () =>
       requests.filter((r) => {
         const ownerId = r.employeeId || r.requesterId;
+        const isPending =
+          r.status === "pending_approval" || (r.status as string) === "pending";
+        if (!isPending) return false;
         if (currentRole === "employee") {
-          return (
-            Boolean(currentUser?.id) &&
-            ownerId === currentUser.id &&
-            (r.status === "pending_approval" || (r.status as string) === "pending")
-          );
+          return Boolean(currentUser?.id) && ownerId === currentUser.id;
+        }
+        if (currentRole === "line_manager") {
+          return Boolean(ownerId && directReportIds.has(ownerId));
         }
         return (
           r.status === "pending_approval" &&
@@ -70,29 +80,27 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           Boolean(ownerId && activeEmployeeIds.has(ownerId))
         );
       }).length,
-    [requests, activeEmployeeIds, currentRole, currentUser?.id],
+    [requests, activeEmployeeIds, directReportIds, currentRole, currentUser?.id],
   );
 
   // Only count today's late attendance records belonging to active existing employees
-  // For regular employees, strictly count ONLY their own late record
+  // For regular employees: own record only; for line_manager: direct reports + self only
   const lateAttendanceCount = React.useMemo(
     () =>
       attendanceRecords.filter((a) => {
+        if (a.status !== "late" || a.workDate !== todayLocalIso) return false;
         if (currentRole === "employee") {
+          return Boolean(currentUser?.id) && a.employeeId === currentUser.id;
+        }
+        if (currentRole === "line_manager") {
           return (
-            Boolean(currentUser?.id) &&
-            a.employeeId === currentUser.id &&
-            a.status === "late" &&
-            a.workDate === todayLocalIso
+            directReportIds.has(a.employeeId) ||
+            (Boolean(currentUser?.id) && a.employeeId === currentUser.id)
           );
         }
-        return (
-          a.status === "late" &&
-          a.workDate === todayLocalIso &&
-          activeEmployeeIds.has(a.employeeId)
-        );
+        return activeEmployeeIds.has(a.employeeId);
       }).length,
-    [attendanceRecords, todayLocalIso, activeEmployeeIds, currentRole, currentUser?.id],
+    [attendanceRecords, todayLocalIso, activeEmployeeIds, directReportIds, currentRole, currentUser?.id],
   );
 
   const navGroups: { groupTitle: string; items: NavItemConfig[] }[] = [
@@ -448,7 +456,92 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
     },
   ];
 
-  const activeNavGroups = currentRole === "employee" ? employeeNavGroups : navGroups;
+  const managerNavGroups: { groupTitle: string; items: NavItemConfig[] }[] = [
+    {
+      groupTitle: language === "ar" ? "إدارة فريقي" : "My Team",
+      items: [
+        {
+          id: "dashboard",
+          label: language === "ar" ? "لوحة المدير" : t.nav.dashboard,
+          iconName: "dashboard",
+          iconSource: "material",
+          accentColor: "#0066FF",
+        },
+        {
+          id: "workflow",
+          label: language === "ar" ? "الاعتمادات والطلبات" : t.nav.workflow,
+          iconName: "approval_delegation",
+          iconSource: "material",
+          accentColor: "#6366F1",
+          badge: pendingRequestsCount > 0 ? pendingRequestsCount : undefined,
+          badgeVariant: "destructive",
+        },
+        {
+          id: "attendance",
+          label: language === "ar" ? "حضور فريقي" : t.nav.attendance,
+          iconName: "schedule",
+          iconSource: "material",
+          accentColor: "#0284C7",
+          badge: lateAttendanceCount > 0 ? lateAttendanceCount : undefined,
+          badgeVariant: "secondary",
+        },
+        {
+          id: "leaves",
+          label: language === "ar" ? "إجازات فريقي" : t.nav.leaves,
+          iconName: "event_available",
+          iconSource: "material",
+          accentColor: "#0D9488",
+        },
+      ],
+    },
+    {
+      groupTitle: language === "ar" ? "تطوير ومتابعة الفريق" : "Team Growth",
+      items: [
+        {
+          id: "performance",
+          label: language === "ar" ? "تقييم أداء فريقي" : t.nav.performance,
+          iconName: "trending_up",
+          iconSource: "material",
+          accentColor: "#10B981",
+        },
+        {
+          id: "onboarding",
+          label: language === "ar" ? "المباشرة وفترة التجربة" : t.nav.onboarding,
+          iconName: "assignment_turned_in",
+          iconSource: "material",
+          accentColor: "#0EA5E9",
+        },
+      ],
+    },
+    {
+      groupTitle: language === "ar" ? "مساحتي الشخصية" : "My Personal ESS",
+      items: [
+        {
+          id: "ess",
+          label: t.nav.ess,
+          iconName: "smartphone",
+          iconSource: "material",
+          accentColor: "#0284C7",
+          badge: "ESS",
+          badgeVariant: "default",
+        },
+        {
+          id: "documents",
+          label: language === "ar" ? "وثائقي وشهاداتي" : t.nav.documents,
+          iconName: "folder_shared",
+          iconSource: "material",
+          accentColor: "#2563EB",
+        },
+      ],
+    },
+  ];
+
+  const activeNavGroups =
+    currentRole === "employee"
+      ? employeeNavGroups
+      : currentRole === "line_manager"
+        ? managerNavGroups
+        : navGroups;
 
   return (
     <aside

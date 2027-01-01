@@ -157,7 +157,9 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             <span className="truncate">
               {currentRole === "employee"
                 ? "بحث سريع في خدماتي وطلباتي..."
-                : "بحث سريع في الموظفين والعمليات..."}
+                : currentRole === "line_manager"
+                  ? "بحث سريع في فريقي والاعتمادات..."
+                  : "بحث سريع في الموظفين والعمليات..."}
             </span>
           </div>
           <kbd className="hidden sm:inline-flex items-center gap-1 rounded-full bg-card px-2 py-0.5 text-[10px] font-mono text-muted-foreground border shadow-xs shrink-0">

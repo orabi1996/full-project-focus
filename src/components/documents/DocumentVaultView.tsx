@@ -927,7 +927,9 @@ export const DocumentVaultView: React.FC = () => {
     },
   ]);
 
-  const isEmployeeSelfMode = currentRole === "employee";
+  const isEmployeeSelfMode =
+    currentRole === "employee" ||
+    (!canManage && currentRole !== "auditor");
 
   const activeDocumentRequests = useMemo<DocumentRequest[]>(() => {
     const source = isLive ? liveDocumentRequests : documentRequests;

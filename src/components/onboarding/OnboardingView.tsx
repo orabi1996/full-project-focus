@@ -100,11 +100,13 @@ export const OnboardingView: React.FC = () => {
   const navigate = useNavigate();
   const { company, employees, currentRole } = useApp();
   const canManageOnboarding = canManageModule(currentRole, "onboarding");
+  const canManageProbation = canManageModule(currentRole, "probation");
+  const isManagerTeamOnly = currentRole === "line_manager" && !canManageOnboarding;
   const companyId = company?.id || employees[0]?.subsidiaryId || "default";
 
   const [activeTab, setActiveTab] = useState<
     "overview" | "cases" | "readiness" | "probation" | "templates" | "task_library" | "my_portal" | "manager_portal"
-  >("overview");
+  >(() => (isManagerTeamOnly ? "probation" : "overview"));
 
   // Data states
   const [kpis, setKpis] = useState<OnboardingKpis | null>(null);
@@ -350,38 +352,42 @@ export const OnboardingView: React.FC = () => {
 
       {/* Navigation Tabs */}
       <div className="flex items-center gap-1.5 border-b border-border pb-1 overflow-x-auto text-xs font-bold">
-        <button
-          onClick={() => setActiveTab("overview")}
-          className={`px-4 py-2.5 rounded-xl transition-all ${
-            activeTab === "overview"
-              ? "bg-primary text-primary-foreground shadow-xs"
-              : "text-muted-foreground hover:bg-muted"
-          }`}
-        >
-          نظرة عامة والمؤشرات
-        </button>
+        {!isManagerTeamOnly && (
+          <>
+            <button
+              onClick={() => setActiveTab("overview")}
+              className={`px-4 py-2.5 rounded-xl transition-all ${
+                activeTab === "overview"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:bg-muted"
+              }`}
+            >
+              نظرة عامة والمؤشرات
+            </button>
 
-        <button
-          onClick={() => setActiveTab("cases")}
-          className={`px-4 py-2.5 rounded-xl transition-all ${
-            activeTab === "cases"
-              ? "bg-primary text-primary-foreground shadow-xs"
-              : "text-muted-foreground hover:bg-muted"
-          }`}
-        >
-          ملفات التهيئة ({cases.length})
-        </button>
+            <button
+              onClick={() => setActiveTab("cases")}
+              className={`px-4 py-2.5 rounded-xl transition-all ${
+                activeTab === "cases"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:bg-muted"
+              }`}
+            >
+              ملفات التهيئة ({cases.length})
+            </button>
 
-        <button
-          onClick={() => setActiveTab("readiness")}
-          className={`px-4 py-2.5 rounded-xl transition-all ${
-            activeTab === "readiness"
-              ? "bg-primary text-primary-foreground shadow-xs"
-              : "text-muted-foreground hover:bg-muted"
-          }`}
-        >
-          جاهزية المباشرة (Day 1)
-        </button>
+            <button
+              onClick={() => setActiveTab("readiness")}
+              className={`px-4 py-2.5 rounded-xl transition-all ${
+                activeTab === "readiness"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:bg-muted"
+              }`}
+            >
+              جاهزية المباشرة (Day 1)
+            </button>
+          </>
+        )}
 
         <button
           onClick={() => setActiveTab("probation")}
@@ -394,27 +400,31 @@ export const OnboardingView: React.FC = () => {
           إدارة فترة التجربة ({probationCases.length})
         </button>
 
-        <button
-          onClick={() => setActiveTab("templates")}
-          className={`px-4 py-2.5 rounded-xl transition-all ${
-            activeTab === "templates"
-              ? "bg-primary text-primary-foreground shadow-xs"
-              : "text-muted-foreground hover:bg-muted"
-          }`}
-        >
-          النماذج القياسية
-        </button>
+        {!isManagerTeamOnly && (
+          <>
+            <button
+              onClick={() => setActiveTab("templates")}
+              className={`px-4 py-2.5 rounded-xl transition-all ${
+                activeTab === "templates"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:bg-muted"
+              }`}
+            >
+              النماذج القياسية
+            </button>
 
-        <button
-          onClick={() => setActiveTab("task_library")}
-          className={`px-4 py-2.5 rounded-xl transition-all ${
-            activeTab === "task_library"
-              ? "bg-primary text-primary-foreground shadow-xs"
-              : "text-muted-foreground hover:bg-muted"
-          }`}
-        >
-          مكتبة المهام
-        </button>
+            <button
+              onClick={() => setActiveTab("task_library")}
+              className={`px-4 py-2.5 rounded-xl transition-all ${
+                activeTab === "task_library"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:bg-muted"
+              }`}
+            >
+              مكتبة المهام
+            </button>
+          </>
+        )}
 
         {myCase && (
           <button
@@ -1236,7 +1246,7 @@ export const OnboardingView: React.FC = () => {
       />
 
       <ProbationDecisionModal
-        isOpen={canManageOnboarding && !!selectedProbationCase}
+        isOpen={(canManageOnboarding || canManageProbation) && !!selectedProbationCase}
         onClose={() => setSelectedProbationCase(null)}
         onSuccess={loadData}
         probationCase={selectedProbationCase}

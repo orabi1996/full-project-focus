@@ -1,6 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
 import { RouteGuard } from "../../components/auth/RouteGuard";
+import { useApp } from "../../lib/context/AppContext";
 
 const PayrollView = lazy(() =>
   import("../../components/payroll/PayrollView").then((m) => ({
@@ -16,6 +17,11 @@ export const Route = createFileRoute("/_authenticated/loans")({
 });
 
 function LoansRoute() {
+  const { currentRole } = useApp();
+  if (currentRole === "employee") {
+    return <Navigate to={"/workflows" as any} search={{ tab: "loans" } as any} replace />;
+  }
+
   return (
     <RouteGuard moduleId="loans" moduleNameAr="السلف ومكافأة نهاية الخدمة">
       <Suspense

@@ -331,7 +331,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           <Search className="h-4 w-4 text-muted-foreground shrink-0" />
           <input
             type="text"
-            placeholder="ابحث عن موظف، شاشة، مسير رواتب، أو إجراء سريع..."
+            placeholder={
+              currentRole === "employee"
+                ? "ابحث عن خدمة، طلب إجازة أو سلفة، أو شاشة..."
+                : "ابحث عن موظف، شاشة، مسير رواتب، أو إجراء سريع..."
+            }
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="h-12 w-full bg-transparent px-3 text-xs focus:outline-none placeholder:text-muted-foreground"

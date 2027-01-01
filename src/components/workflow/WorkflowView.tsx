@@ -46,7 +46,8 @@ import {
   Sparkles,
   Landmark,
   LayoutGrid,
-  ArrowUpLeft,
+  ArrowRight,
+  ChevronLeft,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -70,7 +71,6 @@ import {
   CANONICAL_REQUEST_CATALOG,
   REQUEST_SERVICE_GROUPS,
   getRequestCatalogItem,
-  type RequestServiceGroupId,
 } from "../../lib/domains/workflow";
 import { useMyLeaveBalances, findPrimaryAnnualLeaveBalance } from "../../lib/domains/leaves";
 import { useLoans } from "../../lib/domains/loans";
@@ -146,11 +146,8 @@ export const WorkflowView: React.FC = () => {
     return canApprove ? "inbox" : "catalog";
   });
 
-  // Service Catalog Filters
+  // Service Catalog Search (clean single search without noisy filter pills)
   const [catalogSearch, setCatalogSearch] = useState("");
-  const [catalogGroupFilter, setCatalogGroupFilter] = useState<RequestServiceGroupId | "all">(
-    "all",
-  );
 
   // Personal leave balance & loans summary (for unified employee experience inside Workflows)
   const { balances: myLeaveBalances } = useMyLeaveBalances(undefined, currentUser?.id);
@@ -714,508 +711,363 @@ export const WorkflowView: React.FC = () => {
 
   const filteredCatalogGroups = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
-    return REQUEST_SERVICE_GROUPS.filter(
-      (grp) => catalogGroupFilter === "all" || grp.id === catalogGroupFilter,
-    )
-      .map((grp) => ({
-        group: grp,
-        items: CANONICAL_REQUEST_CATALOG.filter((item) => {
-          if (!item.active) return false;
-          if (item.serviceGroup !== grp.id) return false;
-          if (!q) return true;
-          return (
-            item.nameAr.toLowerCase().includes(q) ||
-            item.nameEn.toLowerCase().includes(q) ||
-            item.descriptionAr.toLowerCase().includes(q) ||
-            item.shortTagAr.toLowerCase().includes(q)
-          );
-        }),
-      }))
-      .filter((entry) => entry.items.length > 0);
-  }, [catalogSearch, catalogGroupFilter]);
+    return REQUEST_SERVICE_GROUPS.map((grp) => ({
+      group: grp,
+      items: CANONICAL_REQUEST_CATALOG.filter((item) => {
+        if (!item.active) return false;
+        if (item.serviceGroup !== grp.id) return false;
+        if (!q) return true;
+        return (
+          item.nameAr.toLowerCase().includes(q) ||
+          item.nameEn.toLowerCase().includes(q) ||
+          item.descriptionAr.toLowerCase().includes(q) ||
+          item.shortTagAr.toLowerCase().includes(q)
+        );
+      }),
+    })).filter((entry) => entry.items.length > 0);
+  }, [catalogSearch]);
 
   const showInboxTab = canApprove || inboxRequests.length > 0;
   const showGovernanceTabs = canApprove || canAccessSetup(currentRole);
 
   return (
-    <div className="space-y-6" dir="rtl" data-testid="workflow-view">
-      {/* Executive Page Header */}
-      <div className="classera-page-header">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="h-10 w-10 rounded-2xl bg-primary/10 flex items-center justify-center text-primary shadow-xs">
-              <IconSymbol name="approval" source="material" filled size={24} className="text-primary" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-xl font-black text-foreground">
-                  {isEmployeeSelfMode
-                    ? "مركز الطلبات والخدمات والاعتمادات"
-                    : "محرك الطلبات ومسارات الاعتماد المؤسسية"}
-                </h1>
-                <Badge className="text-[11px] font-bold border-emerald-500/30 text-emerald-600 bg-emerald-500/10 rounded-full px-2.5 py-0.5">
-                  {isEmployeeSelfMode
-                    ? "الإجازات · السلف · المرافقين · الإعانات · الطلبات المتنوعة"
-                    : "شاشة العمليات وصندوق الاعتمادات اليومي"}
-                </Badge>
-                <Badge variant="outline" className="text-[11px] font-bold border-primary/30 text-primary bg-primary/5 rounded-full px-2.5 py-0.5">
-                  معتمد وموثق رقمياً
-                </Badge>
-              </div>
-              <p className="text-xs text-muted-foreground font-medium mt-0.5">
-                {isEmployeeSelfMode
-                  ? "تقديم كافة طلباتك مصنّفة في مكان واحد (الإجازات، السلف، الإعانات، المرافقين، الخطابات، والطلبات المتنوعة) ومتابعة اعتمادها"
-                  : "إدارة تدفقات الموافقات متعددة المستويات، التفويض الذكي، ودليل الطلبات والخدمات الموحد"}
-              </p>
-            </div>
+    <div className="space-y-5" dir="rtl" data-testid="workflow-view">
+      {/* Clean Page Header (Zero badge clutter) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-3xl border border-border/80 bg-card px-5 py-4 shadow-2xs">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="h-10 w-10 shrink-0 rounded-2xl bg-primary/10 flex items-center justify-center text-primary">
+            <IconSymbol name="approval" source="material" filled size={22} className="text-primary" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-black text-foreground truncate">
+              {isEmployeeSelfMode ? "الطلبات والاعتمادات" : "محرك الطلبات ومسارات الاعتماد"}
+            </h1>
+            <p className="text-xs text-muted-foreground font-medium truncate mt-0.5">
+              {isEmployeeSelfMode
+                ? "اختر الخدمة المطلوبة لتقديم طلبك أو تابع حالة طلباتك من مكان واحد"
+                : "إدارة صندوق الاعتمادات اليومي، دليل الخدمات، مسارات الموافقة والتفويض"}
+            </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {isEmployeeSelfMode && (
+            <>
+              <button
+                type="button"
+                onClick={() => setActiveTab("leaves")}
+                data-testid="workflow-kpi-my-leaves"
+                className="inline-flex items-center gap-1.5 rounded-full border border-teal-500/25 bg-teal-500/8 px-3 py-1.5 text-[11px] font-bold text-teal-700 dark:text-teal-300 hover:bg-teal-500/15 transition-colors cursor-pointer"
+              >
+                <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
+                رصيد الإجازة:{" "}
+                <span className="font-mono font-black">
+                  {annualLeaveBalance ? Number(annualLeaveBalance.availableBalance ?? 0) : 0} يوم
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("loans")}
+                data-testid="workflow-kpi-my-loans"
+                className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/25 bg-indigo-500/8 px-3 py-1.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/15 transition-colors cursor-pointer"
+              >
+                <Landmark className="h-3.5 w-3.5" aria-hidden="true" />
+                سلفي النشطة:{" "}
+                <span className="font-mono font-black">{myActiveLoans.length}</span>
+              </button>
+            </>
+          )}
+
           {canAccessSetup(currentRole) && (
             <Button
               variant="outline"
               size="sm"
               onClick={() => navigate({ to: "/regulations-setup" as any, search: { screen: "approval_chains_setup" } as any })}
               data-testid="workflow-setup-link-btn"
-              className="rounded-full font-bold text-xs gap-1.5 border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10 h-10 px-4 cursor-pointer"
+              className="rounded-full font-bold text-xs gap-1.5 border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10 h-9 px-3.5 cursor-pointer"
             >
               <Settings className="h-3.5 w-3.5" aria-hidden="true" />
-              تهيئة مسارات الاعتماد والتفويض
+              تهيئة المسارات
             </Button>
           )}
-          <Button
-            onClick={() => setIsNewRequestOpen(true)}
-            data-testid="workflow-new-request-btn"
-            className="classera-btn-primary rounded-full font-bold text-xs gap-1.5 shadow-xs h-10 px-5 cursor-pointer"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            تقديم طلب جديد
-          </Button>
+
+          {!isEmployeeSelfMode && (
+            <Button
+              onClick={() => setIsNewRequestOpen(true)}
+              data-testid="workflow-new-request-btn"
+              className="classera-btn-primary rounded-full font-bold text-xs gap-1.5 shadow-xs h-9 px-4 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              تقديم طلب جديد
+            </Button>
+          )}
         </div>
       </div>
       <CentralizedSetupRedirectBanner moduleId="workflow" compact />
 
-      {/* KPI Cards (Role-Scoped: Personal Service KPIs for Employees, Full Governance KPIs for Approvers/HR) */}
-      {isEmployeeSelfMode ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div
-            onClick={() => setActiveTab("catalog")}
-            className="classera-kpi-card p-5 shadow-xs flex items-center justify-between cursor-pointer hover:border-primary/40 transition-colors"
-            data-testid="workflow-kpi-catalog"
-          >
-            <div>
-              <span className="text-[11px] font-bold text-muted-foreground">
-                الخدمات والطلبات المصنّفة
-              </span>
-              <p className="text-2xl font-black text-primary mt-0.5 font-tabular-nums font-mono">
-                {CANONICAL_REQUEST_CATALOG.filter((c) => c.active).length}
-              </p>
-              <span className="text-[10px] text-muted-foreground font-bold">
-                موزعة على {REQUEST_SERVICE_GROUPS.length} فئات رئيسية
-              </span>
-            </div>
-            <div className="h-11 w-11 rounded-2xl bg-primary/10 flex items-center justify-center text-primary" aria-hidden="true">
-              <LayoutGrid className="h-6 w-6" />
-            </div>
-          </div>
-
-          <div
-            onClick={() => setActiveTab("my_requests")}
-            className="classera-kpi-card p-5 shadow-xs flex items-center justify-between cursor-pointer hover:border-amber-500/40 transition-colors"
-            data-testid="workflow-kpi-my-requests"
-          >
-            <div>
-              <span className="text-[11px] font-bold text-muted-foreground">طلباتي الجارية</span>
-              <p className="text-2xl font-black text-foreground mt-0.5 font-tabular-nums font-mono">
-                {kpis?.myPending ?? myRequests.filter((r) => r.status === "pending_approval").length}
-              </p>
-              <span className="text-[10px] text-emerald-600 font-bold font-tabular-nums">
-                {kpis?.myApproved ?? myRequests.filter((r) => r.status === "approved").length} معتمد • {kpis?.myReturned ?? myRequests.filter((r) => r.status === "returned").length} معاد
-              </span>
-            </div>
-            <div className="h-11 w-11 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-600" aria-hidden="true">
-              <Send className="h-6 w-6" />
-            </div>
-          </div>
-
-          <div
-            onClick={() => setActiveTab("leaves")}
-            className="classera-kpi-card p-5 shadow-xs flex items-center justify-between cursor-pointer hover:border-teal-500/40 transition-colors"
-            data-testid="workflow-kpi-my-leaves"
-          >
-            <div>
-              <span className="text-[11px] font-bold text-muted-foreground">رصيد إجازتي السنوية</span>
-              <p className="text-2xl font-black text-teal-600 mt-0.5 font-tabular-nums font-mono">
-                {annualLeaveBalance ? Number(annualLeaveBalance.availableBalance ?? 0) : 0}{" "}
-                <span className="text-xs font-bold text-muted-foreground">يوم</span>
-              </p>
-              <span className="text-[10px] text-muted-foreground font-bold">
-                تقديم ومتابعة الإجازات هنا
-              </span>
-            </div>
-            <div className="h-11 w-11 rounded-2xl bg-teal-500/10 flex items-center justify-center text-teal-600" aria-hidden="true">
-              <CalendarDays className="h-6 w-6" />
-            </div>
-          </div>
-
-          <div
-            onClick={() => setActiveTab("loans")}
-            className="classera-kpi-card p-5 shadow-xs flex items-center justify-between cursor-pointer hover:border-indigo-500/40 transition-colors"
-            data-testid="workflow-kpi-my-loans"
-          >
-            <div>
-              <span className="text-[11px] font-bold text-muted-foreground">سلفي النشطة</span>
-              <p className="text-2xl font-black text-indigo-600 mt-0.5 font-tabular-nums font-mono">
-                {myActiveLoans.length}
-              </p>
-              <span className="text-[10px] text-muted-foreground font-bold">
-                تقديم السلف ومتابعة الأقساط
-              </span>
-            </div>
-            <div className="h-11 w-11 rounded-2xl bg-indigo-500/10 flex items-center justify-center text-indigo-600" aria-hidden="true">
-              <Landmark className="h-6 w-6" />
-            </div>
-          </div>
-        </div>
-      ) : (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Governance KPI Strip (Shown ONLY for Approvers/Managers/HR — hidden for Employees to keep workspace clean & focused) */}
+      {!isEmployeeSelfMode && (
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div
-          className="classera-kpi-card p-5 shadow-xs flex items-center justify-between"
+          className="classera-kpi-card p-4 shadow-2xs flex items-center justify-between"
           data-testid="workflow-kpi-inbox"
         >
           <div>
-            <span className="text-[11px] font-bold text-muted-foreground">
-              صندوق الوارد (بانتظار قرارك)
-            </span>
-            <p className="text-2xl font-black text-amber-600 mt-0.5 font-tabular-nums font-mono">
+            <span className="text-[11px] font-bold text-muted-foreground">بانتظار قرارك</span>
+            <p className="text-xl font-black text-amber-600 mt-0.5 font-tabular-nums font-mono">
               {kpis?.inboxPending ?? inboxRequests.length}
             </p>
-            <span className="text-[10px] text-muted-foreground font-bold">معاملات تتطلب اتخاذ إجراء</span>
           </div>
-          <div className="h-11 w-11 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-600" aria-hidden="true">
-            <Clock className="h-6 w-6" />
+          <div className="h-9 w-9 rounded-xl bg-amber-500/10 flex items-center justify-center text-amber-600" aria-hidden="true">
+            <Clock className="h-5 w-5" />
           </div>
         </div>
 
         <div
-          className="classera-kpi-card p-5 shadow-xs flex items-center justify-between"
+          className="classera-kpi-card p-4 shadow-2xs flex items-center justify-between"
           data-testid="workflow-kpi-my-requests"
         >
           <div>
             <span className="text-[11px] font-bold text-muted-foreground">طلباتي الجارية</span>
-            <p className="text-2xl font-black text-foreground mt-0.5 font-tabular-nums font-mono">
+            <p className="text-xl font-black text-foreground mt-0.5 font-tabular-nums font-mono">
               {kpis?.myPending ?? myRequests.filter((r) => r.status === "pending_approval").length}
             </p>
-            <span className="text-[10px] text-emerald-600 font-bold font-tabular-nums">
-              {kpis?.myApproved ?? myRequests.filter((r) => r.status === "approved").length} معتمد • {kpis?.myReturned ?? myRequests.filter((r) => r.status === "returned").length} معاد للاستكمال
-            </span>
           </div>
-          <div className="h-11 w-11 rounded-2xl bg-primary/10 flex items-center justify-center text-primary" aria-hidden="true">
-            <Send className="h-6 w-6" />
+          <div className="h-9 w-9 rounded-xl bg-primary/10 flex items-center justify-center text-primary" aria-hidden="true">
+            <Send className="h-5 w-5" />
           </div>
         </div>
 
         <div
-          className="classera-kpi-card p-5 shadow-xs flex items-center justify-between"
+          className="classera-kpi-card p-4 shadow-2xs flex items-center justify-between"
           data-testid="workflow-kpi-chains"
         >
           <div>
-            <span className="text-[11px] font-bold text-muted-foreground">
-              سلاسل الاعتماد النشطة
-            </span>
-            <p className="text-2xl font-black text-primary mt-0.5 font-tabular-nums font-mono">
+            <span className="text-[11px] font-bold text-muted-foreground">سلاسل الاعتماد</span>
+            <p className="text-xl font-black text-primary mt-0.5 font-tabular-nums font-mono">
               {approvalChains.filter((c) => c.status === "active").length}
             </p>
-            <span className="text-[10px] text-muted-foreground font-bold">
-              مسارات حوكمة مُعرفة حسب النطاق
-            </span>
           </div>
-          <div className="h-11 w-11 rounded-2xl bg-primary/10 flex items-center justify-center text-primary" aria-hidden="true">
-            <Layers className="h-6 w-6" />
+          <div className="h-9 w-9 rounded-xl bg-primary/10 flex items-center justify-center text-primary" aria-hidden="true">
+            <Layers className="h-5 w-5" />
           </div>
         </div>
 
         <div
-          className="classera-kpi-card p-5 shadow-xs flex items-center justify-between"
+          className="classera-kpi-card p-4 shadow-2xs flex items-center justify-between"
           data-testid="workflow-kpi-delegations"
         >
           <div>
-            <span className="text-[11px] font-bold text-muted-foreground">
-              قواعد تفويض الصلاحيات
-            </span>
-            <p className="text-2xl font-black text-emerald-600 mt-0.5 font-tabular-nums font-mono">
+            <span className="text-[11px] font-bold text-muted-foreground">التفويضات النشطة</span>
+            <p className="text-xl font-black text-emerald-600 mt-0.5 font-tabular-nums font-mono">
               {delegationRules.filter((d) => d.status === "active").length}
             </p>
-            <span className="text-[10px] text-muted-foreground font-bold">
-              تفويضات سارية وموثقة
-            </span>
           </div>
-          <div className="h-11 w-11 rounded-2xl bg-emerald-500/10 flex items-center justify-center text-emerald-600" aria-hidden="true">
-            <UserCheck className="h-6 w-6" />
+          <div className="h-9 w-9 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-600" aria-hidden="true">
+            <UserCheck className="h-5 w-5" />
           </div>
         </div>
       </div>
       )}
 
-      {/* Tabs */}
+      {/* Clean Minimal Tabs: Only 2 primary tabs for Employees (الخدمات والطلبات | طلباتي), clean drill-down for Leaves & Loans */}
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as WorkflowTabKey)} className="space-y-4">
-        <TabsList className="classera-tabs-strip flex-wrap" data-testid="workflow-tabs">
-          <TabsTrigger
-            value="catalog"
-            data-testid="workflow-tab-catalog"
-            className="rounded-xl text-xs font-bold gap-1.5 py-2"
-          >
-            <LayoutGrid className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-            دليل الطلبات والخدمات
-            <Badge className="ms-1 bg-primary/10 text-primary border border-primary/20 rounded-full text-[10px] h-4 px-1.5 font-mono">
-              {CANONICAL_REQUEST_CATALOG.filter((c) => c.active).length}
-            </Badge>
-          </TabsTrigger>
-          <TabsTrigger
-            value="my_requests"
-            data-testid="workflow-tab-my-requests"
-            className="rounded-xl text-xs font-bold gap-1.5 py-2"
-          >
-            <Send className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-            طلباتي ومتابعة الحالات
-            <Badge className="ms-1 bg-muted text-foreground border border-border rounded-full text-[10px] h-4 px-1.5 font-mono">
-              {myRequestsData?.totalCount ?? myRequests.length}
-            </Badge>
-          </TabsTrigger>
-          <TabsTrigger
-            value="leaves"
-            data-testid="workflow-tab-leaves"
-            className="rounded-xl text-xs font-bold gap-1.5 py-2"
-          >
-            <CalendarDays className="h-3.5 w-3.5 text-teal-600" aria-hidden="true" />
-            إجازاتي وأرصدتي
-          </TabsTrigger>
-          <TabsTrigger
-            value="loans"
-            data-testid="workflow-tab-loans"
-            className="rounded-xl text-xs font-bold gap-1.5 py-2"
-          >
-            <Landmark className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" />
-            سلفي وأقساطي
-          </TabsTrigger>
-          {showInboxTab && (
-            <TabsTrigger
-              value="inbox"
-              data-testid="workflow-tab-inbox"
-              className="rounded-xl text-xs font-bold gap-1.5 py-2"
-            >
-              <Clock className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
-              صندوق الوارد للاعتماد
-              {(kpis?.inboxPending || inboxRequests.length) > 0 && (
-                <Badge className="ms-1 bg-amber-500 text-white rounded-full text-[10px] h-4 px-1.5 font-mono">
-                  {kpis?.inboxPending ?? inboxRequests.length}
-                </Badge>
-              )}
-            </TabsTrigger>
-          )}
-          {showGovernanceTabs && (
-            <TabsTrigger
-              value="chains"
-              data-testid="workflow-tab-chains"
-              className="rounded-xl text-xs font-bold gap-1.5 py-2"
-            >
-              <Layers className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-              مصمم مسارات الاعتماد ({approvalChains.length})
-            </TabsTrigger>
-          )}
-          {canApprove && (
-            <TabsTrigger
-              value="delegations"
-              data-testid="workflow-tab-delegations"
-              className="rounded-xl text-xs font-bold gap-1.5 py-2"
-            >
-              <ArrowLeftRight className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-              تفويض الصلاحيات ({delegationRules.length})
-            </TabsTrigger>
-          )}
-        </TabsList>
-
-        {/* TAB 0: Categorized Service Request Hub */}
-        <TabsContent value="catalog" className="space-y-5" data-testid="workflow-service-catalog-panel">
-          <div className="rounded-3xl border border-border/80 bg-card p-5 shadow-xs space-y-5">
-            {/* Search & Category Filter Pills */}
-            <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3 border-b border-border/60 pb-4">
-              <div className="relative flex-1 max-w-md">
-                <Search
-                  className="absolute start-3 top-2.5 h-4 w-4 text-muted-foreground pointer-events-none"
-                  aria-hidden="true"
-                />
-                <input
-                  type="text"
-                  value={catalogSearch}
-                  onChange={(e) => setCatalogSearch(e.target.value)}
-                  data-testid="workflow-catalog-search"
-                  aria-label="ابحث عن خدمة أو نوع طلب"
-                  placeholder="ابحث عن طلب: إجازة، سلفة، مرافقين، إعانات، خطاب تعريف، عهدة..."
-                  className="w-full h-9 rounded-full border border-border/80 bg-muted/40 ps-9 pe-4 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setCatalogGroupFilter("all")}
-                  aria-pressed={catalogGroupFilter === "all"}
-                  className={`px-3 py-1.5 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
-                    catalogGroupFilter === "all"
-                      ? "bg-primary text-primary-foreground border-primary shadow-xs"
-                      : "bg-muted/50 text-muted-foreground border-border/70 hover:bg-muted"
-                  }`}
-                >
-                  جميع الفئات ({CANONICAL_REQUEST_CATALOG.filter((c) => c.active).length})
-                </button>
-                {REQUEST_SERVICE_GROUPS.map((grp) => (
-                  <button
-                    key={grp.id}
-                    type="button"
-                    onClick={() => setCatalogGroupFilter(grp.id)}
-                    aria-pressed={catalogGroupFilter === grp.id}
-                    className={`px-3 py-1.5 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
-                      catalogGroupFilter === grp.id
-                        ? "bg-primary text-primary-foreground border-primary shadow-xs"
-                        : "bg-muted/50 text-muted-foreground border-border/70 hover:bg-muted"
-                    }`}
-                  >
-                    {grp.titleAr}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Grouped Service Cards */}
-            {filteredCatalogGroups.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-border/80 bg-muted/20 py-10 text-center text-xs text-muted-foreground">
-                لا توجد خدمات تطابق كلمة البحث «{catalogSearch}»
-              </div>
-            ) : (
-              <div className="space-y-6">
-                {filteredCatalogGroups.map(({ group, items }) => (
-                  <section key={group.id} className="space-y-3">
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-black ${group.accentBg} ${group.accentText} ${group.accentBorder}`}
-                        >
-                          {group.titleAr}
-                        </span>
-                        <span className="text-[11px] text-muted-foreground hidden sm:inline">
-                          {group.descriptionAr}
-                        </span>
-                      </div>
-                      <span className="text-[10px] font-mono text-muted-foreground">
-                        {items.length} خدمات
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                      {items.map((item) => {
-                        const matchedChain = activeChains.find(
-                          (c) => c.requestType === item.code,
-                        );
-                        const stepsCount = matchedChain?.steps.length ?? 0;
-
-                        return (
-                          <div
-                            key={item.code}
-                            data-testid={`workflow-catalog-card-${item.code}`}
-                            className="group flex flex-col justify-between rounded-2xl border border-border/75 bg-muted/15 hover:bg-card hover:border-primary/45 hover:shadow-sm p-4 transition-all"
-                          >
-                            <div className="space-y-2.5">
-                              <div className="flex items-start justify-between gap-2">
-                                <div
-                                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${group.accentBg} ${group.accentText} group-hover:scale-105 transition-transform`}
-                                >
-                                  {renderCatalogIcon(item.icon)}
-                                </div>
-                                <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                                  <Badge
-                                    variant="outline"
-                                    className="rounded-full text-[10px] font-bold bg-card border-border/70"
-                                  >
-                                    {item.shortTagAr}
-                                  </Badge>
-                                  {stepsCount > 0 && (
-                                    <Badge
-                                      variant="outline"
-                                      className="rounded-full text-[10px] font-mono border-emerald-500/30 bg-emerald-500/8 text-emerald-700 dark:text-emerald-300"
-                                    >
-                                      {stepsCount === 1
-                                        ? "مرحلة اعتماد"
-                                        : `${stepsCount} مراحل اعتماد`}
-                                    </Badge>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div>
-                                <h3 className="text-sm font-black text-foreground group-hover:text-primary transition-colors">
-                                  {item.nameAr}
-                                </h3>
-                                <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed line-clamp-2">
-                                  {item.descriptionAr}
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="mt-4 pt-3 border-t border-border/50 flex items-center justify-between gap-2">
-                              {item.embeddedTab ? (
-                                <>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    onClick={() => setActiveTab(item.embeddedTab!)}
-                                    className="flex-1 rounded-full h-8 text-[11px] font-bold gap-1 bg-primary hover:bg-primary/90 text-primary-foreground cursor-pointer"
-                                  >
-                                    {item.embeddedTab === "leaves"
-                                      ? "الأرصدة وطلب إجازة"
-                                      : "السلف وطلب سلفة"}
-                                    <ArrowUpLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => openNewRequestForType(item.code)}
-                                    className="rounded-full h-8 text-[11px] font-bold px-3 cursor-pointer"
-                                  >
-                                    نموذج سريع
-                                  </Button>
-                                </>
-                              ) : (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  onClick={() => openNewRequestForType(item.code)}
-                                  className="w-full rounded-full h-8 text-[11px] font-bold gap-1.5 bg-primary/10 hover:bg-primary text-primary hover:text-primary-foreground border border-primary/20 transition-colors cursor-pointer"
-                                >
-                                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                                  تقديم {item.nameAr}
-                                </Button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </section>
-                ))}
-              </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <TabsList className="classera-tabs-strip flex-wrap" data-testid="workflow-tabs">
+            {showInboxTab && (
+              <TabsTrigger
+                value="inbox"
+                data-testid="workflow-tab-inbox"
+                className="rounded-xl text-xs font-bold gap-1.5 py-2"
+              >
+                <Clock className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
+                صندوق الاعتمادات
+                {(kpis?.inboxPending || inboxRequests.length) > 0 && (
+                  <Badge className="ms-1 bg-amber-500 text-white rounded-full text-[10px] h-4 px-1.5 font-mono">
+                    {kpis?.inboxPending ?? inboxRequests.length}
+                  </Badge>
+                )}
+              </TabsTrigger>
             )}
-          </div>
+            <TabsTrigger
+              value="catalog"
+              data-testid="workflow-tab-catalog"
+              className="rounded-xl text-xs font-bold gap-1.5 py-2"
+            >
+              <LayoutGrid className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+              الخدمات والطلبات
+            </TabsTrigger>
+            <TabsTrigger
+              value="my_requests"
+              data-testid="workflow-tab-my-requests"
+              className="rounded-xl text-xs font-bold gap-1.5 py-2"
+            >
+              <Send className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+              طلباتي
+              <Badge className="ms-1 bg-muted text-foreground border border-border rounded-full text-[10px] h-4 px-1.5 font-mono">
+                {myRequestsData?.totalCount ?? myRequests.length}
+              </Badge>
+            </TabsTrigger>
+            {showGovernanceTabs && (
+              <TabsTrigger
+                value="chains"
+                data-testid="workflow-tab-chains"
+                className="rounded-xl text-xs font-bold gap-1.5 py-2"
+              >
+                <Layers className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                مسارات الاعتماد
+              </TabsTrigger>
+            )}
+            {canApprove && (
+              <TabsTrigger
+                value="delegations"
+                data-testid="workflow-tab-delegations"
+                className="rounded-xl text-xs font-bold gap-1.5 py-2"
+              >
+                <ArrowLeftRight className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                التفويضات
+              </TabsTrigger>
+            )}
+          </TabsList>
+
+          {activeTab === "catalog" && (
+            <div className="relative w-full sm:w-72">
+              <Search
+                className="absolute start-3 top-2.5 h-4 w-4 text-muted-foreground pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={catalogSearch}
+                onChange={(e) => setCatalogSearch(e.target.value)}
+                data-testid="workflow-catalog-search"
+                aria-label="ابحث عن خدمة أو طلب"
+                placeholder="ابحث: إجازة، سلفة، مرافقين، إعانة..."
+                className="w-full h-9 rounded-full border border-border/80 bg-card ps-9 pe-4 text-xs focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+            </div>
+          )}
+
+          {(activeTab === "leaves" || activeTab === "loans") && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setActiveTab("catalog")}
+              data-testid="workflow-back-to-catalog-btn"
+              className="rounded-full text-xs font-bold gap-1.5 h-9 px-4 cursor-pointer"
+            >
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              العودة إلى قائمة الطلبات
+            </Button>
+          )}
+        </div>
+
+        {/* TAB 0: Calm 2×2 Categorized Services Directory (Fits cleanly on 1 screen!) */}
+        <TabsContent value="catalog" className="space-y-4" data-testid="workflow-service-catalog-panel">
+          {filteredCatalogGroups.length === 0 ? (
+            <div className="rounded-3xl border border-dashed border-border/80 bg-card py-12 text-center text-xs text-muted-foreground">
+              لا توجد خدمات تطابق «{catalogSearch}»
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {filteredCatalogGroups.map(({ group, items }) => (
+                <section
+                  key={group.id}
+                  data-testid={`workflow-group-card-${group.id}`}
+                  className="rounded-3xl border border-border/80 bg-card p-4 sm:p-5 shadow-2xs flex flex-col justify-between space-y-3"
+                >
+                  {/* Group Header */}
+                  <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`h-2.5 w-2.5 rounded-full shrink-0 ${
+                          group.id === "leaves_time"
+                            ? "bg-teal-500"
+                            : group.id === "finance_loans"
+                              ? "bg-indigo-500"
+                              : group.id === "dependents_letters"
+                                ? "bg-sky-500"
+                                : "bg-amber-500"
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <h2 className="text-sm font-black text-foreground truncate">
+                        {group.titleAr}
+                      </h2>
+                    </div>
+
+                    {group.id === "leaves_time" && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("leaves")}
+                        className="text-[11px] font-bold text-teal-600 hover:underline shrink-0 cursor-pointer"
+                      >
+                        أرصدتي ({annualLeaveBalance ? Number(annualLeaveBalance.availableBalance ?? 0) : 0} يوم)
+                      </button>
+                    )}
+                    {group.id === "finance_loans" && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("loans")}
+                        className="text-[11px] font-bold text-indigo-600 hover:underline shrink-0 cursor-pointer"
+                      >
+                        سجل سلفي ({myActiveLoans.length})
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Crisp Single-Click Service Rows */}
+                  <div className="divide-y divide-border/45">
+                    {items.map((item) => (
+                      <button
+                        key={item.code}
+                        type="button"
+                        data-testid={`workflow-catalog-card-${item.code}`}
+                        onClick={() => {
+                          if (item.embeddedTab) {
+                            setActiveTab(item.embeddedTab);
+                          } else {
+                            openNewRequestForType(item.code);
+                          }
+                        }}
+                        className="group w-full flex items-center justify-between gap-3 py-2.5 px-2.5 -mx-2.5 rounded-2xl hover:bg-muted/50 transition-colors text-start cursor-pointer"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${group.accentBg} ${group.accentText} group-hover:scale-105 transition-transform`}
+                          >
+                            {renderCatalogIcon(item.icon)}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs sm:text-[13px] font-bold text-foreground group-hover:text-primary transition-colors truncate">
+                              {item.nameAr}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground truncate">
+                              {item.descriptionAr}
+                            </p>
+                          </div>
+                        </div>
+
+                        <ChevronLeft
+                          className="h-4 w-4 shrink-0 text-muted-foreground/60 group-hover:text-primary group-hover:-translate-x-0.5 transition-all"
+                          aria-hidden="true"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
         </TabsContent>
 
-        {/* Embedded Leaves & Balances Tab (Unified inside Workflows) */}
+        {/* Embedded Leaves & Balances Sub-View (Unified inside Workflows) */}
         <TabsContent value="leaves" className="space-y-4">
           <WorkflowEmbeddedLeavesPanel />
         </TabsContent>
 
-        {/* Embedded Loans & Installments Tab (Unified inside Workflows) */}
+        {/* Embedded Loans & Installments Sub-View (Unified inside Workflows) */}
         <TabsContent value="loans" className="space-y-4">
           <WorkflowEmbeddedLoansPanel />
         </TabsContent>

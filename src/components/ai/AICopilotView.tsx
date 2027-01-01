@@ -1447,6 +1447,42 @@ ${extractedLines.join("\n")}`;
     }
   };
 
+  if (app.currentRole === "employee") {
+    return (
+      <div
+        dir="rtl"
+        data-testid="ai-copilot-employee-restricted"
+        className="mx-auto max-w-2xl rounded-3xl border border-border/80 bg-card p-8 text-center shadow-xs space-y-4 my-6"
+      >
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+          <Lock className="h-7 w-7" aria-hidden="true" />
+        </div>
+        <h1 className="text-xl font-black text-foreground">
+          مساعد التحليلات التنفيذية مخصّص للإدارة والموارد البشرية
+        </h1>
+        <p className="text-xs text-muted-foreground leading-relaxed max-w-lg mx-auto">
+          حفاظاً على خصوصية بيانات المنشأة والموظفين (PDPL)، تقتصر أدوات تحليل الرواتب والتقارير التنفيذية على أصحاب الصلاحية. يمكنك تنفيذ كافة خدماتك وطلباتك الشخصية مباشرة من «الطلبات والاعتمادات» أو «الخدمة الذاتية».
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+          <button
+            type="button"
+            onClick={() => navigate({ to: "/workflows" as any })}
+            className="rounded-full bg-primary px-5 py-2.5 text-xs font-bold text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer"
+          >
+            فتح الطلبات والاعتمادات
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate({ to: "/ess" as any })}
+            className="rounded-full border border-border bg-muted/40 px-5 py-2.5 text-xs font-bold text-foreground hover:bg-muted transition-colors cursor-pointer"
+          >
+            فتح الخدمة الذاتية (ESS)
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6" dir="rtl" data-testid="ai-copilot-view">
       {/* Page Header */}

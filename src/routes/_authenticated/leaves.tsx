@@ -1,6 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
 import { RouteGuard } from "../../components/auth/RouteGuard";
+import { useApp } from "../../lib/context/AppContext";
 
 const LeavesView = lazy(() =>
   import("../../components/leaves/LeavesView").then((m) => ({
@@ -16,6 +17,11 @@ export const Route = createFileRoute("/_authenticated/leaves")({
 });
 
 function LeavesRoute() {
+  const { currentRole } = useApp();
+  if (currentRole === "employee") {
+    return <Navigate to={"/workflows" as any} search={{ tab: "leaves" } as any} replace />;
+  }
+
   return (
     <RouteGuard moduleId="leaves" moduleNameAr="إدارة الإجازات">
       <Suspense

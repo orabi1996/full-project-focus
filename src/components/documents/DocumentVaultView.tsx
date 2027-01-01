@@ -833,13 +833,12 @@ export const DocumentVaultView: React.FC = () => {
       return baseDocs;
     }
 
-    // Non-managers (e.g. employees) only view their own documents and company-wide policies/docs
+    // Regular employees strictly view ONLY their own personal documents (never company CR/ZATCA/HR docs)
     return baseDocs.filter(
       (doc) =>
-        doc.isCompanyDoc ||
-        doc.employeeId === "company-hq" ||
-        doc.category === "policy" ||
-        (currentUser?.id && doc.employeeId === currentUser.id),
+        Boolean(currentUser?.id) &&
+        doc.employeeId === currentUser.id &&
+        !doc.isCompanyDoc,
     );
   }, [isLive, mappedLiveDocs, localDocuments, canManage, currentRole, currentUser?.id]);
 
@@ -928,10 +927,15 @@ export const DocumentVaultView: React.FC = () => {
     },
   ]);
 
-  const activeDocumentRequests = useMemo<DocumentRequest[]>(
-    () => (isLive ? liveDocumentRequests : documentRequests),
-    [isLive, liveDocumentRequests, documentRequests],
-  );
+  const isEmployeeSelfMode = currentRole === "employee";
+
+  const activeDocumentRequests = useMemo<DocumentRequest[]>(() => {
+    const source = isLive ? liveDocumentRequests : documentRequests;
+    if (isEmployeeSelfMode) {
+      return currentUser?.id ? source.filter((req) => req.employeeId === currentUser.id) : [];
+    }
+    return source;
+  }, [isLive, liveDocumentRequests, documentRequests, isEmployeeSelfMode, currentUser?.id]);
 
   const displayedPolicies = useMemo<CompanyPolicy[]>(() => {
     if (!isLive) return companyPolicies;
@@ -951,7 +955,13 @@ export const DocumentVaultView: React.FC = () => {
 
     if (liveCompanyDocRows.length > 0) {
       return liveCompanyDocRows
-        .filter((doc) => doc.docState !== "archived")
+        .filter((doc) => {
+          if (doc.docState === "archived") return false;
+          if (isEmployeeSelfMode) {
+            return doc.docState !== "draft" && doc.visibilityScope !== "hr_only";
+          }
+          return true;
+        })
         .map((doc) => ({
           id: doc.id,
           title: doc.titleAr || doc.titleEn || "لائحة مؤسسية",
@@ -980,7 +990,13 @@ export const DocumentVaultView: React.FC = () => {
     }
 
     return (companyDocs || [])
-      .filter((doc) => doc.status !== "archived")
+      .filter((doc) => {
+        if (doc.status === "archived") return false;
+        if (isEmployeeSelfMode) {
+          return doc.status !== "inactive" && doc.visibilityScope !== "hr_only";
+        }
+        return true;
+      })
       .map((doc) => ({
         id: doc.id,
         title: doc.titleAr || doc.titleEn || "لائحة مؤسسية",
@@ -999,7 +1015,7 @@ export const DocumentVaultView: React.FC = () => {
         requiresAcknowledgment: doc.requiresAcknowledgment,
         acknowledgedCount: doc.acknowledgedCount,
       }));
-  }, [isLive, liveCompanyDocRows, companyDocs, companyPolicies]);
+  }, [isLive, liveCompanyDocRows, companyDocs, companyPolicies, isEmployeeSelfMode]);
 
   // Upload Form State
   const [newDoc, setNewDoc] = useState({
@@ -2065,7 +2081,8 @@ export const DocumentVaultView: React.FC = () => {
       </div>
       <CentralizedSetupRedirectBanner moduleId="documents" compact />
 
-      {/* Top 5 High-Impact KPI Badges */}
+      {/* Top 5 High-Impact KPI Badges (HR / Admin / Auditor only — hidden from employees to protect org fee/audit metrics) */}
+      {!isEmployeeSelfMode && (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
         {/* Total Documents */}
         <div className="classera-kpi-card p-4 shadow-xs flex items-center justify-between">
@@ -2137,8 +2154,9 @@ export const DocumentVaultView: React.FC = () => {
           </div>
         </div>
       </div>
+      )}
 
-      {/* Main 5 Navigation Tabs (Enterprise Business Modules) */}
+      {/* Main Navigation Tabs (Employees strictly see Own Vault + Public Policies only) */}
       <div className="w-full">
         <nav className="classera-tabs-strip">
           <button
@@ -2151,67 +2169,75 @@ export const DocumentVaultView: React.FC = () => {
             }`}
           >
             <Folder className="h-4 w-4" />
-            الخزينة والأرشيف الرقمي ({totalCount})
+            {isEmployeeSelfMode ? `وثائقي الشخصي (${totalCount})` : `الخزينة والأرشيف الرقمي (${totalCount})`}
           </button>
 
-          <button
-            type="button"
-            onClick={() => setMainTab("letters")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl transition-all whitespace-nowrap text-xs font-bold cursor-pointer ${
-              mainTab === "letters"
-                ? "bg-primary text-primary-foreground shadow-xs"
-                : "text-muted-foreground hover:bg-secondary hover:text-foreground"
-            }`}
-          >
-            <Stamp className="h-4 w-4" />
-            مركز إصدار الخطابات المعتمدة
-          </button>
+          {!isEmployeeSelfMode && (
+            <button
+              type="button"
+              onClick={() => setMainTab("letters")}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl transition-all whitespace-nowrap text-xs font-bold cursor-pointer ${
+                mainTab === "letters"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+              }`}
+            >
+              <Stamp className="h-4 w-4" />
+              مركز إصدار الخطابات المعتمدة
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setMainTab("audit_pipeline")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl transition-all whitespace-nowrap text-xs font-bold cursor-pointer ${
-              mainTab === "audit_pipeline"
-                ? "bg-primary text-primary-foreground shadow-xs"
-                : "text-muted-foreground hover:bg-secondary hover:text-foreground"
-            }`}
-          >
-            <UserCheck className="h-4 w-4" />
-            مسار تدقيق واعتماد الوثائق
-            {pendingReviewCount > 0 && (
-              <Badge className="bg-primary text-white rounded-full text-[10px] h-5 px-1.5 font-bold">
-                {pendingReviewCount}
-              </Badge>
-            )}
-          </button>
+          {!isEmployeeSelfMode && (
+            <button
+              type="button"
+              onClick={() => setMainTab("audit_pipeline")}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl transition-all whitespace-nowrap text-xs font-bold cursor-pointer ${
+                mainTab === "audit_pipeline"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+              }`}
+            >
+              <UserCheck className="h-4 w-4" />
+              مسار تدقيق واعتماد الوثائق
+              {pendingReviewCount > 0 && (
+                <Badge className="bg-primary text-white rounded-full text-[10px] h-5 px-1.5 font-bold">
+                  {pendingReviewCount}
+                </Badge>
+              )}
+            </button>
+          )}
 
-          <button
-            type="button"
-            value="radar"
-            data-testid="documents-tab-radar"
-            onClick={() => setMainTab("radar")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl transition-all whitespace-nowrap text-xs font-bold cursor-pointer ${
-              mainTab === "radar"
-                ? "bg-primary text-primary-foreground shadow-xs"
-                : "text-muted-foreground hover:bg-secondary hover:text-foreground"
-            }`}
-          >
-            <ShieldAlert className="h-4 w-4" />
-            رادار الانتهاء (90/60/30)
-          </button>
+          {!isEmployeeSelfMode && (
+            <button
+              type="button"
+              value="radar"
+              data-testid="documents-tab-radar"
+              onClick={() => setMainTab("radar")}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl transition-all whitespace-nowrap text-xs font-bold cursor-pointer ${
+                mainTab === "radar"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+              }`}
+            >
+              <ShieldAlert className="h-4 w-4" />
+              رادار الانتهاء (90/60/30)
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setMainTab("compliance_radar")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl transition-all whitespace-nowrap text-xs font-bold cursor-pointer ${
-              mainTab === "compliance_radar"
-                ? "bg-primary text-primary-foreground shadow-xs"
-                : "text-muted-foreground hover:bg-secondary hover:text-foreground"
-            }`}
-          >
-            <Wallet className="h-4 w-4" />
-            رادار الامتثال وتكاليف التجديد الحكومي
-          </button>
+          {!isEmployeeSelfMode && (
+            <button
+              type="button"
+              onClick={() => setMainTab("compliance_radar")}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl transition-all whitespace-nowrap text-xs font-bold cursor-pointer ${
+                mainTab === "compliance_radar"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+              }`}
+            >
+              <Wallet className="h-4 w-4" />
+              رادار الامتثال وتكاليف التجديد الحكومي
+            </button>
+          )}
 
           <button
             type="button"
@@ -2223,7 +2249,9 @@ export const DocumentVaultView: React.FC = () => {
             }`}
           >
             <BookOpen className="h-4 w-4" />
-            اللوائح والسياسات المؤسسية ({displayedPolicies.length})
+            {isEmployeeSelfMode
+              ? `اللوائح والسياسات العامة (${displayedPolicies.length})`
+              : `اللوائح والسياسات المؤسسية (${displayedPolicies.length})`}
           </button>
         </nav>
       </div>
@@ -2314,22 +2342,24 @@ export const DocumentVaultView: React.FC = () => {
             >
               📜 الرخص المهنية (SCE / SOCPA)
             </button>
-            <button
-              type="button"
-              onClick={() => setSelectedFolder("company")}
-              className={`rounded-full px-3.5 py-1.5 font-bold transition-all whitespace-nowrap ${
-                selectedFolder === "company"
-                  ? "bg-primary text-primary-foreground shadow-xs"
-                  : "bg-card border border-border/80 text-muted-foreground hover:bg-secondary"
-              }`}
-            >
-              🏛️ وثائق وسجلات المنشأة
-            </button>
+            {!isEmployeeSelfMode && (
+              <button
+                type="button"
+                onClick={() => setSelectedFolder("company")}
+                className={`rounded-full px-3.5 py-1.5 font-bold transition-all whitespace-nowrap ${
+                  selectedFolder === "company"
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "bg-card border border-border/80 text-muted-foreground hover:bg-secondary"
+                }`}
+              >
+                🏛️ وثائق وسجلات المنشأة
+              </button>
+            )}
           </div>
 
           {/* Search, Multi-Filters & View Mode Toolbar */}
           <div className="rounded-3xl border border-border/80 bg-card p-4 shadow-xs space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className={`grid grid-cols-1 sm:grid-cols-2 ${isEmployeeSelfMode ? "lg:grid-cols-3" : "lg:grid-cols-5"} gap-3`}>
               {/* Search input */}
               <div className="relative">
                 <Search className="absolute right-3.5 top-3 h-4 w-4 text-muted-foreground" />
@@ -2337,27 +2367,29 @@ export const DocumentVaultView: React.FC = () => {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="بحث باسم الموظف أو رقمه أو مرجع الوثيقة"
+                  placeholder={isEmployeeSelfMode ? "بحث في وثائقي الشخصية..." : "بحث باسم الموظف أو رقمه أو مرجع الوثيقة"}
                   className="w-full h-10 rounded-full border border-border/80 bg-muted/30 pr-10 pl-3 text-xs font-medium focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 shadow-xs"
                 />
               </div>
 
-              {/* Employee Filter */}
-              <div>
-                <select
-                  value={selectedEmployeeFilter}
-                  onChange={(e) => setSelectedEmployeeFilter(e.target.value)}
-                  className="w-full h-10 rounded-full border border-border/80 bg-muted/30 px-3 text-xs font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 shadow-xs"
-                >
-                  <option value="all">كافة الموظفين والمنشأة</option>
-                  <option value="company-hq">🏢 {company.legalNameAr || "وثائق المنشأة"}</option>
-                  {employees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      👤 {emp.firstNameAr} {emp.lastNameAr} ({emp.employeeNo})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {/* Employee Filter (HR / Admin / Auditor only) */}
+              {!isEmployeeSelfMode && (
+                <div>
+                  <select
+                    value={selectedEmployeeFilter}
+                    onChange={(e) => setSelectedEmployeeFilter(e.target.value)}
+                    className="w-full h-10 rounded-full border border-border/80 bg-muted/30 px-3 text-xs font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 shadow-xs"
+                  >
+                    <option value="all">كافة الموظفين والمنشأة</option>
+                    <option value="company-hq">🏢 {company.legalNameAr || "وثائق المنشأة"}</option>
+                    {employees.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        👤 {emp.firstNameAr} {emp.lastNameAr} ({emp.employeeNo})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               {/* Status Filter */}
               <div>
@@ -2375,20 +2407,22 @@ export const DocumentVaultView: React.FC = () => {
                 </select>
               </div>
 
-              {/* Confidentiality Level */}
-              <div>
-                <select
-                  value={selectedConfidentiality}
-                  onChange={(e) => setSelectedConfidentiality(e.target.value)}
-                  className="w-full h-10 rounded-full border border-border/80 bg-muted/30 px-3 text-xs font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 shadow-xs"
-                >
-                  <option value="all">كافة مستويات السرية</option>
-                  <option value="public">🌐 عام (متاح للموظفين)</option>
-                  <option value="internal">🏢 داخلي للمنشأة</option>
-                  <option value="confidential">🔒 سري (HR والمالية)</option>
-                  <option value="strictly_confidential">🛡️ سري للغاية (C-Level)</option>
-                </select>
-              </div>
+              {/* Confidentiality Level (HR / Admin / Auditor only) */}
+              {!isEmployeeSelfMode && (
+                <div>
+                  <select
+                    value={selectedConfidentiality}
+                    onChange={(e) => setSelectedConfidentiality(e.target.value)}
+                    className="w-full h-10 rounded-full border border-border/80 bg-muted/30 px-3 text-xs font-bold focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 shadow-xs"
+                  >
+                    <option value="all">كافة مستويات السرية</option>
+                    <option value="public">🌐 عام (متاح للموظفين)</option>
+                    <option value="internal">🏢 داخلي للمنشأة</option>
+                    <option value="confidential">🔒 سري (HR والمالية)</option>
+                    <option value="strictly_confidential">🛡️ سري للغاية (C-Level)</option>
+                  </select>
+                </div>
+              )}
 
               {/* View Switcher & Action */}
               <div className="flex items-center justify-end gap-2">

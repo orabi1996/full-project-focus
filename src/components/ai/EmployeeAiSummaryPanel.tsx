@@ -23,6 +23,7 @@ import {
   listEmployeesForSummary,
 } from "../../lib/business/employee-ai-summary.functions";
 import { useApp } from "../../lib/context/AppContext";
+import { canAccessModule } from "../../lib/auth/permissions";
 import { getExtendedEmployee } from "../../lib/domains/employees/extended-employee-store";
 import { toast } from "sonner";
 
@@ -37,6 +38,7 @@ interface SummaryResult {
 export function EmployeeAiSummaryPanel() {
   const navigate = useNavigate();
   const app = useApp();
+  const canViewAllEmployees = canAccessModule(app.currentRole, "employees");
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>("");
   const [result, setResult] = useState<SummaryResult | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -46,6 +48,7 @@ export function EmployeeAiSummaryPanel() {
 
   const { data: serverEmployees, isLoading } = useQuery({
     queryKey: ["employee-ai-summary", "employees", app.employees.length],
+    enabled: canViewAllEmployees,
     queryFn: async () => {
       try {
         const rows = await listFn();
@@ -82,6 +85,10 @@ export function EmployeeAiSummaryPanel() {
 
     return Array.from(map.values());
   }, [app.employees, serverEmployees]);
+
+  if (!canViewAllEmployees) {
+    return null;
+  }
 
   const buildLocalEmployee360Summary = (employeeId: string): SummaryResult => {
     const emp = app.employees.find((e) => e.id === employeeId);

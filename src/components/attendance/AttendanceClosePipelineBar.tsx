@@ -63,8 +63,8 @@ export interface AttendanceClosePipelineBarProps {
   canManageAttendance?: boolean;
   /** Jumps to the target attendance tab */
   onSelectTab: (tab: AttendancePipelineTabKey) => void;
-  /** Navigates directly to the Payroll module (/payroll) */
-  onProceedToPayroll: () => void;
+  /** Navigates directly to the Payroll module (/payroll) — omitted for non-payroll roles */
+  onProceedToPayroll?: () => void;
   /** Optional outer className */
   className?: string;
 }
@@ -204,7 +204,11 @@ export const AttendanceClosePipelineBar: React.FC<AttendanceClosePipelineBarProp
 
   const handlePrimaryAction = () => {
     if (readiness.nextTab === "payroll") {
-      onProceedToPayroll();
+      if (onProceedToPayroll) {
+        onProceedToPayroll();
+      } else {
+        onSelectTab("periods");
+      }
       return;
     }
     onSelectTab(readiness.nextTab);
@@ -309,7 +313,13 @@ export const AttendanceClosePipelineBar: React.FC<AttendanceClosePipelineBarProp
       subtitle: "تشغيل مسيّر الرواتب الشهري",
       icon: Wallet,
       isActiveTab: false,
-      onClick: onProceedToPayroll,
+      onClick: () => {
+        if (onProceedToPayroll) {
+          onProceedToPayroll();
+        } else {
+          onSelectTab("periods");
+        }
+      },
       statusContent: (
         <Badge
           variant="outline"
@@ -552,17 +562,19 @@ export const AttendanceClosePipelineBar: React.FC<AttendanceClosePipelineBarProp
             <ArrowLeft className="h-3.5 w-3.5" />
           </Button>
 
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            data-testid="attendance-go-to-payroll-btn"
-            onClick={onProceedToPayroll}
-            className="rounded-full text-xs font-bold gap-1.5 h-9 px-4 cursor-pointer border-border/80 bg-card hover:bg-secondary text-foreground"
-          >
-            <Wallet className="h-3.5 w-3.5 text-primary" />
-            <span>الانتقال لمسيّر الرواتب</span>
-          </Button>
+          {onProceedToPayroll && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-testid="attendance-go-to-payroll-btn"
+              onClick={onProceedToPayroll}
+              className="rounded-full text-xs font-bold gap-1.5 h-9 px-4 cursor-pointer border-border/80 bg-card hover:bg-secondary text-foreground"
+            >
+              <Wallet className="h-3.5 w-3.5 text-primary" />
+              <span>الانتقال لمسيّر الرواتب</span>
+            </Button>
+          )}
         </div>
       </div>
     </section>

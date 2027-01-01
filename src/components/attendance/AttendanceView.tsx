@@ -4,7 +4,8 @@ import { attendanceLabel, attendanceLabels, attendanceMonth } from "./attendance
 import React, { useState, useMemo } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useApp } from "../../lib/context/AppContext";
-import { canAccessSetup, canManageModule } from "../../lib/auth/permissions";
+import { canManageModule } from "../../lib/auth/permissions";
+import { canAccessModule, canAccessSetup } from "../../lib/auth/permissions";
 import { exportToCSV } from "../../lib/utils/export-helpers";
 import { BiometricTerminalPanel } from "./BiometricTerminalPanel";
 import { BiometricDevicesPanel } from "./BiometricDevicesPanel";
@@ -109,16 +110,57 @@ export const AttendanceView: React.FC = () => {
     setTimesheetMonth(`${y}-${String(m).padStart(2, "0")}`);
   };
 
-  const { records: liveAttendanceRecords, isLoading: recordsLoading, isError: recordsError, refetch: retryRecords } = useAttendanceRecords(timesheetRange);
-  const { overtimeRecords } = useOvertimeRecords();
-  const { attendanceCorrections } = useAttendanceCorrections();
+  const canManageAttendance = canManageModule(currentRole, "attendance");
+  const isEmployeeSelfMode = currentRole === "employee";
+
+  const scopedTimesheetParams = useMemo(() => {
+    if (!isEmployeeSelfMode) return timesheetRange;
+    return {
+      ...(timesheetRange ?? {}),
+      employeeId: currentUser?.id,
+    };
+  }, [isEmployeeSelfMode, timesheetRange, currentUser?.id]);
+
+  const { records: liveAttendanceRecords, isLoading: recordsLoading, isError: recordsError, refetch: retryRecords } = useAttendanceRecords(scopedTimesheetParams);
+  const { overtimeRecords: rawOvertimeRecords } = useOvertimeRecords();
+  const { attendanceCorrections: rawAttendanceCorrections } = useAttendanceCorrections();
   const { summary: attendanceSummary } = useAttendanceSummary(attendanceMonth(companyTz).to);
   const { periods: attendancePeriods } = useAttendancePeriods();
   const { policy: activeAttendancePolicy } = useAttendancePolicies();
   const attendanceMutations = useAttendanceMutations();
-  const effectiveRecords = liveAttendanceRecords;
 
-  const canManageAttendance = canManageModule(currentRole, "attendance");
+  // Strictly scope all attendance, overtime & correction datasets to logged-in employee when in employee self mode
+  const effectiveRecords = useMemo(
+    () =>
+      isEmployeeSelfMode
+        ? liveAttendanceRecords.filter(
+            (r) =>
+              (currentUser?.id && r.employeeId === currentUser.id) ||
+              (currentUser?.employeeNo && r.employeeNo === currentUser.employeeNo),
+          )
+        : liveAttendanceRecords,
+    [isEmployeeSelfMode, liveAttendanceRecords, currentUser?.id, currentUser?.employeeNo],
+  );
+
+  const overtimeRecords = useMemo(
+    () =>
+      isEmployeeSelfMode
+        ? rawOvertimeRecords.filter(
+            (ot) => currentUser?.id && ot.employeeId === currentUser.id,
+          )
+        : rawOvertimeRecords,
+    [isEmployeeSelfMode, rawOvertimeRecords, currentUser?.id],
+  );
+
+  const attendanceCorrections = useMemo(
+    () =>
+      isEmployeeSelfMode
+        ? rawAttendanceCorrections.filter(
+            (cor) => currentUser?.id && cor.employeeId === currentUser.id,
+          )
+        : rawAttendanceCorrections,
+    [isEmployeeSelfMode, rawAttendanceCorrections, currentUser?.id],
+  );
 
   const [activeTab, setActiveTab] = useState<AttendancePipelineTabKey>("timesheet");
 
@@ -200,12 +242,22 @@ export const AttendanceView: React.FC = () => {
     return Array.from(set);
   }, [effectiveRecords]);
 
-  // Truthful Live KPIs derived from authoritative attendance engine
+  // Truthful Live KPIs derived from authoritative attendance engine (strictly personal for employee)
   const totalEmployeesCount = attendanceSummary.totalEmployees || employees.length || 1;
-  const presentCount = attendanceSummary.presentCount;
-  const lateCount = attendanceSummary.lateCount;
-  const absentCount = attendanceSummary.absentCount;
-  const attendanceRate = attendanceSummary.attendanceRate;
+  const presentCount = isEmployeeSelfMode
+    ? effectiveRecords.filter((r) => r.status === "present" || r.status === "remote").length
+    : attendanceSummary.presentCount;
+  const lateCount = isEmployeeSelfMode
+    ? effectiveRecords.filter((r) => r.status === "late").length
+    : attendanceSummary.lateCount;
+  const absentCount = isEmployeeSelfMode
+    ? effectiveRecords.filter((r) => r.status === "absent").length
+    : attendanceSummary.absentCount;
+  const attendanceRate = isEmployeeSelfMode
+    ? effectiveRecords.length > 0
+      ? Math.round(((presentCount + lateCount) / effectiveRecords.length) * 100)
+      : 100
+    : attendanceSummary.attendanceRate;
 
   const totalOvertimeApprovedHours = useMemo(() => {
     return overtimeRecords
@@ -492,17 +544,25 @@ export const AttendanceView: React.FC = () => {
                 size={26}
                 className="text-primary"
               />
-              نظام إدارة الحضور والانصراف والعمل الإضافي اليومي
+              {isEmployeeSelfMode
+                ? "حضوري وانصرافي"
+                : "نظام إدارة الحضور والانصراف والعمل الإضافي اليومي"}
             </h1>
-            <Badge variant="outline" className="text-[11px] font-bold border-primary/30 text-primary bg-primary/5 rounded-full px-2.5 py-0.5">
-              شاشة العمليات والبصمة اليومية
-            </Badge>
-            <Badge variant="secondary" className="classera-badge-pulse font-bold text-[11px] rounded-full px-3 py-0.5">
-              الامتثال للائحة والسياسات المعتمدة
-            </Badge>
+            {!isEmployeeSelfMode && (
+              <>
+                <Badge variant="outline" className="text-[11px] font-bold border-primary/30 text-primary bg-primary/5 rounded-full px-2.5 py-0.5">
+                  شاشة العمليات والبصمة اليومية
+                </Badge>
+                <Badge variant="secondary" className="classera-badge-pulse font-bold text-[11px] rounded-full px-3 py-0.5">
+                  الامتثال للائحة والسياسات المعتمدة
+                </Badge>
+              </>
+            )}
           </div>
           <p className="text-xs text-muted-foreground font-medium mt-1">
-            تسجيل البصمة والموقع الجغرافي GPS، متابعة التايم شيت اليومي، وإدارة ساعات العمل الإضافي وتصحيحات البصمة
+            {isEmployeeSelfMode
+              ? "تسجيل حضورك وانصرافك عبر GPS ومتابعة سجل دوامك اليومي وطلبات تصحيح البصمة"
+              : "تسجيل البصمة والموقع الجغرافي GPS، متابعة التايم شيت اليومي، وإدارة ساعات العمل الإضافي وتصحيحات البصمة"}
           </p>
         </div>
 
@@ -562,11 +622,15 @@ export const AttendanceView: React.FC = () => {
         <div className="classera-kpi-card p-5 shadow-xs flex items-center justify-between">
           <div>
             <span className="text-[11px] font-bold text-muted-foreground">
-              نسبة الانضباط والالتزام
+              {isEmployeeSelfMode ? "أيام حضوري المسجلة" : "نسبة الانضباط والالتزام"}
             </span>
-            <p className="text-2xl font-black text-emerald-600 mt-0.5 font-tabular-nums font-mono">{attendanceRate}%</p>
+            <p className="text-2xl font-black text-emerald-600 mt-0.5 font-tabular-nums font-mono">
+              {isEmployeeSelfMode ? presentCount : `${attendanceRate}%`}
+            </p>
             <span className="text-[10px] text-muted-foreground font-bold">
-              {presentCount} حاضر من {totalEmployeesCount}
+              {isEmployeeSelfMode
+                ? `نسبة الالتزام ${attendanceRate}% من سجل الشهر`
+                : `${presentCount} حاضر من ${totalEmployeesCount}`}
             </span>
           </div>
           <div className="h-11 w-11 rounded-2xl bg-emerald-500/10 flex items-center justify-center text-emerald-600">
@@ -577,14 +641,14 @@ export const AttendanceView: React.FC = () => {
         <div className="classera-kpi-card p-5 shadow-xs flex items-center justify-between">
           <div>
             <span className="text-[11px] font-bold text-muted-foreground">
-              العمل الإضافي المعتمد
+              {isEmployeeSelfMode ? "ساعات عملي الإضافي" : "العمل الإضافي المعتمد"}
             </span>
             <p className="text-2xl font-black text-foreground mt-0.5 font-tabular-nums font-mono">
               {totalOvertimeApprovedHours}{" "}
               <span className="text-xs font-normal text-muted-foreground font-sans">ساعة</span>
             </p>
             <span className="text-[10px] text-primary font-bold">
-              معتمد للترحيل إلى مسير الرواتب
+              {isEmployeeSelfMode ? "ساعات معتمدة في حسابك" : "معتمد للترحيل إلى مسير الرواتب"}
             </span>
           </div>
           <div className="h-11 w-11 rounded-2xl bg-primary/10 flex items-center justify-center text-primary">
@@ -622,35 +686,43 @@ export const AttendanceView: React.FC = () => {
       {/* Centralized Setup Notice (Unified in /setup) */}
       <CentralizedSetupRedirectBanner moduleId="attendance" compact />
 
-      {/* Guided 5-Stage Monthly Attendance Close Pipeline */}
-      <AttendanceClosePipelineBar
-        activeTab={activeTab}
-        totalRecords={effectiveRecords.length}
-        pendingCorrectionsCount={pendingCorrectionsCount}
-        pendingOvertimeCount={pendingOvertimeCount}
-        unresolvedExceptionsCount={attendanceSummary.openExceptionsCount}
-        hasLockedPeriod={hasLockedPeriod}
-        currentPeriodLabel={currentPeriodLabel}
-        canManageAttendance={canManageAttendance}
-        onSelectTab={(tab) => setActiveTab(tab)}
-        onProceedToPayroll={() => navigate({ to: "/payroll" })}
-      />
+      {/* Guided 5-Stage Monthly Attendance Close Pipeline (Authorized Attendance/HR Managers only) */}
+      {canManageAttendance && (
+        <AttendanceClosePipelineBar
+          activeTab={activeTab}
+          totalRecords={effectiveRecords.length}
+          pendingCorrectionsCount={pendingCorrectionsCount}
+          pendingOvertimeCount={pendingOvertimeCount}
+          unresolvedExceptionsCount={attendanceSummary.openExceptionsCount}
+          hasLockedPeriod={hasLockedPeriod}
+          currentPeriodLabel={currentPeriodLabel}
+          canManageAttendance={canManageAttendance}
+          onSelectTab={(tab) => setActiveTab(tab)}
+          onProceedToPayroll={
+            canAccessModule(currentRole, "payroll")
+              ? () => navigate({ to: "/payroll" })
+              : undefined
+          }
+        />
+      )}
 
-      {/* Live Attendance → Leaves & Payroll Auto-Sync Card */}
-      <AttendancePayrollSyncCard
-        periodMonth={activeSyncPeriodMonth}
-        employees={employees.map((e) => ({
-          id: e.id,
-          employeeNo: e.employeeNo,
-          firstNameAr: e.firstNameAr,
-          lastNameAr: e.lastNameAr,
-          basicSalary: e.basicSalary,
-          totalSalary: e.totalSalary,
-          payrollHold: e.payrollHold,
-        }))}
-        attendanceRecords={bridgeAttendanceRecords}
-        leaveRequests={bridgeLeaveRequests}
-      />
+      {/* Live Attendance → Leaves & Payroll Auto-Sync Card (Authorized Attendance/HR/Payroll Managers only) */}
+      {canManageAttendance && (
+        <AttendancePayrollSyncCard
+          periodMonth={activeSyncPeriodMonth}
+          employees={employees.map((e) => ({
+            id: e.id,
+            employeeNo: e.employeeNo,
+            firstNameAr: e.firstNameAr,
+            lastNameAr: e.lastNameAr,
+            basicSalary: e.basicSalary,
+            totalSalary: e.totalSalary,
+            payrollHold: e.payrollHold,
+          }))}
+          attendanceRecords={bridgeAttendanceRecords}
+          leaveRequests={bridgeLeaveRequests}
+        />
+      )}
 
       {/* Main Tabs Hub */}
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as AttendancePipelineTabKey)} className="space-y-4">
@@ -683,23 +755,29 @@ export const AttendanceView: React.FC = () => {
               </Badge>
             )}
           </TabsTrigger>
-          <TabsTrigger value="exceptions" className="rounded-xl text-xs font-bold gap-1.5 py-2">
-            <AlertTriangle className="h-3.5 w-3.5 text-rose-500" />
-            الاستثناءات والمخالفات
-            {attendanceSummary.openExceptionsCount > 0 && (
-              <Badge className="mr-1 bg-rose-500 text-white rounded-full text-[10px] h-4 px-1.5">
-                {attendanceSummary.openExceptionsCount}
-              </Badge>
-            )}
-          </TabsTrigger>
-          <TabsTrigger value="periods" className="rounded-xl text-xs font-bold gap-1.5 py-2">
-            <Lock className="h-3.5 w-3.5 text-indigo-500" />
-            الإغلاق الشهري والرواتب
-          </TabsTrigger>
-          <TabsTrigger value="policies" className="rounded-xl text-xs font-bold gap-1.5 py-2">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-            سياسات الدوام والسياج
-          </TabsTrigger>
+          {canManageAttendance && (
+            <TabsTrigger value="exceptions" className="rounded-xl text-xs font-bold gap-1.5 py-2">
+              <AlertTriangle className="h-3.5 w-3.5 text-rose-500" />
+              الاستثناءات والمخالفات
+              {attendanceSummary.openExceptionsCount > 0 && (
+                <Badge className="mr-1 bg-rose-500 text-white rounded-full text-[10px] h-4 px-1.5">
+                  {attendanceSummary.openExceptionsCount}
+                </Badge>
+              )}
+            </TabsTrigger>
+          )}
+          {canManageAttendance && (
+            <TabsTrigger value="periods" className="rounded-xl text-xs font-bold gap-1.5 py-2">
+              <Lock className="h-3.5 w-3.5 text-indigo-500" />
+              الإغلاق الشهري والرواتب
+            </TabsTrigger>
+          )}
+          {canManageAttendance && (
+            <TabsTrigger value="policies" className="rounded-xl text-xs font-bold gap-1.5 py-2">
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+              سياسات الدوام والسياج
+            </TabsTrigger>
+          )}
         </TabsList>
 
         {/* TAB 1: Daily Timesheet & Records */}
@@ -708,16 +786,18 @@ export const AttendanceView: React.FC = () => {
             {/* Filter Bar */}
             <div className="flex flex-col md:flex-row justify-between items-stretch md:items-center gap-3 border-b border-border/60 pb-4">
               <div className="flex flex-wrap items-center gap-2.5 flex-1">
-                <div className="relative flex-1 min-w-[200px] max-w-sm">
-                  <Search className="absolute right-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                  <input
-                    type="text"
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    placeholder="بحث باسم الموظف، الرقم الوظيفي..."
-                    className="w-full h-9 rounded-full border border-border/80 bg-muted/40 pr-9 pl-4 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                  />
-                </div>
+                {!isEmployeeSelfMode && (
+                  <div className="relative flex-1 min-w-[200px] max-w-sm">
+                    <Search className="absolute right-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                    <input
+                      type="text"
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      placeholder="بحث باسم الموظف، الرقم الوظيفي..."
+                      className="w-full h-9 rounded-full border border-border/80 bg-muted/40 pr-9 pl-4 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                )}
 
                 {/* Status Pills */}
                 <div className="flex flex-wrap items-center gap-1 bg-muted/40 p-1 rounded-2xl border border-border/60 text-xs">
@@ -820,19 +900,21 @@ export const AttendanceView: React.FC = () => {
                   )}
                 </div>
 
-                {/* Department Filter */}
-                <select
-                  value={deptFilter}
-                  onChange={(e) => setDeptFilter(e.target.value)}
-                  className="h-9 rounded-full border border-border/80 bg-muted/40 px-3 text-xs font-medium focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                >
-                  <option value="all">جميع الإدارات</option>
-                  {uniqueDepartments.map((dept) => (
-                    <option key={dept} value={dept}>
-                      {dept}
-                    </option>
-                  ))}
-                </select>
+                {/* Department Filter (HR / Managers only) */}
+                {!isEmployeeSelfMode && (
+                  <select
+                    value={deptFilter}
+                    onChange={(e) => setDeptFilter(e.target.value)}
+                    className="h-9 rounded-full border border-border/80 bg-muted/40 px-3 text-xs font-medium focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  >
+                    <option value="all">جميع الإدارات</option>
+                    {uniqueDepartments.map((dept) => (
+                      <option key={dept} value={dept}>
+                        {dept}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               <div className="flex items-center gap-2">
@@ -848,16 +930,18 @@ export const AttendanceView: React.FC = () => {
                     {isProcessingAttendance ? "جاري المعالجة..." : "معالجة البصمات الشهرية"}
                   </Button>
                 )}
-                <Button
-                  onClick={handleExportAttendance}
-                  disabled={exportDisabled}
-                  variant="outline"
-                  size="sm"
-                  className="rounded-full h-9 text-xs font-bold gap-1.5 border-border/80 hover:bg-secondary px-4"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  تصدير الكشف (CSV)
-                </Button>
+                {!isEmployeeSelfMode && (
+                  <Button
+                    onClick={handleExportAttendance}
+                    disabled={exportDisabled}
+                    variant="outline"
+                    size="sm"
+                    className="rounded-full h-9 text-xs font-bold gap-1.5 border-border/80 hover:bg-secondary px-4"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    تصدير الكشف (CSV)
+                  </Button>
+                )}
               </div>
             </div>
 
@@ -881,13 +965,17 @@ export const AttendanceView: React.FC = () => {
                   {!recordsError && filteredRecords.map((rec) => (
                     <tr key={rec.id} className="hover:bg-muted/20 transition-colors">
                       <td className="py-3 px-4">
-                        <button
-                          type="button"
-                          onClick={() => openEmployeeProfile(rec.employeeId)}
-                          className="text-start font-bold text-foreground hover:text-primary hover:underline transition-colors block"
-                        >
-                          {rec.employeeName}
-                        </button>
+                        {canAccessModule(currentRole, "employees") ? (
+                          <button
+                            type="button"
+                            onClick={() => openEmployeeProfile(rec.employeeId)}
+                            className="text-start font-bold text-foreground hover:text-primary hover:underline transition-colors block"
+                          >
+                            {rec.employeeName}
+                          </button>
+                        ) : (
+                          <span className="font-bold text-foreground block">{rec.employeeName}</span>
+                        )}
                         <span className="text-[10px] text-muted-foreground font-mono">
                           {rec.employeeNo} • {rec.departmentName}
                           {rec.workDate ? ` • ${rec.workDate}` : ""}

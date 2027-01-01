@@ -21,6 +21,8 @@ import {
   type BridgeLeaveRequest,
 } from "../../lib/domains/attendance/attendance-leave-payroll-bridge";
 import { cn } from "../../lib/utils";
+import { useApp } from "../../lib/context/AppContext";
+import { canAccessModule } from "../../lib/auth/permissions";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 
@@ -92,6 +94,8 @@ export const AttendancePayrollSyncCard: React.FC<AttendancePayrollSyncCardProps>
   className,
 }) => {
   const navigate = useNavigate();
+  const { currentRole } = useApp();
+  const canOpenPayroll = canAccessModule(currentRole, "payroll");
 
   const report = React.useMemo(
     () =>
@@ -179,6 +183,10 @@ export const AttendancePayrollSyncCard: React.FC<AttendancePayrollSyncCardProps>
           : "text-foreground",
     },
   ];
+
+  if (currentRole === "employee") {
+    return null;
+  }
 
   return (
     <section
@@ -383,22 +391,24 @@ export const AttendancePayrollSyncCard: React.FC<AttendancePayrollSyncCardProps>
             <CalendarDays className="h-3.5 w-3.5 text-primary" />
             <span>مراجعة الإجازات</span>
           </Button>
-          <Button
-            type="button"
-            size="sm"
-            data-testid="attendance-sync-go-payroll-btn"
-            onClick={() => navigate({ to: "/payroll" })}
-            className={cn(
-              "rounded-full text-xs font-bold gap-1.5 h-9 px-4 cursor-pointer shadow-xs",
-              report.isReadyForPayroll
-                ? "bg-emerald-600 hover:bg-emerald-700 text-white"
-                : "bg-primary hover:bg-primary/90 text-primary-foreground",
-            )}
-          >
-            <Wallet className="h-3.5 w-3.5" />
-            <span>الانتقال للرواتب</span>
-            <ArrowLeft className="h-3.5 w-3.5" />
-          </Button>
+          {canOpenPayroll && (
+            <Button
+              type="button"
+              size="sm"
+              data-testid="attendance-sync-go-payroll-btn"
+              onClick={() => navigate({ to: "/payroll" })}
+              className={cn(
+                "rounded-full text-xs font-bold gap-1.5 h-9 px-4 cursor-pointer shadow-xs",
+                report.isReadyForPayroll
+                  ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                  : "bg-primary hover:bg-primary/90 text-primary-foreground",
+              )}
+            >
+              <Wallet className="h-3.5 w-3.5" />
+              <span>الانتقال للرواتب</span>
+              <ArrowLeft className="h-3.5 w-3.5" />
+            </Button>
+          )}
         </div>
       </div>
     </section>

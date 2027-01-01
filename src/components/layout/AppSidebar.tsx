@@ -394,6 +394,62 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
     },
   ];
 
+  const employeeNavGroups: { groupTitle: string; items: NavItemConfig[] }[] = [
+    {
+      groupTitle: language === "ar" ? "مساحتي اليومية" : "My Workspace",
+      items: [
+        {
+          id: "dashboard",
+          label: language === "ar" ? "الرئيسية" : t.nav.dashboard,
+          iconName: "dashboard",
+          iconSource: "material",
+          accentColor: "#0066FF",
+        },
+        {
+          id: "workflow",
+          label: language === "ar" ? "الطلبات والاعتمادات" : t.nav.workflow,
+          iconName: "approval_delegation",
+          iconSource: "material",
+          accentColor: "#6366F1",
+          badge: pendingRequestsCount > 0 ? pendingRequestsCount : undefined,
+          badgeVariant: "destructive",
+        },
+        {
+          id: "ess",
+          label: t.nav.ess,
+          iconName: "smartphone",
+          iconSource: "material",
+          accentColor: "#0284C7",
+          badge: "ESS",
+          badgeVariant: "default",
+        },
+      ],
+    },
+    {
+      groupTitle: language === "ar" ? "سجلّي ووثائقي" : "My Records",
+      items: [
+        {
+          id: "attendance",
+          label: language === "ar" ? "حضوري وانصرافي" : t.nav.attendance,
+          iconName: "schedule",
+          iconSource: "material",
+          accentColor: "#0284C7",
+          badge: lateAttendanceCount > 0 ? lateAttendanceCount : undefined,
+          badgeVariant: "secondary",
+        },
+        {
+          id: "documents",
+          label: language === "ar" ? "وثائقي وشهاداتي" : t.nav.documents,
+          iconName: "folder_shared",
+          iconSource: "material",
+          accentColor: "#2563EB",
+        },
+      ],
+    },
+  ];
+
+  const activeNavGroups = currentRole === "employee" ? employeeNavGroups : navGroups;
+
   return (
     <aside
       className={`fixed inset-y-0 start-0 z-50 flex flex-col border-e border-border/80 bg-sidebar shadow-xl transition-all duration-300 select-none md:relative md:z-auto md:translate-x-0 md:shadow-none ${
@@ -443,7 +499,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
 
       {/* Navigation List with M3 Pill Indicators & Material Symbols */}
       <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5 custom-scrollbar">
-        {navGroups.map((group, gIdx) => {
+        {activeNavGroups.map((group, gIdx) => {
           const visibleItems = group.items.filter((item) => shouldShowInSidebar(currentRole, item.id));
           if (visibleItems.length === 0) return null;
           return (

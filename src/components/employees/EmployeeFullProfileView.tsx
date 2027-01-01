@@ -26,6 +26,7 @@ import { EmployeeProfileOverviewPanel } from "./EmployeeProfileOverviewPanel";
 import { EmployeeExtendedRecordsPanel } from "./EmployeeExtendedRecordsPanel";
 import {
   canAccessModule,
+  canAccessSetup,
   canEditHrProfile,
   canEditAssignment,
   canEditPayroll,
@@ -1748,15 +1749,19 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
             className="rounded-full text-xs font-bold gap-2 border-border/80 hover:bg-secondary h-9 px-4 shadow-xs"
           >
             <ArrowRight className="h-4 w-4 text-primary" />
-            العودة إلى دليل الموظفين
+            {canAccessModule(currentRole, "employees")
+              ? "العودة إلى دليل الموظفين"
+              : "العودة إلى الخدمة الذاتية"}
           </Button>
 
           <div className="h-4 w-px bg-border hidden sm:block" />
 
           <div className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
-            <span>دليل الموظفين</span>
+            <span>
+              {canAccessModule(currentRole, "employees") ? "دليل الموظفين" : "الخدمة الذاتية"}
+            </span>
             <span>/</span>
-            <span>الملف الموحد 360°</span>
+            <span>الملف الشخصي</span>
             <span>/</span>
             <span className="font-bold text-foreground">
               {employee.firstNameAr} {employee.lastNameAr}
@@ -1849,7 +1854,7 @@ export const EmployeeFullProfileView: React.FC<EmployeeFullProfileViewProps> = (
       </div>
 
       {/* Admin 1-Click SQL Repair Banner when live DB throws `permission denied for function has_role` */}
-      {hasRoleRepairError && (
+      {hasRoleRepairError && canAccessSetup(currentRole) && (
         <div
           dir="rtl"
           role="alert"

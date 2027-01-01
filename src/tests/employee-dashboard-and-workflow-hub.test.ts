@@ -17,20 +17,16 @@ function readSource(relPath: string): string {
   return readFileSync(resolve(process.cwd(), relPath), "utf8");
 }
 
-describe("Employee Personal Dashboard Isolation & Unified Workflow Hub", () => {
+describe("Employee Personal Dashboard Isolation, RBAC Hardening & Calm 2x2 Workflow Hub", () => {
   it("routes employee role in DashboardView strictly to EmployeePersonalDashboard without executive widgets", () => {
     const dashSrc = readSource("src/components/dashboard/DashboardView.tsx");
     const empDashSrc = readSource("src/components/dashboard/EmployeePersonalDashboard.tsx");
     const radarSrc = readSource("src/components/dashboard/HrProactiveAlertsRadar.tsx");
 
-    // DashboardView dispatches employee role BEFORE ExecutiveDashboardView mounts
     expect(dashSrc).toContain('if (currentRole === "employee")');
     expect(dashSrc).toContain("<EmployeePersonalDashboard onNavigate={onNavigate} />");
-
-    // HrProactiveAlertsRadar also defends against employee role
     expect(radarSrc).toContain('if (currentRole === "employee")');
 
-    // EmployeePersonalDashboard must NEVER expose org-wide executive HR metrics
     expect(empDashSrc).toContain('data-testid="employee-personal-dashboard"');
     expect(empDashSrc).toContain('data-testid="employee-personal-kpis"');
     expect(empDashSrc).not.toContain("إجمالي الموظفين");
@@ -41,26 +37,53 @@ describe("Employee Personal Dashboard Isolation & Unified Workflow Hub", () => {
     expect(empDashSrc).not.toContain("مسير الرواتب (WPS)");
     expect(empDashSrc).not.toContain("حالة الربط والمنصات الحكومية");
 
-    // EmployeePersonalDashboard links directly into unified /workflows hubs
     expect(empDashSrc).toContain("/workflows?tab=leaves");
     expect(empDashSrc).toContain("/workflows?tab=loans");
     expect(empDashSrc).toContain("/workflows?requestType=dependents_request");
     expect(empDashSrc).toContain("/workflows?requestType=aid_allowance");
   });
 
-  it("unifies leaves, loans, and expenses inside /workflows in the employee sidebar while preserving HR/admin access", () => {
+  it("blocks confidential HR/admin modules from employees and keeps a clean 5-item employee sidebar", () => {
+    const blockedForEmployee = [
+      "compensation",
+      "movements",
+      "talent",
+      "assets",
+      "employee_relations",
+      "performance",
+      "learning",
+      "engagement",
+      "payroll",
+      "employees",
+      "rbac",
+      "organization",
+      "audit",
+      "ats",
+      "setup",
+      "regulations_setup",
+      "basic_data_setup",
+      "data_update",
+      "onboarding",
+      "probation",
+    ];
+    for (const mod of blockedForEmployee) {
+      expect(canAccessModule("employee", mod), `employee must not access ${mod}`).toBe(false);
+      expect(shouldShowInSidebar("employee", mod), `employee sidebar must hide ${mod}`).toBe(false);
+    }
+
+    // Unified workflow modules + executive AI copilot hidden from employee outer sidebar
     expect(EMPLOYEE_UNIFIED_IN_WORKFLOW_MODULES.has("leaves")).toBe(true);
     expect(EMPLOYEE_UNIFIED_IN_WORKFLOW_MODULES.has("loans")).toBe(true);
     expect(EMPLOYEE_UNIFIED_IN_WORKFLOW_MODULES.has("expenses")).toBe(true);
-
-    // Employee sidebar hides standalone leaves/loans/expenses because they live inside /workflows
     expect(shouldShowInSidebar("employee", "leaves")).toBe(false);
     expect(shouldShowInSidebar("employee", "loans")).toBe(false);
     expect(shouldShowInSidebar("employee", "expenses")).toBe(false);
-    expect(shouldShowInSidebar("employee", "workflow")).toBe(true);
-    expect(shouldShowInSidebar("employee", "dashboard")).toBe(true);
-    expect(shouldShowInSidebar("employee", "attendance")).toBe(true);
-    expect(shouldShowInSidebar("employee", "ess")).toBe(true);
+    expect(shouldShowInSidebar("employee", "ai_copilot")).toBe(false);
+
+    // Exactly the 5 clean personal employee sidebar items remain visible
+    for (const allowed of ["dashboard", "workflow", "ess", "attendance", "documents"]) {
+      expect(shouldShowInSidebar("employee", allowed), `employee sidebar must show ${allowed}`).toBe(true);
+    }
 
     // HR, Super Admin, and Payroll keep full standalone operational sidebar access
     expect(shouldShowInSidebar("super_admin", "leaves")).toBe(true);
@@ -69,19 +92,44 @@ describe("Employee Personal Dashboard Isolation & Unified Workflow Hub", () => {
     expect(shouldShowInSidebar("hr_manager", "loans")).toBe(true);
     expect(shouldShowInSidebar("payroll_officer", "loans")).toBe(true);
 
-    // Direct route access remains non-breaking for deep links
+    // Direct route access remains non-breaking for deep links (redirects to /workflows for employee)
     expect(canAccessModule("employee", "leaves")).toBe(true);
     expect(canAccessModule("employee", "loans")).toBe(true);
 
-    // AppSidebar and CommandPalette enforce shouldShowInSidebar & employee directory privacy
+    // AppSidebar, CommandPalette & AppLayout enforce RBAC cleanly
     const sidebarSrc = readSource("src/components/layout/AppSidebar.tsx");
     const cmdSrc = readSource("src/components/layout/CommandPalette.tsx");
+    const layoutSrc = readSource("src/components/layout/AppLayout.tsx");
     expect(sidebarSrc).toContain("shouldShowInSidebar(currentRole, item.id)");
+    expect(sidebarSrc).toContain("employeeNavGroups");
     expect(cmdSrc).toContain("shouldShowInSidebar(currentRole, item.id)");
     expect(cmdSrc).toContain('canAccessModule(currentRole, "employees")');
+    expect(layoutSrc).toContain('canAccessModule(currentRole, "employees")');
   });
 
-  it("organizes all 14 service request types into 4 categorized groups inside WorkflowView with embedded leaves & loans", () => {
+  it("removes payroll/admin buttons & org data leaks from Attendance, Documents, and AI Copilot for employees", () => {
+    const attSrc = readSource("src/components/attendance/AttendanceView.tsx");
+    const attSyncSrc = readSource("src/components/attendance/AttendancePayrollSyncCard.tsx");
+    const docSrc = readSource("src/components/documents/DocumentVaultView.tsx");
+    const aiSrc = readSource("src/components/ai/AICopilotView.tsx");
+    const aiEmpSrc = readSource("src/components/ai/EmployeeAiSummaryPanel.tsx");
+
+    // Attendance hides payroll close pipeline, payroll sync card, and admin tabs from employees
+    expect(attSrc).toContain("const isEmployeeSelfMode = currentRole === \"employee\"");
+    expect(attSrc).toContain('canAccessModule(currentRole, "payroll")');
+    expect(attSyncSrc).toContain('if (currentRole === "employee")');
+    expect(attSyncSrc).toContain('canAccessModule(currentRole, "payroll")');
+
+    // Documents blocks company docs, fees KPIs, employee list dropdown, and admin tabs
+    expect(docSrc).toContain("!doc.isCompanyDoc");
+    expect(docSrc).toContain('doc.visibilityScope !== "hr_only"');
+
+    // AI Copilot & EmployeeAiSummaryPanel block HR executive queries for employees
+    expect(aiSrc).toContain('data-testid="ai-copilot-employee-restricted"');
+    expect(aiEmpSrc).toContain('canAccessModule(app.currentRole, "employees")');
+  });
+
+  it("organizes all 14 service request types into a calm 2x2 hub inside WorkflowView with embedded leaves & loans", () => {
     expect(REQUEST_SERVICE_GROUPS).toHaveLength(4);
     expect(CANONICAL_REQUEST_CATALOG.length).toBeGreaterThanOrEqual(14);
 
@@ -109,7 +157,6 @@ describe("Employee Personal Dashboard Isolation & Unified Workflow Hub", () => {
       expect(item.nameAr.length).toBeGreaterThan(2);
     }
 
-    // Legacy baseline DB enum names normalize seamlessly
     expect(getRequestCatalogItem("advance").code).toBe("loan_advance");
     expect(getRequestCatalogItem("attendance_fix").code).toBe("attendance_correction");
     expect(getRequestCatalogItem("expense").code).toBe("expense_claim");
@@ -117,8 +164,8 @@ describe("Employee Personal Dashboard Isolation & Unified Workflow Hub", () => {
     const wfSrc = readSource("src/components/workflow/WorkflowView.tsx");
     expect(wfSrc).toContain('data-testid="workflow-service-catalog-panel"');
     expect(wfSrc).toContain('data-testid="workflow-tab-catalog"');
-    expect(wfSrc).toContain('data-testid="workflow-tab-leaves"');
-    expect(wfSrc).toContain('data-testid="workflow-tab-loans"');
+    expect(wfSrc).toContain('data-testid={`workflow-group-card-${group.id}`}');
+    expect(wfSrc).toContain('data-testid="workflow-back-to-catalog-btn"');
     expect(wfSrc).toContain("<WorkflowEmbeddedLeavesPanel />");
     expect(wfSrc).toContain("<WorkflowEmbeddedLoansPanel />");
   });

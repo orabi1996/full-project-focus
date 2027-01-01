@@ -1,6 +1,7 @@
 import { notificationPath } from "../../lib/utils/hr-screen-guards";
 import React, { useState, useEffect } from "react";
 import { useApp } from "../../lib/context/AppContext";
+import { canAccessModule } from "../../lib/auth/permissions";
 import type { UserRole } from "../../types";
 import {
   Bell,
@@ -153,7 +154,11 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <Search className="h-4 w-4 text-primary shrink-0" />
-            <span className="truncate">بحث سريع في الموظفين والعمليات...</span>
+            <span className="truncate">
+              {currentRole === "employee"
+                ? "بحث سريع في خدماتي وطلباتي..."
+                : "بحث سريع في الموظفين والعمليات..."}
+            </span>
           </div>
           <kbd className="hidden sm:inline-flex items-center gap-1 rounded-full bg-card px-2 py-0.5 text-[10px] font-mono text-muted-foreground border shadow-xs shrink-0">
             Ctrl + K
@@ -315,7 +320,9 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                 )}
               </div>
               <SheetDescription className="text-xs">
-                الإشعارات والتنبيهات المباشرة لطلبات الاعتماد وحركات الموظفين
+                {currentRole === "employee"
+                  ? "تحديثات طلباتك وإشعاراتك الشخصية"
+                  : "الإشعارات والتنبيهات المباشرة لطلبات الاعتماد وحركات الموظفين"}
               </SheetDescription>
             </SheetHeader>
 
@@ -450,11 +457,20 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             <div className="space-y-0.5">
               <DropdownMenuItem
                 onClick={() => {
-                  openEmployeeProfile(currentUser.id);
-                  if (onNavigate) {
-                    onNavigate(`/employees/${currentUser.id}`);
+                  const canOpenEmployeeDirectory = canAccessModule(currentRole, "employees");
+                  if (canOpenEmployeeDirectory) {
+                    openEmployeeProfile(currentUser.id);
+                    if (onNavigate) {
+                      onNavigate(`/employees/${currentUser.id}`);
+                    } else {
+                      void navigate({ to: "/employees/$employeeId" as any, params: { employeeId: currentUser.id } as any });
+                    }
+                  } else if (onNavigate) {
+                    onNavigate("/ess");
+                  } else if (onSelectTab) {
+                    onSelectTab("ess");
                   } else {
-                    void navigate({ to: "/employees/$employeeId" as any, params: { employeeId: currentUser.id } as any });
+                    void navigate({ to: "/ess" as any });
                   }
                 }}
                 className="flex items-center gap-2.5 rounded-xl text-xs font-bold px-3 py-2 cursor-pointer hover:bg-secondary"

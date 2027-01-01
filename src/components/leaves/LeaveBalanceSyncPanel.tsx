@@ -12,6 +12,8 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { useApp } from "@/lib/context/AppContext";
+import { canAccessModule } from "@/lib/auth/permissions";
 import type {
   LeaveBalanceReconciliationReport,
   LeaveReconciliationIssue,
@@ -78,10 +80,16 @@ export const LeaveBalanceSyncPanel: React.FC<LeaveBalanceSyncPanelProps> = ({
   report,
   className,
 }) => {
+  const { currentRole } = useApp();
+  const canOpenPayroll = canAccessModule(currentRole, "payroll");
   const previewIssues = report.issues.slice(0, MAX_PREVIEW_ISSUES);
   const remainingIssuesCount = Math.max(0, report.issues.length - previewIssues.length);
   const balanceAlertsTotal = report.negativeBalancesCount + report.mismatchCount;
   const isClean = report.isReconciled && report.issues.length === 0;
+
+  if (currentRole === "employee") {
+    return null;
+  }
 
   return (
     <section
@@ -293,23 +301,25 @@ export const LeaveBalanceSyncPanel: React.FC<LeaveBalanceSyncPanelProps> = ({
           <ArrowUpLeft className="h-3.5 w-3.5 text-muted-foreground" />
         </Link>
 
-        <Link
-          to="/payroll"
-          className={cn(
-            "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            report.unpaidLeaveRequestsCount > 0
-              ? "border-sky-500/35 bg-sky-500/10 text-sky-800 hover:bg-sky-500/20 dark:text-sky-200"
-              : "border-border bg-background text-foreground hover:bg-muted",
-          )}
-        >
-          <span>خصم الإجازات غير المدفوعة</span>
-          {report.unpaidLeaveRequestsCount > 0 && (
-            <span className="rounded-full bg-sky-600/15 px-1.5 py-0 text-[10px] font-black tabular-nums font-mono">
-              {formatDays(report.totalApprovedUnpaidDays)}
-            </span>
-          )}
-          <ArrowUpLeft className="h-3.5 w-3.5 opacity-80" />
-        </Link>
+        {canOpenPayroll && (
+          <Link
+            to="/payroll"
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              report.unpaidLeaveRequestsCount > 0
+                ? "border-sky-500/35 bg-sky-500/10 text-sky-800 hover:bg-sky-500/20 dark:text-sky-200"
+                : "border-border bg-background text-foreground hover:bg-muted",
+            )}
+          >
+            <span>خصم الإجازات غير المدفوعة</span>
+            {report.unpaidLeaveRequestsCount > 0 && (
+              <span className="rounded-full bg-sky-600/15 px-1.5 py-0 text-[10px] font-black tabular-nums font-mono">
+                {formatDays(report.totalApprovedUnpaidDays)}
+              </span>
+            )}
+            <ArrowUpLeft className="h-3.5 w-3.5 opacity-80" />
+          </Link>
+        )}
       </div>
     </section>
   );

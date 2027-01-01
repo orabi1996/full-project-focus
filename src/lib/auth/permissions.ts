@@ -41,12 +41,11 @@ export const moduleAccess: Record<string, UserRole[]> = {
     "hr_manager",
     "performance_lead",
     "line_manager",
-    "employee",
     "auditor",
   ],
   ats: ["super_admin", "hr_manager", "recruiter", "auditor"],
   workforce: ["super_admin", "hr_manager", "recruiter", "finance_officer", "auditor"],
-  assets: ["super_admin", "hr_manager", "employee", "auditor"],
+  assets: ["super_admin", "hr_manager", "auditor"],
   reports: [
     "super_admin",
     "hr_manager",
@@ -60,12 +59,11 @@ export const moduleAccess: Record<string, UserRole[]> = {
   ess: allRoles,
   onboarding: ["super_admin", "hr_manager", "recruiter", "line_manager", "auditor"],
   probation: ["super_admin", "hr_manager", "line_manager", "auditor"],
-  movements: ["super_admin", "hr_manager", "line_manager", "employee", "auditor"],
+  movements: ["super_admin", "hr_manager", "line_manager", "auditor"],
   learning: [
     "super_admin",
     "hr_manager",
     "line_manager",
-    "employee",
     "performance_lead",
     "auditor",
   ],
@@ -73,13 +71,24 @@ export const moduleAccess: Record<string, UserRole[]> = {
     "super_admin",
     "hr_manager",
     "line_manager",
-    "employee",
     "performance_lead",
     "auditor",
   ],
-  engagement: allRoles,
-  employee_relations: allRoles,
-  compensation: allRoles,
+  engagement: [
+    "super_admin",
+    "hr_manager",
+    "line_manager",
+    "performance_lead",
+    "auditor",
+  ],
+  employee_relations: ["super_admin", "hr_manager", "auditor"],
+  compensation: [
+    "super_admin",
+    "hr_manager",
+    "payroll_officer",
+    "finance_officer",
+    "auditor",
+  ],
   country_packs: [
     "super_admin",
     "hr_manager",
@@ -161,9 +170,21 @@ export const EMPLOYEE_UNIFIED_IN_WORKFLOW_MODULES = new Set<string>([
   "expenses",
 ]);
 
+/**
+ * Additional modules hidden from the employee sidebar (e.g. HR Executive AI Copilot)
+ * so employees see ONLY their clean 5-item personal workspace.
+ */
+export const EMPLOYEE_HIDDEN_FROM_SIDEBAR_MODULES = new Set<string>([
+  "leaves",
+  "loans",
+  "expenses",
+  "ai_copilot",
+  "ai-copilot",
+]);
+
 export function shouldShowInSidebar(role: UserRole, moduleId: string): boolean {
   if (!canAccessModule(role, moduleId)) return false;
-  if (role === "employee" && EMPLOYEE_UNIFIED_IN_WORKFLOW_MODULES.has(moduleId)) {
+  if (role === "employee" && EMPLOYEE_HIDDEN_FROM_SIDEBAR_MODULES.has(moduleId)) {
     return false;
   }
   return true;

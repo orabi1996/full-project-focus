@@ -1,6 +1,7 @@
 import React, { Suspense, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { useApp } from "../../lib/context/AppContext";
+import { canAccessModule } from "../../lib/auth/permissions";
 import { AppLogo } from "../common/AppLogo";
 import { AppSidebar } from "./AppSidebar";
 import { AppHeader } from "./AppHeader";
@@ -10,8 +11,17 @@ import { ViewErrorBoundary } from "../ui/ViewErrorBoundary";
 import { LayoutDashboard, Users, Clock, CheckSquare, Smartphone } from "lucide-react";
 
 export const AppLayout: React.FC = () => {
-  const { direction, requests } = useApp();
-  const pendingRequestsCount = requests?.filter((r) => r.status === "pending_approval").length || 0;
+  const { direction, requests, currentRole, currentUser } = useApp();
+  const pendingRequestsCount =
+    requests?.filter((r) => {
+      const isPending =
+        r.status === "pending_approval" || (r.status as string) === "pending";
+      if (!isPending) return false;
+      if (currentRole === "employee") {
+        return Boolean(currentUser?.id) && (r.employeeId === currentUser.id || r.requesterId === currentUser.id);
+      }
+      return true;
+    }).length || 0;
   const pathname = useLocation({ select: (l) => l.pathname });
   const navigate = useNavigate();
 
@@ -117,18 +127,20 @@ export const AppLayout: React.FC = () => {
             <span className="text-[10px]">الرئيسية</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => handleNavigate("/employees")}
-            className={`flex min-w-0 flex-1 flex-col items-center gap-1 py-1 px-0.5 rounded-2xl transition-all cursor-pointer ${
-              pathname.startsWith("/employees")
-                ? "text-primary font-black scale-105"
-                : "text-muted-foreground hover:text-foreground font-semibold"
-            }`}
-          >
-            <Users className="h-5 w-5" />
-            <span className="text-[10px]">الموظفون</span>
-          </button>
+          {canAccessModule(currentRole, "employees") && (
+            <button
+              type="button"
+              onClick={() => handleNavigate("/employees")}
+              className={`flex min-w-0 flex-1 flex-col items-center gap-1 py-1 px-0.5 rounded-2xl transition-all cursor-pointer ${
+                pathname.startsWith("/employees")
+                  ? "text-primary font-black scale-105"
+                  : "text-muted-foreground hover:text-foreground font-semibold"
+              }`}
+            >
+              <Users className="h-5 w-5" />
+              <span className="text-[10px]">الموظفون</span>
+            </button>
+          )}
 
           <button
             type="button"

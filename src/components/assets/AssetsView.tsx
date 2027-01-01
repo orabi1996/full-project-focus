@@ -2,7 +2,7 @@ import { assetConflict } from "../../lib/utils/entry-checks";
 import React, { useState } from "react";
 import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
 import { useApp } from "../../lib/context/AppContext";
-import { canManageModule } from "../../lib/auth/permissions";
+import { canAccessSetup, canManageModule } from "../../lib/auth/permissions";
 import type { HardwareAsset, CompanyDocument } from "../../types";
 import { toast } from "sonner";
 import { IconSymbol } from "../ui/IconSymbol";
@@ -188,15 +188,17 @@ export const AssetsView: React.FC = () => {
             <FileText className="h-4 w-4 text-primary" />
             مكتبة اللوائح والسياسات (/documents)
           </Button>
-          <Button
-            onClick={() => navigate({ to: "/regulations-setup" as any, search: { screen: "assets_docs_setup" } as any })}
-            variant="outline"
-            size="sm"
-            className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs"
-          >
-            <Settings className="h-4 w-4 text-primary" />
-            تهيئة اللوائح وتصنيفات العهد
-          </Button>
+          {canAccessSetup(currentRole) && (
+            <Button
+              onClick={() => navigate({ to: "/regulations-setup" as any, search: { screen: "assets_docs_setup" } as any })}
+              variant="outline"
+              size="sm"
+              className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs"
+            >
+              <Settings className="h-4 w-4 text-primary" />
+              تهيئة اللوائح وتصنيفات العهد
+            </Button>
+          )}
           {canManage && (
             <>
               <Button
@@ -348,33 +350,35 @@ export const AssetsView: React.FC = () => {
 
         {/* Tab 2: Company Documents */}
         <TabsContent value="docs" className="space-y-4 pt-4">
-          <div className="p-4 rounded-2xl bg-primary/5 border border-primary/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-bold text-foreground">حوكمة اللوائح الداخلية ومكتبة الوثائق</h3>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                لنشر لائحة جديدة أو ضبط سياسات الإقرار الإلزامي بالاطلاع وتصنيفات العهد، انتقل إلى شاشة التهيئة.
-              </p>
+          {canAccessSetup(currentRole) && (
+            <div className="p-4 rounded-2xl bg-primary/5 border border-primary/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-foreground">حوكمة اللوائح الداخلية ومكتبة الوثائق</h3>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  لنشر لائحة جديدة أو ضبط سياسات الإقرار الإلزامي بالاطلاع وتصنيفات العهد، انتقل إلى شاشة التهيئة.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => navigate({ to: "/documents" as any })}
+                  className="rounded-full text-xs font-bold gap-1.5 border-primary/40 text-primary hover:bg-primary/10"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  الانتقال إلى خزينة المستندات (/documents)
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => navigate({ to: "/regulations-setup" as any, search: { screen: "assets_docs_setup" } as any })}
+                  className="rounded-full text-xs font-bold gap-1.5 shrink-0"
+                >
+                  <Settings className="h-3.5 w-3.5" />
+                  فتح شاشة تهيئة اللوائح والعهد
+                </Button>
+              </div>
             </div>
-            <div className="flex flex-wrap gap-2 shrink-0">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => navigate({ to: "/documents" as any })}
-                className="rounded-full text-xs font-bold gap-1.5 border-primary/40 text-primary hover:bg-primary/10"
-              >
-                <FileText className="h-3.5 w-3.5" />
-                الانتقال إلى خزينة المستندات (/documents)
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => navigate({ to: "/regulations-setup" as any, search: { screen: "assets_docs_setup" } as any })}
-                className="rounded-full text-xs font-bold gap-1.5 shrink-0"
-              >
-                <Settings className="h-3.5 w-3.5" />
-                فتح شاشة تهيئة اللوائح والعهد
-              </Button>
-            </div>
-          </div>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {companyDocs.map((doc) => (
               <div key={doc.id} className="rounded-3xl border border-border/80 bg-card p-5 shadow-xs space-y-3 hover:border-primary/40 transition-all">

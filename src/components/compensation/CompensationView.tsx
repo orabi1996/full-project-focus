@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useCallback } from "react";
 import { useApp } from "../../lib/context/AppContext";
-import { canManageCompensation, canManageModule } from "../../lib/auth/permissions";
+import { canAccessSetup, canManageCompensation, canManageModule } from "../../lib/auth/permissions";
 import { useBootstrapData } from "../../lib/domains/bootstrap/use-bootstrap";
 import {
   useCompensationKPIs,
@@ -259,15 +259,17 @@ export function CompensationView() {
 
         {canManageComp && (
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => navigate({ to: "/setup?tab=compensation_setup" as any })}
-              className="gap-1.5 border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
-            >
-              <Settings className="h-4 w-4" />
-              تهيئة سلالم الرواتب والمزايا
-            </Button>
+            {canAccessSetup(currentRole) && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => navigate({ to: "/setup?tab=compensation_setup" as any })}
+                className="gap-1.5 border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
+              >
+                <Settings className="h-4 w-4" />
+                تهيئة سلالم الرواتب والمزايا
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -459,19 +461,19 @@ export function CompensationView() {
 
         {/* Tab 2: Salary Ranges & Pay Bands */}
         <TabsContent value="salary_ranges" className="space-y-4">
-          <div className="bg-amber-500/5 border border-amber-500/20 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <div className="h-9 w-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
-                <Settings className="h-4.5 w-4.5 text-amber-600" />
+          {canAccessSetup(currentRole) && (
+            <div className="bg-amber-500/5 border border-amber-500/20 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="h-9 w-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
+                  <Settings className="h-4.5 w-4.5 text-amber-600" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-black text-foreground">تهيئة سلالم ونطاقات الرواتب المركزية</h4>
+                  <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
+                    لضبط الدرجات الوظيفية، نطاقات الرواتب (Min/Mid/Max)، وكتالوج خطط المزايا من مركز التهيئة الموحد للمنشأة:
+                  </p>
+                </div>
               </div>
-              <div>
-                <h4 className="text-xs font-black text-foreground">تهيئة سلالم ونطاقات الرواتب المركزية</h4>
-                <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
-                  لضبط الدرجات الوظيفية، نطاقات الرواتب (Min/Mid/Max)، وكتالوج خطط المزايا من مركز التهيئة الموحد للمنشأة:
-                </p>
-              </div>
-            </div>
-            {canManageComp && (
               <Button
                 size="sm"
                 variant="outline"
@@ -481,8 +483,8 @@ export function CompensationView() {
                 <Settings className="h-3.5 w-3.5" />
                 فتح شاشة تهيئة سلالم الرواتب
               </Button>
-            )}
-          </div>
+            </div>
+          )}
           <div className="flex justify-between items-center">
             <div>
               <h3 className="font-bold text-base">نطاقات الرواتب وهيكل الدرجات الوظيفية</h3>

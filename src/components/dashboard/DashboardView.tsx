@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { useAuth } from "../../lib/auth/AuthContext";
 import { useApp } from "../../lib/context/AppContext";
+import { canAccessModule } from "../../lib/auth/permissions";
 import {
   Users,
   UserCheck,
@@ -147,6 +148,7 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
     language,
     company,
     currentUser,
+    currentRole,
     employees,
     orgUnits,
     workLocations,
@@ -1697,93 +1699,106 @@ export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = 
         </div>
       </div>
 
-      {/* 4. Bottom Executive Quick Launchpad Dock (Curated Non-Duplicated Shortcuts) */}
-      <div
-        data-testid="dashboard-quick-launchpad"
-        className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4"
-      >
-        <div className="flex items-center justify-between border-b border-border/60 pb-3">
-          <div className="flex items-center gap-2.5">
-            <Layers className="h-5 w-5 text-primary" />
-            <div>
-              <h2 className="text-sm md:text-base font-black text-foreground">
-                منصة الوصول السريع للوحدات المتقدمة
-              </h2>
-              <p className="text-[11px] text-muted-foreground font-medium">
-                اختصارات مباشرة للوائح القانونية وتحليلات الفروع ورادار الوثائق والتحديث الجماعي
-              </p>
-            </div>
-          </div>
-        </div>
+      {/* 4. Bottom Executive Quick Launchpad Dock (Curated Non-Duplicated Shortcuts — RBAC Filtered) */}
+      {(() => {
+        const launchpadCards = [
+          {
+            moduleId: "regulations_setup",
+            onClick: () => onNavigate("/regulations-setup?screen=labor_law_auto_setup"),
+            hoverBorder: "hover:border-primary/50",
+            iconBg: "bg-primary/10 text-primary",
+            icon: <Scale className="h-5 w-5" />,
+            title: "تهيئة اللوائح والقانون",
+            subtitle: "11 لائحة + التهيئة الآلية",
+          },
+          {
+            moduleId: "reports",
+            onClick: () => onNavigate("/reports?tab=branches"),
+            hoverBorder: "hover:border-emerald-500/50",
+            iconBg: "bg-emerald-500/10 text-emerald-600",
+            icon: <FileSpreadsheet className="h-5 w-5" />,
+            title: "تحليلات الفروع",
+            subtitle: `التوطين والرواتب لـ ${workLocations.length || 40} فرعاً`,
+          },
+          {
+            moduleId: "documents",
+            onClick: () => onNavigate("/documents?tab=radar"),
+            hoverBorder: "hover:border-rose-500/50",
+            iconBg: "bg-rose-500/10 text-rose-600",
+            icon: <FolderOpen className="h-5 w-5" />,
+            title: "رادار الوثائق",
+            subtitle: "تنبيهات 90 / 60 / 30 يوماً",
+          },
+          {
+            moduleId: "data_update",
+            onClick: () => onNavigate("/data-update"),
+            hoverBorder: "hover:border-amber-500/50",
+            iconBg: "bg-amber-500/10 text-amber-600",
+            icon: <Database className="h-5 w-5" />,
+            title: "تحديث البيانات",
+            subtitle: "استيراد Excel وتهيئة الموظفين",
+          },
+          {
+            moduleId: "loans",
+            onClick: () => onNavigate("/loans"),
+            hoverBorder: "hover:border-purple-500/50",
+            iconBg: "bg-purple-500/10 text-purple-600",
+            icon: <Landmark className="h-5 w-5" />,
+            title: "السلف والمخالصات",
+            subtitle: currentRole === "employee" ? "طلباتي وأقساط السلف" : "الأقساط وميزانيات الفروع",
+          },
+          {
+            moduleId: "organization",
+            onClick: () => onNavigate("organization"),
+            hoverBorder: "hover:border-indigo-500/50",
+            iconBg: "bg-indigo-500/10 text-indigo-600",
+            icon: <Building2 className="h-5 w-5" />,
+            title: "الهيكل والفروع",
+            subtitle: "الإدارات والمواقع الجغرافية",
+          },
+        ].filter((card) => canAccessModule(currentRole, card.moduleId));
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-          <div
-            onClick={() => onNavigate("/regulations-setup?screen=labor_law_auto_setup")}
-            className="group rounded-2xl border border-border/70 bg-muted/30 hover:bg-card hover:border-primary/50 p-4 transition-all duration-200 cursor-pointer text-center space-y-2 hover:shadow-xs"
-          >
-            <div className="mx-auto h-10 w-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center group-hover:scale-110 transition-transform">
-              <Scale className="h-5 w-5" />
-            </div>
-            <h3 className="text-xs font-bold text-foreground">تهيئة اللوائح والقانون</h3>
-            <p className="text-[10px] text-muted-foreground">11 لائحة + التهيئة الآلية</p>
-          </div>
+        if (launchpadCards.length === 0) return null;
 
+        return (
           <div
-            onClick={() => onNavigate("/reports?tab=branches")}
-            className="group rounded-2xl border border-border/70 bg-muted/30 hover:bg-card hover:border-emerald-500/50 p-4 transition-all duration-200 cursor-pointer text-center space-y-2 hover:shadow-xs"
+            data-testid="dashboard-quick-launchpad"
+            className="rounded-3xl border border-border/80 bg-card p-6 shadow-xs space-y-4"
           >
-            <div className="mx-auto h-10 w-10 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <FileSpreadsheet className="h-5 w-5" />
+            <div className="flex items-center justify-between border-b border-border/60 pb-3">
+              <div className="flex items-center gap-2.5">
+                <Layers className="h-5 w-5 text-primary" />
+                <div>
+                  <h2 className="text-sm md:text-base font-black text-foreground">
+                    {currentRole === "employee" ? "اختصارات الوصول السريع" : "منصة الوصول السريع للوحدات المتقدمة"}
+                  </h2>
+                  <p className="text-[11px] text-muted-foreground font-medium">
+                    {currentRole === "employee"
+                      ? "انتقال سريع إلى خدماتك ومستنداتك وسلفك"
+                      : "اختصارات مباشرة للوائح القانونية وتحليلات الفروع ورادار الوثائق والتحديث الجماعي"}
+                  </p>
+                </div>
+              </div>
             </div>
-            <h3 className="text-xs font-bold text-foreground">تحليلات الفروع</h3>
-            <p className="text-[10px] text-muted-foreground">التوطين والرواتب لـ {workLocations.length || 40} فرعاً</p>
-          </div>
 
-          <div
-            onClick={() => onNavigate("/documents?tab=radar")}
-            className="group rounded-2xl border border-border/70 bg-muted/30 hover:bg-card hover:border-rose-500/50 p-4 transition-all duration-200 cursor-pointer text-center space-y-2 hover:shadow-xs"
-          >
-            <div className="mx-auto h-10 w-10 rounded-2xl bg-rose-500/10 text-rose-600 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <FolderOpen className="h-5 w-5" />
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              {launchpadCards.map((card) => (
+                <div
+                  key={card.moduleId}
+                  onClick={card.onClick}
+                  className={`group rounded-2xl border border-border/70 bg-muted/30 hover:bg-card ${card.hoverBorder} p-4 transition-all duration-200 cursor-pointer text-center space-y-2 hover:shadow-xs`}
+                >
+                  <div className={`mx-auto h-10 w-10 rounded-2xl ${card.iconBg} flex items-center justify-center group-hover:scale-110 transition-transform`}>
+                    {card.icon}
+                  </div>
+                  <h3 className="text-xs font-bold text-foreground">{card.title}</h3>
+                  <p className="text-[10px] text-muted-foreground">{card.subtitle}</p>
+                </div>
+              ))}
             </div>
-            <h3 className="text-xs font-bold text-foreground">رادار الوثائق</h3>
-            <p className="text-[10px] text-muted-foreground">تنبيهات 90 / 60 / 30 يوماً</p>
           </div>
-
-          <div
-            onClick={() => onNavigate("/data-update")}
-            className="group rounded-2xl border border-border/70 bg-muted/30 hover:bg-card hover:border-amber-500/50 p-4 transition-all duration-200 cursor-pointer text-center space-y-2 hover:shadow-xs"
-          >
-            <div className="mx-auto h-10 w-10 rounded-2xl bg-amber-500/10 text-amber-600 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <Database className="h-5 w-5" />
-            </div>
-            <h3 className="text-xs font-bold text-foreground">تحديث البيانات</h3>
-            <p className="text-[10px] text-muted-foreground">استيراد Excel وتهيئة الموظفين</p>
-          </div>
-
-          <div
-            onClick={() => onNavigate("/loans")}
-            className="group rounded-2xl border border-border/70 bg-muted/30 hover:bg-card hover:border-purple-500/50 p-4 transition-all duration-200 cursor-pointer text-center space-y-2 hover:shadow-xs"
-          >
-            <div className="mx-auto h-10 w-10 rounded-2xl bg-purple-500/10 text-purple-600 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <Landmark className="h-5 w-5" />
-            </div>
-            <h3 className="text-xs font-bold text-foreground">السلف والمخالصات</h3>
-            <p className="text-[10px] text-muted-foreground">الأقساط وميزانيات الفروع</p>
-          </div>
-
-          <div
-            onClick={() => onNavigate("organization")}
-            className="group rounded-2xl border border-border/70 bg-muted/30 hover:bg-card hover:border-indigo-500/50 p-4 transition-all duration-200 cursor-pointer text-center space-y-2 hover:shadow-xs"
-          >
-            <div className="mx-auto h-10 w-10 rounded-2xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <Building2 className="h-5 w-5" />
-            </div>
-            <h3 className="text-xs font-bold text-foreground">الهيكل والفروع</h3>
-            <p className="text-[10px] text-muted-foreground">الإدارات والمواقع الجغرافية</p>
-          </div>
-        </div>
-      </div>
+        );
+      })()}
     </div>
   );
 };

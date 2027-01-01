@@ -7,7 +7,7 @@ import React, { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
 import { useApp } from "../../lib/context/AppContext";
-import { canManageModule } from "../../lib/auth/permissions";
+import { canAccessSetup, canManageModule } from "../../lib/auth/permissions";
 import type {
   RequestCategory,
   ServiceRequest,
@@ -530,7 +530,7 @@ export const WorkflowView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {canApprove && (
+          {canAccessSetup(currentRole) && (
             <Button
               variant="outline"
               size="sm"
@@ -1180,28 +1180,30 @@ export const WorkflowView: React.FC = () => {
 
         {/* TAB 3: Approval Chains Designer */}
         <TabsContent value="chains" className="space-y-4" data-testid="workflow-chains-panel">
-          <div className="bg-amber-500/5 border border-amber-500/20 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <div className="h-9 w-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
-                <Settings className="h-4.5 w-4.5 text-amber-600" />
+          {canAccessSetup(currentRole) && (
+            <div className="bg-amber-500/5 border border-amber-500/20 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="h-9 w-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
+                  <Settings className="h-4.5 w-4.5 text-amber-600" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-black text-foreground">إدارة وتهيئة سلاسل الموافقات وقواعد التفويض المركزية</h4>
+                  <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
+                    لضبط مسارات الاعتماد متعددة المستويات وقواعد التفويض ضمن مركز التهيئة الموحد للمنشأة:
+                  </p>
+                </div>
               </div>
-              <div>
-                <h4 className="text-xs font-black text-foreground">إدارة وتهيئة سلاسل الموافقات وقواعد التفويض المركزية</h4>
-                <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
-                  لضبط مسارات الاعتماد متعددة المستويات وقواعد التفويض ضمن مركز التهيئة الموحد للمنشأة:
-                </p>
-              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => navigate({ to: "/regulations-setup" as any, search: { screen: "approval_chains_setup" } as any })}
+                className="h-8 text-[11px] font-bold rounded-xl gap-1.5 border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 shrink-0"
+              >
+                <Settings className="h-3.5 w-3.5" />
+                فتح شاشة تهيئة مسارات الاعتماد
+              </Button>
             </div>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => navigate({ to: "/regulations-setup" as any, search: { screen: "approval_chains_setup" } as any })}
-              className="h-8 text-[11px] font-bold rounded-xl gap-1.5 border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 shrink-0"
-            >
-              <Settings className="h-3.5 w-3.5" />
-              فتح شاشة تهيئة مسارات الاعتماد
-            </Button>
-          </div>
+          )}
           <div className="rounded-3xl border border-border/80 bg-card p-5 shadow-xs space-y-4">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-border/60 pb-4">
               <div>
@@ -1343,28 +1345,30 @@ export const WorkflowView: React.FC = () => {
 
         {/* TAB 4: Delegation of Authority */}
         <TabsContent value="delegations" className="space-y-4" data-testid="workflow-delegations-panel">
-          <div className="bg-amber-500/5 border border-amber-500/20 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <div className="h-9 w-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
-                <Settings className="h-4.5 w-4.5 text-amber-600" />
+          {canAccessSetup(currentRole) && (
+            <div className="bg-amber-500/5 border border-amber-500/20 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="h-9 w-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
+                  <Settings className="h-4.5 w-4.5 text-amber-600" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-black text-foreground">إدارة قواعد التفويض في مركز التهيئة</h4>
+                  <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
+                    يمكنك أيضاً مراجعة وإدارة تفويض الصلاحيات وسلاسل الموافقات مباشرة من مركز التهيئة:
+                  </p>
+                </div>
               </div>
-              <div>
-                <h4 className="text-xs font-black text-foreground">إدارة قواعد التفويض في مركز التهيئة</h4>
-                <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
-                  يمكنك أيضاً مراجعة وإدارة تفويض الصلاحيات وسلاسل الموافقات مباشرة من مركز التهيئة:
-                </p>
-              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => navigate({ to: "/regulations-setup" as any, search: { screen: "approval_chains_setup" } as any })}
+                className="h-8 text-[11px] font-bold rounded-xl gap-1.5 border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 shrink-0"
+              >
+                <Settings className="h-3.5 w-3.5" />
+                فتح شاشة تهيئة مسارات الاعتماد
+              </Button>
             </div>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => navigate({ to: "/regulations-setup" as any, search: { screen: "approval_chains_setup" } as any })}
-              className="h-8 text-[11px] font-bold rounded-xl gap-1.5 border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 shrink-0"
-            >
-              <Settings className="h-3.5 w-3.5" />
-              فتح شاشة تهيئة مسارات الاعتماد
-            </Button>
-          </div>
+          )}
           <div className="rounded-3xl border border-border/80 bg-card p-5 shadow-xs space-y-4">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-border/60 pb-4">
               <div>

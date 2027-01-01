@@ -4,7 +4,7 @@ import { attendanceLabel, attendanceLabels, attendanceMonth } from "./attendance
 import React, { useState, useMemo } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useApp } from "../../lib/context/AppContext";
-import { canManageModule } from "../../lib/auth/permissions";
+import { canAccessSetup, canManageModule } from "../../lib/auth/permissions";
 import { exportToCSV } from "../../lib/utils/export-helpers";
 import { BiometricTerminalPanel } from "./BiometricTerminalPanel";
 import { BiometricDevicesPanel } from "./BiometricDevicesPanel";
@@ -459,8 +459,8 @@ export const AttendanceView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Attendance Policy Warning Banner if not configured */}
-      {!attendanceSummary.isPolicyConfigured && (
+      {/* Attendance Policy Warning Banner if not configured (Setup Roles Only) */}
+      {!attendanceSummary.isPolicyConfigured && canAccessSetup(currentRole) && (
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 rounded-2xl border border-amber-300 bg-amber-500/10 text-amber-900 dark:text-amber-200">
           <div className="flex items-center gap-2.5">
             <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600" />
@@ -469,16 +469,14 @@ export const AttendanceView: React.FC = () => {
               لم يتم إعداد سياسة الحضور والانصراف للمنشأة بعد. يرجى ضبط قواعد وسياسات الدوام من شاشة تهيئة النظام لتفعيل احتساب التأخير وساعات العمل تلقائياً.
             </div>
           </div>
-          {canManageAttendance && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => navigate({ to: "/setup?tab=attendance_policy" as any })}
-              className="rounded-full text-xs font-bold shrink-0 border-amber-400 text-amber-800 dark:text-amber-200 hover:bg-amber-500/20"
-            >
-              الانتقال لتهيئة سياسة الدوام
-            </Button>
-          )}
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => navigate({ to: "/setup?tab=attendance_policy" as any })}
+            className="rounded-full text-xs font-bold shrink-0 border-amber-400 text-amber-800 dark:text-amber-200 hover:bg-amber-500/20"
+          >
+            الانتقال لتهيئة سياسة الدوام
+          </Button>
         </div>
       )}
 
@@ -543,15 +541,17 @@ export const AttendanceView: React.FC = () => {
                 <Clock className="h-4 w-4 text-primary-foreground" />
                 طلب عمل إضافي
               </Button>
-              <Button
-                onClick={() => navigate({ to: "/setup?tab=attendance_policy" as any })}
-                size="sm"
-                variant="outline"
-                className="rounded-full font-bold text-xs gap-1.5 border-primary/40 bg-primary/5 text-primary hover:bg-primary/10 h-10 px-4 shadow-xs cursor-pointer"
-              >
-                <ShieldCheck className="h-4 w-4" />
-                تهيئة سياسات الدوام والسياج
-              </Button>
+              {canAccessSetup(currentRole) && (
+                <Button
+                  onClick={() => navigate({ to: "/setup?tab=attendance_policy" as any })}
+                  size="sm"
+                  variant="outline"
+                  className="rounded-full font-bold text-xs gap-1.5 border-primary/40 bg-primary/5 text-primary hover:bg-primary/10 h-10 px-4 shadow-xs cursor-pointer"
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  تهيئة سياسات الدوام والسياج
+                </Button>
+              )}
             </>
           )}
         </div>
@@ -1001,7 +1001,7 @@ export const AttendanceView: React.FC = () => {
                             <p className="text-xs text-muted-foreground max-w-md">
                               يتم تسجيل الحركات تلقائياً فور قيام الموظفين بالحضور عبر التطبيق الذكي بموقع العمل أو عبر أجهزة البصمة المربوطة.
                             </p>
-                            {canManageAttendance && (
+                            {canAccessSetup(currentRole) && (
                               <div className="flex items-center gap-2 mt-2">
                                 <Button
                                   size="sm"
@@ -1309,19 +1309,19 @@ export const AttendanceView: React.FC = () => {
 
         {/* TAB: Policies & Labor Law Compliance */}
         <TabsContent value="policies" className="space-y-4">
-          <div className="bg-amber-500/5 border border-amber-500/20 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <div className="h-9 w-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
-                <Settings className="h-4.5 w-4.5 text-amber-600" />
+          {canAccessSetup(currentRole) && (
+            <div className="bg-amber-500/5 border border-amber-500/20 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="h-9 w-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
+                  <Settings className="h-4.5 w-4.5 text-amber-600" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-black text-foreground">إدارة وتهيئة سياسات الدوام المركزية والسياج الجغرافي</h4>
+                  <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
+                    لضبط قوالب الأنظمة الإقليمية المعتمدة، فترات السماح، حدود العمل الإضافي، والسياج الجغرافي للمواقع من مركز التهيئة الموحد للمنشأة:
+                  </p>
+                </div>
               </div>
-              <div>
-                <h4 className="text-xs font-black text-foreground">إدارة وتهيئة سياسات الدوام المركزية والسياج الجغرافي</h4>
-                <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
-                  لضبط قوالب الأنظمة الإقليمية المعتمدة، فترات السماح، حدود العمل الإضافي، والسياج الجغرافي للمواقع من مركز التهيئة الموحد للمنشأة:
-                </p>
-              </div>
-            </div>
-            {canManageAttendance && (
               <Button
                 size="sm"
                 variant="outline"
@@ -1331,8 +1331,8 @@ export const AttendanceView: React.FC = () => {
                 <Settings className="h-3.5 w-3.5" />
                 فتح شاشة تهيئة سياسة الحضور
               </Button>
-            )}
-          </div>
+            </div>
+          )}
           <AttendancePoliciesPanel canManage={canManageAttendance} />
         </TabsContent>
 

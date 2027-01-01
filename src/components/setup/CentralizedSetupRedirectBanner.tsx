@@ -3,6 +3,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, SlidersHorizontal } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
+import { useApp } from "../../lib/context/AppContext";
+import { canAccessSetup } from "../../lib/auth/permissions";
 import {
   getCentralizedSetupLink,
   getCentralizedSetupPath,
@@ -20,6 +22,13 @@ export function CentralizedSetupRedirectBanner({
   className = "",
 }: CentralizedSetupRedirectBannerProps) {
   const navigate = useNavigate();
+  const { currentRole } = useApp();
+
+  // Never display system/regulations setup banners or shortcuts to employees or non-setup roles.
+  if (!canAccessSetup(currentRole)) {
+    return null;
+  }
+
   const entry = getCentralizedSetupLink(moduleId);
   const targetPath = getCentralizedSetupPath(moduleId);
 

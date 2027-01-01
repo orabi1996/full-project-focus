@@ -58,7 +58,7 @@ export const moduleAccess: Record<string, UserRole[]> = {
   integrations: ["super_admin", "finance_officer", "auditor"],
   audit: ["super_admin", "auditor"],
   ess: allRoles,
-  onboarding: ["super_admin", "hr_manager", "recruiter", "line_manager", "employee", "auditor"],
+  onboarding: ["super_admin", "hr_manager", "recruiter", "line_manager", "auditor"],
   probation: ["super_admin", "hr_manager", "line_manager", "auditor"],
   movements: ["super_admin", "hr_manager", "line_manager", "employee", "auditor"],
   learning: [
@@ -136,6 +136,18 @@ export function canAccessModule(role: UserRole, moduleId: string) {
 export function canManageModule(role: UserRole, moduleId: string) {
   const normalized = moduleId.replace(/-/g, "_");
   return (moduleManageAccess[moduleId] || moduleManageAccess[normalized])?.includes(role) ?? false;
+}
+
+/**
+ * Returns true only for roles authorized to access system/regulations/basic-data setup screens.
+ * Employees and non-admin operational roles must never see setup links, banners, or entry points.
+ */
+export function canAccessSetup(role: UserRole): boolean {
+  return (
+    canAccessModule(role, "setup") ||
+    canAccessModule(role, "regulations_setup") ||
+    canAccessModule(role, "basic_data_setup")
+  );
 }
 
 export function canEditHrProfile(role: UserRole): boolean {

@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useMemo, useState } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useApp } from "../../lib/context/AppContext";
-import { canManageModule } from "../../lib/auth/permissions";
+import { canAccessSetup, canManageModule } from "../../lib/auth/permissions";
 import { IconSymbol } from "../ui/IconSymbol";
 import {
   Award,
@@ -746,15 +746,17 @@ export const PerformanceView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            onClick={() => navigate({ to: "/setup?tab=performance_talent_setup" as any })}
-            variant="outline"
-            size="sm"
-            className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs cursor-pointer"
-          >
-            <Settings className="h-4 w-4 text-primary" />
-            تهيئة دورات الأداء وأطر الكفاءات
-          </Button>
+          {canAccessSetup(currentRole) && (
+            <Button
+              onClick={() => navigate({ to: "/setup?tab=performance_talent_setup" as any })}
+              variant="outline"
+              size="sm"
+              className="rounded-full font-bold text-xs gap-1.5 border-border/80 hover:bg-secondary h-10 px-4 shadow-xs cursor-pointer"
+            >
+              <Settings className="h-4 w-4 text-primary" />
+              تهيئة دورات الأداء وأطر الكفاءات
+            </Button>
+          )}
           {/* Active Cycle Selector */}
           {cycles.length > 0 && (
             <div className="flex items-center gap-1.5 bg-card border border-border/80 rounded-2xl px-3 py-1.5 shadow-xs">

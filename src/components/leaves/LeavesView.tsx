@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useApp } from "../../lib/context/AppContext";
-import { canManageModule } from "../../lib/auth/permissions";
+import { canAccessSetup, canManageModule } from "../../lib/auth/permissions";
 import { IconSymbol } from "../ui/IconSymbol";
 import {
   CalendarDays,
@@ -1009,20 +1009,22 @@ export const LeavesView: React.FC = () => {
           </Button>
           {canManage && (
             <>
-              <Button
-                onClick={() =>
-                  navigate({
-                    to: "/regulations-setup" as never,
-                    search: { screen: "leaves_setup" } as never,
-                  })
-                }
-                size="sm"
-                variant="outline"
-                className="rounded-full font-bold text-xs gap-1.5 border-primary/40 bg-primary/5 text-primary hover:bg-primary/10 h-10 px-4 shadow-xs cursor-pointer"
-              >
-                <Settings className="h-4 w-4" />
-                لائحة الإجازات (في تهيئة اللوائح)
-              </Button>
+              {canAccessSetup(currentRole) && (
+                <Button
+                  onClick={() =>
+                    navigate({
+                      to: "/regulations-setup" as never,
+                      search: { screen: "leaves_setup" } as never,
+                    })
+                  }
+                  size="sm"
+                  variant="outline"
+                  className="rounded-full font-bold text-xs gap-1.5 border-primary/40 bg-primary/5 text-primary hover:bg-primary/10 h-10 px-4 shadow-xs cursor-pointer"
+                >
+                  <Settings className="h-4 w-4" />
+                  لائحة الإجازات (في تهيئة اللوائح)
+                </Button>
+              )}
               <Button
                 onClick={() => setIsBulkInitModalOpen(true)}
                 data-testid="leaves-bulk-init-btn"
@@ -1200,10 +1202,12 @@ export const LeavesView: React.FC = () => {
             <div className="flex flex-col items-center justify-center gap-2">
               <p className="text-xs text-muted-foreground font-medium">
                 {leaveTypes.length === 0
-                  ? `لم يتم تعريف أنواع وسياسات الإجازات لـ «${companyName}» بعد — انتقل إلى تهيئة النظام للبدء.`
+                  ? canAccessSetup(currentRole)
+                    ? `لم يتم تعريف أنواع وسياسات الإجازات لـ «${companyName}» بعد — انتقل إلى تهيئة النظام للبدء.`
+                    : `لم يتم تفعيل أنواع الإجازات لدى «${companyName}» بعد. يرجى التواصل مع الموارد البشرية.`
                   : "لا توجد أرصدة إجازات مسجلة لحسابك في هذه السنة."}
               </p>
-              {leaveTypes.length === 0 && canManage && (
+              {leaveTypes.length === 0 && canAccessSetup(currentRole) && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -1741,17 +1745,17 @@ export const LeavesView: React.FC = () => {
 
         {/* Tab 4: Leave Types List */}
         <TabsContent value="types" className="space-y-4 pt-4">
-          <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <Info className="h-5 w-5 text-primary shrink-0" />
-              <div className="text-xs">
-                <span className="font-bold text-foreground">لائحة الإجازات الموحدة (تهيئة اللوائح)</span>
-                <p className="text-muted-foreground mt-0.5">
-                  تُدار كافة أنواع وسياسات الإجازات، الاستحقاقات السنوية، الترحيل المركزي، والضوابط النظامية من مكان واحد داخل «لائحة الإجازات» في تهيئة اللوائح.
-                </p>
+          {canAccessSetup(currentRole) && (
+            <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Info className="h-5 w-5 text-primary shrink-0" />
+                <div className="text-xs">
+                  <span className="font-bold text-foreground">لائحة الإجازات الموحدة (تهيئة اللوائح)</span>
+                  <p className="text-muted-foreground mt-0.5">
+                    تُدار كافة أنواع وسياسات الإجازات، الاستحقاقات السنوية، الترحيل المركزي، والضوابط النظامية من مكان واحد داخل «لائحة الإجازات» في تهيئة اللوائح.
+                  </p>
+                </div>
               </div>
-            </div>
-            {canManage && (
               <Button
                 size="sm"
                 onClick={() =>
@@ -1765,8 +1769,8 @@ export const LeavesView: React.FC = () => {
                 <Settings className="h-3.5 w-3.5" />
                 الانتقال إلى لائحة الإجازات
               </Button>
-            )}
-          </div>
+            </div>
+          )}
             {canManage && duplicateCount > 0 && (
               <div
                 data-testid="leaves-duplicate-types-banner"
@@ -1823,19 +1827,21 @@ export const LeavesView: React.FC = () => {
                       إضافة نوع إجازة جديد
                     </Button>
                   )}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      navigate({
-                        to: "/regulations-setup" as never,
-                        search: { screen: "leaves_setup" } as never,
-                      })
-                    }
-                    className="rounded-full text-xs font-bold gap-2 cursor-pointer border-amber-300 text-amber-700 bg-amber-500/10 hover:bg-amber-500/20"
-                  >
-                    الانتقال إلى لائحة الإجازات
-                  </Button>
+                  {canAccessSetup(currentRole) && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        navigate({
+                          to: "/regulations-setup" as never,
+                          search: { screen: "leaves_setup" } as never,
+                        })
+                      }
+                      className="rounded-full text-xs font-bold gap-2 cursor-pointer border-amber-300 text-amber-700 bg-amber-500/10 hover:bg-amber-500/20"
+                    >
+                      الانتقال إلى لائحة الإجازات
+                    </Button>
+                  )}
                 </div>
               </div>
             </div>

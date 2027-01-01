@@ -15,6 +15,8 @@ import {
 } from "../../lib/domains/setup/basic-data-setup-store";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { useApp } from "../../lib/context/AppContext";
+import { canAccessSetup, canManageModule } from "../../lib/auth/permissions";
 
 interface BranchLoanBudgetsStripProps {
   branchLoanBudgets: readonly BranchLoanBudgetRule[];
@@ -32,6 +34,9 @@ export const BranchLoanBudgetsStrip: React.FC<BranchLoanBudgetsStripProps> = ({
   currency = "SAR",
 }) => {
   const navigate = useNavigate();
+  const { currentRole } = useApp();
+  const canViewBudgetsStrip = canManageModule(currentRole, "loans") || canAccessSetup(currentRole);
+  const canConfigureLoans = canAccessSetup(currentRole);
   const currentYear = new Date().getFullYear();
 
   const budgetSummaries = useMemo(() => {
@@ -49,7 +54,7 @@ export const BranchLoanBudgetsStrip: React.FC<BranchLoanBudgetsStripProps> = ({
     [loanApprovalStages],
   );
 
-  if (budgetSummaries.length === 0 && activeStages.length === 0) return null;
+  if (!canViewBudgetsStrip || (budgetSummaries.length === 0 && activeStages.length === 0)) return null;
 
   const fmt = (n: number) =>
     `${Math.round(n).toLocaleString("en-US")} ${currency}`;
@@ -71,21 +76,23 @@ export const BranchLoanBudgetsStrip: React.FC<BranchLoanBudgetsStripProps> = ({
           </Badge>
         </div>
 
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() =>
-            navigate({
-              to: "/regulations-setup" as never,
-              search: { screen: "loans_setup" } as never,
-            })
-          }
-          className="rounded-full text-[11px] font-bold h-7 px-3 gap-1 cursor-pointer"
-        >
-          <SlidersHorizontal className="h-3 w-3 text-primary" />
-          إدارة الميزانيات والمراحل
-        </Button>
+        {canConfigureLoans && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              navigate({
+                to: "/regulations-setup" as never,
+                search: { screen: "loans_setup" } as never,
+              })
+            }
+            className="rounded-full text-[11px] font-bold h-7 px-3 gap-1 cursor-pointer"
+          >
+            <SlidersHorizontal className="h-3 w-3 text-primary" />
+            إدارة الميزانيات والمراحل
+          </Button>
+        )}
       </div>
 
       {/* Open Fiscal Year Branch Loan Budgets */}

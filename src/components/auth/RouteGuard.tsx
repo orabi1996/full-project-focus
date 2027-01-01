@@ -32,11 +32,11 @@ export const RouteGuard: React.FC<RouteGuardProps> = ({
           دورك الحالي ({currentRole}) لا يملك الصلاحيات الكافية لعرض هذه الشاشة وفق مصفوفة الصلاحيات المؤسسية (RBAC).
         </p>
         <Button
-          onClick={() => navigate({ to: "/dashboard" })}
+          onClick={() => navigate({ to: currentRole === "employee" ? "/ess" : "/dashboard" })}
           className="rounded-full text-xs font-bold gap-2 cursor-pointer"
         >
           <ArrowRight className="h-4 w-4" />
-          العودة للوحة المؤشرات الرئيسية
+          {currentRole === "employee" ? "العودة لبوابة الخدمة الذاتية" : "العودة للوحة المؤشرات الرئيسية"}
         </Button>
       </div>
     );

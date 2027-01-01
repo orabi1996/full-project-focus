@@ -5,7 +5,7 @@ import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirec
 import { useApp } from "../../lib/context/AppContext";
 import { exportToCSV } from "../../lib/utils/export-helpers";
 import { buildPrintTitle, renderPrintDocument } from "../../lib/utils/print-window";
-import { canManageModule } from "../../lib/auth/permissions";
+import { canAccessSetup, canManageModule } from "../../lib/auth/permissions";
 import { IconSymbol } from "../ui/IconSymbol";
 import {
   Receipt,
@@ -811,7 +811,7 @@ export const ExpensesView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap gap-2.5">
-          {canManage && (
+          {canAccessSetup(currentRole) && (
             <Button
               onClick={() => navigate({ to: "/regulations-setup" as any, search: { screen: "expenses_setup" } as any })}
               variant="outline"
@@ -1431,28 +1431,30 @@ export const ExpensesView: React.FC = () => {
         {/* TAB 3: CATEGORIES & POLICIES */}
         {/* ==================================================================== */}
         <TabsContent value="policies" className="space-y-6">
-          <div className="bg-amber-500/5 border border-amber-500/20 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <div className="h-9 w-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
-                <Settings className="h-4.5 w-4.5 text-amber-600" />
+          {canAccessSetup(currentRole) && (
+            <div className="bg-amber-500/5 border border-amber-500/20 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="h-9 w-9 rounded-xl bg-amber-500/15 flex items-center justify-center shrink-0">
+                  <Settings className="h-4.5 w-4.5 text-amber-600" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-black text-foreground">تهيئة فئات وسياسات النفقات في مركز التهيئة</h4>
+                  <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
+                    لضبط حدود التحذير والمنع، السقوف الائتمانية، ورموز حسابات الأستاذ العام (GL) من مركز التهيئة الموحد للمنشأة:
+                  </p>
+                </div>
               </div>
-              <div>
-                <h4 className="text-xs font-black text-foreground">تهيئة فئات وسياسات النفقات في مركز التهيئة</h4>
-                <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
-                  لضبط حدود التحذير والمنع، السقوف الائتمانية، ورموز حسابات الأستاذ العام (GL) من مركز التهيئة الموحد للمنشأة:
-                </p>
-              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => navigate({ to: "/regulations-setup" as any, search: { screen: "expenses_setup" } as any })}
+                className="h-8 text-[11px] font-bold rounded-xl gap-1.5 border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 shrink-0"
+              >
+                <Settings className="h-3.5 w-3.5" />
+                فتح شاشة تهيئة النفقات
+              </Button>
             </div>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => navigate({ to: "/regulations-setup" as any, search: { screen: "expenses_setup" } as any })}
-              className="h-8 text-[11px] font-bold rounded-xl gap-1.5 border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 shrink-0"
-            >
-              <Settings className="h-3.5 w-3.5" />
-              فتح شاشة تهيئة النفقات
-            </Button>
-          </div>
+          )}
           {/* Categories Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
             {categories.map((cat) => (

@@ -37,6 +37,7 @@ import { Badge } from "../ui/badge";
 import { toast } from "sonner";
 import { HrProactiveAlertsRadar } from "./HrProactiveAlertsRadar";
 import { ExecutiveComplianceOverviewCard } from "./ExecutiveComplianceOverviewCard";
+import { EmployeePersonalDashboard } from "./EmployeePersonalDashboard";
 import {
   AreaChart,
   Area,
@@ -139,8 +140,22 @@ const DASHBOARD_METRICS = [
 ] as const;
 type DashboardMetricId = (typeof DASHBOARD_METRICS)[number]["id"];
 
-// ─── Main Component ──────────────────────────────────────────────────────────
+// ─── Main Component (Role-Scoped Dispatcher) ─────────────────────────────────
 export const DashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = ({
+  onNavigate,
+}) => {
+  const { currentRole } = useApp();
+
+  // Regular employees must strictly see ONLY their own personal dashboard —
+  // never org-wide headcount, Saudization/Nitaqat, org payroll, compliance radar, or org audit logs.
+  if (currentRole === "employee") {
+    return <EmployeePersonalDashboard onNavigate={onNavigate} />;
+  }
+
+  return <ExecutiveDashboardView onNavigate={onNavigate} />;
+};
+
+const ExecutiveDashboardView: React.FC<{ onNavigate: (tabId: string) => void }> = ({
   onNavigate,
 }) => {
   const {

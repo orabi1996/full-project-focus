@@ -150,6 +150,25 @@ export function canAccessSetup(role: UserRole): boolean {
   );
 }
 
+/**
+ * Operational self-service modules unified inside «الطلبات والاعتمادات» (/workflows)
+ * for regular employees so leaves, loans, and expense claims live inside the single
+ * Requests & Approvals hub instead of cluttering the outer employee sidebar.
+ */
+export const EMPLOYEE_UNIFIED_IN_WORKFLOW_MODULES = new Set<string>([
+  "leaves",
+  "loans",
+  "expenses",
+]);
+
+export function shouldShowInSidebar(role: UserRole, moduleId: string): boolean {
+  if (!canAccessModule(role, moduleId)) return false;
+  if (role === "employee" && EMPLOYEE_UNIFIED_IN_WORKFLOW_MODULES.has(moduleId)) {
+    return false;
+  }
+  return true;
+}
+
 export function canEditHrProfile(role: UserRole): boolean {
   return role === "super_admin" || role === "hr_manager";
 }

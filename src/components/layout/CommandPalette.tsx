@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useApp } from "../../lib/context/AppContext";
 import { getDefaultHrCartoonAvatar } from "../../lib/utils/hr-cartoon-avatars";
-import { canAccessModule } from "../../lib/auth/permissions";
+import { canAccessModule, shouldShowInSidebar } from "../../lib/auth/permissions";
 import { MODULE_ROUTE_MAP } from "../../lib/router/legacy-hash";
 import {
   Search,
@@ -265,23 +265,63 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   ];
 
   const normalizedQuery = query.trim().toLowerCase();
-  const filteredNav = quickNav
-    .filter((item) => canAccessModule(currentRole, item.id))
-    .filter(
-      (item) =>
-        !normalizedQuery ||
-        item.labelAr.toLowerCase().includes(normalizedQuery) ||
-        item.cat.toLowerCase().includes(normalizedQuery) ||
-        item.id.toLowerCase().includes(normalizedQuery),
-    );
+  const employeeWorkflowShortcuts =
+    currentRole === "employee"
+      ? [
+          {
+            id: "workflow_leave",
+            route: "/workflows?tab=leaves",
+            labelAr: "طلب إجازة وأرصدة الإجازات (داخل الطلبات والاعتمادات)",
+            icon: CalendarDays,
+            cat: "الطلبات والاعتمادات",
+          },
+          {
+            id: "workflow_loan",
+            route: "/workflows?tab=loans",
+            labelAr: "طلب سلفة ومتابعة الأقساط (داخل الطلبات والاعتمادات)",
+            icon: Wallet,
+            cat: "الطلبات والاعتمادات",
+          },
+          {
+            id: "workflow_dependents",
+            route: "/workflows?requestType=dependents_request",
+            labelAr: "طلب مرافقين وتأشيرات وإقامات (داخل الطلبات والاعتمادات)",
+            icon: Users,
+            cat: "الطلبات والاعتمادات",
+          },
+          {
+            id: "workflow_aid",
+            route: "/workflows?requestType=aid_allowance",
+            labelAr: "طلب إعانات وبدلات استثنائية (داخل الطلبات والاعتمادات)",
+            icon: Banknote,
+            cat: "الطلبات والاعتمادات",
+          },
+        ]
+      : [];
 
-  const filteredEmployees = employees.filter(
-    (emp) =>
-      emp.firstNameAr.includes(query) ||
-      emp.lastNameAr.includes(query) ||
-      emp.employeeNo.toLowerCase().includes(query.toLowerCase()) ||
-      emp.jobTitleAr.includes(query),
+  const filteredNav = [
+    ...quickNav
+      .filter((item) => shouldShowInSidebar(currentRole, item.id))
+      .map((item) => ({ ...item, route: MODULE_ROUTE_MAP[item.id] || `/${item.id}` })),
+    ...employeeWorkflowShortcuts,
+  ].filter(
+    (item) =>
+      !normalizedQuery ||
+      item.labelAr.toLowerCase().includes(normalizedQuery) ||
+      item.cat.toLowerCase().includes(normalizedQuery) ||
+      item.id.toLowerCase().includes(normalizedQuery),
   );
+
+  const canSearchEmployees = canAccessModule(currentRole, "employees");
+  const filteredEmployees = canSearchEmployees
+    ? employees.filter(
+        (emp) =>
+          emp.firstNameAr.includes(query) ||
+          emp.lastNameAr.includes(query) ||
+          emp.employeeNo.toLowerCase().includes(query.toLowerCase()) ||
+          emp.jobTitleAr.includes(query),
+      )
+    : [];
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -312,7 +352,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               </span>
               {filteredNav.map((item) => {
                 const Icon = item.icon;
-                const targetPath = MODULE_ROUTE_MAP[item.id] || `/${item.id}`;
+                const targetPath = item.route;
                 return (
                   <button
                     key={item.id}

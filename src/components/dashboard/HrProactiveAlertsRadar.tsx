@@ -15,6 +15,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import type { Employee } from "../../types";
+import { useApp } from "../../lib/context/AppContext";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 
@@ -430,10 +431,15 @@ export const HrProactiveAlertsRadar: React.FC<HrProactiveAlertsRadarProps> = ({
   employees,
 }) => {
   const navigate = useNavigate();
+  const { currentRole } = useApp();
 
   const radar = useMemo(() => computeHrProactiveAlerts(employees), [employees]);
   const [manualExpanded, setManualExpanded] = useState<boolean | null>(null);
   const isExpanded = manualExpanded !== null ? manualExpanded : radar.hasAlerts;
+
+  if (currentRole === "employee") {
+    return null;
+  }
 
   const handleNavigate = (to: HrAlertTargetRoute) => {
     void navigate({ to });

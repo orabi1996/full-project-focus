@@ -3,7 +3,7 @@ import { useApp } from "../../lib/context/AppContext";
 import { IconSymbol, type IconSource } from "../ui/IconSymbol";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { Badge } from "../ui/badge";
-import { canAccessModule } from "../../lib/auth/permissions";
+import { shouldShowInSidebar } from "../../lib/auth/permissions";
 import { AppLogo } from "../common/AppLogo";
 
 import { MODULE_ROUTE_MAP } from "../../lib/router/legacy-hash";
@@ -39,7 +39,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   mobileOpen = false,
   onMobileClose,
 }) => {
-  const { language, direction, t, employees, requests, attendanceRecords, currentRole } = useApp();
+  const { language, direction, t, employees, requests, attendanceRecords, currentRole, currentUser } = useApp();
   const activePath = currentPath || (currentTab ? MODULE_ROUTE_MAP[currentTab] : "/dashboard");
 
   const activeEmployeeIds = React.useMemo(
@@ -52,29 +52,47 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   }, []);
 
   // Only count real actionable pending requests belonging to active existing employees
+  // For regular employees, strictly count ONLY their own pending requests (never org-wide counts)
   const pendingRequestsCount = React.useMemo(
     () =>
       requests.filter((r) => {
         const ownerId = r.employeeId || r.requesterId;
+        if (currentRole === "employee") {
+          return (
+            Boolean(currentUser?.id) &&
+            ownerId === currentUser.id &&
+            (r.status === "pending_approval" || (r.status as string) === "pending")
+          );
+        }
         return (
           r.status === "pending_approval" &&
           String(r.type) !== "attendance_fix" &&
           Boolean(ownerId && activeEmployeeIds.has(ownerId))
         );
       }).length,
-    [requests, activeEmployeeIds],
+    [requests, activeEmployeeIds, currentRole, currentUser?.id],
   );
 
   // Only count today's late attendance records belonging to active existing employees
+  // For regular employees, strictly count ONLY their own late record
   const lateAttendanceCount = React.useMemo(
     () =>
-      attendanceRecords.filter(
-        (a) =>
+      attendanceRecords.filter((a) => {
+        if (currentRole === "employee") {
+          return (
+            Boolean(currentUser?.id) &&
+            a.employeeId === currentUser.id &&
+            a.status === "late" &&
+            a.workDate === todayLocalIso
+          );
+        }
+        return (
           a.status === "late" &&
           a.workDate === todayLocalIso &&
-          activeEmployeeIds.has(a.employeeId),
-      ).length,
-    [attendanceRecords, todayLocalIso, activeEmployeeIds],
+          activeEmployeeIds.has(a.employeeId)
+        );
+      }).length,
+    [attendanceRecords, todayLocalIso, activeEmployeeIds, currentRole, currentUser?.id],
   );
 
   const navGroups: { groupTitle: string; items: NavItemConfig[] }[] = [
@@ -426,7 +444,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       {/* Navigation List with M3 Pill Indicators & Material Symbols */}
       <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5 custom-scrollbar">
         {navGroups.map((group, gIdx) => {
-          const visibleItems = group.items.filter((item) => canAccessModule(currentRole, item.id));
+          const visibleItems = group.items.filter((item) => shouldShowInSidebar(currentRole, item.id));
           if (visibleItems.length === 0) return null;
           return (
             <div key={gIdx} className="space-y-1">

@@ -181,6 +181,18 @@ async function resolveFallbackApproverForStep(
 // Low-Level RPC Callers
 // ----------------------------------------------------------------------------
 
+function normalizeServiceRequestType(req: ServiceRequest): ServiceRequest {
+  const payloadType =
+    req?.payload && typeof (req.payload as Record<string, unknown>).request_type === "string"
+      ? String((req.payload as Record<string, unknown>).request_type).trim()
+      : "";
+  const resolved = mapBaselineRequestTypeToCategory(payloadType || String(req.type || "general"));
+  return {
+    ...req,
+    type: resolved,
+  };
+}
+
 export async function fetchWorkflowInboxRecord(
   filters: WorkflowRequestFilters = {},
 ): Promise<PaginatedResult<ServiceRequest>> {
@@ -199,7 +211,8 @@ export async function fetchWorkflowInboxRecord(
     if (!userId) {
       return { data: [], totalCount: 0, page, pageSize };
     }
-    return sessionRequests(userId, "inbox", filters);
+    const fallback = await sessionRequests(userId, "inbox", filters);
+    return { ...fallback, data: fallback.data.map(normalizeServiceRequestType) };
   }
 
   const res = data as {
@@ -210,7 +223,7 @@ export async function fetchWorkflowInboxRecord(
   };
 
   return {
-    data: res?.data || [],
+    data: (res?.data || []).map(normalizeServiceRequestType),
     totalCount: res?.total_count || 0,
     page: res?.page || 1,
     pageSize: res?.page_size || 20,
@@ -235,7 +248,8 @@ export async function fetchMyWorkflowRequestsRecord(
     if (!userId) {
       return { data: [], totalCount: 0, page, pageSize };
     }
-    return sessionRequests(userId, "mine", filters);
+    const fallback = await sessionRequests(userId, "mine", filters);
+    return { ...fallback, data: fallback.data.map(normalizeServiceRequestType) };
   }
 
   const res = data as {
@@ -246,7 +260,7 @@ export async function fetchMyWorkflowRequestsRecord(
   };
 
   return {
-    data: res?.data || [],
+    data: (res?.data || []).map(normalizeServiceRequestType),
     totalCount: res?.total_count || 0,
     page: res?.page || 1,
     pageSize: res?.page_size || 20,

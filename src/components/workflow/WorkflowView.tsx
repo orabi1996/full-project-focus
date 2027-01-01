@@ -3,8 +3,8 @@ import { useAuth } from "../../lib/auth/AuthContext";
 import { supabase } from "../../integrations/supabase/client";
 import { eligiblePeer, requestProblem } from "./workflow-form";
 import { canSubmitSelection } from "./inbox-selection";
-import React, { useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import React, { useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { CentralizedSetupRedirectBanner } from "../setup/CentralizedSetupRedirectBanner";
 import { useApp } from "../../lib/context/AppContext";
 import { canAccessSetup, canManageModule } from "../../lib/auth/permissions";
@@ -22,20 +22,19 @@ import {
   RotateCcw,
   Clock,
   Plus,
-  ArrowRight,
   Layers,
   Send,
   FileCheck,
   Trash2,
   Calendar,
+  CalendarDays,
   UserCheck,
+  Users,
   Search,
   CheckSquare,
   Square,
   ArrowLeftRight,
-  Sliders,
   AlertCircle,
-  X,
   FileText,
   Receipt,
   Wallet,
@@ -43,6 +42,11 @@ import {
   Laptop,
   UserX,
   Settings,
+  HandCoins,
+  Sparkles,
+  Landmark,
+  LayoutGrid,
+  ArrowUpLeft,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -64,22 +68,108 @@ import {
   useWorkflowKpis,
   useWorkflowEngineMutations,
   CANONICAL_REQUEST_CATALOG,
+  REQUEST_SERVICE_GROUPS,
   getRequestCatalogItem,
+  type RequestServiceGroupId,
 } from "../../lib/domains/workflow";
+import { useMyLeaveBalances, findPrimaryAnnualLeaveBalance } from "../../lib/domains/leaves";
+import { useLoans } from "../../lib/domains/loans";
+import { WorkflowEmbeddedLeavesPanel } from "./WorkflowEmbeddedLeavesPanel";
+import { WorkflowEmbeddedLoansPanel } from "./WorkflowEmbeddedLoansPanel";
+
+type WorkflowTabKey =
+  | "catalog"
+  | "inbox"
+  | "my_requests"
+  | "leaves"
+  | "loans"
+  | "chains"
+  | "delegations";
+
+const PAYLOAD_KEY_LABELS_AR: Record<string, string> = {
+  serviceTitleAr: "نوع الخدمة",
+  reason: "التفاصيل والمبرر",
+  startDate: "تاريخ البداية / الطلب",
+  endDate: "تاريخ النهاية",
+  days: "المدة (أيام / ساعات)",
+  totalDays: "إجمالي الأيام",
+  amount: "المبلغ المطلوب (ر.س)",
+  installmentsCount: "عدد الأقساط",
+  subtype: "التصنيف الفرعي",
+  dependentName: "اسم المرافق",
+  dependentRelation: "صلة القرابة",
+  dependentIdNumber: "رقم الهوية / الجواز",
+  targetAuthority: "الجهة الموجه لها الخطاب",
+  includeSalary: "تضمين تفاصيل الراتب",
+  certificateLanguage: "لغة الخطاب",
+  assetType: "نوع العهدة / الجهاز",
+  requestSubject: "عنوان الطلب",
+  expenseCategory: "فئة المصروف",
+  attachmentUrls: "المرفقات",
+  decisionNote: "ملاحظة القرار",
+};
+
+const HIDDEN_PAYLOAD_KEYS = new Set([
+  "request_type",
+  "approval_chain_id",
+  "decidedAt",
+]);
 
 export const WorkflowView: React.FC = () => {
   const {
     currentRole,
+    currentUser,
+    loans: contextLoans,
+    t,
     openEmployeeProfile,
     isSaving,
   } = useApp();
 
   const navigate = useNavigate();
+  const location = useLocation();
   const canApprove = canManageModule(currentRole, "workflow");
+  const isEmployeeSelfMode = !canApprove && currentRole === "employee";
 
-  const [activeTab, setActiveTab] = useState<"inbox" | "my_requests" | "chains" | "delegations">(
-    "inbox",
+  const [activeTab, setActiveTab] = useState<WorkflowTabKey>(() => {
+    const params = new URLSearchParams(
+      typeof window !== "undefined" ? window.location.search : "",
+    );
+    const tabParam = params.get("tab") as WorkflowTabKey | null;
+    if (
+      tabParam &&
+      ["catalog", "inbox", "my_requests", "leaves", "loans", "chains", "delegations"].includes(
+        tabParam,
+      )
+    ) {
+      return tabParam;
+    }
+    return canApprove ? "inbox" : "catalog";
+  });
+
+  // Service Catalog Filters
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [catalogGroupFilter, setCatalogGroupFilter] = useState<RequestServiceGroupId | "all">(
+    "all",
   );
+
+  // Personal leave balance & loans summary (for unified employee experience inside Workflows)
+  const { balances: myLeaveBalances } = useMyLeaveBalances(undefined, currentUser?.id);
+  const annualLeaveBalance = useMemo(
+    () => findPrimaryAnnualLeaveBalance(myLeaveBalances),
+    [myLeaveBalances],
+  );
+  const { data: liveLoansRes } = useLoans({ page: 1, pageSize: 30 });
+  const myActiveLoans = useMemo(() => {
+    const source = liveLoansRes?.data?.length ? liveLoansRes.data : contextLoans;
+    if (!currentUser?.id) return [];
+    return source.filter(
+      (loan) =>
+        loan.employeeId === currentUser.id &&
+        ["active", "approved", "disbursement_pending", "pending_approval", "submitted"].includes(
+          String(loan.status),
+        ),
+    );
+  }, [liveLoansRes?.data, contextLoans, currentUser?.id]);
 
   // Pagination & Filter States for Inbox
   const [inboxPage, setInboxPage] = useState(1);
@@ -147,7 +237,77 @@ export const WorkflowView: React.FC = () => {
   const [reqEndDate, setReqEndDate] = useState("");
   const [reqDays, setReqDays] = useState<number | "">("");
   const [reqAmount, setReqAmount] = useState<number | "">("");
+  const [reqInstallments, setReqInstallments] = useState<number | "">(6);
+  const [reqSubtype, setReqSubtype] = useState("");
+  const [reqSubject, setReqSubject] = useState("");
+  const [reqDependentName, setReqDependentName] = useState("");
+  const [reqDependentRelation, setReqDependentRelation] = useState("زوج / زوجة");
+  const [reqDependentIdNumber, setReqDependentIdNumber] = useState("");
+  const [reqTargetAuthority, setReqTargetAuthority] = useState("");
+  const [reqIncludeSalary, setReqIncludeSalary] = useState<"yes" | "no">("yes");
+  const [reqCertLanguage, setReqCertLanguage] = useState<"ar" | "en" | "both">("ar");
   const [reqAttachmentUrl, setReqAttachmentUrl] = useState("");
+
+  const resetNewRequestFields = () => {
+    setReqReason("");
+    setReqStartDate("");
+    setReqEndDate("");
+    setReqDays("");
+    setReqAmount("");
+    setReqInstallments(6);
+    setReqSubtype("");
+    setReqSubject("");
+    setReqDependentName("");
+    setReqDependentRelation("زوج / زوجة");
+    setReqDependentIdNumber("");
+    setReqTargetAuthority("");
+    setReqIncludeSalary("yes");
+    setReqCertLanguage("ar");
+    setReqAttachmentUrl("");
+  };
+
+  const openNewRequestForType = (code: RequestCategory) => {
+    setReqType(code);
+    resetNewRequestFields();
+    setIsNewRequestOpen(true);
+  };
+
+  // Sync URL ?tab=... and ?requestType=... query params (e.g. from Dashboard/CommandPalette shortcuts)
+  useEffect(() => {
+    const searchStr =
+      typeof location.searchStr === "string"
+        ? location.searchStr
+        : typeof window !== "undefined"
+          ? window.location.search
+          : "";
+    const params = new URLSearchParams(searchStr);
+    const tabParam = params.get("tab") as WorkflowTabKey | null;
+    if (
+      tabParam &&
+      ["catalog", "inbox", "my_requests", "leaves", "loans", "chains", "delegations"].includes(
+        tabParam,
+      )
+    ) {
+      if ((tabParam === "chains" || tabParam === "delegations") && !canApprove) {
+        setActiveTab("catalog");
+      } else {
+        setActiveTab(tabParam);
+      }
+    }
+    const requestTypeParam = params.get("requestType") as RequestCategory | null;
+    if (requestTypeParam && CANONICAL_REQUEST_CATALOG.some((c) => c.code === requestTypeParam)) {
+      if (requestTypeParam === "leave") {
+        setActiveTab("leaves");
+      } else if (requestTypeParam === "loan_advance") {
+        setActiveTab("loans");
+      } else {
+        setActiveTab("catalog");
+        setReqType(requestTypeParam);
+        resetNewRequestFields();
+        setIsNewRequestOpen(true);
+      }
+    }
+  }, [location.searchStr, canApprove]);
 
   // Resubmit Form State
   const [resubmitReason, setResubmitReason] = useState("");
@@ -307,14 +467,59 @@ export const WorkflowView: React.FC = () => {
       return;
     }
 
+    const catalogItem = getRequestCatalogItem(reqType);
     const payload: Record<string, unknown> = {
+      serviceTitleAr: catalogItem.nameAr,
       reason: reqReason.trim(),
     };
 
-    if (["leave", "attendance_correction", "overtime"].includes(reqType) && reqStartDate) payload.startDate = reqStartDate;
+    if (
+      ["leave", "attendance_correction", "overtime", "permission_request", "dependents_request", "resignation"].includes(
+        reqType,
+      ) &&
+      reqStartDate
+    ) {
+      payload.startDate = reqStartDate;
+    }
     if (reqType === "leave" && reqEndDate) payload.endDate = reqEndDate;
-    if (["attendance_correction", "overtime"].includes(reqType) && reqDays !== "") payload.days = Number(reqDays);
-    if (["expense_claim", "loan_advance"].includes(reqType) && reqAmount !== "") payload.amount = Number(reqAmount);
+    if (
+      ["attendance_correction", "overtime", "permission_request"].includes(reqType) &&
+      reqDays !== ""
+    ) {
+      payload.days = Number(reqDays);
+    }
+    if (
+      ["expense_claim", "loan_advance", "aid_allowance"].includes(reqType) &&
+      reqAmount !== ""
+    ) {
+      payload.amount = Number(reqAmount);
+    }
+    if (reqType === "loan_advance" && reqInstallments !== "") {
+      payload.installmentsCount = Number(reqInstallments);
+    }
+    if (reqSubtype.trim()) {
+      if (reqType === "asset_request") payload.assetType = reqSubtype.trim();
+      else if (reqType === "expense_claim") payload.expenseCategory = reqSubtype.trim();
+      else payload.subtype = reqSubtype.trim();
+    }
+    if (reqType === "general" && reqSubject.trim()) {
+      payload.requestSubject = reqSubject.trim();
+    }
+    if (reqType === "dependents_request") {
+      if (reqDependentName.trim()) payload.dependentName = reqDependentName.trim();
+      if (reqDependentRelation.trim()) payload.dependentRelation = reqDependentRelation.trim();
+      if (reqDependentIdNumber.trim()) payload.dependentIdNumber = reqDependentIdNumber.trim();
+    }
+    if (reqType === "salary_certificate") {
+      if (reqTargetAuthority.trim()) payload.targetAuthority = reqTargetAuthority.trim();
+      payload.includeSalary = reqIncludeSalary === "yes" ? "نعم — مع تفاصيل الراتب" : "لا — بدون تفاصيل الراتب";
+      payload.certificateLanguage =
+        reqCertLanguage === "both"
+          ? "عربي + إنجليزي"
+          : reqCertLanguage === "en"
+            ? "إنجليزي"
+            : "عربي";
+    }
     if (reqAttachmentUrl.trim()) {
       payload.attachmentUrls = [reqAttachmentUrl.trim()];
     }
@@ -326,12 +531,10 @@ export const WorkflowView: React.FC = () => {
 
     if (ok) {
       setIsNewRequestOpen(false);
-      setReqReason("");
-      setReqStartDate("");
-      setReqEndDate("");
-      setReqDays("");
-      setReqAmount("");
-      setReqAttachmentUrl("");
+      resetNewRequestFields();
+      if (activeTab === "catalog") {
+        setActiveTab("my_requests");
+      }
     }
   };
 
@@ -490,16 +693,49 @@ export const WorkflowView: React.FC = () => {
         return <Receipt className="h-4 w-4" />;
       case "Wallet":
         return <Wallet className="h-4 w-4" />;
+      case "HandCoins":
+        return <HandCoins className="h-4 w-4" />;
+      case "Users":
+        return <Users className="h-4 w-4" />;
       case "FileText":
         return <FileText className="h-4 w-4" />;
       case "UserX":
         return <UserX className="h-4 w-4" />;
       case "Laptop":
         return <Laptop className="h-4 w-4" />;
+      case "ArrowLeftRight":
+        return <ArrowLeftRight className="h-4 w-4" />;
+      case "Sparkles":
+        return <Sparkles className="h-4 w-4" />;
       default:
         return <FileCheck className="h-4 w-4" />;
     }
   };
+
+  const filteredCatalogGroups = useMemo(() => {
+    const q = catalogSearch.trim().toLowerCase();
+    return REQUEST_SERVICE_GROUPS.filter(
+      (grp) => catalogGroupFilter === "all" || grp.id === catalogGroupFilter,
+    )
+      .map((grp) => ({
+        group: grp,
+        items: CANONICAL_REQUEST_CATALOG.filter((item) => {
+          if (!item.active) return false;
+          if (item.serviceGroup !== grp.id) return false;
+          if (!q) return true;
+          return (
+            item.nameAr.toLowerCase().includes(q) ||
+            item.nameEn.toLowerCase().includes(q) ||
+            item.descriptionAr.toLowerCase().includes(q) ||
+            item.shortTagAr.toLowerCase().includes(q)
+          );
+        }),
+      }))
+      .filter((entry) => entry.items.length > 0);
+  }, [catalogSearch, catalogGroupFilter]);
+
+  const showInboxTab = canApprove || inboxRequests.length > 0;
+  const showGovernanceTabs = canApprove || canAccessSetup(currentRole);
 
   return (
     <div className="space-y-6" dir="rtl" data-testid="workflow-view">
@@ -513,17 +749,23 @@ export const WorkflowView: React.FC = () => {
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-xl font-black text-foreground">
-                  محرك الطلبات ومسارات الاعتماد المؤسسية
+                  {isEmployeeSelfMode
+                    ? "مركز الطلبات والخدمات والاعتمادات"
+                    : "محرك الطلبات ومسارات الاعتماد المؤسسية"}
                 </h1>
                 <Badge className="text-[11px] font-bold border-emerald-500/30 text-emerald-600 bg-emerald-500/10 rounded-full px-2.5 py-0.5">
-                  شاشة العمليات وصندوق الاعتمادات اليومي
+                  {isEmployeeSelfMode
+                    ? "الإجازات · السلف · المرافقين · الإعانات · الطلبات المتنوعة"
+                    : "شاشة العمليات وصندوق الاعتمادات اليومي"}
                 </Badge>
                 <Badge variant="outline" className="text-[11px] font-bold border-primary/30 text-primary bg-primary/5 rounded-full px-2.5 py-0.5">
                   معتمد وموثق رقمياً
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground font-medium mt-0.5">
-                إدارة تدفقات الموافقات متعددة المستويات، التفويض الذكي، والربط الحصري مع محركات النظام
+                {isEmployeeSelfMode
+                  ? "تقديم كافة طلباتك مصنّفة في مكان واحد (الإجازات، السلف، الإعانات، المرافقين، الخطابات، والطلبات المتنوعة) ومتابعة اعتمادها"
+                  : "إدارة تدفقات الموافقات متعددة المستويات، التفويض الذكي، ودليل الطلبات والخدمات الموحد"}
               </p>
             </div>
           </div>
@@ -554,7 +796,89 @@ export const WorkflowView: React.FC = () => {
       </div>
       <CentralizedSetupRedirectBanner moduleId="workflow" compact />
 
-      {/* KPI Cards */}
+      {/* KPI Cards (Role-Scoped: Personal Service KPIs for Employees, Full Governance KPIs for Approvers/HR) */}
+      {isEmployeeSelfMode ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div
+            onClick={() => setActiveTab("catalog")}
+            className="classera-kpi-card p-5 shadow-xs flex items-center justify-between cursor-pointer hover:border-primary/40 transition-colors"
+            data-testid="workflow-kpi-catalog"
+          >
+            <div>
+              <span className="text-[11px] font-bold text-muted-foreground">
+                الخدمات والطلبات المصنّفة
+              </span>
+              <p className="text-2xl font-black text-primary mt-0.5 font-tabular-nums font-mono">
+                {CANONICAL_REQUEST_CATALOG.filter((c) => c.active).length}
+              </p>
+              <span className="text-[10px] text-muted-foreground font-bold">
+                موزعة على {REQUEST_SERVICE_GROUPS.length} فئات رئيسية
+              </span>
+            </div>
+            <div className="h-11 w-11 rounded-2xl bg-primary/10 flex items-center justify-center text-primary" aria-hidden="true">
+              <LayoutGrid className="h-6 w-6" />
+            </div>
+          </div>
+
+          <div
+            onClick={() => setActiveTab("my_requests")}
+            className="classera-kpi-card p-5 shadow-xs flex items-center justify-between cursor-pointer hover:border-amber-500/40 transition-colors"
+            data-testid="workflow-kpi-my-requests"
+          >
+            <div>
+              <span className="text-[11px] font-bold text-muted-foreground">طلباتي الجارية</span>
+              <p className="text-2xl font-black text-foreground mt-0.5 font-tabular-nums font-mono">
+                {kpis?.myPending ?? myRequests.filter((r) => r.status === "pending_approval").length}
+              </p>
+              <span className="text-[10px] text-emerald-600 font-bold font-tabular-nums">
+                {kpis?.myApproved ?? myRequests.filter((r) => r.status === "approved").length} معتمد • {kpis?.myReturned ?? myRequests.filter((r) => r.status === "returned").length} معاد
+              </span>
+            </div>
+            <div className="h-11 w-11 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-600" aria-hidden="true">
+              <Send className="h-6 w-6" />
+            </div>
+          </div>
+
+          <div
+            onClick={() => setActiveTab("leaves")}
+            className="classera-kpi-card p-5 shadow-xs flex items-center justify-between cursor-pointer hover:border-teal-500/40 transition-colors"
+            data-testid="workflow-kpi-my-leaves"
+          >
+            <div>
+              <span className="text-[11px] font-bold text-muted-foreground">رصيد إجازتي السنوية</span>
+              <p className="text-2xl font-black text-teal-600 mt-0.5 font-tabular-nums font-mono">
+                {annualLeaveBalance ? Number(annualLeaveBalance.availableBalance ?? 0) : 0}{" "}
+                <span className="text-xs font-bold text-muted-foreground">يوم</span>
+              </p>
+              <span className="text-[10px] text-muted-foreground font-bold">
+                تقديم ومتابعة الإجازات هنا
+              </span>
+            </div>
+            <div className="h-11 w-11 rounded-2xl bg-teal-500/10 flex items-center justify-center text-teal-600" aria-hidden="true">
+              <CalendarDays className="h-6 w-6" />
+            </div>
+          </div>
+
+          <div
+            onClick={() => setActiveTab("loans")}
+            className="classera-kpi-card p-5 shadow-xs flex items-center justify-between cursor-pointer hover:border-indigo-500/40 transition-colors"
+            data-testid="workflow-kpi-my-loans"
+          >
+            <div>
+              <span className="text-[11px] font-bold text-muted-foreground">سلفي النشطة</span>
+              <p className="text-2xl font-black text-indigo-600 mt-0.5 font-tabular-nums font-mono">
+                {myActiveLoans.length}
+              </p>
+              <span className="text-[10px] text-muted-foreground font-bold">
+                تقديم السلف ومتابعة الأقساط
+              </span>
+            </div>
+            <div className="h-11 w-11 rounded-2xl bg-indigo-500/10 flex items-center justify-center text-indigo-600" aria-hidden="true">
+              <Landmark className="h-6 w-6" />
+            </div>
+          </div>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div
           className="classera-kpi-card p-5 shadow-xs flex items-center justify-between"
@@ -632,22 +956,21 @@ export const WorkflowView: React.FC = () => {
           </div>
         </div>
       </div>
+      )}
 
       {/* Tabs */}
-      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="space-y-4">
-        <TabsList className="classera-tabs-strip" data-testid="workflow-tabs">
+      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as WorkflowTabKey)} className="space-y-4">
+        <TabsList className="classera-tabs-strip flex-wrap" data-testid="workflow-tabs">
           <TabsTrigger
-            value="inbox"
-            data-testid="workflow-tab-inbox"
+            value="catalog"
+            data-testid="workflow-tab-catalog"
             className="rounded-xl text-xs font-bold gap-1.5 py-2"
           >
-            <Clock className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
-            صندوق الوارد للاعتماد
-            {(kpis?.inboxPending || inboxRequests.length) > 0 && (
-              <Badge className="ms-1 bg-amber-500 text-white rounded-full text-[10px] h-4 px-1.5 font-mono">
-                {kpis?.inboxPending ?? inboxRequests.length}
-              </Badge>
-            )}
+            <LayoutGrid className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+            دليل الطلبات والخدمات
+            <Badge className="ms-1 bg-primary/10 text-primary border border-primary/20 rounded-full text-[10px] h-4 px-1.5 font-mono">
+              {CANONICAL_REQUEST_CATALOG.filter((c) => c.active).length}
+            </Badge>
           </TabsTrigger>
           <TabsTrigger
             value="my_requests"
@@ -661,22 +984,241 @@ export const WorkflowView: React.FC = () => {
             </Badge>
           </TabsTrigger>
           <TabsTrigger
-            value="chains"
-            data-testid="workflow-tab-chains"
+            value="leaves"
+            data-testid="workflow-tab-leaves"
             className="rounded-xl text-xs font-bold gap-1.5 py-2"
           >
-            <Layers className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-            مصمم مسارات الاعتماد ({approvalChains.length})
+            <CalendarDays className="h-3.5 w-3.5 text-teal-600" aria-hidden="true" />
+            إجازاتي وأرصدتي
           </TabsTrigger>
           <TabsTrigger
-            value="delegations"
-            data-testid="workflow-tab-delegations"
+            value="loans"
+            data-testid="workflow-tab-loans"
             className="rounded-xl text-xs font-bold gap-1.5 py-2"
           >
-            <ArrowLeftRight className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-            تفويض الصلاحيات ({delegationRules.length})
+            <Landmark className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" />
+            سلفي وأقساطي
           </TabsTrigger>
+          {showInboxTab && (
+            <TabsTrigger
+              value="inbox"
+              data-testid="workflow-tab-inbox"
+              className="rounded-xl text-xs font-bold gap-1.5 py-2"
+            >
+              <Clock className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
+              صندوق الوارد للاعتماد
+              {(kpis?.inboxPending || inboxRequests.length) > 0 && (
+                <Badge className="ms-1 bg-amber-500 text-white rounded-full text-[10px] h-4 px-1.5 font-mono">
+                  {kpis?.inboxPending ?? inboxRequests.length}
+                </Badge>
+              )}
+            </TabsTrigger>
+          )}
+          {showGovernanceTabs && (
+            <TabsTrigger
+              value="chains"
+              data-testid="workflow-tab-chains"
+              className="rounded-xl text-xs font-bold gap-1.5 py-2"
+            >
+              <Layers className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+              مصمم مسارات الاعتماد ({approvalChains.length})
+            </TabsTrigger>
+          )}
+          {canApprove && (
+            <TabsTrigger
+              value="delegations"
+              data-testid="workflow-tab-delegations"
+              className="rounded-xl text-xs font-bold gap-1.5 py-2"
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+              تفويض الصلاحيات ({delegationRules.length})
+            </TabsTrigger>
+          )}
         </TabsList>
+
+        {/* TAB 0: Categorized Service Request Hub */}
+        <TabsContent value="catalog" className="space-y-5" data-testid="workflow-service-catalog-panel">
+          <div className="rounded-3xl border border-border/80 bg-card p-5 shadow-xs space-y-5">
+            {/* Search & Category Filter Pills */}
+            <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3 border-b border-border/60 pb-4">
+              <div className="relative flex-1 max-w-md">
+                <Search
+                  className="absolute start-3 top-2.5 h-4 w-4 text-muted-foreground pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={catalogSearch}
+                  onChange={(e) => setCatalogSearch(e.target.value)}
+                  data-testid="workflow-catalog-search"
+                  aria-label="ابحث عن خدمة أو نوع طلب"
+                  placeholder="ابحث عن طلب: إجازة، سلفة، مرافقين، إعانات، خطاب تعريف، عهدة..."
+                  className="w-full h-9 rounded-full border border-border/80 bg-muted/40 ps-9 pe-4 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setCatalogGroupFilter("all")}
+                  aria-pressed={catalogGroupFilter === "all"}
+                  className={`px-3 py-1.5 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
+                    catalogGroupFilter === "all"
+                      ? "bg-primary text-primary-foreground border-primary shadow-xs"
+                      : "bg-muted/50 text-muted-foreground border-border/70 hover:bg-muted"
+                  }`}
+                >
+                  جميع الفئات ({CANONICAL_REQUEST_CATALOG.filter((c) => c.active).length})
+                </button>
+                {REQUEST_SERVICE_GROUPS.map((grp) => (
+                  <button
+                    key={grp.id}
+                    type="button"
+                    onClick={() => setCatalogGroupFilter(grp.id)}
+                    aria-pressed={catalogGroupFilter === grp.id}
+                    className={`px-3 py-1.5 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
+                      catalogGroupFilter === grp.id
+                        ? "bg-primary text-primary-foreground border-primary shadow-xs"
+                        : "bg-muted/50 text-muted-foreground border-border/70 hover:bg-muted"
+                    }`}
+                  >
+                    {grp.titleAr}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Grouped Service Cards */}
+            {filteredCatalogGroups.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-border/80 bg-muted/20 py-10 text-center text-xs text-muted-foreground">
+                لا توجد خدمات تطابق كلمة البحث «{catalogSearch}»
+              </div>
+            ) : (
+              <div className="space-y-6">
+                {filteredCatalogGroups.map(({ group, items }) => (
+                  <section key={group.id} className="space-y-3">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-black ${group.accentBg} ${group.accentText} ${group.accentBorder}`}
+                        >
+                          {group.titleAr}
+                        </span>
+                        <span className="text-[11px] text-muted-foreground hidden sm:inline">
+                          {group.descriptionAr}
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-mono text-muted-foreground">
+                        {items.length} خدمات
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                      {items.map((item) => {
+                        const matchedChain = activeChains.find(
+                          (c) => c.requestType === item.code,
+                        );
+                        const stepsCount = matchedChain?.steps.length ?? 0;
+
+                        return (
+                          <div
+                            key={item.code}
+                            data-testid={`workflow-catalog-card-${item.code}`}
+                            className="group flex flex-col justify-between rounded-2xl border border-border/75 bg-muted/15 hover:bg-card hover:border-primary/45 hover:shadow-sm p-4 transition-all"
+                          >
+                            <div className="space-y-2.5">
+                              <div className="flex items-start justify-between gap-2">
+                                <div
+                                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${group.accentBg} ${group.accentText} group-hover:scale-105 transition-transform`}
+                                >
+                                  {renderCatalogIcon(item.icon)}
+                                </div>
+                                <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                                  <Badge
+                                    variant="outline"
+                                    className="rounded-full text-[10px] font-bold bg-card border-border/70"
+                                  >
+                                    {item.shortTagAr}
+                                  </Badge>
+                                  {stepsCount > 0 && (
+                                    <Badge
+                                      variant="outline"
+                                      className="rounded-full text-[10px] font-mono border-emerald-500/30 bg-emerald-500/8 text-emerald-700 dark:text-emerald-300"
+                                    >
+                                      {stepsCount === 1
+                                        ? "مرحلة اعتماد"
+                                        : `${stepsCount} مراحل اعتماد`}
+                                    </Badge>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div>
+                                <h3 className="text-sm font-black text-foreground group-hover:text-primary transition-colors">
+                                  {item.nameAr}
+                                </h3>
+                                <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed line-clamp-2">
+                                  {item.descriptionAr}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="mt-4 pt-3 border-t border-border/50 flex items-center justify-between gap-2">
+                              {item.embeddedTab ? (
+                                <>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    onClick={() => setActiveTab(item.embeddedTab!)}
+                                    className="flex-1 rounded-full h-8 text-[11px] font-bold gap-1 bg-primary hover:bg-primary/90 text-primary-foreground cursor-pointer"
+                                  >
+                                    {item.embeddedTab === "leaves"
+                                      ? "الأرصدة وطلب إجازة"
+                                      : "السلف وطلب سلفة"}
+                                    <ArrowUpLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => openNewRequestForType(item.code)}
+                                    className="rounded-full h-8 text-[11px] font-bold px-3 cursor-pointer"
+                                  >
+                                    نموذج سريع
+                                  </Button>
+                                </>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  onClick={() => openNewRequestForType(item.code)}
+                                  className="w-full rounded-full h-8 text-[11px] font-bold gap-1.5 bg-primary/10 hover:bg-primary text-primary hover:text-primary-foreground border border-primary/20 transition-colors cursor-pointer"
+                                >
+                                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                                  تقديم {item.nameAr}
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )}
+          </div>
+        </TabsContent>
+
+        {/* Embedded Leaves & Balances Tab (Unified inside Workflows) */}
+        <TabsContent value="leaves" className="space-y-4">
+          <WorkflowEmbeddedLeavesPanel />
+        </TabsContent>
+
+        {/* Embedded Loans & Installments Tab (Unified inside Workflows) */}
+        <TabsContent value="loans" className="space-y-4">
+          <WorkflowEmbeddedLoansPanel />
+        </TabsContent>
 
         {/* TAB 1: Inbox */}
         <TabsContent value="inbox" className="space-y-4" data-testid="workflow-inbox-panel">
@@ -982,6 +1524,15 @@ export const WorkflowView: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   size="sm"
+                  variant="outline"
+                  onClick={() => setActiveTab("catalog")}
+                  className="rounded-full text-xs font-bold gap-1.5 h-9 px-3.5 cursor-pointer"
+                >
+                  <LayoutGrid className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  دليل الخدمات
+                </Button>
+                <Button
+                  size="sm"
                   onClick={() => setIsNewRequestOpen(true)}
                   data-testid="workflow-my-requests-new-btn"
                   className="rounded-full text-xs font-bold gap-1.5 bg-primary text-primary-foreground h-9 px-4 cursor-pointer"
@@ -990,6 +1541,61 @@ export const WorkflowView: React.FC = () => {
                   طلب جديد
                 </Button>
               </div>
+            </div>
+
+            {/* Search & Filters for My Requests */}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative flex-1 min-w-[200px] max-w-sm">
+                <Search
+                  className="absolute start-3 top-2.5 h-4 w-4 text-muted-foreground pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={mySearch}
+                  onChange={(e) => {
+                    setMySearch(e.target.value);
+                    setMyPage(1);
+                  }}
+                  aria-label="البحث في طلباتي"
+                  placeholder="بحث برقم الطلب أو التفاصيل..."
+                  className="w-full h-9 rounded-full border border-border/80 bg-muted/40 ps-9 pe-4 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+              </div>
+
+              <select
+                value={myCategoryFilter}
+                onChange={(e) => {
+                  setMyCategoryFilter(e.target.value);
+                  setMyPage(1);
+                }}
+                aria-label="تصفية طلباتي حسب نوع المعاملة"
+                className="h-9 rounded-full border border-border/80 bg-muted/40 px-3 text-xs font-medium focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+              >
+                <option value="all">كافة أنواع الطلبات</option>
+                {CANONICAL_REQUEST_CATALOG.map((cat) => (
+                  <option key={cat.code} value={cat.code}>
+                    {cat.nameAr}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={myStatusFilter}
+                onChange={(e) => {
+                  setMyStatusFilter(e.target.value);
+                  setMyPage(1);
+                }}
+                aria-label="تصفية طلباتي حسب الحالة"
+                className="h-9 rounded-full border border-border/80 bg-muted/40 px-3 text-xs font-medium focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+              >
+                <option value="all">كافة الحالات</option>
+                <option value="pending">قيد المراجعة</option>
+                <option value="approved">معتمد نهائياً</option>
+                <option value="returned">معاد للاستكمال</option>
+                <option value="rejected">مرفوض</option>
+                <option value="cancelled">مسحوب</option>
+              </select>
             </div>
 
             <div className="overflow-x-auto rounded-2xl border border-border/60">
@@ -1540,17 +2146,29 @@ export const WorkflowView: React.FC = () => {
 
           {selectedRequest && (
             <div className="space-y-4 text-xs py-2">
-              {/* Payload Data */}
+              {/* Payload Data (Clean Arabic Labels) */}
               <div className="p-3.5 rounded-2xl bg-muted/40 border border-border/60 space-y-2">
                 <span className="font-bold text-foreground block">بيانات ومحتوى الطلب:</span>
-                {Object.entries(selectedRequest.payload).length > 0 ? (
+                {Object.entries(selectedRequest.payload).filter(
+                  ([k, v]) => !HIDDEN_PAYLOAD_KEYS.has(k) && v !== null && v !== undefined && String(v).trim() !== "",
+                ).length > 0 ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-medium text-muted-foreground">
-                    {Object.entries(selectedRequest.payload).map(([k, v]) => (
-                      <div key={k} className="flex justify-between gap-2 border-b border-border/40 pb-1">
-                        <span className="capitalize">{k}:</span>
-                        <span className="font-bold text-foreground text-end break-words">{String(v)}</span>
-                      </div>
-                    ))}
+                    {Object.entries(selectedRequest.payload)
+                      .filter(
+                        ([k, v]) =>
+                          !HIDDEN_PAYLOAD_KEYS.has(k) &&
+                          v !== null &&
+                          v !== undefined &&
+                          String(v).trim() !== "",
+                      )
+                      .map(([k, v]) => (
+                        <div key={k} className="flex justify-between gap-2 border-b border-border/40 pb-1">
+                          <span>{PAYLOAD_KEY_LABELS_AR[k] || k}:</span>
+                          <span className="font-bold text-foreground text-end break-words">
+                            {Array.isArray(v) ? v.join("، ") : String(v)}
+                          </span>
+                        </div>
+                      ))}
                   </div>
                 ) : (
                   <p className="text-muted-foreground">لا توجد تفاصيل إضافية مسجلة لهذا الطلب</p>
@@ -1682,21 +2300,52 @@ export const WorkflowView: React.FC = () => {
         </DialogContent>
       </Dialog>
 
-      {/* MODAL: Create New Request */}
+      {/* MODAL: Create New Request (Smart Context-Aware Form with Approval Path Preview) */}
       <Dialog open={isNewRequestOpen} onOpenChange={setIsNewRequestOpen}>
-        <DialogContent className="max-w-lg rounded-3xl p-6" dir="rtl" data-testid="workflow-new-request-dialog">
+        <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl p-6" dir="rtl" data-testid="workflow-new-request-dialog">
           <DialogHeader className="text-start">
             <DialogTitle className="text-base font-black flex items-center gap-2">
-              <Send className="h-5 w-5 text-primary" aria-hidden="true" />
-              تقديم طلب خدمة إدارية جديد
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                {renderCatalogIcon(getRequestCatalogItem(reqType).icon)}
+              </span>
+              تقديم: {getRequestCatalogItem(reqType).nameAr}
             </DialogTitle>
             <DialogDescription className="text-xs font-medium">
-              {routeNotice || "سيتم التحقق من المسار عند إرسال الطلب."}
+              {routeNotice || getRequestCatalogItem(reqType).descriptionAr}
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 text-xs py-2">
-            {validation && <p role="status" className="text-xs text-muted-foreground">{validation}</p>}
+            {/* Live Approval Path Preview */}
+            {routes.length > 0 && routes[0].steps.length > 0 && (
+              <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/5 p-3 space-y-1.5">
+                <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 block">
+                  مسار الاعتماد الآلي ({routes[0].nameAr}):
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {routes[0].steps.map((step, idx) => (
+                    <React.Fragment key={step.sequence ?? idx}>
+                      <Badge
+                        variant="outline"
+                        className="rounded-full text-[10px] font-bold bg-card border-emerald-500/30 text-foreground"
+                      >
+                        {idx + 1}. {step.stepNameAr}
+                      </Badge>
+                      {idx < routes[0].steps.length - 1 && (
+                        <span className="text-muted-foreground font-bold">←</span>
+                      )}
+                    </React.Fragment>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {validation && (
+              <p role="status" className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                {validation}
+              </p>
+            )}
+
             <div className="space-y-1.5">
               <label htmlFor="workflow-new-request-type" className="block font-bold">
                 نوع الخدمة المطلوبة *
@@ -1707,76 +2356,378 @@ export const WorkflowView: React.FC = () => {
                 value={reqType}
                 onChange={(e) => {
                   setReqType(e.target.value as RequestCategory);
-                  setReqStartDate(""); setReqEndDate(""); setReqAmount(""); setReqDays("");
-                  setReqAttachmentUrl(""); setReqReason("");
+                  resetNewRequestFields();
                 }}
                 className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
               >
-                {CANONICAL_REQUEST_CATALOG.filter((c) => c.active).map((cat) => (
-                  <option key={cat.code} value={cat.code}>
-                    {cat.nameAr} ({cat.nameEn})
-                  </option>
+                {REQUEST_SERVICE_GROUPS.map((grp) => (
+                  <optgroup key={grp.id} label={grp.titleAr}>
+                    {CANONICAL_REQUEST_CATALOG.filter(
+                      (c) => c.active && c.serviceGroup === grp.id,
+                    ).map((cat) => (
+                      <option key={cat.code} value={cat.code}>
+                        {cat.nameAr}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </div>
 
-            {/* Dynamic Fields according to Request Type */}
-            {(reqType === "leave" || reqType === "attendance_correction" || reqType === "overtime") && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label htmlFor="workflow-new-request-start-date" className="block font-bold">
-                    {reqType === "leave" ? "تاريخ البدء *" : "تاريخ اليوم المعني *"}
-                  </label>
-                  <input
-                    id="workflow-new-request-start-date"
-                    type="date"
-                    value={reqStartDate}
-                    onChange={(e) => setReqStartDate(e.target.value)}
-                    className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                  />
-                </div>
-                {reqType === "leave" ? (
+            {/* Dynamic Fields: Leave / Attendance / Overtime / Permission */}
+            {(reqType === "leave" ||
+              reqType === "attendance_correction" ||
+              reqType === "overtime" ||
+              reqType === "permission_request") && (
+              <div className="space-y-3">
+                {reqType === "permission_request" && (
                   <div className="space-y-1.5">
-                    <label htmlFor="workflow-new-request-end-date" className="block font-bold">
-                      تاريخ الانتهاء *
+                    <label htmlFor="workflow-permission-subtype" className="block font-bold">
+                      نوع الاستئذان / التصريح *
+                    </label>
+                    <select
+                      id="workflow-permission-subtype"
+                      value={reqSubtype || "استئذان خروج مبكر"}
+                      onChange={(e) => setReqSubtype(e.target.value)}
+                      className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    >
+                      <option value="استئذان خروج مبكر">استئذان خروج مبكر</option>
+                      <option value="تأخر صباحي بعذر">تأخر صباحي بعذر</option>
+                      <option value="طلب عمل عن بُعد">طلب عمل عن بُعد</option>
+                      <option value="مهمة خارجية أثناء الدوام">مهمة خارجية أثناء الدوام</option>
+                    </select>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label htmlFor="workflow-new-request-start-date" className="block font-bold">
+                      {reqType === "leave" ? "تاريخ البدء *" : "تاريخ اليوم المعني *"}
                     </label>
                     <input
-                      id="workflow-new-request-end-date"
+                      id="workflow-new-request-start-date"
                       type="date"
-                      value={reqEndDate}
-                      onChange={(e) => setReqEndDate(e.target.value)}
+                      value={reqStartDate}
+                      onChange={(e) => setReqStartDate(e.target.value)}
                       className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
                   </div>
-                ) : (
-                  <div className="space-y-1.5">
-                    <label htmlFor="workflow-new-request-duration" className="block font-bold">
-                      عدد الساعات / الدقائق
-                    </label>
-                    <input
-                      id="workflow-new-request-duration"
-                      type="number"
-                      value={reqDays}
-                      onChange={(e) => setReqDays(e.target.value ? Number(e.target.value) : "")}
-                      placeholder="مثال: 2"
-                      className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                    />
-                  </div>
-                )}
+                  {reqType === "leave" ? (
+                    <div className="space-y-1.5">
+                      <label htmlFor="workflow-new-request-end-date" className="block font-bold">
+                        تاريخ الانتهاء *
+                      </label>
+                      <input
+                        id="workflow-new-request-end-date"
+                        type="date"
+                        value={reqEndDate}
+                        onChange={(e) => setReqEndDate(e.target.value)}
+                        className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      />
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <label htmlFor="workflow-new-request-duration" className="block font-bold">
+                        عدد الساعات / الدقائق
+                      </label>
+                      <input
+                        id="workflow-new-request-duration"
+                        type="number"
+                        value={reqDays}
+                        onChange={(e) => setReqDays(e.target.value ? Number(e.target.value) : "")}
+                        placeholder="مثال: 2"
+                        className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      />
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
-            {(reqType === "expense_claim" || reqType === "loan_advance") && (
+            {/* Dynamic Fields: Loans / Expenses / Aid & Allowances */}
+            {(reqType === "expense_claim" ||
+              reqType === "loan_advance" ||
+              reqType === "aid_allowance") && (
+              <div className="space-y-3">
+                {reqType === "aid_allowance" && (
+                  <div className="space-y-1.5">
+                    <label htmlFor="workflow-aid-subtype" className="block font-bold">
+                      نوع الإعانة أو البدل المطلوب *
+                    </label>
+                    <select
+                      id="workflow-aid-subtype"
+                      value={reqSubtype || "إعانة اجتماعية"}
+                      onChange={(e) => setReqSubtype(e.target.value)}
+                      className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    >
+                      <option value="إعانة اجتماعية">إعانة اجتماعية</option>
+                      <option value="إعانة طبية / علاجية">إعانة طبية / علاجية</option>
+                      <option value="بدل تعليم أبناء">بدل تعليم أبناء</option>
+                      <option value="إعانة زواج / مولود جديد">إعانة زواج / مولود جديد</option>
+                      <option value="بدل سكن / نقل استثنائي">بدل سكن / نقل استثنائي</option>
+                      <option value="إعانة مالية أخرى">إعانة مالية أخرى</option>
+                    </select>
+                  </div>
+                )}
+
+                {reqType === "expense_claim" && (
+                  <div className="space-y-1.5">
+                    <label htmlFor="workflow-expense-subtype" className="block font-bold">
+                      تصنيف المصروف *
+                    </label>
+                    <select
+                      id="workflow-expense-subtype"
+                      value={reqSubtype || "نقل ومواصلات"}
+                      onChange={(e) => setReqSubtype(e.target.value)}
+                      className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    >
+                      <option value="نقل ومواصلات">نقل ومواصلات</option>
+                      <option value="سفر وانتداب رسمي">سفر وانتداب رسمي</option>
+                      <option value="ضيافة واجتماعات عمل">ضيافة واجتماعات عمل</option>
+                      <option value="مشتريات مكتبية وتقنية">مشتريات مكتبية وتقنية</option>
+                      <option value="مصروفات تشغيلية أخرى">مصروفات تشغيلية أخرى</option>
+                    </select>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label htmlFor="workflow-new-request-amount" className="block font-bold">
+                      المبلغ المطلوب ({t.currency}) *
+                    </label>
+                    <input
+                      id="workflow-new-request-amount"
+                      type="number"
+                      value={reqAmount}
+                      onChange={(e) => setReqAmount(e.target.value ? Number(e.target.value) : "")}
+                      placeholder="0.00"
+                      className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  {reqType === "loan_advance" && (
+                    <div className="space-y-1.5">
+                      <label htmlFor="workflow-loan-inst" className="block font-bold">
+                        عدد الأقساط الشهرية
+                      </label>
+                      <input
+                        id="workflow-loan-inst"
+                        type="number"
+                        min={1}
+                        max={24}
+                        value={reqInstallments}
+                        onChange={(e) =>
+                          setReqInstallments(e.target.value ? Number(e.target.value) : "")
+                        }
+                        className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Dynamic Fields: Dependents / Companions Request (طلب مرافقين) */}
+            {reqType === "dependents_request" && (
+              <div className="space-y-3 rounded-2xl border border-sky-500/20 bg-sky-500/5 p-3.5">
+                <div className="space-y-1.5">
+                  <label htmlFor="workflow-dependent-subtype" className="block font-bold">
+                    نوع معاملة المرافقين *
+                  </label>
+                  <select
+                    id="workflow-dependent-subtype"
+                    value={reqSubtype || "تأشيرة زيارة عائلية"}
+                    onChange={(e) => setReqSubtype(e.target.value)}
+                    className="w-full h-10 rounded-2xl border border-border/80 bg-card px-3 text-xs focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  >
+                    <option value="تأشيرة زيارة عائلية">تأشيرة زيارة عائلية</option>
+                    <option value="استقدام عائلي">استقدام عائلي</option>
+                    <option value="تجديد إقامة مرافق">تجديد إقامة مرافق</option>
+                    <option value="تأشيرة خروج وعودة لمرافق">تأشيرة خروج وعودة لمرافق</option>
+                    <option value="إضافة مرافق للتأمين الطبي">إضافة مرافق للتأمين الطبي</option>
+                    <option value="تذاكر سفر مرافقين">تذاكر سفر مرافقين</option>
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label htmlFor="workflow-dependent-name" className="block font-bold">
+                      اسم المرافق الكامل
+                    </label>
+                    <input
+                      id="workflow-dependent-name"
+                      type="text"
+                      value={reqDependentName}
+                      onChange={(e) => setReqDependentName(e.target.value)}
+                      placeholder="الاسم كما هو في الجواز / الإقامة"
+                      className="w-full h-10 rounded-2xl border border-border/80 bg-card px-3 text-xs focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="workflow-dependent-relation" className="block font-bold">
+                      صلة القرابة
+                    </label>
+                    <select
+                      id="workflow-dependent-relation"
+                      value={reqDependentRelation}
+                      onChange={(e) => setReqDependentRelation(e.target.value)}
+                      className="w-full h-10 rounded-2xl border border-border/80 bg-card px-3 text-xs focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    >
+                      <option value="زوج / زوجة">زوج / زوجة</option>
+                      <option value="ابن / ابنة">ابن / ابنة</option>
+                      <option value="والد / والدة">والد / والدة</option>
+                      <option value="مرافق آخر">مرافق آخر</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label htmlFor="workflow-dependent-id" className="block font-bold">
+                      رقم الإقامة أو جواز السفر (اختياري)
+                    </label>
+                    <input
+                      id="workflow-dependent-id"
+                      type="text"
+                      dir="ltr"
+                      value={reqDependentIdNumber}
+                      onChange={(e) => setReqDependentIdNumber(e.target.value)}
+                      placeholder="2XXXXXXXXX / Passport No"
+                      className="w-full h-10 rounded-2xl border border-border/80 bg-card px-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="workflow-dependent-date" className="block font-bold">
+                      التاريخ المطلوب للتنفيذ (اختياري)
+                    </label>
+                    <input
+                      id="workflow-dependent-date"
+                      type="date"
+                      value={reqStartDate}
+                      onChange={(e) => setReqStartDate(e.target.value)}
+                      className="w-full h-10 rounded-2xl border border-border/80 bg-card px-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Dynamic Fields: Salary Certificate / Official Letter */}
+            {reqType === "salary_certificate" && (
+              <div className="space-y-3 rounded-2xl border border-blue-500/20 bg-blue-500/5 p-3.5">
+                <div className="space-y-1.5">
+                  <label htmlFor="workflow-letter-authority" className="block font-bold">
+                    الجهة الموجه لها الخطاب
+                  </label>
+                  <input
+                    id="workflow-letter-authority"
+                    type="text"
+                    value={reqTargetAuthority}
+                    onChange={(e) => setReqTargetAuthority(e.target.value)}
+                    placeholder="مثال: مصرف الراجحي، السفارة، أو جهة حكومية..."
+                    className="w-full h-10 rounded-2xl border border-border/80 bg-card px-3 text-xs focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label htmlFor="workflow-letter-salary" className="block font-bold">
+                      إظهار تفاصيل الراتب
+                    </label>
+                    <select
+                      id="workflow-letter-salary"
+                      value={reqIncludeSalary}
+                      onChange={(e) => setReqIncludeSalary(e.target.value as "yes" | "no")}
+                      className="w-full h-10 rounded-2xl border border-border/80 bg-card px-3 text-xs focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    >
+                      <option value="yes">نعم — تعريف بتفاصيل الراتب</option>
+                      <option value="no">لا — تعريف بالعمل بدون راتب</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="workflow-letter-lang" className="block font-bold">
+                      لغة الخطاب
+                    </label>
+                    <select
+                      id="workflow-letter-lang"
+                      value={reqCertLanguage}
+                      onChange={(e) => setReqCertLanguage(e.target.value as "ar" | "en" | "both")}
+                      className="w-full h-10 rounded-2xl border border-border/80 bg-card px-3 text-xs focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    >
+                      <option value="ar">العربية</option>
+                      <option value="en">الإنجليزية</option>
+                      <option value="both">ثنائي اللغة (عربي + إنجليزي)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Dynamic Fields: Document Request / Asset Request / General */}
+            {reqType === "document_request" && (
               <div className="space-y-1.5">
-                <label htmlFor="workflow-new-request-amount" className="block font-bold">
-                  المبلغ المطلوب (ريال سعودي) *
+                <label htmlFor="workflow-doc-subtype" className="block font-bold">
+                  نوع الوثيقة أو المستند المطلوب
+                </label>
+                <select
+                  id="workflow-doc-subtype"
+                  value={reqSubtype || "تجديد إقامة"}
+                  onChange={(e) => setReqSubtype(e.target.value)}
+                  className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                >
+                  <option value="تجديد إقامة">تجديد إقامة</option>
+                  <option value="إصدار / تجديد بطاقة عمل">إصدار / تجديد بطاقة عمل</option>
+                  <option value="شهادة خبرة">شهادة خبرة</option>
+                  <option value="شهادة تأمينات اجتماعية (GOSI)">شهادة تأمينات اجتماعية (GOSI)</option>
+                  <option value="تحديث مستندات الملف الوظيفي">تحديث مستندات الملف الوظيفي</option>
+                </select>
+              </div>
+            )}
+
+            {reqType === "asset_request" && (
+              <div className="space-y-1.5">
+                <label htmlFor="workflow-asset-subtype" className="block font-bold">
+                  نوع العهدة أو الجهاز المطلوب
+                </label>
+                <select
+                  id="workflow-asset-subtype"
+                  value={reqSubtype || "حاسوب محمول (Laptop)"}
+                  onChange={(e) => setReqSubtype(e.target.value)}
+                  className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                >
+                  <option value="حاسوب محمول (Laptop)">حاسوب محمول (Laptop)</option>
+                  <option value="هاتف عمل">هاتف عمل</option>
+                  <option value="شريحة بيانات / اتصال">شريحة بيانات / اتصال</option>
+                  <option value="مستلزمات مكتبية أو تعليمية">مستلزمات مكتبية أو تعليمية</option>
+                  <option value="عهدة أخرى">عهدة أخرى</option>
+                </select>
+              </div>
+            )}
+
+            {reqType === "general" && (
+              <div className="space-y-1.5">
+                <label htmlFor="workflow-general-subject" className="block font-bold">
+                  موضوع الطلب المتنوع
                 </label>
                 <input
-                  id="workflow-new-request-amount"
-                  type="number"
-                  value={reqAmount}
-                  onChange={(e) => setReqAmount(e.target.value ? Number(e.target.value) : "")}
-                  placeholder="0.00"
+                  id="workflow-general-subject"
+                  type="text"
+                  value={reqSubject}
+                  onChange={(e) => setReqSubject(e.target.value)}
+                  placeholder="مثال: طلب نقل فرع، تعديل موعد دوام، طلب مواقف، أو أي طلب إداري آخر..."
+                  className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+              </div>
+            )}
+
+            {reqType === "resignation" && (
+              <div className="space-y-1.5">
+                <label htmlFor="workflow-resignation-date" className="block font-bold">
+                  تاريخ آخر يوم عمل مقترح (فترة الإنذار)
+                </label>
+                <input
+                  id="workflow-resignation-date"
+                  type="date"
+                  value={reqStartDate}
+                  onChange={(e) => setReqStartDate(e.target.value)}
                   className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
                 />
               </div>

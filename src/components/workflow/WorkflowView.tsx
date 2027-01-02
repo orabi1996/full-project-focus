@@ -77,6 +77,8 @@ import { useLoans } from "../../lib/domains/loans";
 import { useAttendancePolicies } from "../../lib/domains/attendance";
 import {
   calculateDailyOvertimeFromAttendance,
+  calculateBiometricPermissionFromAttendance,
+  inspectBiometricDayForCorrection,
   fetchEmployeeDailyAttendanceForOvertime,
 } from "../../lib/domains/attendance/overtime-calculator";
 import {
@@ -108,6 +110,11 @@ const PAYLOAD_KEY_LABELS_AR: Record<string, string> = {
   overtimeFormattedAr: "إجمالي العمل الإضافي المحتسب",
   overtimeMinutes: "العمل الإضافي (بالدقائق)",
   overtimeHours: "العمل الإضافي (بالساعات)",
+  permissionDurationAr: "المدة المرصودة تلقائياً من البصمة",
+  permissionMinutes: "مدة الإذن / المخالفة (بالدقائق)",
+  biometricDiagnosisAr: "تشخيص تقرير البصمة",
+  lateMinutes: "دقائق التأخير المرصودة",
+  earlyDepartureMinutes: "دقائق الانصراف المبكر المرصودة",
   shiftWindowAr: "الوردية المعتمدة",
   actualPunchWindowAr: "الحضور والانصراف الفعلي",
   overtimeRateTypeAr: "فئة المعامل النظامي",
@@ -353,10 +360,15 @@ export const WorkflowView: React.FC = () => {
   const [resubmitNote, setResubmitNote] = useState("");
   const [resubmitAttachments, setResubmitAttachments] = useState<ManagedAttachmentRef[]>([]);
 
-  // Live Attendance & Shift Overtime Auto-Calculator when requesting Overtime
-  const overtimeAttendanceQuery = useQuery({
-    queryKey: ["workflow-overtime-attendance", currentUser?.id, reqStartDate],
-    enabled: Boolean(isNewRequestOpen && reqType === "overtime" && reqStartDate && currentUser?.id),
+  // Live Biometric Attendance & Shift Auto-Calculator for Overtime, Permissions (Late/Early/Remote/Mission), & Punch Corrections
+  const isBiometricTimeRequest =
+    reqType === "overtime" ||
+    reqType === "permission_request" ||
+    reqType === "attendance_correction";
+
+  const biometricAttendanceQuery = useQuery({
+    queryKey: ["workflow-biometric-attendance", currentUser?.id, reqStartDate],
+    enabled: Boolean(isNewRequestOpen && isBiometricTimeRequest && reqStartDate && currentUser?.id),
     queryFn: () =>
       fetchEmployeeDailyAttendanceForOvertime(
         currentUser?.id || "",
@@ -374,7 +386,7 @@ export const WorkflowView: React.FC = () => {
       shifts,
       workLocations,
       company,
-      attendanceSnapshot: overtimeAttendanceQuery.data ?? null,
+      attendanceSnapshot: biometricAttendanceQuery.data ?? null,
       attendancePolicy: activeAttendancePolicy,
     });
   }, [
@@ -384,18 +396,81 @@ export const WorkflowView: React.FC = () => {
     shifts,
     workLocations,
     company,
-    overtimeAttendanceQuery.data,
+    biometricAttendanceQuery.data,
+    activeAttendancePolicy,
+  ]);
+
+  const effectivePermissionSubtype = reqSubtype || "استئذان خروج مبكر";
+
+  const permissionAnalysis = useMemo(() => {
+    if (reqType !== "permission_request" || !reqStartDate) return null;
+    return calculateBiometricPermissionFromAttendance({
+      workDate: reqStartDate,
+      subtype: effectivePermissionSubtype,
+      employee: currentUser,
+      shifts,
+      workLocations,
+      company,
+      attendanceSnapshot: biometricAttendanceQuery.data ?? null,
+      attendancePolicy: activeAttendancePolicy,
+    });
+  }, [
+    reqType,
+    reqStartDate,
+    effectivePermissionSubtype,
+    currentUser,
+    shifts,
+    workLocations,
+    company,
+    biometricAttendanceQuery.data,
+    activeAttendancePolicy,
+  ]);
+
+  const correctionDiagnosis = useMemo(() => {
+    if (reqType !== "attendance_correction" || !reqStartDate) return null;
+    return inspectBiometricDayForCorrection({
+      workDate: reqStartDate,
+      employee: currentUser,
+      shifts,
+      workLocations,
+      company,
+      attendanceSnapshot: biometricAttendanceQuery.data ?? null,
+      attendancePolicy: activeAttendancePolicy,
+    });
+  }, [
+    reqType,
+    reqStartDate,
+    currentUser,
+    shifts,
+    workLocations,
+    company,
+    biometricAttendanceQuery.data,
     activeAttendancePolicy,
   ]);
 
   useEffect(() => {
-    if (reqType !== "overtime") return;
-    if (!reqStartDate || !overtimeAnalysis) {
-      setReqDays("");
-      return;
+    if (reqType === "overtime") {
+      if (!reqStartDate || !overtimeAnalysis) {
+        setReqDays("");
+        return;
+      }
+      setReqDays(overtimeAnalysis.overtimeMinutes > 0 ? overtimeAnalysis.overtimeHours : "");
+    } else if (reqType === "permission_request") {
+      if (!reqStartDate || !permissionAnalysis) {
+        setReqDays("");
+        return;
+      }
+      setReqDays(permissionAnalysis.durationMinutes > 0 ? permissionAnalysis.durationMinutes : "");
+    } else if (reqType === "attendance_correction") {
+      if (!reqStartDate || !correctionDiagnosis) {
+        setReqDays("");
+        return;
+      }
+      setReqDays(
+        correctionDiagnosis.discrepancyMinutes > 0 ? correctionDiagnosis.discrepancyMinutes : "",
+      );
     }
-    setReqDays(overtimeAnalysis.overtimeMinutes > 0 ? overtimeAnalysis.overtimeHours : "");
-  }, [reqType, reqStartDate, overtimeAnalysis]);
+  }, [reqType, reqStartDate, overtimeAnalysis, permissionAnalysis, correctionDiagnosis]);
 
   // New Chain Designer State
   const [chainNameAr, setChainNameAr] = useState("");
@@ -461,14 +536,29 @@ export const WorkflowView: React.FC = () => {
   const validation =
     reqType === "overtime"
       ? !reqStartDate
-        ? "حدّد تاريخ يوم العمل الإضافي لحساب الساعات تلقائياً"
-        : overtimeAttendanceQuery.isFetching
+        ? "حدّد تاريخ يوم العمل الإضافي لحساب الساعات تلقائياً من البصمة"
+        : biometricAttendanceQuery.isFetching
           ? "جارٍ فحص سجل الحضور والانصراف والوردية لهذا اليوم..."
           : !overtimeAnalysis || overtimeAnalysis.overtimeMinutes <= 0
             ? overtimeAnalysis?.summaryMessageAr ||
               "لا توجد ساعات عمل إضافي مرصودة من البصمة لهذا التاريخ"
             : ""
-      : requestProblem(reqType, reqStartDate, reqEndDate, reqAmount, reqDays);
+      : reqType === "permission_request"
+        ? !reqStartDate
+          ? "حدّد تاريخ اليوم المعني لاستخراج الدقائق تلقائياً من تقرير البصمة"
+          : biometricAttendanceQuery.isFetching
+            ? "جارٍ قراءة سجل البصمة ومطابقته مع الوردية المعتمدة..."
+            : !permissionAnalysis || !permissionAnalysis.canSubmit
+              ? permissionAnalysis?.summaryMessageAr ||
+                "لا توجد مخالفة تأخير أو انصراف مبكر مرصودة في تقرير البصمة لهذا التاريخ"
+              : ""
+        : reqType === "attendance_correction"
+          ? !reqStartDate
+            ? "حدّد تاريخ اليوم المراد تصحيح بصمته"
+            : biometricAttendanceQuery.isFetching
+              ? "جارٍ فحص تقرير البصمة لهذا التاريخ..."
+              : ""
+          : requestProblem(reqType, reqStartDate, reqEndDate, reqAmount, reqDays);
   const delegationNotice = routing.isFetching || isChainsLoading ? "جارٍ التحقق من إعدادات التفويض…"
     : routing.isError || chainsError ? "تعذر التحقق من إعدادات التفويض"
     : !activeChains.length ? "لا يوجد مسار اعتماد نشط للتفويض."
@@ -594,11 +684,32 @@ export const WorkflowView: React.FC = () => {
           ? `عطلة / راحة أسبوعية (${Math.round(overtimeAnalysis.rateMultiplier * 100)}%)`
           : `يوم عمل عادي (${Math.round(overtimeAnalysis.rateMultiplier * 100)}%)`;
       payload.overtimeSource = overtimeAnalysis.source;
-    } else if (
-      ["attendance_correction", "permission_request"].includes(reqType) &&
-      reqDays !== ""
-    ) {
-      payload.days = Number(reqDays);
+    } else if (reqType === "permission_request" && permissionAnalysis && permissionAnalysis.canSubmit) {
+      payload.subtype = permissionAnalysis.subtype;
+      payload.days = permissionAnalysis.durationHours;
+      payload.permissionMinutes = permissionAnalysis.durationMinutes;
+      payload.permissionDurationAr = permissionAnalysis.durationFormattedAr;
+      payload.shiftWindowAr = `${permissionAnalysis.shiftStartFormatted} – ${permissionAnalysis.shiftEndFormatted}`;
+      if (permissionAnalysis.actualInFormatted || permissionAnalysis.actualOutFormatted) {
+        payload.actualPunchWindowAr = `${permissionAnalysis.actualInFormatted || "—"} – ${permissionAnalysis.actualOutFormatted || "—"}`;
+      }
+      payload.overtimeSource = permissionAnalysis.source;
+    } else if (reqType === "attendance_correction" && correctionDiagnosis) {
+      payload.biometricDiagnosisAr = correctionDiagnosis.diagnosisBadgeAr;
+      payload.shiftWindowAr = correctionDiagnosis.isRestDay
+        ? "يوم راحة أسبوعية"
+        : `${correctionDiagnosis.shiftStartFormatted} – ${correctionDiagnosis.shiftEndFormatted}`;
+      payload.actualPunchWindowAr =
+        correctionDiagnosis.actualInFormatted || correctionDiagnosis.actualOutFormatted
+          ? `${correctionDiagnosis.actualInFormatted || "غير مسجلة"} – ${correctionDiagnosis.actualOutFormatted || "غير مسجلة"}`
+          : "لم تُسجّل بصمات";
+      if (correctionDiagnosis.lateMinutes > 0) {
+        payload.lateMinutes = correctionDiagnosis.lateMinutes;
+      }
+      if (correctionDiagnosis.earlyDepartureMinutes > 0) {
+        payload.earlyDepartureMinutes = correctionDiagnosis.earlyDepartureMinutes;
+      }
+      payload.overtimeSource = correctionDiagnosis.source;
     }
     if (
       ["expense_claim", "loan_advance", "aid_allowance"].includes(reqType) &&
@@ -2455,7 +2566,7 @@ export const WorkflowView: React.FC = () => {
                         <span>
                           {!reqStartDate
                             ? "اختر التاريخ أولاً..."
-                            : overtimeAttendanceQuery.isFetching
+                            : biometricAttendanceQuery.isFetching
                               ? "جارٍ الاحتساب..."
                               : overtimeAnalysis?.overtimeFormattedAr || "0 دقيقة"}
                         </span>
@@ -2466,22 +2577,219 @@ export const WorkflowView: React.FC = () => {
                         )}
                       </div>
                     </div>
+                  ) : reqType === "permission_request" ? (
+                    <div className="space-y-1.5">
+                      <label htmlFor="workflow-permission-auto-duration" className="block font-bold">
+                        {permissionAnalysis?.durationLabelAr || "المدة المرصودة تلقائياً من البصمة"}
+                      </label>
+                      <div
+                        id="workflow-permission-auto-duration"
+                        data-testid="workflow-permission-auto-duration"
+                        className={`w-full h-10 rounded-2xl border px-3 flex items-center justify-between text-xs font-black ${
+                          permissionAnalysis?.canSubmit
+                            ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                            : "border-border/80 bg-muted/50 text-muted-foreground"
+                        }`}
+                      >
+                        <span className="truncate">
+                          {!reqStartDate
+                            ? "اختر التاريخ أولاً..."
+                            : biometricAttendanceQuery.isFetching
+                              ? "جارٍ القراءة من البصمة..."
+                              : permissionAnalysis?.durationFormattedAr || "0 دقيقة"}
+                        </span>
+                        {permissionAnalysis?.canSubmit && permissionAnalysis.durationMinutes > 0 && (
+                          <Badge className="rounded-full bg-emerald-600 text-white text-[10px] font-mono px-2 shrink-0">
+                            {permissionAnalysis.durationMinutes} د
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
                   ) : (
                     <div className="space-y-1.5">
-                      <label htmlFor="workflow-new-request-duration" className="block font-bold">
-                        عدد الساعات / الدقائق
+                      <label htmlFor="workflow-correction-auto-summary" className="block font-bold">
+                        حالة تقرير البصمة (تلقائي)
                       </label>
-                      <input
-                        id="workflow-new-request-duration"
-                        type="number"
-                        value={reqDays}
-                        onChange={(e) => setReqDays(e.target.value ? Number(e.target.value) : "")}
-                        placeholder="مثال: 2"
-                        className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
-                      />
+                      <div
+                        id="workflow-correction-auto-summary"
+                        data-testid="workflow-correction-auto-summary"
+                        className={`w-full h-10 rounded-2xl border px-3 flex items-center justify-between text-xs font-black ${
+                          correctionDiagnosis && correctionDiagnosis.status !== "complete_ok"
+                            ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                            : "border-border/80 bg-muted/50 text-muted-foreground"
+                        }`}
+                      >
+                        <span className="truncate">
+                          {!reqStartDate
+                            ? "اختر التاريخ أولاً..."
+                            : biometricAttendanceQuery.isFetching
+                              ? "جارٍ فحص البصمة..."
+                              : correctionDiagnosis?.diagnosisBadgeAr || "—"}
+                        </span>
+                      </div>
                     </div>
                   )}
                 </div>
+
+                {/* Live Biometric Breakdown Card for Permission Requests (Late Arrival / Early Departure / Remote / Mission) */}
+                {reqType === "permission_request" && reqStartDate && permissionAnalysis && (
+                  <div
+                    data-testid="workflow-permission-breakdown-card"
+                    className={`rounded-2xl border p-3.5 space-y-2.5 text-xs ${
+                      permissionAnalysis.canSubmit
+                        ? "border-emerald-500/30 bg-emerald-500/5"
+                        : "border-amber-500/30 bg-amber-500/5"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-black text-foreground flex items-center gap-1.5">
+                        <Clock className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                        تقرير البصمة والوردية ليوم {reqStartDate}
+                      </span>
+                      <Badge variant="outline" className="rounded-full text-[10px] font-bold bg-card">
+                        {permissionAnalysis.subtype} — مقفول من البصمة
+                      </Badge>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="rounded-xl bg-card border border-border/60 p-2 text-center">
+                        <span className="text-[10px] text-muted-foreground block">
+                          الوردية المعتمدة
+                        </span>
+                        <span className="font-mono font-bold text-foreground block mt-0.5">
+                          {permissionAnalysis.isRestDay
+                            ? "راحة أسبوعية"
+                            : `${permissionAnalysis.shiftStartFormatted} – ${permissionAnalysis.shiftEndFormatted}`}
+                        </span>
+                      </div>
+                      <div className="rounded-xl bg-card border border-border/60 p-2 text-center">
+                        <span className="text-[10px] text-muted-foreground block">
+                          البصمة الفعلية
+                        </span>
+                        <span className="font-mono font-bold text-foreground block mt-0.5">
+                          {permissionAnalysis.actualInFormatted || permissionAnalysis.actualOutFormatted
+                            ? `${permissionAnalysis.actualInFormatted || "—"} – ${permissionAnalysis.actualOutFormatted || "—"}`
+                            : "غير مسجلة"}
+                        </span>
+                      </div>
+                      <div className="rounded-xl bg-card border border-border/60 p-2 text-center">
+                        <span className="text-[10px] text-muted-foreground block">
+                          {permissionAnalysis.kind === "late_arrival"
+                            ? "التأخير المرصود"
+                            : permissionAnalysis.kind === "early_departure"
+                              ? "الانصراف المبكر"
+                              : "مدة الوردية"}
+                        </span>
+                        <span
+                          className={`font-mono font-black block mt-0.5 ${
+                            permissionAnalysis.canSubmit
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : "text-muted-foreground"
+                          }`}
+                        >
+                          {permissionAnalysis.durationFormattedAr}
+                        </span>
+                      </div>
+                    </div>
+
+                    <p
+                      className={`text-[11px] font-semibold leading-relaxed ${
+                        permissionAnalysis.canSubmit
+                          ? "text-emerald-800 dark:text-emerald-300"
+                          : "text-amber-800 dark:text-amber-300"
+                      }`}
+                    >
+                      {permissionAnalysis.summaryMessageAr}
+                    </p>
+
+                    {(permissionAnalysis.status === "no_attendance" ||
+                      permissionAnalysis.status === "missing_punch") && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            const keptDate = reqStartDate;
+                            setReqType("attendance_correction");
+                            setReqStartDate(keptDate);
+                            setReqDays("");
+                          }}
+                          className="h-7 rounded-full text-[11px] font-bold px-3 cursor-pointer"
+                        >
+                          تقديم طلب تصحيح بصمة لهذا اليوم
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setIsNewRequestOpen(false);
+                            navigate({ to: "/attendance" as any });
+                          }}
+                          className="h-7 rounded-full text-[11px] font-bold px-3 text-primary cursor-pointer"
+                        >
+                          فتح سجل الحضور والانصراف
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Live Biometric Diagnosis Card for Attendance Correction Requests */}
+                {reqType === "attendance_correction" && reqStartDate && correctionDiagnosis && (
+                  <div
+                    data-testid="workflow-correction-breakdown-card"
+                    className={`rounded-2xl border p-3.5 space-y-2.5 text-xs ${
+                      correctionDiagnosis.status === "complete_ok"
+                        ? "border-emerald-500/30 bg-emerald-500/5"
+                        : "border-amber-500/30 bg-amber-500/5"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-black text-foreground flex items-center gap-1.5">
+                        <Clock className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                        فحص سجل البصمة الفعلي ليوم {reqStartDate}
+                      </span>
+                      <Badge variant="outline" className="rounded-full text-[10px] font-bold bg-card">
+                        {correctionDiagnosis.diagnosisBadgeAr}
+                      </Badge>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="rounded-xl bg-card border border-border/60 p-2 text-center">
+                        <span className="text-[10px] text-muted-foreground block">
+                          الوردية المعتمدة
+                        </span>
+                        <span className="font-mono font-bold text-foreground block mt-0.5">
+                          {correctionDiagnosis.isRestDay
+                            ? "راحة أسبوعية"
+                            : `${correctionDiagnosis.shiftStartFormatted} – ${correctionDiagnosis.shiftEndFormatted}`}
+                        </span>
+                      </div>
+                      <div className="rounded-xl bg-card border border-border/60 p-2 text-center">
+                        <span className="text-[10px] text-muted-foreground block">
+                          دخول البصمة
+                        </span>
+                        <span className="font-mono font-bold text-foreground block mt-0.5">
+                          {correctionDiagnosis.actualInFormatted || "مفقودة"}
+                        </span>
+                      </div>
+                      <div className="rounded-xl bg-card border border-border/60 p-2 text-center">
+                        <span className="text-[10px] text-muted-foreground block">
+                          انصراف البصمة
+                        </span>
+                        <span className="font-mono font-bold text-foreground block mt-0.5">
+                          {correctionDiagnosis.actualOutFormatted || "مفقودة"}
+                        </span>
+                      </div>
+                    </div>
+
+                    <p className="text-[11px] font-semibold leading-relaxed text-foreground/85">
+                      {correctionDiagnosis.summaryMessageAr}
+                    </p>
+                  </div>
+                )}
 
                 {/* Live Shift vs. Actual Punch Overtime Breakdown Card */}
                 {reqType === "overtime" && reqStartDate && overtimeAnalysis && (

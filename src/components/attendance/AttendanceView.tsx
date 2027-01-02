@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useBootstrapData } from "../../lib/domains/bootstrap/use-bootstrap";
 import {
   calculateDailyOvertimeFromAttendance,
+  inspectBiometricDayForCorrection,
   fetchEmployeeDailyAttendanceForOvertime,
 } from "../../lib/domains/attendance/overtime-calculator";
 import { getCompanyMonthBoundaries, isValidTimezone } from "../../lib/utils/timezone-dates";
@@ -267,6 +268,41 @@ export const AttendanceView: React.FC = () => {
     workLocations,
     company,
     adminOtAttendanceQuery.data,
+    activeAttendancePolicy,
+  ]);
+
+  // Live biometric inspection for Punch Correction modal (locks already-recorded biometric punches)
+  const selfCorrectionBiometricQuery = useQuery({
+    queryKey: ["attendance-self-correction-biometric", currentUser?.id, correctionDate],
+    enabled: Boolean(isCorrectionModalOpen && currentUser?.id && correctionDate),
+    queryFn: () =>
+      fetchEmployeeDailyAttendanceForOvertime(
+        currentUser?.id || "",
+        correctionDate,
+        effectiveRecords,
+      ),
+    staleTime: 15_000,
+  });
+
+  const selfCorrectionDiag = useMemo(() => {
+    if (!isCorrectionModalOpen || !correctionDate) return null;
+    return inspectBiometricDayForCorrection({
+      workDate: correctionDate,
+      employee: currentUser,
+      shifts,
+      workLocations,
+      company,
+      attendanceSnapshot: selfCorrectionBiometricQuery.data ?? null,
+      attendancePolicy: activeAttendancePolicy,
+    });
+  }, [
+    isCorrectionModalOpen,
+    correctionDate,
+    currentUser,
+    shifts,
+    workLocations,
+    company,
+    selfCorrectionBiometricQuery.data,
     activeAttendancePolicy,
   ]);
 
@@ -1521,23 +1557,80 @@ export const AttendanceView: React.FC = () => {
               />
             </div>
 
+            {correctionDate && selfCorrectionDiag && (
+              <div
+                data-testid="attendance-correction-biometric-card"
+                className="rounded-2xl border border-primary/20 bg-primary/5 p-3 space-y-2 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-foreground">
+                    تقرير البصمة ليوم {correctionDate}
+                  </span>
+                  <Badge variant="outline" className="rounded-full text-[10px] font-bold bg-card">
+                    {selfCorrectionDiag.diagnosisBadgeAr}
+                  </Badge>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-xl bg-card border border-border/60 p-1.5">
+                    <span className="text-[10px] text-muted-foreground block">الوردية</span>
+                    <span className="font-mono font-bold text-foreground">
+                      {selfCorrectionDiag.isRestDay
+                        ? "راحة"
+                        : `${selfCorrectionDiag.shiftStartFormatted} – ${selfCorrectionDiag.shiftEndFormatted}`}
+                    </span>
+                  </div>
+                  <div className="rounded-xl bg-card border border-border/60 p-1.5">
+                    <span className="text-[10px] text-muted-foreground block">دخول البصمة</span>
+                    <span className="font-mono font-bold text-foreground">
+                      {selfCorrectionDiag.actualInFormatted || "مفقودة"}
+                    </span>
+                  </div>
+                  <div className="rounded-xl bg-card border border-border/60 p-1.5">
+                    <span className="text-[10px] text-muted-foreground block">خروج البصمة</span>
+                    <span className="font-mono font-bold text-foreground">
+                      {selfCorrectionDiag.actualOutFormatted || "مفقودة"}
+                    </span>
+                  </div>
+                </div>
+                <p className="text-[11px] text-muted-foreground font-medium">
+                  {selfCorrectionDiag.summaryMessageAr}
+                </p>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label className="block font-bold">وقت الدخول الفعلي</label>
+                <label className="block font-bold">
+                  وقت الدخول الفعلي
+                  {selfCorrectionDiag?.actualIn && (
+                    <span className="ms-1.5 text-[10px] text-emerald-600 font-semibold">
+                      (مقفول من البصمة)
+                    </span>
+                  )}
+                </label>
                 <input
                   type="time"
-                  value={correctInTime}
+                  value={selfCorrectionDiag?.actualIn || correctInTime}
+                  disabled={Boolean(selfCorrectionDiag?.actualIn)}
                   onChange={(e) => setCorrectInTime(e.target.value)}
-                  className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-70 disabled:cursor-not-allowed"
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="block font-bold">وقت الخروج الفعلي</label>
+                <label className="block font-bold">
+                  وقت الخروج الفعلي
+                  {selfCorrectionDiag?.actualOut && (
+                    <span className="ms-1.5 text-[10px] text-emerald-600 font-semibold">
+                      (مقفول من البصمة)
+                    </span>
+                  )}
+                </label>
                 <input
                   type="time"
-                  value={correctOutTime}
+                  value={selfCorrectionDiag?.actualOut || correctOutTime}
+                  disabled={Boolean(selfCorrectionDiag?.actualOut)}
                   onChange={(e) => setCorrectOutTime(e.target.value)}
-                  className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  className="w-full h-10 rounded-2xl border border-border/80 bg-muted/40 px-3 text-xs font-mono focus:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-70 disabled:cursor-not-allowed"
                 />
               </div>
             </div>

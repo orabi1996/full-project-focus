@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   calculateDailyOvertimeFromAttendance,
+  calculateBiometricPermissionFromAttendance,
+  inspectBiometricDayForCorrection,
   formatOvertimeDurationAr,
 } from "../lib/domains/attendance/overtime-calculator";
 import { buildRequestAttachmentPath } from "../lib/storage/storage-paths";
@@ -219,6 +221,11 @@ describe("Automatic Overtime Calculator & Managed Request Attachments", () => {
     expect(workflow).toContain("ManagedAttachmentViewerList");
     expect(workflow).toContain('data-testid="workflow-overtime-auto-duration"');
     expect(workflow).toContain('data-testid="workflow-overtime-breakdown-card"');
+    expect(workflow).toContain('data-testid="workflow-permission-auto-duration"');
+    expect(workflow).toContain('data-testid="workflow-permission-breakdown-card"');
+    expect(workflow).toContain('data-testid="workflow-correction-auto-summary"');
+    expect(workflow).toContain('data-testid="workflow-correction-breakdown-card"');
+    expect(workflow).not.toContain('id="workflow-new-request-duration"');
     expect(workflow).not.toContain('type="url"');
     expect(workflow).not.toContain("رابط المرفق");
     expect(workflow).not.toContain("reqAttachmentUrl");
@@ -234,6 +241,121 @@ describe("Automatic Overtime Calculator & Managed Request Attachments", () => {
     const nomination = readSrc("src/components/engagement/NominateCampaignModal.tsx");
     expect(nomination).toContain("ManagedAttachmentUploader");
     expect(nomination).not.toContain("رابط الأدلة");
+  });
+
+  it("auto-computes exact late arrival & early departure minutes from biometric punches (shift 07:00–16:00)", () => {
+    const sevenToFourShift: ShiftDefinition = {
+      ...morningSchoolShift,
+      id: "shift-7-16",
+      startTime: "07:00",
+      endTime: "16:00",
+      graceMinutesArrival: 10,
+      graceMinutesDeparture: 10,
+    };
+
+    // Late arrival on 2026-12-31 (Thursday): shift 07:00–16:00, checked in 07:35 -> 35 mins late
+    const lateRes = calculateBiometricPermissionFromAttendance({
+      workDate: "2026-12-31",
+      subtype: "تأخر صباحي بعذر",
+      employee: { id: "emp-1", shiftId: "shift-7-16" },
+      shifts: [sevenToFourShift],
+      attendanceSnapshot: {
+        workDate: "2026-12-31",
+        checkIn: "07:35",
+        checkOut: "16:00",
+        scheduledIn: "07:00",
+        scheduledOut: "16:00",
+        recordedOvertimeMinutes: 0,
+        recordedLateMinutes: 0,
+        recordedEarlyDepartureMinutes: 0,
+        workedMinutes: 505,
+        status: "late",
+        source: "attendance_records",
+      },
+    });
+    expect(lateRes.status).toBe("detected");
+    expect(lateRes.canSubmit).toBe(true);
+    expect(lateRes.durationMinutes).toBe(35);
+    expect(lateRes.durationFormattedAr).toBe("35 دقيقة");
+
+    // Early departure on same shift: checked out 14:30 vs 16:00 -> 90 mins (1h 30m)
+    const earlyRes = calculateBiometricPermissionFromAttendance({
+      workDate: "2026-12-31",
+      subtype: "استئذان خروج مبكر",
+      employee: { id: "emp-1", shiftId: "shift-7-16" },
+      shifts: [sevenToFourShift],
+      attendanceSnapshot: {
+        workDate: "2026-12-31",
+        checkIn: "07:00",
+        checkOut: "14:30",
+        scheduledIn: "07:00",
+        scheduledOut: "16:00",
+        recordedOvertimeMinutes: 0,
+        recordedLateMinutes: 0,
+        recordedEarlyDepartureMinutes: 0,
+        workedMinutes: 450,
+        status: "present",
+        source: "punches",
+      },
+    });
+    expect(earlyRes.status).toBe("detected");
+    expect(earlyRes.canSubmit).toBe(true);
+    expect(earlyRes.durationMinutes).toBe(90);
+    expect(earlyRes.durationFormattedAr).toBe("ساعة واحدة و 30 دقيقة (90 دقيقة)");
+
+    // On-time arrival (within 10m grace): 07:05 -> no violation, blocked
+    const onTimeRes = calculateBiometricPermissionFromAttendance({
+      workDate: "2026-12-31",
+      subtype: "تأخر صباحي بعذر",
+      employee: { id: "emp-1", shiftId: "shift-7-16" },
+      shifts: [sevenToFourShift],
+      attendanceSnapshot: {
+        workDate: "2026-12-31",
+        checkIn: "07:05",
+        checkOut: "16:00",
+        scheduledIn: "07:00",
+        scheduledOut: "16:00",
+        recordedOvertimeMinutes: 0,
+        workedMinutes: 535,
+        status: "present",
+        source: "attendance_records",
+      },
+    });
+    expect(onTimeRes.status).toBe("no_violation");
+    expect(onTimeRes.canSubmit).toBe(false);
+    expect(onTimeRes.durationMinutes).toBe(0);
+
+    // Remote work derives full shift hours automatically (9h = 540m)
+    const remoteRes = calculateBiometricPermissionFromAttendance({
+      workDate: "2026-12-31",
+      subtype: "طلب عمل عن بُعد",
+      employee: { id: "emp-1", shiftId: "shift-7-16" },
+      shifts: [sevenToFourShift],
+      attendanceSnapshot: null,
+    });
+    expect(remoteRes.status).toBe("detected");
+    expect(remoteRes.canSubmit).toBe(true);
+    expect(remoteRes.durationMinutes).toBe(540);
+
+    // Correction diagnosis detects missing checkout cleanly
+    const corrDiag = inspectBiometricDayForCorrection({
+      workDate: "2026-12-31",
+      employee: { id: "emp-1", shiftId: "shift-7-16" },
+      shifts: [sevenToFourShift],
+      attendanceSnapshot: {
+        workDate: "2026-12-31",
+        checkIn: "07:02",
+        checkOut: null,
+        scheduledIn: "07:00",
+        scheduledOut: "16:00",
+        recordedOvertimeMinutes: 0,
+        workedMinutes: 0,
+        status: "incomplete",
+        source: "punches",
+      },
+    });
+    expect(corrDiag.status).toBe("missing_checkout");
+    expect(corrDiag.diagnosisBadgeAr).toBe("بصمة الانصراف مفقودة");
   });
 
   it("enforces private storage and scoped RLS in 20270101170000_request_attachments_storage.sql", () => {

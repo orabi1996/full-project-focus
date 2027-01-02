@@ -17,6 +17,7 @@ import {
   canAccessOperationScreen,
   getAccessibleOperationScreens,
   getOperationScreenMeta,
+  type OperationHubDomain,
   type OperationHubScreenId,
 } from "../../lib/domains/operations/operations-hub-config";
 import { useCompanyDocs } from "../../lib/data/documents-repository";
@@ -69,11 +70,27 @@ export const OperationsHubCenter: React.FC<OperationsHubCenterProps> = ({
 }) => {
   const { company, currentRole, employees, requests, loans, payrollRuns } = useApp();
   const [navLayout, setNavLayout] = useState<"header" | "sidebar">("header");
+  const [domainFilter, setDomainFilter] = useState<"all" | OperationHubDomain>("all");
 
   const accessibleScreens = useMemo(
     () => getAccessibleOperationScreens(currentRole),
     [currentRole],
   );
+
+  const adminScreensCount = useMemo(
+    () => accessibleScreens.filter((s) => s.domain === "admin").length,
+    [accessibleScreens],
+  );
+  const financeScreensCount = useMemo(
+    () => accessibleScreens.filter((s) => s.domain === "finance").length,
+    [accessibleScreens],
+  );
+
+  const displayedNavScreens = useMemo(() => {
+    if (domainFilter === "all") return accessibleScreens;
+    const subset = accessibleScreens.filter((s) => s.domain === domainFilter);
+    return subset.length > 0 ? subset : accessibleScreens;
+  }, [accessibleScreens, domainFilter]);
 
   // Zero-trust defense: never render or query a screen the role is not permitted to access
   const safeActiveScreen: OperationHubScreenId | null = useMemo(() => {
@@ -206,7 +223,17 @@ export const OperationsHubCenter: React.FC<OperationsHubCenterProps> = ({
               </h1>
               <Badge
                 variant="outline"
-                className="rounded-full text-[11px] font-bold bg-primary/10 text-primary border-primary/20"
+                className={`rounded-full text-[11px] font-bold ${
+                  activeMeta.domain === "finance"
+                    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25"
+                    : "bg-primary/10 text-primary border-primary/20"
+                }`}
+              >
+                {activeMeta.domain === "finance" ? "الشؤون المالية" : "الشؤون الإدارية"}
+              </Badge>
+              <Badge
+                variant="outline"
+                className="rounded-full text-[11px] font-bold bg-muted/40 text-muted-foreground"
               >
                 {accessibleScreens.length} إجراءات مترابطة
               </Badge>
@@ -234,7 +261,43 @@ export const OperationsHubCenter: React.FC<OperationsHubCenterProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-center shrink-0">
+          {adminScreensCount > 0 && financeScreensCount > 0 && (
+            <div
+              data-testid="operations-domain-filter"
+              className="inline-flex items-center rounded-full border border-border/80 bg-muted/40 p-1 gap-1"
+            >
+              {(
+                [
+                  { id: "all", label: "الكل" },
+                  { id: "admin", label: `إداري (${adminScreensCount})` },
+                  { id: "finance", label: `مالي (${financeScreensCount})` },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setDomainFilter(opt.id);
+                    if (opt.id !== "all") {
+                      const firstInDomain = accessibleScreens.find((s) => s.domain === opt.id);
+                      if (firstInDomain && activeMeta.domain !== opt.id) {
+                        onSelectScreen(firstInDomain.id);
+                      }
+                    }
+                  }}
+                  className={`rounded-full px-3 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                    domainFilter === opt.id
+                      ? "bg-primary text-primary-foreground shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+
           <div
             data-testid="operations-layout-toggle"
             className="inline-flex items-center rounded-full border border-border/80 bg-muted/40 p-1 gap-1"
@@ -366,7 +429,7 @@ export const OperationsHubCenter: React.FC<OperationsHubCenterProps> = ({
               : "rounded-3xl border border-border/80 bg-card p-3 shadow-2xs flex flex-wrap items-center gap-2"
           }
         >
-          {accessibleScreens.map((screen) => {
+          {displayedNavScreens.map((screen) => {
             const Icon = OPERATION_ICONS[screen.id];
             const isActive = safeActiveScreen === screen.id;
 

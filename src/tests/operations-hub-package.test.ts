@@ -30,6 +30,17 @@ describe("Unified HR Transactions & Actions (المعاملات والإجراء
       "payroll",
     ]);
 
+    expect(OPERATIONS_HUB_SCREENS.filter((s) => s.domain === "admin").map((s) => s.id)).toEqual([
+      "leaves",
+      "permissions",
+      "investigations",
+      "surveys_circulars",
+    ]);
+    expect(OPERATIONS_HUB_SCREENS.filter((s) => s.domain === "finance").map((s) => s.id)).toEqual([
+      "loans",
+      "payroll",
+    ]);
+
     expect(MODULE_ROUTE_MAP.operations_hub).toBe("/operations-hub");
     expect(MODULE_ROUTE_MAP["operations-hub"]).toBe("/operations-hub");
     expect(LEGACY_HASH_MAP["#operations-hub"]).toBe("/operations-hub");
@@ -118,18 +129,21 @@ describe("Unified HR Transactions & Actions (المعاملات والإجراء
     expect(circularsSrc).toContain("createSignedDownloadUrl");
     expect(circularsSrc).toContain("canManageDocuments(currentRole)");
 
-    // AppSidebar unifies all 6 operations inside a collapsible «المعاملات والإجراءات» dropdown (collapsed by default)
-    expect(sidebarSrc).toContain("المعاملات والإجراءات");
-    expect(sidebarSrc).toContain('data-testid="sidebar-transactions-dropdown"');
-    expect(sidebarSrc).toContain('data-testid="sidebar-transactions-toggle"');
-    expect(sidebarSrc).toContain('data-testid="sidebar-transactions-submenu"');
-    expect(sidebarSrc).toContain("const [isTransactionsMenuOpen, setIsTransactionsMenuOpen] = React.useState(false);");
+    // AppSidebar organizes all executive modules into clean collapsible domain pillars (collapsed by default)
+    expect(sidebarSrc).toContain("الشؤون الإدارية");
+    expect(sidebarSrc).toContain("الشؤون المالية والرواتب");
+    expect(sidebarSrc).toContain("التهيئة واللوائح وإعدادات النظام");
+    expect(sidebarSrc).toContain('testId: "sidebar-pillar-admin"');
+    expect(sidebarSrc).toContain('testId: "sidebar-pillar-finance"');
+    expect(sidebarSrc).toContain('testId: "sidebar-pillar-setup"');
+    expect(sidebarSrc).toContain("const [openMenus, setOpenMenus] = React.useState<Record<string, boolean>>({});");
     expect(sidebarSrc).toContain('route: "/operations-hub?screen=leaves"');
     expect(sidebarSrc).toContain('route: "/operations-hub?screen=permissions"');
     expect(sidebarSrc).toContain('route: "/operations-hub?screen=loans"');
     expect(sidebarSrc).toContain('route: "/operations-hub?screen=investigations"');
     expect(sidebarSrc).toContain('route: "/operations-hub?screen=surveys_circulars"');
     expect(sidebarSrc).toContain('route: "/operations-hub?screen=payroll"');
+    expect(hubSrc).toContain('data-testid="operations-domain-filter"');
 
     // AppLayout supports reactive query-string navigation & passes currentSearch to AppSidebar
     expect(layoutSrc).toContain("currentSearch={searchStr}");

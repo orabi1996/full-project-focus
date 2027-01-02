@@ -29,6 +29,8 @@ interface NavItemConfig {
   accentColor?: string;
   badge?: string | number;
   badgeVariant?: "default" | "secondary" | "destructive" | "outline";
+  children?: NavItemConfig[];
+  testId?: string;
 }
 
 export const AppSidebar: React.FC<AppSidebarProps> = ({
@@ -49,7 +51,10 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
     [currentSearch],
   );
   const activeOperationsScreen = activePath === "/operations-hub" ? activeSearchParams.get("screen") : null;
-  const [isTransactionsMenuOpen, setIsTransactionsMenuOpen] = React.useState(false);
+  const [openMenus, setOpenMenus] = React.useState<Record<string, boolean>>({});
+  const toggleMenu = (menuId: string) => {
+    setOpenMenus((prev) => ({ ...prev, [menuId]: !prev[menuId] }));
+  };
 
   const activeEmployeeIds = React.useMemo(
     () => new Set(employees.map((e) => e.id)),
@@ -112,58 +117,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
     [attendanceRecords, todayLocalIso, activeEmployeeIds, directReportIds, currentRole, currentUser?.id],
   );
 
-  const transactionsSubItems: NavItemConfig[] = [
-    {
-      id: "leaves",
-      route: "/operations-hub?screen=leaves",
-      label: language === "ar" ? "تقديم وإدارة الإجازات" : t.nav.leaves,
-      iconName: "event_available",
-      iconSource: "material",
-      accentColor: "#0D9488",
-    },
-    {
-      id: "workflow",
-      route: "/operations-hub?screen=permissions",
-      label: language === "ar" ? "الأذونات والطلبات" : t.nav.workflow,
-      iconName: "approval_delegation",
-      iconSource: "material",
-      accentColor: "#6366F1",
-      badge: pendingRequestsCount > 0 ? pendingRequestsCount : undefined,
-      badgeVariant: "destructive",
-    },
-    {
-      id: "loans",
-      route: "/operations-hub?screen=loans",
-      label: language === "ar" ? "السلف والأقساط" : t.nav.loans,
-      iconName: "credit_card",
-      iconSource: "material",
-      accentColor: "#059669",
-    },
-    {
-      id: "employee_relations",
-      route: "/operations-hub?screen=investigations",
-      label: language === "ar" ? "المساءلات والتحقيقات" : "Investigations & ER",
-      iconName: "gavel",
-      iconSource: "material",
-      accentColor: "#DC2626",
-    },
-    {
-      id: "engagement",
-      route: "/operations-hub?screen=surveys_circulars",
-      label: language === "ar" ? "الاستبيانات والتعاميم" : "Surveys & Circulars",
-      iconName: "campaign",
-      iconSource: "material",
-      accentColor: "#EC4899",
-    },
-    {
-      id: "payroll",
-      route: "/operations-hub?screen=payroll",
-      label: language === "ar" ? "تجهيز مسير الرواتب" : t.nav.payroll,
-      iconName: "account_balance_wallet",
-      iconSource: "material",
-      accentColor: "#0066FF",
-    },
-  ];
+  const adminAlertsCount = pendingRequestsCount + lateAttendanceCount;
 
   const navGroups: { groupTitle: string; items: NavItemConfig[] }[] = [
     {
@@ -179,185 +133,297 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       ],
     },
     {
-      groupTitle: language === "ar" ? "المعاملات والإجراءات" : "Transactions & Actions",
+      groupTitle: language === "ar" ? "الأقسام الرئيسية" : "Core Suites",
       items: [
         {
-          id: "operations_hub",
-          route: "/operations-hub",
-          label: language === "ar" ? "المعاملات والإجراءات" : "Transactions & Actions",
+          id: "pillar_admin",
+          testId: "sidebar-pillar-admin",
+          label: language === "ar" ? "الشؤون الإدارية" : "Administrative Affairs",
           iconName: "assignment",
           iconSource: "material",
           accentColor: "#0066FF",
-          badge: pendingRequestsCount > 0 ? pendingRequestsCount : undefined,
+          badge: adminAlertsCount > 0 ? adminAlertsCount : undefined,
           badgeVariant: "destructive",
+          children: [
+            {
+              id: "employees",
+              label: t.nav.employees,
+              iconName: "badge",
+              iconSource: "material",
+              accentColor: "#0066FF",
+            },
+            {
+              id: "leaves",
+              route: "/operations-hub?screen=leaves",
+              label: language === "ar" ? "تقديم وإدارة الإجازات" : t.nav.leaves,
+              iconName: "event_available",
+              iconSource: "material",
+              accentColor: "#0D9488",
+            },
+            {
+              id: "workflow",
+              route: "/operations-hub?screen=permissions",
+              label: language === "ar" ? "الأذونات والطلبات" : t.nav.workflow,
+              iconName: "approval_delegation",
+              iconSource: "material",
+              accentColor: "#6366F1",
+              badge: pendingRequestsCount > 0 ? pendingRequestsCount : undefined,
+              badgeVariant: "destructive",
+            },
+            {
+              id: "attendance",
+              label: t.nav.attendance,
+              iconName: "schedule",
+              iconSource: "material",
+              accentColor: "#0284C7",
+              badge: lateAttendanceCount > 0 ? lateAttendanceCount : undefined,
+              badgeVariant: "secondary",
+            },
+            {
+              id: "shifts",
+              label: t.nav.shifts,
+              iconName: "calendar_month",
+              iconSource: "material",
+              accentColor: "#0284C7",
+            },
+            {
+              id: "employee_relations",
+              route: "/operations-hub?screen=investigations",
+              label: language === "ar" ? "المساءلات والتحقيقات" : "Investigations & ER",
+              iconName: "gavel",
+              iconSource: "material",
+              accentColor: "#DC2626",
+            },
+            {
+              id: "engagement",
+              route: "/operations-hub?screen=surveys_circulars",
+              label: language === "ar" ? "الاستبيانات والتعاميم" : "Surveys & Circulars",
+              iconName: "campaign",
+              iconSource: "material",
+              accentColor: "#EC4899",
+            },
+            {
+              id: "documents",
+              label: t.nav.documents,
+              iconName: "folder_shared",
+              iconSource: "material",
+              accentColor: "#2563EB",
+            },
+            {
+              id: "assets",
+              label: t.nav.assets,
+              iconName: "devices",
+              iconSource: "material",
+              accentColor: "#D97706",
+            },
+          ],
         },
-      ],
-    },
-    {
-      groupTitle: language === "ar" ? "شؤون الموظفين والملفات" : "Workforce & Files",
-      items: [
         {
-          id: "employees",
-          label: t.nav.employees,
-          iconName: "badge",
-          iconSource: "material",
-          accentColor: "#0066FF",
-        },
-        {
-          id: "documents",
-          label: t.nav.documents,
-          iconName: "folder_shared",
-          iconSource: "material",
-          accentColor: "#2563EB",
-        },
-      ],
-    },
-    {
-      groupTitle: language === "ar" ? "الحضور والدوام" : "Time & Shifts",
-      items: [
-        {
-          id: "attendance",
-          label: t.nav.attendance,
-          iconName: "schedule",
-          iconSource: "material",
-          accentColor: "#0284C7",
-          badge: lateAttendanceCount > 0 ? lateAttendanceCount : undefined,
-          badgeVariant: "secondary",
-        },
-        {
-          id: "shifts",
-          label: t.nav.shifts,
-          iconName: "calendar_month",
-          iconSource: "material",
-          accentColor: "#0284C7",
-        },
-      ],
-    },
-    {
-      groupTitle: language === "ar" ? "التعويضات والمصروفات" : "Compensation & Expenses",
-      items: [
-        {
-          id: "compensation",
-          label: (t.nav as any).compensation || (language === "ar" ? "التعويضات والمزايا" : "Compensation & Benefits"),
-          iconName: "payments",
+          id: "pillar_finance",
+          testId: "sidebar-pillar-finance",
+          label: language === "ar" ? "الشؤون المالية والرواتب" : "Financial Affairs & Payroll",
+          iconName: "account_balance_wallet",
           iconSource: "material",
           accentColor: "#059669",
+          children: [
+            {
+              id: "payroll",
+              route: "/operations-hub?screen=payroll",
+              label: language === "ar" ? "تجهيز مسير الرواتب" : t.nav.payroll,
+              iconName: "account_balance_wallet",
+              iconSource: "material",
+              accentColor: "#059669",
+            },
+            {
+              id: "loans",
+              route: "/operations-hub?screen=loans",
+              label: language === "ar" ? "السلف والأقساط" : t.nav.loans,
+              iconName: "credit_card",
+              iconSource: "material",
+              accentColor: "#059669",
+            },
+            {
+              id: "compensation",
+              label: (t.nav as any).compensation || (language === "ar" ? "التعويضات والمزايا" : "Compensation & Benefits"),
+              iconName: "payments",
+              iconSource: "material",
+              accentColor: "#059669",
+            },
+            {
+              id: "expenses",
+              label: t.nav.expenses,
+              iconName: "receipt_long",
+              iconSource: "material",
+              accentColor: "#10B981",
+            },
+            {
+              id: "country-packs",
+              label: (t.nav as any).country_packs || (language === "ar" ? "حزم الدول والامتثال" : "Country Packs & Compliance"),
+              iconName: "public",
+              iconSource: "material",
+              accentColor: "#0284C7",
+            },
+            {
+              id: "integrations",
+              label: t.nav.integrations,
+              iconName: "hub",
+              iconSource: "material",
+              accentColor: "#2563EB",
+            },
+          ],
         },
         {
-          id: "expenses",
-          label: t.nav.expenses,
-          iconName: "receipt_long",
-          iconSource: "material",
-          accentColor: "#10B981",
-        },
-      ],
-    },
-    {
-      groupTitle: language === "ar" ? "المواهب وتطوير الأداء" : "Talent & Growth",
-      items: [
-        {
-          id: "ats",
-          label: t.nav.ats,
-          iconName: "person_search",
-          iconSource: "material",
-          accentColor: "#7C3AED",
-        },
-        {
-          id: "onboarding",
-          label: (t.nav as any).onboarding || (language === "ar" ? "التهيئة والتجربة" : "Onboarding"),
-          iconName: "how_to_reg",
-          iconSource: "material",
-          accentColor: "#10B981",
-        },
-        {
-          id: "movements",
-          label: (t.nav as any).movements || (language === "ar" ? "تنقلات الموظفين" : "Movements"),
-          iconName: "swap_horiz",
-          iconSource: "material",
-          accentColor: "#8B5CF6",
-        },
-        {
-          id: "performance",
-          label: t.nav.performance,
-          iconName: "trending_up",
-          iconSource: "material",
-          accentColor: "#06B6D4",
-        },
-        {
-          id: "workforce",
-          label: t.nav.workforce,
-          iconName: "monitoring",
-          iconSource: "material",
-          accentColor: "#0066FF",
-        },
-        {
-          id: "learning",
-          label: (t.nav as any).learning || (language === "ar" ? "التدريب والمهارات" : "Learning & Skills"),
-          iconName: "school",
-          iconSource: "material",
-          accentColor: "#8B5CF6",
-        },
-        {
-          id: "talent",
-          label: (t.nav as any).talent || (language === "ar" ? "المواهب والتعاقب" : "Talent & Succession"),
+          id: "pillar_talent",
+          testId: "sidebar-pillar-talent",
+          label: language === "ar" ? "المواهب وتطوير الأداء" : "Talent & Performance",
           iconName: "workspace_premium",
           iconSource: "material",
-          accentColor: "#F59E0B",
+          accentColor: "#7C3AED",
+          children: [
+            {
+              id: "ats",
+              label: t.nav.ats,
+              iconName: "person_search",
+              iconSource: "material",
+              accentColor: "#7C3AED",
+            },
+            {
+              id: "onboarding",
+              label: (t.nav as any).onboarding || (language === "ar" ? "التهيئة والتجربة" : "Onboarding"),
+              iconName: "how_to_reg",
+              iconSource: "material",
+              accentColor: "#10B981",
+            },
+            {
+              id: "movements",
+              label: (t.nav as any).movements || (language === "ar" ? "تنقلات الموظفين" : "Movements"),
+              iconName: "swap_horiz",
+              iconSource: "material",
+              accentColor: "#8B5CF6",
+            },
+            {
+              id: "performance",
+              label: t.nav.performance,
+              iconName: "trending_up",
+              iconSource: "material",
+              accentColor: "#06B6D4",
+            },
+            {
+              id: "workforce",
+              label: t.nav.workforce,
+              iconName: "monitoring",
+              iconSource: "material",
+              accentColor: "#0066FF",
+            },
+            {
+              id: "learning",
+              label: (t.nav as any).learning || (language === "ar" ? "التدريب والمهارات" : "Learning & Skills"),
+              iconName: "school",
+              iconSource: "material",
+              accentColor: "#8B5CF6",
+            },
+            {
+              id: "talent",
+              label: (t.nav as any).talent || (language === "ar" ? "المواهب والتعاقب" : "Talent & Succession"),
+              iconName: "workspace_premium",
+              iconSource: "material",
+              accentColor: "#F59E0B",
+            },
+          ],
         },
-      ],
-    },
-    {
-      groupTitle: language === "ar" ? "البيئة المؤسسية والحوكمة" : "Ecosystem & Governance",
-      items: [
         {
-          id: "assets",
-          label: t.nav.assets,
-          iconName: "devices",
-          iconSource: "material",
-          accentColor: "#D97706",
-        },
-        {
-          id: "reports",
-          label: t.nav.reports,
+          id: "pillar_governance",
+          testId: "sidebar-pillar-governance",
+          label: language === "ar" ? "التقارير والحوكمة" : "Reports & Governance",
           iconName: "analytics",
           iconSource: "material",
           accentColor: "#1D4ED8",
+          children: [
+            {
+              id: "reports",
+              label: t.nav.reports,
+              iconName: "analytics",
+              iconSource: "material",
+              accentColor: "#1D4ED8",
+            },
+            {
+              id: "audit",
+              label: t.nav.audit,
+              iconName: "verified_user",
+              iconSource: "material",
+              accentColor: "#475569",
+            },
+            {
+              id: "ai-copilot",
+              label: (t.nav as any).ai_copilot || (language === "ar" ? "مساعد Focus HRMS الذكي" : "Focus HRMS AI Copilot"),
+              iconName: "smart_toy",
+              iconSource: "material",
+              accentColor: "#8B5CF6",
+            },
+            {
+              id: "data-update",
+              label:
+                language === "ar"
+                  ? "استيراد / رفع البيانات (Excel)"
+                  : "Import / Upload Data via Excel Sheet",
+              iconName: "upload_file",
+              iconSource: "material",
+              accentColor: "#059669",
+            },
+          ],
         },
         {
-          id: "audit",
-          label: t.nav.audit,
-          iconName: "verified_user",
+          id: "pillar_setup",
+          testId: "sidebar-pillar-setup",
+          label: language === "ar" ? "التهيئة واللوائح وإعدادات النظام" : "Setup, Regulations & Settings",
+          iconName: "gavel",
           iconSource: "material",
-          accentColor: "#475569",
-        },
-        {
-          id: "country-packs",
-          label: (t.nav as any).country_packs || (language === "ar" ? "حزم الدول والامتثال" : "Country Packs & Compliance"),
-          iconName: "public",
-          iconSource: "material",
-          accentColor: "#0284C7",
-        },
-        {
-          id: "ai-copilot",
-          label: (t.nav as any).ai_copilot || (language === "ar" ? "مساعد Focus HRMS الذكي" : "Focus HRMS AI Copilot"),
-          iconName: "smart_toy",
-          iconSource: "material",
-          accentColor: "#8B5CF6",
-        },
-      ],
-    },
-    {
-      groupTitle: language === "ar" ? "تحديث البيانات" : "Data Update",
-      items: [
-        {
-          id: "data-update",
-          label:
-            language === "ar"
-              ? "استيراد / رفع البيانات عن طريق شيت إكسيل"
-              : "Import / Upload Data via Excel Sheet",
-          iconName: "upload_file",
-          iconSource: "material",
-          accentColor: "#059669",
+          accentColor: "#0EA5E9",
+          badge: language === "ar" ? "اللوائح" : "Setup",
+          badgeVariant: "secondary",
+          children: [
+            {
+              id: "regulations_setup",
+              label: language === "ar" ? "تهيئة اللوائح" : "Regulations Setup",
+              iconName: "gavel",
+              iconSource: "material",
+              accentColor: "#0EA5E9",
+              badge: language === "ar" ? "11 لائحة" : "11 Rules",
+              badgeVariant: "secondary",
+            },
+            {
+              id: "basic_data_setup",
+              label: language === "ar" ? "تهيئة البيانات الأساسية" : "Basic Data Setup",
+              iconName: "settings_applications",
+              iconSource: "material",
+              accentColor: "#0066FF",
+              badge: language === "ar" ? "أساسي" : "Core",
+              badgeVariant: "secondary",
+            },
+            {
+              id: "setup",
+              label: language === "ar" ? "سياسات وحدات النظام" : t.nav.setup,
+              iconName: "tune",
+              iconSource: "material",
+              accentColor: "#64748B",
+              badge: language === "ar" ? "السياسات" : "Policies",
+              badgeVariant: "outline",
+            },
+            {
+              id: "organization",
+              label: t.nav.organization,
+              iconName: "corporate_fare",
+              iconSource: "material",
+              accentColor: "#0066FF",
+            },
+            {
+              id: "rbac",
+              label: t.nav.rbac,
+              iconName: "admin_panel_settings",
+              iconSource: "material",
+              accentColor: "#7C3AED",
+            },
+          ],
         },
       ],
     },
@@ -372,64 +438,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           accentColor: "#0284C7",
           badge: "ESS",
           badgeVariant: "default",
-        },
-      ],
-    },
-    {
-      groupTitle: language === "ar" ? "تهيئة اللوائح" : "Regulations Setup",
-      items: [
-        {
-          id: "regulations_setup",
-          label: language === "ar" ? "تهيئة اللوائح" : "Regulations Setup",
-          iconName: "gavel",
-          iconSource: "material",
-          accentColor: "#0EA5E9",
-          badge: language === "ar" ? "11 لائحة" : "11 Rules",
-          badgeVariant: "secondary",
-        },
-      ],
-    },
-    {
-      groupTitle: language === "ar" ? "إعدادات النظام" : "System Settings",
-      items: [
-        {
-          id: "basic_data_setup",
-          label: language === "ar" ? "تهيئة البيانات الأساسية" : "Basic Data Setup",
-          iconName: "settings_applications",
-          iconSource: "material",
-          accentColor: "#0066FF",
-          badge: language === "ar" ? "أساسي" : "Core",
-          badgeVariant: "secondary",
-        },
-        {
-          id: "setup",
-          label: language === "ar" ? "سياسات وحدات النظام" : t.nav.setup,
-          iconName: "tune",
-          iconSource: "material",
-          accentColor: "#64748B",
-          badge: language === "ar" ? "السياسات" : "Policies",
-          badgeVariant: "outline",
-        },
-        {
-          id: "organization",
-          label: t.nav.organization,
-          iconName: "corporate_fare",
-          iconSource: "material",
-          accentColor: "#0066FF",
-        },
-        {
-          id: "rbac",
-          label: t.nav.rbac,
-          iconName: "admin_panel_settings",
-          iconSource: "material",
-          accentColor: "#7C3AED",
-        },
-        {
-          id: "integrations",
-          label: t.nav.integrations,
-          iconName: "hub",
-          iconSource: "material",
-          accentColor: "#2563EB",
         },
       ],
     },
@@ -636,11 +644,35 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       {/* Navigation List with M3 Pill Indicators & Material Symbols */}
       <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5 custom-scrollbar">
         {activeNavGroups.map((group, gIdx) => {
-          const visibleItems = group.items.filter(
-            (item) =>
+          const isLeafActive = (leaf: NavItemConfig) => {
+            const leafRoute = leaf.route || MODULE_ROUTE_MAP[leaf.id] || `/${leaf.id}`;
+            const [leafPath, leafQuery] = leafRoute.split("?");
+            const leafScreen = leafQuery ? new URLSearchParams(leafQuery).get("screen") : null;
+            const leafLegacy = MODULE_ROUTE_MAP[leaf.id];
+            if (leafScreen) {
+              return (
+                (activePath === leafPath && activeOperationsScreen === leafScreen) ||
+                (Boolean(leafLegacy) &&
+                  leafLegacy !== "/operations-hub" &&
+                  (activePath === leafLegacy || activePath.startsWith(`${leafLegacy}/`)))
+              );
+            }
+            return (
+              activePath === leafPath ||
+              (leafPath !== "/dashboard" && activePath.startsWith(`${leafPath}/`)) ||
+              currentTab === leaf.id
+            );
+          };
+
+          const visibleItems = group.items.filter((item) => {
+            if (item.children && item.children.length > 0) {
+              return item.children.some((sub) => shouldShowInSidebar(currentRole, sub.id));
+            }
+            return (
               (item.id === "my_team" && currentRole === "line_manager") ||
-              shouldShowInSidebar(currentRole, item.id),
-          );
+              shouldShowInSidebar(currentRole, item.id)
+            );
+          });
           if (visibleItems.length === 0) return null;
           return (
             <div key={gIdx} className="space-y-1">
@@ -650,131 +682,83 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 </p>
               )}
               {visibleItems.map((item) => {
-                const itemRoute = item.route || MODULE_ROUTE_MAP[item.id] || `/${item.id}`;
-                const [itemPathname, itemQueryStr] = itemRoute.split("?");
-                const itemScreen = itemQueryStr
-                  ? new URLSearchParams(itemQueryStr).get("screen")
-                  : null;
-                const legacyModuleRoute = MODULE_ROUTE_MAP[item.id];
-                const isTransactionsParent = item.id === "operations_hub";
-                const visibleTransactionsSubItems = isTransactionsParent
-                  ? transactionsSubItems.filter((sub) => shouldShowInSidebar(currentRole, sub.id))
-                  : [];
-                const isInsideAnyTransactionRoute =
-                  activePath === "/operations-hub" ||
-                  ["/leaves", "/workflows", "/loans", "/employee-relations", "/engagement", "/payroll"].some(
-                    (r) => activePath === r || activePath.startsWith(`${r}/`),
+                if (item.children && item.children.length > 0) {
+                  const visibleChildren = item.children.filter((sub) =>
+                    shouldShowInSidebar(currentRole, sub.id),
                   );
-                const isActive = isTransactionsParent
-                  ? isInsideAnyTransactionRoute
-                  : itemScreen
-                    ? (activePath === itemPathname && activeOperationsScreen === itemScreen) ||
-                      (Boolean(legacyModuleRoute) &&
-                        legacyModuleRoute !== "/operations-hub" &&
-                        (activePath === legacyModuleRoute || activePath.startsWith(`${legacyModuleRoute}/`)))
-                    : activePath === itemPathname ||
-                      (itemPathname !== "/dashboard" && activePath.startsWith(`${itemPathname}/`)) ||
-                      currentTab === item.id;
+                  if (visibleChildren.length === 0) return null;
+                  const isOpen = Boolean(openMenus[item.id]);
+                  const hasActiveChild = visibleChildren.some(isLeafActive);
+                  const firstChildRoute =
+                    visibleChildren[0]?.route ||
+                    MODULE_ROUTE_MAP[visibleChildren[0]!.id] ||
+                    `/${visibleChildren[0]!.id}`;
 
-                if (isTransactionsParent) {
                   return (
-                    <div key={item.id} className="space-y-1" data-testid="sidebar-transactions-dropdown">
-                      <div
-                        className={`group relative flex w-full items-center rounded-full transition-all duration-200 ${
-                          isActive
-                            ? "bg-gradient-to-r from-[#0066FF] to-[#00A3FF] text-white shadow-md shadow-blue-600/25"
-                            : "text-foreground/75 hover:bg-muted/80 hover:text-foreground"
-                        } ${collapsed ? "justify-center h-11 w-11 mx-auto" : "pe-2"}`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (onNavigate) {
-                              onNavigate(itemRoute);
-                            } else if (onSelectTab) {
-                              onSelectTab(item.id);
-                            }
-                            if (!collapsed) {
-                              setIsTransactionsMenuOpen((prev) => !prev);
-                            }
+                    <div
+                      key={item.id}
+                      className="space-y-1"
+                      data-testid={item.testId || `sidebar-dropdown-${item.id}`}
+                    >
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        onClick={() => {
+                          if (collapsed) {
+                            if (onNavigate) onNavigate(firstChildRoute);
+                            else if (onSelectTab) onSelectTab(visibleChildren[0]!.id);
                             onMobileClose?.();
-                          }}
-                          title={collapsed ? item.label : undefined}
-                          className={`flex flex-1 min-w-0 items-center gap-3 text-xs font-bold cursor-pointer ${
-                            collapsed ? "justify-center h-11 w-11" : "px-4 py-2.5"
+                          } else {
+                            toggleMenu(item.id);
+                          }
+                        }}
+                        title={collapsed ? item.label : undefined}
+                        className={`group relative flex w-full items-center gap-3 rounded-full px-4 py-2.5 text-xs font-bold transition-all duration-200 cursor-pointer ${
+                          hasActiveChild
+                            ? "bg-gradient-to-r from-[#0066FF] to-[#00A3FF] text-white shadow-md shadow-blue-600/25"
+                            : "text-foreground/80 hover:bg-muted/80 hover:text-foreground"
+                        } ${collapsed ? "justify-center px-0 h-11 w-11 mx-auto" : ""}`}
+                      >
+                        <IconSymbol
+                          name={item.iconName}
+                          source={item.iconSource}
+                          filled={hasActiveChild}
+                          size={20}
+                          className={`shrink-0 transition-transform duration-200 group-hover:scale-110 ${
+                            hasActiveChild ? "text-white font-black drop-shadow-xs" : "group-hover:text-foreground"
                           }`}
-                        >
-                          <IconSymbol
-                            name={item.iconName}
-                            source={item.iconSource}
-                            filled={isActive}
-                            size={20}
-                            className={`shrink-0 transition-transform duration-200 group-hover:scale-110 ${
-                              isActive ? "text-white font-black drop-shadow-xs" : "group-hover:text-foreground"
-                            }`}
-                            style={!isActive && item.accentColor ? { color: item.accentColor } : undefined}
-                          />
-                          {!collapsed && <span className="flex-1 text-start truncate">{item.label}</span>}
-                          {!collapsed && item.badge !== undefined && (
-                            <Badge
-                              variant={item.badgeVariant || "secondary"}
-                              className={`h-5 px-2 text-[10px] font-black rounded-full shadow-xs ${
-                                isActive
-                                  ? "bg-white/20 text-white border-white/30 backdrop-blur-xs"
-                                  : ""
-                              }`}
-                            >
-                              {item.badge}
-                            </Badge>
-                          )}
-                        </button>
-
-                        {!collapsed && visibleTransactionsSubItems.length > 0 && (
-                          <button
-                            type="button"
-                            data-testid="sidebar-transactions-toggle"
-                            aria-expanded={isTransactionsMenuOpen}
-                            aria-label={
-                              isTransactionsMenuOpen
-                                ? "طي قائمة المعاملات والإجراءات"
-                                : "فتح قائمة المعاملات والإجراءات"
-                            }
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setIsTransactionsMenuOpen((prev) => !prev);
-                            }}
-                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
-                              isActive
-                                ? "text-white hover:bg-white/20"
-                                : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                          style={!hasActiveChild && item.accentColor ? { color: item.accentColor } : undefined}
+                        />
+                        {!collapsed && <span className="flex-1 text-start truncate">{item.label}</span>}
+                        {!collapsed && item.badge !== undefined && (
+                          <Badge
+                            variant={item.badgeVariant || "secondary"}
+                            className={`h-5 px-2 text-[10px] font-black rounded-full shadow-xs ${
+                              hasActiveChild
+                                ? "bg-white/20 text-white border-white/30 backdrop-blur-xs"
+                                : ""
                             }`}
                           >
-                            <ChevronDown
-                              className={`h-4 w-4 transition-transform duration-200 ${
-                                isTransactionsMenuOpen ? "rotate-180" : ""
-                              }`}
-                            />
-                          </button>
+                            {item.badge}
+                          </Badge>
                         )}
-                      </div>
+                        {!collapsed && (
+                          <ChevronDown
+                            className={`h-4 w-4 shrink-0 transition-transform duration-200 ${
+                              isOpen ? "rotate-180" : ""
+                            } ${hasActiveChild ? "text-white" : "text-muted-foreground"}`}
+                          />
+                        )}
+                      </button>
 
-                      {!collapsed && isTransactionsMenuOpen && visibleTransactionsSubItems.length > 0 && (
+                      {!collapsed && isOpen && (
                         <div
-                          data-testid="sidebar-transactions-submenu"
+                          data-testid={`${item.testId || `sidebar-dropdown-${item.id}`}-menu`}
                           className="ms-4 ps-3 border-s border-border/70 space-y-0.5 py-1"
                         >
-                          {visibleTransactionsSubItems.map((sub) => {
+                          {visibleChildren.map((sub) => {
                             const subRoute = sub.route || MODULE_ROUTE_MAP[sub.id] || `/${sub.id}`;
-                            const [subPath, subQuery] = subRoute.split("?");
-                            const subScreen = subQuery
-                              ? new URLSearchParams(subQuery).get("screen")
-                              : null;
-                            const subLegacy = MODULE_ROUTE_MAP[sub.id];
-                            const isSubActive =
-                              (activePath === subPath && activeOperationsScreen === subScreen) ||
-                              (Boolean(subLegacy) &&
-                                subLegacy !== "/operations-hub" &&
-                                (activePath === subLegacy || activePath.startsWith(`${subLegacy}/`)));
+                            const isSubActive = isLeafActive(sub);
 
                             return (
                               <button
@@ -819,6 +803,9 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                     </div>
                   );
                 }
+
+                const itemRoute = item.route || MODULE_ROUTE_MAP[item.id] || `/${item.id}`;
+                const isActive = isLeafActive(item);
 
                 return (
                   <button

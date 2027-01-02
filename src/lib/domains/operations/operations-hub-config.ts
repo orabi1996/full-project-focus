@@ -1,6 +1,8 @@
 import type { UserRole } from "../../../types";
 import { canAccessModule, canManageModule } from "../../auth/permissions";
 
+export type OperationHubDomain = "admin" | "finance";
+
 export type OperationHubScreenId =
   | "leaves"
   | "permissions"
@@ -12,6 +14,8 @@ export type OperationHubScreenId =
 export interface OperationHubScreenMeta {
   id: OperationHubScreenId;
   order: number;
+  domain: OperationHubDomain;
+  domainLabelAr: string;
   titleAr: string;
   shortTitleAr: string;
   titleEn: string;
@@ -24,10 +28,20 @@ export interface OperationHubScreenMeta {
   accentColor: string;
 }
 
+export const OPERATION_DOMAIN_META: Record<
+  OperationHubDomain,
+  { id: OperationHubDomain; labelAr: string; labelEn: string }
+> = {
+  admin: { id: "admin", labelAr: "الشؤون الإدارية", labelEn: "Administrative" },
+  finance: { id: "finance", labelAr: "الشؤون المالية", labelEn: "Financial" },
+};
+
 export const OPERATIONS_HUB_SCREENS: readonly OperationHubScreenMeta[] = [
   {
     id: "leaves",
     order: 1,
+    domain: "admin",
+    domainLabelAr: "إداري",
     titleAr: "تقديم وإدارة الإجازات",
     shortTitleAr: "الإجازات",
     titleEn: "Leaves Management",
@@ -42,6 +56,8 @@ export const OPERATIONS_HUB_SCREENS: readonly OperationHubScreenMeta[] = [
   {
     id: "permissions",
     order: 2,
+    domain: "admin",
+    domainLabelAr: "إداري",
     titleAr: "الأذونات والطلبات والاعتمادات",
     shortTitleAr: "الأذونات والطلبات",
     titleEn: "Permissions & Approvals",
@@ -56,6 +72,8 @@ export const OPERATIONS_HUB_SCREENS: readonly OperationHubScreenMeta[] = [
   {
     id: "loans",
     order: 3,
+    domain: "finance",
+    domainLabelAr: "مالي",
     titleAr: "السلف الجديدة والأقساط",
     shortTitleAr: "السلف",
     titleEn: "Loans & Advances",
@@ -70,6 +88,8 @@ export const OPERATIONS_HUB_SCREENS: readonly OperationHubScreenMeta[] = [
   {
     id: "investigations",
     order: 4,
+    domain: "admin",
+    domainLabelAr: "إداري",
     titleAr: "المساءلات والتحقيقات",
     shortTitleAr: "المساءلات",
     titleEn: "Investigations & Disciplinary",
@@ -84,6 +104,8 @@ export const OPERATIONS_HUB_SCREENS: readonly OperationHubScreenMeta[] = [
   {
     id: "surveys_circulars",
     order: 5,
+    domain: "admin",
+    domainLabelAr: "إداري",
     titleAr: "الاستبيانات والتعاميم الإدارية",
     shortTitleAr: "الاستبيانات والتعاميم",
     titleEn: "Surveys & Official Circulars",
@@ -98,6 +120,8 @@ export const OPERATIONS_HUB_SCREENS: readonly OperationHubScreenMeta[] = [
   {
     id: "payroll",
     order: 6,
+    domain: "finance",
+    domainLabelAr: "مالي",
     titleAr: "تجهيز مسير الرواتب (WPS)",
     shortTitleAr: "مسير الرواتب",
     titleEn: "Payroll Run Preparation",

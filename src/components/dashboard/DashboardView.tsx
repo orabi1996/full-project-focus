@@ -1722,6 +1722,15 @@ const ExecutiveDashboardView: React.FC<{ onNavigate: (tabId: string) => void }> 
       {(() => {
         const launchpadCards = [
           {
+            moduleId: "operations_hub",
+            onClick: () => onNavigate("/operations-hub"),
+            hoverBorder: "hover:border-primary/60",
+            iconBg: "bg-primary/10 text-primary",
+            icon: <Layers className="h-5 w-5" />,
+            title: "باقة العمليات التشغيلية",
+            subtitle: "الإجازات، الأذونات، السلف، المساءلات، التعاميم، المسير",
+          },
+          {
             moduleId: "regulations_setup",
             onClick: () => onNavigate("/regulations-setup?screen=labor_law_auto_setup"),
             hoverBorder: "hover:border-primary/50",
@@ -1756,15 +1765,6 @@ const ExecutiveDashboardView: React.FC<{ onNavigate: (tabId: string) => void }> 
             icon: <Database className="h-5 w-5" />,
             title: "تحديث البيانات",
             subtitle: "استيراد Excel وتهيئة الموظفين",
-          },
-          {
-            moduleId: "loans",
-            onClick: () => onNavigate("/loans"),
-            hoverBorder: "hover:border-purple-500/50",
-            iconBg: "bg-purple-500/10 text-purple-600",
-            icon: <Landmark className="h-5 w-5" />,
-            title: "السلف والمخالصات",
-            subtitle: currentRole === "employee" ? "طلباتي وأقساط السلف" : "الأقساط وميزانيات الفروع",
           },
           {
             moduleId: "organization",

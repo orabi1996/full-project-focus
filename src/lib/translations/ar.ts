@@ -38,6 +38,7 @@ export const ar = {
   // Navigation Links
   nav: {
     dashboard: "لوحة المتابعة",
+    operations_hub: "باقة العمليات التشغيلية",
     setup: "تهيئة النظام",
     organization: "المنشأة والهيكل التنظيمي",
     employees: "دليل وملفات الموظفين",

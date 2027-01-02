@@ -11,6 +11,7 @@ import { MODULE_ROUTE_MAP } from "../../lib/router/legacy-hash";
 interface AppSidebarProps {
   currentTab?: string;
   currentPath?: string;
+  currentSearch?: string;
   onSelectTab?: (tabId: string) => void;
   onNavigate?: (path: string) => void;
   collapsed: boolean;
@@ -33,6 +34,7 @@ interface NavItemConfig {
 export const AppSidebar: React.FC<AppSidebarProps> = ({
   currentTab,
   currentPath,
+  currentSearch = "",
   onSelectTab,
   onNavigate,
   collapsed,
@@ -42,6 +44,11 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
 }) => {
   const { language, direction, t, employees, requests, attendanceRecords, currentRole, currentUser } = useApp();
   const activePath = currentPath || (currentTab ? MODULE_ROUTE_MAP[currentTab] : "/dashboard");
+  const activeSearchParams = React.useMemo(
+    () => new URLSearchParams(currentSearch),
+    [currentSearch],
+  );
+  const activeOperationsScreen = activePath === "/operations-hub" ? activeSearchParams.get("screen") : null;
 
   const activeEmployeeIds = React.useMemo(
     () => new Set(employees.map((e) => e.id)),
@@ -118,6 +125,71 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       ],
     },
     {
+      groupTitle: language === "ar" ? "باقة العمليات التشغيلية" : "Unified Operations Suite",
+      items: [
+        {
+          id: "operations_hub",
+          route: "/operations-hub",
+          label: language === "ar" ? "مركز العمليات الموحّد" : "Operations Hub",
+          iconName: "hub",
+          iconSource: "material",
+          accentColor: "#0066FF",
+          badge: language === "ar" ? "6 وحدات" : "6 Units",
+          badgeVariant: "secondary",
+        },
+        {
+          id: "leaves",
+          route: "/operations-hub?screen=leaves",
+          label: language === "ar" ? "تقديم وإدارة الإجازات" : t.nav.leaves,
+          iconName: "event_available",
+          iconSource: "material",
+          accentColor: "#0D9488",
+        },
+        {
+          id: "workflow",
+          route: "/operations-hub?screen=permissions",
+          label: language === "ar" ? "الأذونات والطلبات" : t.nav.workflow,
+          iconName: "approval_delegation",
+          iconSource: "material",
+          accentColor: "#6366F1",
+          badge: pendingRequestsCount > 0 ? pendingRequestsCount : undefined,
+          badgeVariant: "destructive",
+        },
+        {
+          id: "loans",
+          route: "/operations-hub?screen=loans",
+          label: language === "ar" ? "السلف والأقساط" : t.nav.loans,
+          iconName: "credit_card",
+          iconSource: "material",
+          accentColor: "#059669",
+        },
+        {
+          id: "employee_relations",
+          route: "/operations-hub?screen=investigations",
+          label: language === "ar" ? "المساءلات والتحقيقات" : "Investigations & ER",
+          iconName: "gavel",
+          iconSource: "material",
+          accentColor: "#DC2626",
+        },
+        {
+          id: "engagement",
+          route: "/operations-hub?screen=surveys_circulars",
+          label: language === "ar" ? "الاستبيانات والتعاميم" : "Surveys & Circulars",
+          iconName: "campaign",
+          iconSource: "material",
+          accentColor: "#EC4899",
+        },
+        {
+          id: "payroll",
+          route: "/operations-hub?screen=payroll",
+          label: language === "ar" ? "تجهيز مسير الرواتب" : t.nav.payroll,
+          iconName: "account_balance_wallet",
+          iconSource: "material",
+          accentColor: "#0066FF",
+        },
+      ],
+    },
+    {
       groupTitle: language === "ar" ? "شؤون الموظفين والملفات" : "Workforce & Files",
       items: [
         {
@@ -137,24 +209,8 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       ],
     },
     {
-      groupTitle: language === "ar" ? "الوقت والعمليات التشغيلية" : "Time & Operations",
+      groupTitle: language === "ar" ? "الحضور والدوام" : "Time & Shifts",
       items: [
-        {
-          id: "workflow",
-          label: t.nav.workflow,
-          iconName: "approval_delegation",
-          iconSource: "material",
-          accentColor: "#6366F1",
-          badge: pendingRequestsCount > 0 ? pendingRequestsCount : undefined,
-          badgeVariant: "destructive",
-        },
-        {
-          id: "leaves",
-          label: t.nav.leaves,
-          iconName: "event_available",
-          iconSource: "material",
-          accentColor: "#0D9488",
-        },
         {
           id: "attendance",
           label: t.nav.attendance,
@@ -174,26 +230,12 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       ],
     },
     {
-      groupTitle: language === "ar" ? "الرواتب والمالية" : "Payroll & Finance",
+      groupTitle: language === "ar" ? "التعويضات والمصروفات" : "Compensation & Expenses",
       items: [
-        {
-          id: "payroll",
-          label: t.nav.payroll,
-          iconName: "account_balance_wallet",
-          iconSource: "material",
-          accentColor: "#059669",
-        },
         {
           id: "compensation",
           label: (t.nav as any).compensation || (language === "ar" ? "التعويضات والمزايا" : "Compensation & Benefits"),
           iconName: "payments",
-          iconSource: "material",
-          accentColor: "#059669",
-        },
-        {
-          id: "loans",
-          label: t.nav.loans,
-          iconName: "credit_card",
           iconSource: "material",
           accentColor: "#059669",
         },
@@ -258,13 +300,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           iconSource: "material",
           accentColor: "#F59E0B",
         },
-        {
-          id: "engagement",
-          label: (t.nav as any).engagement || (language === "ar" ? "الارتباط والتقدير" : "Engagement & Pulse"),
-          iconName: "sentiment_satisfied",
-          iconSource: "material",
-          accentColor: "#EC4899",
-        },
       ],
     },
     {
@@ -290,13 +325,6 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
           iconName: "verified_user",
           iconSource: "material",
           accentColor: "#475569",
-        },
-        {
-          id: "employee-relations",
-          label: (t.nav as any).employee_relations || (language === "ar" ? "علاقات الموظفين والتحقيقات" : "Employee Relations"),
-          iconName: "gavel",
-          iconSource: "material",
-          accentColor: "#DC2626",
         },
         {
           id: "country-packs",
@@ -619,10 +647,21 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
               )}
               {visibleItems.map((item) => {
                 const itemRoute = item.route || MODULE_ROUTE_MAP[item.id] || `/${item.id}`;
-                const isActive =
-                  activePath === itemRoute ||
-                  (itemRoute !== "/dashboard" && activePath.startsWith(itemRoute)) ||
-                  currentTab === item.id;
+                const [itemPathname, itemQueryStr] = itemRoute.split("?");
+                const itemScreen = itemQueryStr
+                  ? new URLSearchParams(itemQueryStr).get("screen")
+                  : null;
+                const legacyModuleRoute = MODULE_ROUTE_MAP[item.id];
+                const isActive = itemScreen
+                  ? (activePath === itemPathname && activeOperationsScreen === itemScreen) ||
+                    (Boolean(legacyModuleRoute) &&
+                      legacyModuleRoute !== "/operations-hub" &&
+                      (activePath === legacyModuleRoute || activePath.startsWith(`${legacyModuleRoute}/`)))
+                  : itemPathname === "/operations-hub"
+                    ? activePath === "/operations-hub" && !activeOperationsScreen
+                    : activePath === itemPathname ||
+                      (itemPathname !== "/dashboard" && activePath.startsWith(`${itemPathname}/`)) ||
+                      currentTab === item.id;
 
                 return (
                   <button

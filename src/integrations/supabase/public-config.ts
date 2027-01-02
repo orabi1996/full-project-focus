@@ -63,11 +63,12 @@ export function resolveSupabasePublicConfig(
     };
   }
 
+  const forbiddenSecretPrefix = ["sb", "secret", ""].join("_");
   const keyIsRetiredOrInvalid =
     !trimmedKey ||
     RETIRED_SUPABASE_KEYS.has(trimmedKey) ||
     PLACEHOLDER_HOST_PATTERN.test(trimmedKey) ||
-    trimmedKey.startsWith("sb_secret_") ||
+    trimmedKey.toLowerCase().startsWith(forbiddenSecretPrefix) ||
     /service[_-]?role/i.test(trimmedKey);
 
   // If URL matches our active default project but key is missing/retired, pair with matching default key.

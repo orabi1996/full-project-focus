@@ -71,6 +71,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       cat: "الرئيسية",
     },
     {
+      id: "operations_hub",
+      labelAr: "باقة العمليات التشغيلية الموحّدة (الإجازات، الأذونات، السلف، المساءلات، الاستبيانات والتعاميم، مسير الرواتب)",
+      icon: Layers,
+      cat: "باقة العمليات التشغيلية",
+    },
+    {
       id: "organization",
       labelAr: "الهيكل التنظيمي والمنشأة والفروع",
       icon: Building2,

@@ -32,6 +32,7 @@ import { Route as AuthenticatedLeavesRouteImport } from './routes/_authenticated
 import { Route as AuthenticatedLoansRouteImport } from './routes/_authenticated/loans'
 import { Route as AuthenticatedMovementsRouteImport } from './routes/_authenticated/movements'
 import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authenticated/onboarding'
+import { Route as AuthenticatedOperationsHubRouteImport } from './routes/_authenticated/operations-hub'
 import { Route as AuthenticatedOrganizationRouteImport } from './routes/_authenticated/organization'
 import { Route as AuthenticatedPerformanceRouteImport } from './routes/_authenticated/performance'
 import { Route as AuthenticatedRbacRouteImport } from './routes/_authenticated/rbac'
@@ -168,6 +169,12 @@ const AuthenticatedOnboardingRoute = AuthenticatedOnboardingRouteImport.update({
   path: '/onboarding',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedOperationsHubRoute =
+  AuthenticatedOperationsHubRouteImport.update({
+    id: '/operations-hub',
+    path: '/operations-hub',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedOrganizationRoute =
   AuthenticatedOrganizationRouteImport.update({
     id: '/organization',
@@ -280,6 +287,7 @@ export interface FileRoutesByFullPath {
   '/loans': typeof AuthenticatedLoansRoute
   '/movements': typeof AuthenticatedMovementsRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
+  '/operations-hub': typeof AuthenticatedOperationsHubRoute
   '/organization': typeof AuthenticatedOrganizationRoute
   '/performance': typeof AuthenticatedPerformanceRoute
   '/rbac': typeof AuthenticatedRbacRoute
@@ -320,6 +328,7 @@ export interface FileRoutesByTo {
   '/loans': typeof AuthenticatedLoansRoute
   '/movements': typeof AuthenticatedMovementsRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
+  '/operations-hub': typeof AuthenticatedOperationsHubRoute
   '/organization': typeof AuthenticatedOrganizationRoute
   '/performance': typeof AuthenticatedPerformanceRoute
   '/rbac': typeof AuthenticatedRbacRoute
@@ -362,6 +371,7 @@ export interface FileRoutesById {
   '/_authenticated/loans': typeof AuthenticatedLoansRoute
   '/_authenticated/movements': typeof AuthenticatedMovementsRoute
   '/_authenticated/onboarding': typeof AuthenticatedOnboardingRoute
+  '/_authenticated/operations-hub': typeof AuthenticatedOperationsHubRoute
   '/_authenticated/organization': typeof AuthenticatedOrganizationRoute
   '/_authenticated/performance': typeof AuthenticatedPerformanceRoute
   '/_authenticated/rbac': typeof AuthenticatedRbacRoute
@@ -404,6 +414,7 @@ export interface FileRouteTypes {
     | '/loans'
     | '/movements'
     | '/onboarding'
+    | '/operations-hub'
     | '/organization'
     | '/performance'
     | '/rbac'
@@ -444,6 +455,7 @@ export interface FileRouteTypes {
     | '/loans'
     | '/movements'
     | '/onboarding'
+    | '/operations-hub'
     | '/organization'
     | '/performance'
     | '/rbac'
@@ -485,6 +497,7 @@ export interface FileRouteTypes {
     | '/_authenticated/loans'
     | '/_authenticated/movements'
     | '/_authenticated/onboarding'
+    | '/_authenticated/operations-hub'
     | '/_authenticated/organization'
     | '/_authenticated/performance'
     | '/_authenticated/rbac'
@@ -673,6 +686,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOnboardingRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/operations-hub': {
+      id: '/_authenticated/operations-hub'
+      path: '/operations-hub'
+      fullPath: '/operations-hub'
+      preLoaderRoute: typeof AuthenticatedOperationsHubRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/organization': {
       id: '/_authenticated/organization'
       path: '/organization'
@@ -809,6 +829,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedLoansRoute: typeof AuthenticatedLoansRoute
   AuthenticatedMovementsRoute: typeof AuthenticatedMovementsRoute
   AuthenticatedOnboardingRoute: typeof AuthenticatedOnboardingRoute
+  AuthenticatedOperationsHubRoute: typeof AuthenticatedOperationsHubRoute
   AuthenticatedOrganizationRoute: typeof AuthenticatedOrganizationRoute
   AuthenticatedPerformanceRoute: typeof AuthenticatedPerformanceRoute
   AuthenticatedRbacRoute: typeof AuthenticatedRbacRoute
@@ -847,6 +868,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedLoansRoute: AuthenticatedLoansRoute,
   AuthenticatedMovementsRoute: AuthenticatedMovementsRoute,
   AuthenticatedOnboardingRoute: AuthenticatedOnboardingRoute,
+  AuthenticatedOperationsHubRoute: AuthenticatedOperationsHubRoute,
   AuthenticatedOrganizationRoute: AuthenticatedOrganizationRoute,
   AuthenticatedPerformanceRoute: AuthenticatedPerformanceRoute,
   AuthenticatedRbacRoute: AuthenticatedRbacRoute,

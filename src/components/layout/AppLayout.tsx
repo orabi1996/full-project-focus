@@ -32,6 +32,7 @@ export const AppLayout: React.FC = () => {
       return true;
     }).length || 0;
   const pathname = useLocation({ select: (l) => l.pathname });
+  const searchStr = useLocation({ select: (l) => l.searchStr || "" });
   const navigate = useNavigate();
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -39,6 +40,12 @@ export const AppLayout: React.FC = () => {
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
 
   const handleNavigate = (path: string) => {
+    if (path.includes("?")) {
+      const [pathnamePart, searchPart] = path.split("?");
+      const searchObj = Object.fromEntries(new URLSearchParams(searchPart || "").entries());
+      void navigate({ to: (pathnamePart || "/") as any, search: searchObj as any });
+      return;
+    }
     void navigate({ to: path as any });
   };
 
@@ -59,6 +66,7 @@ export const AppLayout: React.FC = () => {
       {/* Sidebar */}
       <AppSidebar
         currentPath={pathname}
+        currentSearch={searchStr}
         onNavigate={handleNavigate}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}

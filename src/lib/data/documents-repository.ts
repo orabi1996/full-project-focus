@@ -8,6 +8,7 @@ export interface CompanyDocRow {
   companyId?: string;
   titleAr: string;
   titleEn: string;
+  descriptionAr?: string | null;
   category: string;
   version: string;
   docState: "draft" | "published" | "superseded" | "archived";
@@ -15,6 +16,7 @@ export interface CompanyDocRow {
   fileId?: string | null;
   fileSize?: string | null;
   visibilityScope: string;
+  departmentId?: string | null;
   requiresAcknowledgment: boolean;
   acknowledgedCount: number;
   effectiveDate?: string | null;
@@ -95,6 +97,7 @@ function mapCompanyDocRow(row: Record<string, unknown>): CompanyDocRow {
     companyId: row.company_id as string | undefined,
     titleAr: row.title_ar as string,
     titleEn: (row.title_en as string) || "",
+    descriptionAr: (row.description_ar as string | null) ?? null,
     category: (row.category as string) || "policy",
     version: (row.version as string) || "v1.0",
     docState: (row.doc_state as CompanyDocRow["docState"]) || "draft",
@@ -102,6 +105,7 @@ function mapCompanyDocRow(row: Record<string, unknown>): CompanyDocRow {
     fileId: row.file_id as string | null,
     fileSize: row.file_size as string | null,
     visibilityScope: (row.visibility_scope as string) || "all",
+    departmentId: (row.department_id as string | null) ?? null,
     requiresAcknowledgment: Boolean(row.requires_acknowledgment),
     acknowledgedCount: Number(row.acknowledged_count || 0),
     effectiveDate: row.effective_date as string | null,
@@ -190,6 +194,42 @@ export function useEmployeeDocs(employeeId?: string) {
     },
     enabled: isLive,
   });
+}
+
+export function useMyDocumentAcknowledgements(employeeId?: string) {
+  const { session, isDemo } = useAuth();
+  const isLive = Boolean(session && !isDemo);
+
+  return useQuery({
+    queryKey: [...queryKeys.documents.all, "my-acknowledgements", employeeId || "none"],
+    queryFn: async (): Promise<string[]> => {
+      if (!isLive || !employeeId) return [];
+      const { data, error } = await supabase
+        .from("document_acknowledgements")
+        .select("document_id")
+        .eq("employee_id", employeeId);
+      if (error) throw new Error(error.message);
+      return (data || []).map((row) => row.document_id);
+    },
+    enabled: isLive && Boolean(employeeId),
+  });
+}
+
+export interface CreateCompanyCircularInput {
+  companyId: string;
+  titleAr: string;
+  titleEn?: string;
+  descriptionAr: string;
+  version?: string;
+  visibilityScope: "all" | "department" | "hr_only";
+  departmentId?: string | null;
+  requiresAcknowledgment: boolean;
+  publishImmediately: boolean;
+  effectiveDate?: string | null;
+  expiryDate?: string | null;
+  fileId?: string | null;
+  fileUrl?: string | null;
+  fileSize?: string | null;
 }
 
 export function useDocumentMutationBundle() {
@@ -384,5 +424,55 @@ export function useDocumentMutationBundle() {
     },
   });
 
-  return { publishCompanyDoc, generateOfficialRef, acknowledgeCompanyDoc };
+  const createCompanyCircular = useMutation({
+    mutationFn: async (input: CreateCompanyCircularInput): Promise<CompanyDocRow> => {
+      const { data: authData, error: authErr } = await supabase.auth.getUser();
+      const userId = authData.user?.id;
+      if (authErr || !userId) {
+        throw new Error("Authentication required");
+      }
+
+      const nowIso = new Date().toISOString();
+      const todayIso = nowIso.slice(0, 10);
+      const isPublished = input.publishImmediately;
+
+      const payload: Record<string, unknown> = {
+        company_id: input.companyId,
+        title_ar: input.titleAr.trim(),
+        title_en: (input.titleEn || input.titleAr).trim(),
+        description_ar: input.descriptionAr.trim() || null,
+        category: "announcement",
+        version: input.version?.trim() || "v1.0",
+        visibility_scope: input.visibilityScope,
+        department_id: input.visibilityScope === "department" ? input.departmentId || null : null,
+        requires_acknowledgment: input.requiresAcknowledgment,
+        doc_state: isPublished ? "published" : "draft",
+        status: isPublished ? "active" : "draft",
+        effective_date: input.effectiveDate || todayIso,
+        expiry_date: input.expiryDate || null,
+        file_id: input.fileId || null,
+        file_url: input.fileUrl || "",
+        file_size: input.fileSize || null,
+        approved_by: isPublished ? userId : null,
+        approved_at: isPublished ? nowIso : null,
+      };
+
+      const { data, error } = await (supabase as any)
+        .from("company_documents")
+        .insert(payload)
+        .select("*")
+        .single();
+
+      if (error) {
+        throw new Error(error.message || "تعذر حفظ التعميم الإداري");
+      }
+      return mapCompanyDocRow(data as Record<string, unknown>);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.documents.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.bootstrap.all });
+    },
+  });
+
+  return { publishCompanyDoc, generateOfficialRef, acknowledgeCompanyDoc, createCompanyCircular };
 }

@@ -38,6 +38,7 @@ export const en = {
   // Navigation Links
   nav: {
     dashboard: "Dashboard",
+    operations_hub: "Operations Hub",
     setup: "System Setup",
     organization: "Org Structure",
     employees: "Employee Directory",

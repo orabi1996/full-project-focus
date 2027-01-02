@@ -19,7 +19,7 @@ function readSrc(relPath: string): string {
   return readFileSync(resolve(process.cwd(), relPath), "utf8");
 }
 
-describe("Unified HR Operations Package (باقة العمليات التشغيلية) — Architecture & Zero-Trust RBAC", () => {
+describe("Unified HR Transactions & Actions (المعاملات والإجراءات) — Architecture & Zero-Trust RBAC", () => {
   it("registers all 6 operational units in exact sequence with clean routing and hash compatibility", () => {
     expect(OPERATIONS_HUB_SCREENS.map((s) => s.id)).toEqual([
       "leaves",
@@ -118,8 +118,12 @@ describe("Unified HR Operations Package (باقة العمليات التشغي�
     expect(circularsSrc).toContain("createSignedDownloadUrl");
     expect(circularsSrc).toContain("canManageDocuments(currentRole)");
 
-    // AppSidebar unifies all 6 operations under «باقة العمليات التشغيلية» with deep screen links
-    expect(sidebarSrc).toContain("باقة العمليات التشغيلية");
+    // AppSidebar unifies all 6 operations inside a collapsible «المعاملات والإجراءات» dropdown (collapsed by default)
+    expect(sidebarSrc).toContain("المعاملات والإجراءات");
+    expect(sidebarSrc).toContain('data-testid="sidebar-transactions-dropdown"');
+    expect(sidebarSrc).toContain('data-testid="sidebar-transactions-toggle"');
+    expect(sidebarSrc).toContain('data-testid="sidebar-transactions-submenu"');
+    expect(sidebarSrc).toContain("const [isTransactionsMenuOpen, setIsTransactionsMenuOpen] = React.useState(false);");
     expect(sidebarSrc).toContain('route: "/operations-hub?screen=leaves"');
     expect(sidebarSrc).toContain('route: "/operations-hub?screen=permissions"');
     expect(sidebarSrc).toContain('route: "/operations-hub?screen=loans"');

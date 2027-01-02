@@ -15,7 +15,7 @@ const OperationsHubCenter = lazy(() =>
 
 export const Route = createFileRoute("/_authenticated/operations-hub")({
   head: () => ({
-    meta: [{ title: "باقة العمليات التشغيلية | Focus HRMS — MadarX ERP" }],
+    meta: [{ title: "المعاملات والإجراءات | Focus HRMS — MadarX ERP" }],
   }),
   component: OperationsHubRoute,
 });
@@ -44,11 +44,11 @@ function OperationsHubRoute() {
   };
 
   return (
-    <RouteGuard moduleId="operations_hub" moduleNameAr="باقة العمليات التشغيلية">
+    <RouteGuard moduleId="operations_hub" moduleNameAr="المعاملات والإجراءات">
       <Suspense
         fallback={
           <div className="p-8 text-center text-sm text-muted-foreground">
-            جارٍ تحميل باقة العمليات التشغيلية…
+            جارٍ تحميل المعاملات والإجراءات…
           </div>
         }
       >

@@ -1727,7 +1727,7 @@ const ExecutiveDashboardView: React.FC<{ onNavigate: (tabId: string) => void }> 
             hoverBorder: "hover:border-primary/60",
             iconBg: "bg-primary/10 text-primary",
             icon: <Layers className="h-5 w-5" />,
-            title: "باقة العمليات التشغيلية",
+            title: "المعاملات والإجراءات",
             subtitle: "الإجازات، الأذونات، السلف، المساءلات، التعاميم، المسير",
           },
           {

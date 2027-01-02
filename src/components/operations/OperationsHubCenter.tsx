@@ -174,10 +174,10 @@ export const OperationsHubCenter: React.FC<OperationsHubCenterProps> = ({
           <ShieldAlert className="h-8 w-8" />
         </div>
         <h2 className="text-lg font-black text-foreground mb-1">
-          غير مصرح لك بالوصول إلى باقة العمليات التشغيلية
+          غير مصرح لك بالوصول إلى المعاملات والإجراءات
         </h2>
         <p className="text-xs text-muted-foreground max-w-md">
-          لا يملك دورك الحالي صلاحية على أي وحدة تشغيلية داخل هذه الباقة.
+          لا يملك دورك الحالي صلاحية على أي إجراء داخل هذه الشاشة.
         </p>
       </div>
     );
@@ -202,13 +202,13 @@ export const OperationsHubCenter: React.FC<OperationsHubCenterProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-lg sm:text-xl font-black text-foreground tracking-tight">
-                باقة العمليات التشغيلية
+                المعاملات والإجراءات
               </h1>
               <Badge
                 variant="outline"
                 className="rounded-full text-[11px] font-bold bg-primary/10 text-primary border-primary/20"
               >
-                {accessibleScreens.length} وحدات مترابطة
+                {accessibleScreens.length} إجراءات مترابطة
               </Badge>
               {company?.legalNameAr && (
                 <Badge
@@ -291,7 +291,7 @@ export const OperationsHubCenter: React.FC<OperationsHubCenterProps> = ({
           </div>
           <div className="min-w-0">
             <div className="text-xs font-black text-foreground">
-              دورة العمليات اليومية المتكاملة ← مسير الرواتب الشهري
+              مسار المعاملات اليومية المتكامل ← مسير الرواتب الشهري
             </div>
             <p className="text-[11px] text-muted-foreground truncate">
               {activeMeta.payrollImpactAr}
@@ -359,7 +359,7 @@ export const OperationsHubCenter: React.FC<OperationsHubCenterProps> = ({
       >
         <nav
           data-testid="operations-hub-nav"
-          aria-label="وحدات باقة العمليات التشغيلية"
+          aria-label="قائمة المعاملات والإجراءات"
           className={
             navLayout === "sidebar"
               ? "rounded-3xl border border-border/80 bg-card p-3.5 shadow-2xs lg:sticky lg:top-4 space-y-1.5"
